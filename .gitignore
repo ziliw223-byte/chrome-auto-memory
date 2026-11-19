@@ -88,4 +88,10 @@ backup-*/
 /*.pdf
 /*.pptx
 /*-add.ps1
+
+# Local binaries and scratch sandboxes (Chrome profile dumps, temp copies)
 /runner/bin/ffprobe
+/accworker-*/
+/credtest-*/
+/CLAUDE.md.tmp/
+/.nbwatch-headed/

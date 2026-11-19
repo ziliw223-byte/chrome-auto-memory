@@ -1,0 +1,79 @@
+// Authentication ownership uses a complete fresh inventory, never the UI lamp cache.
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+
+const WINDOWS_SCAN = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$rows=@(Get-CimInstance Win32_Process -Filter \"Name = 'chrome.exe'\" -ErrorAction Stop | ForEach-Object {[pscustomobject]@{pid=$_.ProcessId;name=$_.Name;commandLine=$_.CommandLine}});ConvertTo-Json -InputObject $rows -Compress";
+
+function flagValues(command, name) {
+  // Windows can quote the entire --flag=value argument, or just its value.
+  const re = new RegExp('(?:^|\\s)(?:"--' + name + '=([^"\\r\\n]*)"|--' + name + '="([^"\\r\\n]*)"|--' + name + "='([^'\\r\\n]*)'|--" + name + '=([^\\s"\']+))(?=\\s|$)', 'g');
+  return [...command.matchAll(re)].map(m => m[1] ?? m[2] ?? m[3] ?? m[4]);
+}
+
+function canonicalProfile(value, platform) {
+  if (typeof value !== 'string' || !value || /[\r\n\0]/.test(value)) return null;
+  if (platform === 'win32') return path.win32.isAbsolute(value) ? path.win32.normalize(value).toLowerCase() : null;
+  return path.posix.isAbsolute(value) ? path.posix.normalize(value) : null;
+}
+
+export function matchOwnedSessionProcess(rows, { profilePath, port }, platform = process.platform) {
+  const expected = canonicalProfile(profilePath, platform);
+  if (!expected || !Number.isInteger(port) || port < 1 || port > 65535 || !Array.isArray(rows)) return null;
+  const matches = [];
+  for (const row of rows) {
+    if (!row || !Number.isInteger(row.pid) || row.pid < 1 || typeof row.commandLine !== 'string') continue;
+    const command = row.commandLine;
+    const executable = command.match(/^\s*(?:"([^"]+)"|(\S+))/);
+    const binary = platform === 'win32' ? String(row.name || '').toLowerCase() : path.posix.basename(executable?.[1] || executable?.[2] || '');
+    if (platform === 'win32' ? binary !== 'chrome.exe' : !/^(?:chrome|google-chrome(?:-stable)?|chromium(?:-browser)?)$/.test(binary)) continue;
+    if (/(?:^|\s)"?--type(?:=|\s|")/.test(command)) continue;
+    const profiles = flagValues(command, 'user-data-dir');
+    const ports = flagValues(command, 'remote-debugging-port');
+    if (profiles.length !== 1 || ports.length !== 1 || !/^\d+$/.test(ports[0])) continue;
+    if (canonicalProfile(profiles[0], platform) === expected && Number(ports[0]) === port) matches.push(row.pid);
+  }
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function completeScan(platform, spawnProcess, timeoutMs) {
+  return new Promise(resolve => {
+    let child, timer, settled = false, output = '';
+    const finish = (value, kill = false) => {
+      if (settled) return;
+      settled = true; clearTimeout(timer);
+      if (kill) { try { child?.kill(); } catch {} }
+      resolve(value);
+    };
+    try {
+      child = platform === 'win32'
+        ? spawnProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(WINDOWS_SCAN, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+        : spawnProcess('ps', ['-eo', 'pid=,args='], { stdio: ['ignore', 'pipe', 'ignore'] });
+      timer = setTimeout(() => finish(null, true), timeoutMs);
+      child.stdout.setEncoding('utf8'); // Preserve Chinese profile names across byte chunks.
+      child.stdout.on('data', chunk => {
+        if (settled) return;
+        output += chunk;
+        if (output.length > 5e6) finish(null, true);
+      });
+      child.on('error', () => finish(null, true));
+      child.on('close', (code, signal) => finish(code === 0 && !signal ? output : null));
+    } catch { finish(null, true); }
+  });
+}
+
+export async function findOwnedSessionProcess(record, { platform = process.platform, spawnProcess = spawn, timeoutMs = 8000 } = {}) {
+  if (!record || !canonicalProfile(record.profilePath, platform) || !Number.isInteger(record.port) || record.port < 1 || record.port > 65535 || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return null;
+  const raw = await completeScan(platform, spawnProcess, timeoutMs);
+  if (raw === null) return null; // Timeout, partial output and failed commands cannot prove ownership.
+  let rows;
+  try {
+    if (platform === 'win32') {
+      const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+      rows = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? [parsed] : [];
+    } else rows = raw.split('\n').flatMap(line => {
+      const m = line.match(/^\s*(\d+)\s+(.+)$/);
+      return m ? [{ pid: Number(m[1]), commandLine: m[2] }] : [];
+    });
+  } catch { return null; }
+  return matchOwnedSessionProcess(rows, record, platform);
+}

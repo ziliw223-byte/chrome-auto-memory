@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑书管理端 · 跑书</title>
+<link rel="stylesheet" href="base.css">
+<style>
+.rec{border-bottom:1px dashed var(--line);padding:8px 2px;font-size:12.5px}
+.rec .t{font-weight:700}
+.rec.err{background:var(--cinnabar-soft)}
+.rec .msg{color:var(--cinnabar);font-size:11.5px}
+.rec .warn{color:var(--gold);font-size:11.5px}
+.gate{margin-top:16px;padding:14px 16px;border:1px dashed var(--line-2);border-radius:var(--radius);background:rgba(240,234,217,.4)}
+.progress{height:8px;background:var(--paper-deep);border-radius:999px;overflow:hidden;margin:10px 0}
+.progress i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--cinnabar));transition:width .4s}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker">DISPATCH · RUN BOOKS</div>
+    <h1>跑书</h1>
+    <div class="sub">粘贴 V3 书单（一行一本 · 平台X · 账号A|B|C · 关键词）→ 预演 → 勾「写操作真执行」派发；或单本直跑</div>
+  </div>
+
+  <div class="card">
+    <h2>单本直跑 <span class="en">SINGLE BOOK</span></h2>
+    <div class="hint">走本网关一批一本（L1→L2→verify→L4 全链；要只跑 L1/L2 请勾「只跑阶段1-2」）</div>
+    <div class="row">
+      <div><label>平台</label><select id="s-plat"></select></div>
+      <div><label>账号</label><select id="s-acc"><option>A</option><option>B</option><option>C</option></select></div>
+      <div><label>关键词（决定 L4 出几条策略）</label>
+        <select id="s-tag"><option value="">— 必选 —</option><option>常规+橙子</option><option>NB+常规+橙子</option><option>NB</option></select></div>
+    </div>
+    <label>书名（可多行 = 小批直跑）</label>
+    <textarea id="s-books" style="min-height:100px" placeholder="每行一个书名，不带书名号亦可"></textarea>
+    <label class="check"><input type="checkbox" id="s-only12" disabled> 只跑阶段1-2（⚠ 网关无跳过位，暂不可用：submit-batch 无 skipStage4 入参，标了仍全链）</label>
+    <div style="margin-top:14px;display:flex;gap:10px">
+      <button class="btn primary" id="s-go">按书单规则生成批次并预演</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>V3 书单派发 <span class="en">BATCH DISPATCH</span></h2>
+    <div class="hint">
+      一行一本书：《书名》 · 平台点众 · 账号B · NB+常规 &nbsp;｜&nbsp;
+      AB/对发 = 同书写 A、B 两行；关键词= 常规+橙子 / NB+常规+橙子 / NB（NB+常规、两条 归一为 NB+常规+橙子）；⚠ 阶段1-2 目前网关无跳过位，标了仍全链
+    </div>
+    <textarea id="bl" placeholder="《想要的婚礼没有兑现》 · 平台点众 · 常规+橙子&#10;《没有我的婚礼，我不要了》 · 平台点众 · 账号B · NB+常规"></textarea>
+    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button class="btn" id="parse">① 解析预演</button>
+      <span class="muted">批次号 <input type="text" id="batchId" style="width:220px;display:inline-block">（留空自动生成）</span>
+    </div>
+    <div id="preview" style="margin-top:16px"></div>
+    <div class="gate" id="gate" style="display:none">
+      <label class="check" style="margin-top:0"><input type="checkbox" id="confirmReal"> 写操作真执行（不勾 = 只预演，绝不派批）</label>
+      <div style="margin-top:10px;display:flex;gap:10px">
+        <button class="btn primary" id="submit" disabled>② 确认派发</button>
+        <button class="btn ghost" id="preflight">仅预检端口</button>
+      </div>
+    </div>
+    <div id="dispatch" style="margin-top:18px"></div>
+  </div>
+
+  <div class="footer-note">两步闸：预演 → 勾「写操作真执行」才派 · 失败条目禁自动重跑，待裁决</div>
+</div>
+
+<script src="shell.js"></script>
+<script src="cmdtable.js"></script>
+<script>
+APP.shell('run');
+var $ = function (id) { return document.getElementById(id); };
+var state = { books: [], side: null, batchId: null, running: false };
+
+// 平台下拉
+$('s-plat').innerHTML = CMDTABLE.PLATFORMS.map(function (p) { return '<option>' + p.key + '</option>'; }).join('');
+
+// 单本 → 拼成书单文本
+$('s-go').onclick = function () {
+  var plat = $('s-plat').value, acc = $('s-acc').value, tag = $('s-tag').value;
+  if (!tag) { APP.toast('关键词必选（决定 L4 出几条策略）', true); return; }
+  var books = $('s-books').value.split('\n').map(function (s) { return s.trim().replace(/^《|》$/g, ''); }).filter(Boolean);
+  if (!books.length) { APP.toast('书名为空', true); return; }
+  $('bl').value = books.map(function (b) {
+    return '《' + b + '》 · 平台' + plat + (acc !== 'A' ? ' · 账号' + acc : '') + ' · ' + tag + ($('s-only12').checked ? ' · 阶段1-2' : '');
+  }).join('\n');
+  doParse();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+function doParse() {
+  var recs = CMDTABLE.parseBooklist($('bl').value);
+  var books = CMDTABLE.expandBooks(recs);
+  state.books = books;
+  if (!$('batchId').value.trim()) $('batchId').value = CMDTABLE.newBatchId();
+
+  var html = '';
+  recs.forEach(function (r) {
+    var cls = r.errs.length ? 'err' : (r.warns.length ? '' : '');
+    html += '<div class="rec ' + cls + '">' +
+      '<span class="t">《' + APP.esc(r.book || '?') + '》</span>' +
+      ' <span class="pill">' + APP.esc(r.plat || '无平台') + '</span>' +
+      r.accs.map(function (a) { return '<span class="pill">账号' + a + '</span>'; }).join('') +
+      (r.tag ? '<span class="pill warn">' + APP.esc(r.tag) + '</span>' : '') +
+      '<span class="pill">' + APP.esc(r.stageTag === '全链' ? '全链含L4' : '标了阶段1-2（网关无跳过位，仍全链）') + '</span>' +
+      (r.dup ? '<span class="pill bad">重复行</span>' : '') +
+      (r.errs.length ? '<div class="msg">✗ ' + r.errs.map(APP.esc).join('；') + '</div>' : '') +
+      r.warns.map(function (w) { return '<div class="warn">⚠ ' + APP.esc(w) + '</div>'; }).join('') +
+      '</div>';
+  });
+
+  var side = CMDTABLE.splitBySide(books);
+  var okCount = books.length;
+  var nbSplit = books.filter(function (b) { return b.tag === 'NB+常规+橙子'; }).length;
+  var taskCount = okCount + nbSplit; // 拆链预览：NB+常规+橙子 每本拆 2 任务
+  html += '<div class="rec"><b>预演结果</b>：有效 ' + okCount + ' 本 · 预计落 ' + taskCount + ' 任务' +
+    (nbSplit ? '（含 ' + nbSplit + ' 本拆 std+nb 两链）' : '') +
+    '<br>A 机（网关A）' + side.a.length + ' 本：' + (side.a.map(function (b) { return APP.esc(b.bookName); }).join('、') || '—') +
+    '<br>B 机（网关B · 机器1）' + side.b.length + ' 本：' + (side.b.map(function (b) { return APP.esc(b.bookName); }).join('、') || '—') +
+    '<br>C 机（网关C · C机独立）' + side.c.length + ' 本：' + (side.c.map(function (b) { return APP.esc(b.bookName); }).join('、') || '—') +
+    '</div>';
+
+  $('preview').innerHTML = html;
+  $('gate').style.display = 'block';
+  $('submit').disabled = !okCount;
+  state.side = side;
+}
+
+$('parse').onclick = doParse;
+
+// 顶栏⟳=重跑预演（只解析+校验零写入；派发在途时不动 dispatch 区）
+APP.setRefresh(function () { if ($('bl').value.trim()) doParse(); });
+
+$('confirmReal').onchange = function () {
+  $('submit').disabled = !this.checked || !state.books.length;
+};
+
+function gwPost(side, path, body) {
+  return APP.api('POST', '/api/gw/' + side + path, body);
+}
+function gwGet(side, path) {
+  return APP.api('GET', '/api/gw/' + side + path);
+}
+
+$('preflight').onclick = function () {
+  if (!state.books.length) { APP.toast('先解析', true); return; }
+  var box = $('dispatch');
+  box.innerHTML = '<div class="card"><h2>端口预检 <span class="en">PREFLIGHT</span></h2><div id="pf" class="muted">逐机预检中…</div></div>';
+  runPreflight().then(function (rs) {
+    var html = '';
+    rs.forEach(function (r) {
+      html += '<h3 style="font-family:var(--font-serif);letter-spacing:2px;margin:10px 0 4px">' + (SIDE_LABEL[r.side] || r.side) + '</h3>';
+      if (r.err) { html += '<div class="msg">✗ ' + APP.esc(JSON.stringify(r.err.data || r.err)) + '</div>'; return; }
+      html += '<table><thead><tr><th>端口</th><th>平台</th><th>账号</th><th>阶段</th><th>状态</th></tr></thead><tbody>';
+      (r.data.ports || []).forEach(function (row) {   // 网关回包键=ports（原误写 rows，预检表恒空）
+        html += '<tr><td>' + row.port + '</td><td>' + APP.esc(row.platform) + '</td><td>' + APP.esc(row.account) + '</td><td>' + APP.esc((row.stages || []).join('+')) + '</td><td>' +
+          '<span class="pill ' + (row.status === 'up' ? 'ok' : (row.status === 'failed' ? 'bad' : 'warn')) + '">' + APP.esc(row.status) + '</span></td></tr>';
+      });
+      html += '</tbody></table>';
+      if (r.data.autoStarted && r.data.autoStarted.length) {
+        html += '<div class="muted">自动拉起：' + r.data.autoStarted.map(function (x) { return x.port + '(' + APP.esc(x.status) + ')'; }).join('、') + '</div>';
+      }
+      if (r.data.failed && r.data.failed.length) {
+        html += '<pre class="raw">' + APP.esc(JSON.stringify(r.data.failed, null, 1)) + '</pre>';
+      }
+    });
+    document.getElementById('pf').innerHTML = html;
+  }).catch(function (e) {
+    document.getElementById('pf').innerHTML = '<div class="msg">预检请求失败 ' + APP.esc(JSON.stringify(e.data || e)) + '</div>';
+  });
+};
+
+// 逐机预检（只预检有书的机器；A/B/C 三条泳道各自打各自网关）
+var SIDE_LABEL = { a: 'A 机（网关A）', b: 'B 机（网关B · 机器1）', c: 'C 机（网关C · C机独立）' };
+function laneJob(side) {
+  if (!state.side[side] || !state.side[side].length) return null;
+  return gwPost(side, '/batch/preflight', { books: state.side[side].map(stripInternal) })
+    .then(function (d) { return { side: side, data: d }; })
+    .catch(function (e) { return { side: side, err: e }; });
+}
+function runPreflight() {
+  var jobs = ['a', 'b', 'c'].map(laneJob).filter(Boolean);
+  return Promise.all(jobs);
+}
+function stripInternal(b) {
+  return { taskId: b.taskId, bookName: b.bookName, l1: b.l1, account: b.account, tag: b.tag };
+}
+
+$('submit').onclick = function () {
+  if (!$('confirmReal').checked) { APP.toast('未勾「写操作真执行」', true); return; }
+  if (state.running) { APP.toast('已有派发在跑', true); return; }
+  state.running = true;
+  $('submit').disabled = true;
+  var base = $('batchId').value.trim() || CMDTABLE.newBatchId();
+  var jobs = [];
+  if (state.side.a.length) jobs.push({ side: 'a', batchId: base + '-A', books: state.side.a });
+  if (state.side.b.length) jobs.push({ side: 'b', batchId: base + '-B', books: state.side.b });
+  if (state.side.c.length) jobs.push({ side: 'c', batchId: base + '-C', books: state.side.c });   // C 独立批次（2026-10-26）
+  if (!jobs.length) { APP.toast('无有效书目', true); state.running = false; return; }
+
+  var box = $('dispatch');
+  box.innerHTML = '<div class="card"><h2>派发中 <span class="en">' + APP.esc(base) + '</span></h2><div id="dp"></div></div>';
+  var dp = document.getElementById('dp');
+
+  // ① 各机 submit-batch
+  Promise.all(jobs.map(function (j) {
+    return gwPost(j.side, '/task/submit-batch', {
+      batchId: j.batchId,
+      books: j.books.map(stripInternal)
+    }).then(function (r) {
+      dp.innerHTML += '<div class="rec"><span class="pill ' + (r.idempotent ? 'warn' : 'ok') + '">' + j.side.toUpperCase() + '</span> ' +
+        APP.esc(j.batchId) + ' 已提交（' + (r.idempotent ? '幂等命中' : '新建') + '，任务 ' + r.batch.summary.total + '）</div>';
+      // 泳道登记（C 泳道「最近批」追踪；失败不影响派发）
+      APP.api('POST', '/api/lane/register', { side: j.side, batchId: j.batchId }).catch(function () {});
+      return { side: j.side, batchId: j.batchId };
+    }).catch(function (e) {
+      dp.innerHTML += '<div class="rec err">✗ ' + j.side.toUpperCase() + ' ' + APP.esc(j.batchId) + ' 提交失败：' +
+        APP.esc(JSON.stringify(e.data || e)) + '</div>';
+      return null;
+    });
+  })).then(function (subs) {
+    var live = subs.filter(Boolean);
+    if (!live.length) { state.running = false; return; }
+    pollAll(live, dp);
+  });
+};
+
+// 轮询各批直到 L1/L2 收口（isSettled：全 success/failed/await-verify）→ verify → L4 收口
+function pollAll(live, dp) {
+  var progressEls = {};
+  live.forEach(function (s) {
+    dp.insertAdjacentHTML('beforeend',
+      '<div id="pg-' + s.side + '"><div class="progress"><i style="width:0%"></i></div><div class="muted">等待中…</div></div>');
+    progressEls[s.side] = document.getElementById('pg-' + s.side);
+  });
+
+  var tick = function () {
+    Promise.all(live.map(function (s) {
+      return gwGet(s.side, '/task/batch-summary?batchId=' + encodeURIComponent(s.batchId) + '&full=1')
+        .then(function (p) { return { s: s, p: p }; })
+        .catch(function (e) { return { s: s, err: e }; });
+    })).then(function (list) {
+      var allLanded = true;
+      list.forEach(function (it) {
+        var el = progressEls[it.s.side];
+        if (it.err) { el.querySelector('.muted').textContent = '读取失败 ' + JSON.stringify(it.err.data || it.err); return; }
+        var tasks = it.p.tasks || [];
+        var doneN = tasks.filter(function (t) { return ['success', 'failed', 'skipped'].indexOf(t.state) >= 0; }).length;
+        var waitV = tasks.filter(function (t) { return t.state === 'await-verify'; }).length;
+        var pct = tasks.length ? Math.round((doneN + waitV) / tasks.length * 100) : 0;
+        el.querySelector('i').style.width = pct + '%';
+        var c = it.p.summary || {};
+        el.querySelector('.muted').innerHTML =
+          'L1/L2：成功 ' + (c.success || 0) + ' · 失败 ' + (c.fail || 0) + ' · 待回查 ' + waitV + ' · 终态 ' + doneN + '/' + tasks.length;   // 网关 summary 键名=fail（非 failed）
+        if (doneN < tasks.length) allLanded = false;
+      });
+      if (allLanded) {
+        // ② verify（各机）
+        Promise.all(live.map(function (s) {
+          return gwPost(s.side, '/batch/verify', { batchId: s.batchId })
+            .then(function (r) { return { s: s, v: r }; })
+            .catch(function (e) { return { s: s, verr: e }; });
+        })).then(function (vs) {
+          vs.forEach(function (x) {
+            if (x.verr) {
+              progressEls[x.s.side].insertAdjacentHTML('beforeend',
+                '<div class="rec err">verify 失败：' + APP.esc(JSON.stringify(x.verr.data || x.verr)) + '</div>');
+            } else {
+              progressEls[x.s.side].insertAdjacentHTML('beforeend',
+                '<div class="rec">verify：' + APP.esc(x.v.result || x.v.status) + '（L4 ' + (x.v.stage4Async ? '异步在跑' : '—') + '）</div>');
+            }
+          });
+          // ③ L4 收口（stage4Wait=600 + autoClose）
+          Promise.all(vs.filter(function (x) { return !x.verr; }).map(function (x) {
+            return gwGet(x.s.side, '/task/batch-summary?batchId=' + encodeURIComponent(x.s.batchId) + '&stage4Wait=600&autoClose=1')
+              .then(function (p) { return { s: x.s, p: p }; })
+              .catch(function (e) { return { s: x.s, err: e }; });
+          })).then(function (fs) {
+            fs.forEach(function (x) {
+              var el = progressEls[x.s.side];
+              if (x.err) { el.insertAdjacentHTML('beforeend', '<div class="rec err">L4 收口失败 ' + APP.esc(JSON.stringify(x.err.data || x.err)) + '</div>'); return; }
+              var s4 = x.p.stage4 || {};
+              el.insertAdjacentHTML('beforeend',
+                '<div class="rec"><b>L4</b>：' + APP.esc(s4.status || '—') + ' · 策略 ' + (s4.ok || 0) + ' 成功 / ' + (s4.fail || 0) + ' 失败' +
+                (x.p.portsClosed ? '<span class="pill">端口已收</span>' : '') +
+                ' <a href="batches.html?side=' + x.s.side + '&batchId=' + encodeURIComponent(x.s.batchId) + '">→ 批次台账</a></div>');
+              el.querySelector('i').style.width = '100%';
+            });
+            state.running = false;
+            $('submit').disabled = !$('confirmReal').checked;
+            APP.toast('全部收口');
+          });
+        });
+      } else {
+        setTimeout(tick, 6000);
+      }
+    });
+  };
+  setTimeout(tick, 3000);
+}
+</script>
+</body>
+</html>

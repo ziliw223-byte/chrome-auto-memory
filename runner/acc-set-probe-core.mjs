@@ -1,0 +1,92 @@
+import { resolveTemplate, assertTemplateStructure } from './template-binding.mjs';
+// The runner's actual read-only probe logic; transport is injected for isolated regression checks.
+export function responseRows(reply) {
+  if (!reply || typeof reply !== 'object') throw new Error('invalid-api-response');
+  if ('code' in reply && Number(reply.code) !== 0) throw new Error('api-business-error:' + String(reply.code));
+  const data = reply.data && typeof reply.data === 'object' ? reply.data : reply;
+  const rows = Array.isArray(data) ? data : ['list', 'rows', 'items', 'data'].map(k => data[k]).find(Array.isArray);
+  if (!rows) throw new Error('api-list-shape-invalid');
+  const rawTotal = data.total_count ?? data.total ?? data.page_info?.total_count ?? reply.total_count;
+  const total = rawTotal == null ? null : Number(rawTotal);
+  if (total != null && (!Number.isSafeInteger(total) || total < 0)) throw new Error('api-total-invalid');
+  return { rows, total };
+}
+export async function scanPages(call, route, params = {}, { maxPages = 500, stop } = {}) {
+  const all = []; let expected = null;
+  for (let page = 1; page <= maxPages; page++) {
+    const result = responseRows(await call('POST', route, { ...params, page, page_size: 100 }));
+    if (result.total != null) {
+      if (expected != null && expected !== result.total) throw new Error('pagination-total-changed');
+      expected = result.total;
+    }
+    all.push(...result.rows);
+    if (expected != null && all.length > expected) throw new Error('pagination-total-mismatch');
+    const end = result.rows.length < 100 || (expected != null && all.length === expected);
+    if (end) {
+      if (expected != null && all.length !== expected) throw new Error('pagination-incomplete');
+      return all;
+    }
+    if (stop?.(all)) return all;
+  }
+  throw new Error('pagination-limit-incomplete');
+}
+const accountParams = { companys: [], advertiser_type: 1, advertiser_status: 1, grant_type: '2', media_project_id: '', media_type: 'toutiao', total_count: 0, order_field: 'company', order_type: 'asc', service_ids: [], search_field: 'advertiser_id', search_keyword: '', search_type: 'like', 'Not-Reset-MediaAccount-Conn': true };
+export async function runSetProbe(kind, input, call) {
+  if (kind === 'accounts') {
+    if (!Array.isArray(input) || !input.length) throw new Error('pool-empty');
+    const wanted = input.map(r => ({ name: String(r?.name || '').trim(), id: String(r?.id || '').trim() }));
+    if (wanted.some(r => !r.name && !r.id)) throw new Error('pool-row-empty');
+    const idsOnly = wanted.every(r => r.id);
+    const rows = await scanPages(call, '/Media/Account/getList', accountParams, { stop: idsOnly ? all => wanted.every(r => all.some(a => String(a.advertiser_id) === r.id)) : undefined });
+    const byId = new Map();
+    for (const row of rows) {
+      const id = String(row.advertiser_id || '');
+      if (!id) throw new Error('account-id-missing');
+      if (byId.has(id) && byId.get(id).advertiser_nick !== row.advertiser_nick) throw new Error('account-identity-conflict');
+      byId.set(id, row);
+    }
+    // Exact IDs can use bounded searches; name-only entries always scanned every page above.
+    for (const id of wanted.map(r => r.id).filter(id => id && !byId.has(id))) {
+      const matches = await scanPages(call, '/Media/Account/getList', { ...accountParams, search_keyword: id });
+      for (const row of matches) if (String(row.advertiser_id) === id) byId.set(id, row);
+    }
+    const missing = [], ambiguous = [], resolved = [], renamed = [];
+    for (const row of wanted) {
+      const hits = row.id ? [byId.get(row.id)].filter(Boolean) : [...byId.values()].filter(a => String(a.advertiser_nick || '').trim() === row.name);
+      if (!hits.length) { missing.push(row.id || row.name); continue; }
+      if (hits.length > 1) { ambiguous.push({ name: row.name, candidates: hits.map(a => ({ id: String(a.advertiser_id), name: String(a.advertiser_nick || '') })) }); continue; }
+      const hit = { id: String(hits[0].advertiser_id), name: String(hits[0].advertiser_nick || '').trim() };
+      if (!hit.name) throw new Error('account-name-missing');
+      if (row.name && row.name !== hit.name) renamed.push({ from: row.name, to: hit.name, id: hit.id });
+      resolved.push(hit);
+    }
+    return { ok: true, kind, total: wanted.length, found: resolved.length, missing, ambiguous, resolved, renamed };
+  }
+  if (kind === 'products') {
+    const libId = String(input?.libId || '').trim();
+    if (!/^\d{6,24}$/.test(libId)) throw new Error('lib-id-invalid');
+    const rows = await scanPages(call, '/Toutiao/EbpDpa/getProductList', { product_platform_id: libId });
+    const seen = new Map();
+    for (const row of rows) {
+      const id = String(row.product_id ?? '').trim(), name = String(row.name ?? row.product_name ?? '').trim();
+      if (!id || !name) throw new Error('product-row-incomplete');
+      if (seen.has(id) && seen.get(id) !== name) throw new Error('product-id-conflict');
+      seen.set(id, name);
+    }
+    return { ok: true, kind, libId, total: seen.size, rows: [...seen].map(([productId, name]) => ({ productId, name })) };
+  }
+  if (kind !== 'tpls' || !Array.isArray(input) || !input.length) throw new Error('template-names-empty');
+  const rows = await scanPages(call, '/Toutiao/OcBatch/strategyList');
+  if (rows.some(r => !String(r.strategyName || '').trim())) throw new Error('template-row-invalid');
+  const bindings = [], missing = [];
+  for (const wanted of input.map(String)) {
+    const selected = resolveTemplate(rows, wanted, { allowMissing: true });
+    if (!selected.row) { missing.push(wanted); continue; }
+    const reply = await call('POST', '/Toutiao/OcBatch/strategyDetail', { id: selected.strategyId });
+    if (reply && 'code' in reply && Number(reply.code) !== 0) throw new Error('template-detail-business-error');
+    const detail = reply?.data && typeof reply.data === 'object' ? reply.data : reply;
+    assertTemplateStructure(detail, wanted);
+    bindings.push({ requestedName: wanted, name: selected.name, strategyId: selected.strategyId, route: 'zy' });
+  }
+  return { ok: true, kind, scanned: rows.length, total: rows.length, missing, bindings };
+}

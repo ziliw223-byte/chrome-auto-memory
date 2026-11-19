@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑书管理端 · 实例与日志</title>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker">INSTANCES & LOGS</div>
+    <h1>实例与日志</h1>
+    <div class="sub">端口地图（A 机本机）· 按需口拉起 · gw.log / runner 日志查看（只读）</div>
+  </div>
+
+  <div class="card">
+    <h2>端口 <span class="en">A机本机</span></h2>
+    <div class="hint" id="note">…</div>
+    <div id="ports"></div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn sm" id="refresh">刷新探活</button>
+      <span class="muted">常驻口 DOWN=异常（网关 60s 巡检自动拉起）；按需口平时 DOWN=正常</span>
+    </div>
+  </div>
+
+  <div class="grid g2">
+    <div class="card">
+      <h2>网关日志 <span class="en">GW.LOG</span></h2>
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <button class="btn sm" data-log="gw">看 gw.log 尾部</button>
+        <button class="btn sm" data-log="admin">看 admin.log 尾部</button>
+        <input type="number" id="n" value="120" style="max-width:90px" title="行数">
+      </div>
+      <pre class="raw" id="log">（点上方按钮）</pre>
+    </div>
+    <div class="card">
+      <h2>跑手日志 <span class="en">logs/runner_*.json</span></h2>
+      <div id="rlogs"><span class="muted">加载中…</span></div>
+      <pre class="raw" id="rview" style="display:none"></pre>
+    </div>
+  </div>
+
+  <div class="footer-note">日志只读 · 端口拉起走 ensure-port（Chrome 只准由它拉起）</div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+APP.shell('instances');
+var $ = function (id) { return document.getElementById(id); };
+
+function loadPorts() {
+  APP.api('GET', '/api/ports').then(function (r) {
+    $('note').textContent = r.note;
+    var html = '<h3 style="font-family:var(--font-serif);letter-spacing:2px;margin:8px 0 6px">常驻 ' +
+      r.resident.filter(function (x) { return x.up; }).length + '/' + r.resident.length + '</h3><div style="display:flex;flex-wrap:wrap;gap:8px">';
+    r.resident.forEach(function (x) { html += portChip(x); });
+    html += '</div><h3 style="font-family:var(--font-serif);letter-spacing:2px;margin:14px 0 6px">按需 ' +
+      r.ondemand.filter(function (x) { return x.up; }).length + '/' + r.ondemand.length + '</h3><div style="display:flex;flex-wrap:wrap;gap:8px">';
+    r.ondemand.forEach(function (x) { html += portChip(x); });
+    $('ports').innerHTML = html + '</div>';
+  });
+}
+function portChip(x) {
+  return '<span class="pill ' + (x.up ? 'ok' : '') + '" title="' + APP.esc(x.browser || '') + '">' + x.port + (x.up ? ' ✓' : ' ·') +
+    (x.up ? '' : ' <button class="btn sm" style="padding:0 6px" data-ensure="' + x.port + '">拉起</button>') + '</span>';
+}
+$('ports').onclick = function (e) {
+  var b = e.target.closest('button[data-ensure]'); if (!b) return;
+  b.disabled = true; b.textContent = '拉起中';
+  APP.api('POST', '/api/port/ensure', { port: +b.dataset.ensure }).then(function (r) {
+    APP.toast(r.ok ? b.dataset.ensure + ' 就绪' : '失败 exit=' + r.exitCode + ' ' + (r.stderr || '').slice(-120), !r.ok);
+    loadPorts();
+  }).catch(function (e2) { APP.toast('失败', true); loadPorts(); });
+};
+$('refresh').onclick = loadPorts;
+
+document.querySelector('[data-log]').parentElement.onclick = function (e) {
+  var b = e.target.closest('button[data-log]'); if (!b) return;
+  APP.api('GET', '/api/log/' + b.dataset.log + '?n=' + ($('n').value || 120)).then(function (r) {
+    $('log').textContent = r.ok ? r.lines.join('\n') : JSON.stringify(r);
+  }).catch(function (e2) { $('log').textContent = JSON.stringify(e2.data || e2); });
+};
+
+function loadRunnerLogs() {
+  APP.api('GET', '/api/runner-logs').then(function (r) {
+    if (!r.ok) { $('rlogs').innerHTML = '<span class="pill bad">' + APP.esc(r.error || '') + '</span>'; return; }
+    var html = '<div style="max-height:260px;overflow:auto">' + r.rows.map(function (x) {
+      return '<div class="rec"><button class="btn sm ghost" data-f="' + APP.esc(x.file) + '">' + APP.esc(x.file) + '</button> ' +
+        '<span class="muted">' + Math.round(x.size / 1024) + 'KB · ' + APP.esc(x.mtime.replace('T', ' ').slice(5, 19)) + '</span></div>';
+    }).join('') + '</div>';
+    $('rlogs').innerHTML = html;
+    $('rlogs').onclick = function (e) {
+      var b = e.target.closest('button[data-f]'); if (!b) return;
+      APP.api('GET', '/api/runner-log/' + encodeURIComponent(b.dataset.f)).then(function (v) {
+        $('rview').style.display = 'block';
+        $('rview').textContent = (v.truncated ? '（超大文件，只看尾部）\n' : '') + (v.text || JSON.stringify(v));
+      });
+    };
+  });
+}
+
+// 顶栏⟳=端口 + 跑手日志一并重载
+APP.setRefresh(function () { loadPorts(); loadRunnerLogs(); });
+
+loadPorts(); loadRunnerLogs();
+setInterval(loadPorts, 60000);
+</script>
+</body>
+</html>

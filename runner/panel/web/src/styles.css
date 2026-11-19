@@ -1,0 +1,408 @@
+@import "tailwindcss";
+
+/* ═══════════════════════════════════════════════════════════════
+   跑书工作台 · BOOKRUN CONSOLE
+   暖色仪表美学：暖黑底色 + 琥珀光面 + 机加工实体质感 + 克制留白
+   （2026-11-06 作者令「整体风格调成暖色」，原冷青/靛蓝方案作废）
+   ═══════════════════════════════════════════════════════════════ */
+
+@theme {
+  --color-void: #0a0705;
+  --color-panel: #12100c;
+  --color-raise: #17130f;
+  --color-well: #0d0907;
+  --color-ink: #f4efe5;
+  --color-ink2: #a99e8f;
+  --color-ink3: #6d6355;
+  --color-hair: rgba(216, 189, 155, 0.14);
+  --color-hair2: rgba(216, 189, 155, 0.3);
+  --color-amber: #f0a24e;
+  --color-ok: #a8c163;
+  --color-fail: #f0705a;
+  --color-warn: #e5a83f;
+  --color-copper: #d98e63;
+
+  --font-display: "Archivo Variable", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Archivo Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    scroll-behavior: smooth;
+  }
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  body {
+    background-color: var(--color-void);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-y: scroll;
+  }
+  ::selection {
+    background: rgba(240, 162, 78, 0.32);
+    color: #fff;
+  }
+  :focus-visible {
+    outline: 1px solid rgba(240, 162, 78, 0.65);
+    outline-offset: 2px;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: rgba(216, 189, 155, 0.16);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(216, 189, 155, 0.36);
+  }
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/* ── 氛围层：暖光极光 + 工程网格 + 胶片颗粒（固定在最底 / 最顶） ── */
+.atmo {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(920px 520px at 10% -12%, rgba(240, 162, 78, 0.12), transparent 62%),
+    radial-gradient(1100px 600px at 92% -4%, rgba(217, 142, 99, 0.1), transparent 64%),
+    radial-gradient(760px 760px at 50% 118%, rgba(240, 162, 78, 0.05), transparent 62%);
+}
+.gridlines {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.55;
+  background-image:
+    linear-gradient(to right, rgba(216, 189, 155, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(216, 189, 155, 0.05) 1px, transparent 1px);
+  background-size: 96px 96px;
+  -webkit-mask-image: radial-gradient(ellipse 130% 95% at 50% -10%, #000 25%, transparent 92%);
+  mask-image: radial-gradient(ellipse 130% 95% at 50% -10%, #000 25%, transparent 92%);
+}
+.grain {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.05;
+  mix-blend-mode: overlay;
+  background-size: 180px 180px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.6'/%3E%3C/svg%3E");
+}
+
+@layer components {
+  /* ── 面板：阳极氧化暖金属板 —— 顶部高光棱 + 深投影 ── */
+  .panel {
+    position: relative;
+    background: linear-gradient(180deg, rgba(36, 29, 21, 0.72) 0%, rgba(18, 15, 12, 0.94) 46%, #12100c 100%);
+    border: 1px solid var(--color-hair);
+    border-radius: 14px;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 235, 210, 0.06),
+      inset 0 0 0 1px rgba(0, 0, 0, 0.22),
+      0 34px 64px -44px rgba(0, 0, 0, 1);
+  }
+  /* 仪表护角刻线 */
+  .ticks::before,
+  .ticks::after {
+    content: "";
+    position: absolute;
+    width: 15px;
+    height: 15px;
+    border: 1px solid rgba(240, 162, 78, 0.45);
+    pointer-events: none;
+    z-index: 3;
+  }
+  .ticks::before {
+    top: -1px;
+    left: -1px;
+    border-right: 0;
+    border-bottom: 0;
+    border-top-left-radius: 14px;
+  }
+  .ticks::after {
+    bottom: -1px;
+    right: -1px;
+    border-left: 0;
+    border-top: 0;
+    border-bottom-right-radius: 14px;
+  }
+
+  /* ── 凹槽输入 ── */
+  .well {
+    background: #0d0907;
+    border: 1px solid rgba(216, 189, 155, 0.16);
+    border-radius: 10px;
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
+    color: var(--color-ink);
+    transition: border-color 0.18s, box-shadow 0.18s;
+  }
+  .well::placeholder {
+    color: #574e42;
+  }
+  .well:focus {
+    outline: none;
+    border-color: rgba(240, 162, 78, 0.55);
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(240, 162, 78, 0.12);
+  }
+
+  /* ── 按键：机加工键帽（顶面高光 + 底部实体影） ── */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 34px;
+    padding: 0 15px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    border: 1px solid rgba(216, 189, 155, 0.2);
+    color: var(--color-ink2);
+    background: linear-gradient(180deg, rgba(255, 240, 220, 0.055), rgba(255, 240, 220, 0.014));
+    box-shadow: inset 0 1px 0 rgba(255, 235, 210, 0.07), 0 1px 0 rgba(0, 0, 0, 0.55);
+    transition: border-color 0.16s, color 0.16s, background 0.16s, transform 0.1s, filter 0.16s;
+  }
+  .btn:hover:not(:disabled) {
+    border-color: rgba(216, 189, 155, 0.42);
+    color: var(--color-ink);
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+  .btn:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    color: #221405;
+    font-weight: 650;
+    letter-spacing: 0.1em;
+    border-color: rgba(240, 162, 78, 0.85);
+    background: linear-gradient(180deg, #ffcd8c 0%, #f0a24e 52%, #dd8f40 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 8px 22px -10px rgba(240, 162, 78, 0.7), 0 1px 0 rgba(0, 0, 0, 0.5);
+  }
+  .btn-primary:hover:not(:disabled) {
+    filter: brightness(1.06);
+    color: #221405;
+  }
+  .btn-mini {
+    height: 24px;
+    padding: 0 9px;
+    font-size: 11px;
+    border-radius: 7px;
+    gap: 5px;
+    letter-spacing: 0.04em;
+  }
+  .btn-danger:hover:not(:disabled) {
+    border-color: rgba(240, 112, 90, 0.55);
+    color: var(--color-fail);
+  }
+
+  /* ── 表格：仪表读数 ── */
+  .tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .tbl th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    color: var(--color-ink3);
+    text-align: left;
+    padding: 9px 10px;
+    background: #151009;
+    border-bottom: 1px solid var(--color-hair);
+    white-space: nowrap;
+  }
+  .tbl td {
+    padding: 7px 10px;
+    border-bottom: 1px solid rgba(216, 189, 155, 0.07);
+    vertical-align: middle;
+  }
+  .tbl tbody tr:last-child td {
+    border-bottom: none;
+  }
+  .tbl tbody tr:hover td {
+    background: rgba(255, 240, 220, 0.025);
+  }
+  /* 行状态：左侧 LED 立柱 + 微染底 */
+  .st-ok td:first-child {
+    box-shadow: inset 2px 0 0 var(--color-ok);
+  }
+  .st-fail td:first-child {
+    box-shadow: inset 2px 0 0 var(--color-fail);
+  }
+  .st-skip td:first-child {
+    box-shadow: inset 2px 0 0 var(--color-warn);
+  }
+  .st-fail td {
+    background: rgba(240, 112, 90, 0.05);
+  }
+  .st-fail:hover td {
+    background: rgba(240, 112, 90, 0.08) !important;
+  }
+  .st-skip td {
+    background: rgba(229, 168, 63, 0.05);
+  }
+  .st-skip:hover td {
+    background: rgba(229, 168, 63, 0.08) !important;
+  }
+  .st-ok:hover td {
+    background: rgba(168, 193, 99, 0.04) !important;
+  }
+  .st-det td {
+    background: #0d0907;
+    box-shadow: inset 2px 0 0 rgba(216, 189, 155, 0.35);
+  }
+
+  /* ── 行内控件 ── */
+  .q-in {
+    width: 100%;
+    min-width: 0;
+    background: #0d0907;
+    border: 1px solid rgba(216, 189, 155, 0.16);
+    border-radius: 7px;
+    color: var(--color-ink);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 5px 7px;
+    transition: border-color 0.16s, box-shadow 0.16s;
+  }
+  .q-in::placeholder {
+    color: #574e42;
+  }
+  .q-in:focus {
+    outline: none;
+    border-color: rgba(240, 162, 78, 0.55);
+    box-shadow: 0 0 0 3px rgba(240, 162, 78, 0.12);
+  }
+  .q-in:disabled {
+    opacity: 0.5;
+  }
+  .q-in.wide {
+    min-width: 150px;
+  }
+  .sel {
+    background-color: #0d0907;
+    border: 1px solid rgba(216, 189, 155, 0.16);
+    border-radius: 7px;
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    padding: 4px 6px;
+    max-width: 100%;
+    transition: border-color 0.16s;
+  }
+  .sel:focus {
+    outline: none;
+    border-color: rgba(240, 162, 78, 0.55);
+  }
+  .sel:disabled {
+    opacity: 0.5;
+  }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    min-width: 22px;
+    padding: 0 6px;
+    border-radius: 6px;
+    border: 1px solid rgba(216, 189, 155, 0.16);
+    background: rgba(255, 240, 220, 0.03);
+    color: var(--color-ink3);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+  }
+  .icon-btn:hover {
+    color: var(--color-ink);
+    border-color: rgba(216, 189, 155, 0.4);
+    background: rgba(255, 240, 220, 0.06);
+  }
+  .icon-btn.danger:hover {
+    color: var(--color-fail);
+    border-color: rgba(240, 112, 90, 0.5);
+  }
+
+  /* 失败/日志原文 */
+  .det-pre {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.75;
+    color: var(--color-ink2);
+    background: #0a0705;
+    border: 1px solid rgba(216, 189, 155, 0.14);
+    border-radius: 8px;
+    padding: 10px 12px;
+    max-height: 220px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin: 6px 0 2px;
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
+  }
+
+  /* 分隔细线（标题下） */
+  .rule {
+    height: 1px;
+    background: linear-gradient(90deg, rgba(216, 189, 155, 0.36), rgba(216, 189, 155, 0.1) 42%, transparent);
+  }
+}
+
+/* ── LED 呼吸 ── */
+@keyframes ledPulse {
+  0%,
+  100% {
+    opacity: 1;
+    filter: brightness(1.15);
+  }
+  50% {
+    opacity: 0.5;
+    filter: brightness(0.8);
+  }
+}
+.led-live {
+  animation: ledPulse 1.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,65 @@
+// Cross-process leases. A live process is never evicted by age; damaged owners fail closed.
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const DEFAULT_DIR = fileURLToPath(new URL('./tmp/operation-leases/', import.meta.url));
+const own = new Map();
+function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } }
+function startOf(pid) { try { return fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ')[19]; } catch { return null; } }
+const location = (key, dir) => path.join(dir, encodeURIComponent(String(key)) + '.lock');
+function readOwner(lock) { try { const o = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8')); return Number.isInteger(o.pid) && o.pid > 0 && typeof o.token === 'string' ? o : null; } catch { return null; } }
+export function leaseActive(key, { dir = DEFAULT_DIR } = {}) {
+  const lock = location(key, dir);
+  if (!fs.existsSync(lock)) return false;
+  const o = readOwner(lock);
+  if (!o) return true;
+  return alive(o.pid) && (!o.start || !startOf(o.pid) || o.start === startOf(o.pid));
+}
+export function leasePrefixActive(prefix, { dir = DEFAULT_DIR } = {}) {
+  if (!fs.existsSync(dir)) return false;
+  return fs.readdirSync(dir).filter(name => name.endsWith('.lock')).some(name => { const key = decodeURIComponent(name.slice(0, -5)); return key.startsWith(prefix) && leaseActive(key, { dir }); });
+}
+export function acquireLease(key, { dir = DEFAULT_DIR, purpose = '' } = {}) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const lock = location(key, dir);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try { fs.mkdirSync(lock, { mode: 0o700 }); }
+    catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      const reaper = lock + '.reaping';
+      try { fs.mkdirSync(reaper, { mode: 0o700 }); } catch { return null; }
+      try {
+        // Re-read only after owning the reaper: another reaper cannot rename a live successor.
+        const o = readOwner(lock);
+        if (!o || (alive(o.pid) && (!o.start || !startOf(o.pid) || o.start === startOf(o.pid)))) return null;
+        try { fs.renameSync(lock, lock + '.dead-' + randomUUID()); } catch { return null; }
+      } finally { fs.rmSync(reaper, { recursive: true, force: true }); }
+      continue;
+    }
+    const lease = { key: String(key), dir, lock, pid: process.pid, start: startOf(process.pid), token: randomUUID(), purpose, at: Date.now() };
+    try { fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify(lease), { mode: 0o600, flag: 'wx' }); }
+    catch (e) { fs.rmSync(lock, { recursive: true, force: true }); throw e; }
+    own.set(lease.token, lease);
+    return lease;
+  }
+  return null;
+}
+export function ownsLease(lease) { return !!lease && readOwner(lease.lock)?.token === lease.token && lease.pid === process.pid; }
+export function releaseLease(lease) {
+  if (!ownsLease(lease)) return false;
+  fs.rmSync(lease.lock, { recursive: true }); own.delete(lease.token); return true;
+}
+export function acquireLeases(keys, options = {}) {
+  const leases = [];
+  try {
+    for (const key of [...new Set(keys.map(String))].sort()) {
+      const lease = acquireLease(key, options);
+      if (!lease) { leases.reverse().forEach(releaseLease); return null; }
+      leases.push(lease);
+    }
+    return leases;
+  } catch (error) { leases.reverse().forEach(releaseLease); throw error; }
+}
+process.on('exit', () => { for (const lease of own.values()) { try { releaseLease(lease); } catch {} } });

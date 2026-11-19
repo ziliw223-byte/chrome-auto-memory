@@ -1,0 +1,18 @@
+{
+  "_说明": "机器档案骨架（PACKAGE-DESIGN §3）。复制为 runner/machine.json 后填写，或直接跑 node runner/setup-machine.mjs 交互生成。本文件可入分发包；machine.json 是本机私有、不入包不入四端同步。",
+  "schemaVersion": 1,
+  "accounts": ["C"],
+  "_accounts说明": "本机服务的账号集（A/B/C）。多选合法但=主动放弃分机隔离（向导会警告）。",
+  "panelBind": "0.0.0.0",
+  "pages": ["jz1", "l4"],
+  "_pages说明": "启动件拉起的工作窗（jz1/l4/nbwatch；机器C 无 nbwatch）。不拦截 /api/page 手动开窗。",
+  "assets": {
+    "C": {
+      "port": 9305,
+      "ports": [9305, 9316, 9317, 9318, 9319],
+      "libId": "1288498409686803",
+      "ebpid": "1879126774472089"
+    }
+  },
+  "_assets说明": "键=A/B/C；port=L4 兜底单口，ports=L4 并行口池（9200-9400），libId=漫剧/商品库，ebpid=巨量组织。缺键回落内置缺省（runner/machine.mjs BUILTIN_*）。客户机必须填自己的值，禁抄示例。"
+}

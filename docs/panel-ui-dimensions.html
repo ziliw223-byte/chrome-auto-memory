@@ -1,0 +1,120 @@
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>UI-WORKSPACE-001 · dimensional reference</title><style>
+/* Layout: one Apple-style dimensional drawing sheet (notes · section · plan · tables · details · layouts · title block), black on white, single light theme by design. */
+:root{--paper:#ececec;--sheet:#ffffff;--ink:#111;--ink2:#444;--ink3:#7a7a7a;--fill:#f3f3f3;--fill2:#e6e6e6;--f:'Arimo','Helvetica Neue',Helvetica,Arial,sans-serif;color-scheme:light}
+body{background:var(--paper);color:var(--ink);font-family:var(--f)}
+.wrap{max-width:1760px;margin:0 auto;padding-block:24px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.scroll{overflow-x:auto;background:var(--sheet);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+svg{display:block;width:100%;min-width:1100px;height:auto}
+.tb{background:var(--sheet);border:1.5px solid var(--ink);display:grid;grid-template-columns:2.2fr 1fr 1fr 1fr;margin-bottom:24px}
+.tb>div{border-right:1px solid #d0d0d0;border-bottom:1px solid #d0d0d0;padding:10px 12px;min-width:0}
+.tb .big{grid-row:span 2;display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+.tb h1{font-size:clamp(26px,4vw,40px);line-height:1;margin:0;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.lbl{text-transform:uppercase;letter-spacing:.08em;font-size:12px;color:var(--ink3);font-weight:600}
+.tb .v{font-size:13px;margin-top:2px;font-variant-numeric:tabular-nums}
+.tb .notes{grid-column:1/-1;border-right:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 24px;font-size:13px;color:var(--ink2)}
+.tb .notes ol{margin:4px 0 0;padding-left:18px}
+.tb .figs{grid-column:1/-1;border-right:0;border-bottom:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 18px}
+.tb .figs .v{font-size:17px}
+@media (max-width:640px){.tb{grid-template-columns:1fr 1fr}.tb .big{grid-column:1/-1;grid-row:auto}}
+.sheetwrap{margin-bottom:28px}
+.foot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--ink2);padding:10px 2px 0}
+.foot b{font-weight:600;color:var(--ink)}
+/* drawing */
+.u{font-family:var(--f);text-transform:uppercase;letter-spacing:.07em}
+.border{fill:none;stroke:var(--ink);stroke-width:1.2}
+.obj{fill:var(--sheet);stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round}
+.well{fill:var(--fill);stroke:var(--ink);stroke-width:1}
+.slot{fill:none;stroke:var(--ink2);stroke-width:.8;stroke-dasharray:4 3}
+.hug{fill:var(--fill2);stroke:var(--ink);stroke-width:1}
+.thin{fill:none;stroke:var(--ink);stroke-width:.8}
+.ph{fill:none;stroke:var(--ink3);stroke-width:.8;stroke-dasharray:14 3 3 3}
+.cl{fill:none;stroke:var(--ink3);stroke-width:.7;stroke-dasharray:16 3 2 3}
+.cut{stroke:var(--ink);stroke-width:2}
+.dl{stroke:var(--ink);stroke-width:.7;fill:none}
+.ext{stroke:var(--ink);stroke-width:.55;fill:none}
+.arrow{fill:var(--ink)}
+.hl{stroke:var(--ink2);stroke-width:.7}
+.hs{stroke:var(--ink);stroke-width:.8}
+.env{fill:none;stroke:var(--ink);stroke-width:.8;stroke-dasharray:10 3 2 3}
+.dt{font:400 11px var(--f);fill:var(--ink);paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round}
+.dts{font:400 9.5px var(--f);fill:var(--ink2);letter-spacing:.06em;text-transform:uppercase;paint-order:stroke;stroke:var(--sheet);stroke-width:3px}
+.sl{font:400 9px var(--f);fill:var(--ink2);letter-spacing:.08em;text-transform:uppercase}
+.nt{font:400 11.5px var(--f);fill:var(--ink);letter-spacing:.06em;text-transform:uppercase}
+.nth{font:700 13px var(--f);fill:var(--ink);letter-spacing:.06em}
+.vt{font:400 12px var(--f);fill:var(--ink);letter-spacing:.1em;text-transform:uppercase}
+.vtb{font:400 20px var(--f);fill:var(--ink);letter-spacing:.06em}
+.nb{fill:var(--sheet);stroke:var(--ink);stroke-width:.9}
+.nbt{font:400 9.5px var(--f);fill:var(--ink)}
+.lead{stroke:var(--ink);stroke-width:.7;fill:none}
+.dot{fill:var(--ink)}
+.th{font:400 10.5px var(--f);fill:var(--ink);letter-spacing:.05em;text-transform:uppercase}
+.tc{font:400 10.5px var(--f);fill:var(--ink)}
+.tbk{font:400 7px var(--f);fill:var(--ink2);letter-spacing:.04em;text-transform:uppercase}
+.tbt{font:700 15px var(--f);fill:var(--ink)}
+.tbv{font:400 17px var(--f);fill:var(--ink);letter-spacing:.06em}
+
+/* title block restyled to match the drawing sheet: thin black rules, plain caps lettering */
+.tb{border:1.2px solid var(--ink);border-radius:16px;overflow:hidden}
+.tb>div{border-right:.8px solid var(--ink);border-bottom:.8px solid var(--ink);padding:10px 14px}
+.tb>div:nth-child(4),.tb>div:nth-child(7){border-right:0}
+.tb .lbl{font-size:9.5px;font-weight:400;letter-spacing:.06em;color:var(--ink2)}
+.tb h1{font-weight:400;letter-spacing:.1em;font-size:clamp(28px,4vw,44px);margin-top:4px}
+.tb .v{font-size:13px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink)}
+.tb .big .v{font-size:11px;color:var(--ink2);line-height:1.6}
+.tb .notes{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink);line-height:1.9}
+.tb .notes ol{padding-left:20px}
+.tb .nh{font-weight:700;font-size:13px;letter-spacing:.06em}
+.tb .nh span{font-weight:400;font-size:11.5px;margin-left:6px}
+.tb .figs>div{border-left:.8px solid var(--ink);padding-left:14px}
+.tb .figs>div:first-child{border-left:0;padding-left:0}
+.tb .figs .v{font-size:18px;letter-spacing:.06em;text-transform:none;margin-top:4px}
+.foot{font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.foot b{font-weight:700}
+body{margin:0}.wrap{padding-inline:20px}.tb h1{font-size:32px}</style></head><body><main class="wrap">
+<header class="tb"><div class="big"><div class="lbl">UI component reference</div><h1>Workspace layout</h1><div class="v">Architecture only. Source-derived CSS values; reference plans are proportional.</div></div><div><div class="lbl">DWG NO.</div><div class="v">UI-WORKSPACE-001</div></div><div><div class="lbl">REV</div><div class="v">A / 2026-11-15</div></div><div><div class="lbl">SHEETS</div><div class="v">1</div></div><div><div class="lbl">UNITS</div><div class="v">CSS px</div></div><div><div class="lbl">SCALE</div><div class="v">Schematic</div></div><div><div class="lbl">SOURCE</div><div class="v">Shared workbench stylesheet</div></div><div class="notes"><div>NOTES: Dimensions refer to CSS variables, not screenshot pixels. Slots replace real content. Height is HUG unless stated.</div><div>Desktop reference W=1440. Intermediate 768–1279 stacks. Mobile ≤767 removes fixed rail. Exact content height is [TBD].</div></div></header>
+<div class="scroll"><svg id="sheet" viewBox="0 0 1700 1060" role="img" aria-label="Workspace plans at desktop, intermediate and mobile widths with spacing and size tables"></svg></div>
+<footer class="foot"><span>2026-11-15 | UI component reference</span><span>Architecture / 1</span></footer></main><script>(function(){
+const NS='http://www.w3.org/2000/svg';let sv,A,HAT,uid=0;
+function mk(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)if(a[k]!=null)e.setAttribute(k,a[k]);(p||sv).appendChild(e);return e}
+function tx(x,y,s,c,a,p){const t=mk('text',Object.assign({x:x,y:y,class:c||'dt'},a||{}),p);t.textContent=s;return t}
+function begin(id){sv=document.getElementById(id);sv.innerHTML='';const n=uid++;const d=mk('defs',{});const m=mk('marker',{id:'ar'+n,viewBox:'0 0 10 10',refX:10,refY:5,markerWidth:7,markerHeight:7,orient:'auto-start-reverse',markerUnits:'userSpaceOnUse'},d);mk('path',{d:'M0,1.7 L10,5 L0,8.3 z',class:'arrow'},m);
+ const pt=mk('pattern',{id:'hat'+n,width:5,height:5,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},d);mk('line',{x1:0,y1:0,x2:0,y2:5,class:'hl'},pt);A='url(#ar'+n+')';HAT='url(#hat'+n+')';rr(20,20,1660,1020,16,'border')}
+
+/* ---- kit ---- */
+function dimH(x1,x2,y,e1,e2,l,o){o=o||{};[[x1,e1],[x2,e2]].forEach(([x,e])=>{if(e==null)return;const s=Math.sign(y-e)||1;mk('line',{x1:x,y1:e+s*3,x2:x,y2:y+s*5,class:'ext'})});
+ if(x2-x1>=28)mk('line',{x1:x1,y1:y,x2:x2,y2:y,class:'dl','marker-start':A,'marker-end':A});else{mk('line',{x1:x1-13,y1:y,x2:x1,y2:y,class:'dl','marker-end':A});mk('line',{x1:x2+13,y1:y,x2:x2,y2:y,class:'dl','marker-end':A});mk('line',{x1:x1,y1:y,x2:x2,y2:y,class:'dl'})}
+ tx((x1+x2)/2+(o.dx||0),(o.below?y+13:y-4)+(o.dy||0),l,o.c||'dt',{'text-anchor':'middle'})}
+function dimV(y1,y2,x,e1,e2,l,o){o=o||{};[[y1,e1],[y2,e2]].forEach(([y,e])=>{if(e==null)return;const s=Math.sign(x-e)||1;mk('line',{x1:e+s*3,y1:y,x2:x+s*5,y2:y,class:'ext'})});
+ if(y2-y1>=28)mk('line',{x1:x,y1:y1,x2:x,y2:y2,class:'dl','marker-start':A,'marker-end':A});else{mk('line',{x1:x,y1:y1-13,x2:x,y2:y1,class:'dl','marker-end':A});mk('line',{x1:x,y1:y2+13,x2:x,y2:y2,class:'dl','marker-end':A});mk('line',{x1:x,y1:y1,x2:x,y2:y2,class:'dl'})}
+ const c=(y1+y2)/2;if(o.side){const r=o.side==='r';tx(r?x+6:x-6,c+4,l,o.c||'dt',{'text-anchor':r?'start':'end'})}else tx(x-5,c,l,o.c||'dt',{'text-anchor':'middle',transform:'rotate(-90 '+(x-5)+' '+c+')'})}
+function callout(px,py,ex,ey,l,dir,c){const s=dir||(ex>=px?1:-1);mk('circle',{cx:px,cy:py,r:1.8,class:'dot'});mk('polyline',{points:px+','+py+' '+ex+','+ey+' '+(ex+s*10)+','+ey,class:'lead'});tx(ex+s*14,ey+4,l,c||'dt',{'text-anchor':s>0?'start':'end'})}
+function rad(cx,cy,r,c,l,L){const sx=c.includes('l')?-1:1,sy=c.includes('t')?-1:1;const ox=cx-sx*r,oy=cy-sy*r;const px=ox+sx*r*Math.SQRT1_2,py=oy+sy*r*Math.SQRT1_2;callout(px,py,px+sx*L,py+sy*L,l,sx)}
+function nb(x,y,n){mk('rect',{x:x-6,y:y-6,width:12,height:12,class:'nb'});tx(x,y+3.5,String(n),'nbt',{'text-anchor':'middle'})}
+function rr(x,y,w,h,r,c){return mk('rect',{x:x,y:y,width:w,height:h,rx:r,class:c})}
+function slotLabel(x,y,w,h,l,al){tx(al==='l'?x+6:x+w/2,y+h/2+3.2,l,'sl',{'text-anchor':al==='l'?'start':'middle'})}
+function title(x,y,t,s){tx(x,y,t,'vt',{'text-anchor':'middle'});if(s)tx(x,y+14,s,'dts',{'text-anchor':'middle'})}
+function notes(list,extra){const NX=50,NY=58;tx(NX,NY,'NOTES:','nth');tx(NX+62,NY,'(UNLESS OTHERWISE SPECIFIED)','nt');
+ list.forEach(([n,t],i)=>{const y=NY+30+i*24;if(n){nb(NX+6,y-4,n);tx(NX+22,y,t,'nt')}else tx(NX,y,t,'nt')})}
+function table(x,y,ttl,rows){const ws=[40,88,96],rh=17;tx(x,y-8,ttl,'vt');
+ const all=[['Code','Variable','Value']].concat(rows);all.forEach((r,i)=>{let cx2=x;r.forEach((c,j)=>{mk('rect',{x:cx2,y:y+i*rh,width:ws[j],height:rh,class:'thin'});tx(cx2+(j?ws[j]/2:6),y+i*rh+12,c,i?'tc':'th',{'text-anchor':j?'middle':'start'});cx2+=ws[j]})});return y+all.length*rh+36}
+function detailRef(cx,cy,r,lbl,lx,ly){mk('circle',{cx:cx,cy:cy,r:r,class:'ph'});const a=Math.atan2(ly-cy,lx-cx);mk('line',{x1:cx+r*Math.cos(a),y1:cy+r*Math.sin(a),x2:lx,y2:ly,class:'lead'});tx(lx+(lx<cx?-4:4),ly+4,lbl,'dts',{'text-anchor':lx<cx?'end':'start'})}
+
+begin('sheet');
+notes([[1,'DESKTOP PLAN: W=1440, TWO COLUMNS AT W>=1280.'],[2,'INTERMEDIATE: W=768-1279, ONE CONTENT COLUMN.'],[3,'MOBILE: W<=767, NAVIGATION JOINS DOCUMENT FLOW.'],[4,'TABLE OVERFLOW IS LOCAL; KEYBOARD FOCUSABLE.'],[5,'FORM AND QUEUE HEIGHTS HUG CONTENT. [TBD]'],[6,'NO DECORATIVE MOTION. REDUCED MOTION IS STILL.']]);
+function slot(x,y,w,h,label){rr(x,y,w,h,4,'slot');slotLabel(x,y,w,h,label)}
+const x=570,y=122,k=.67,W=1440,rail=184,pad=32,gap=24;const left=(W-rail-2*pad-gap)*.45;const right=(W-rail-2*pad-gap)*.55;
+rr(x,y,W*k,580*k,8,'obj');rr(x,y,rail*k,580*k,8,'well');slot(x+10,y+20,rail*k-20,34,'LEAD SLOT');slot(x+10,y+85,rail*k-20,112,'NAV SLOT');
+rr(x+rail*k,y,(W-rail)*k,68*k,0,'well');slot(x+rail*k+pad*k,y+17,(W-rail-2*pad)*k,18,'TRAIL SLOT / FLEX');
+const lx=x+(rail+pad)*k,ly=y+184*k;rr(lx,ly,left*k,350*k,12*k,'well');rr(lx+(left+gap)*k,ly,right*k,350*k,12*k,'well');
+slot(lx+15,ly+15,left*k-30,36,'TITLE SLOT / FLEX');slot(lx+15,ly+65,left*k-30,64,'INPUT SLOT / FILL');slot(lx+15,ly+145,left*k-30,42,'CONFIG SLOT / WRAPS');slot(lx+15,ly+200,left*k-30,20,'ACTION / HUG');
+slot(lx+(left+gap)*k+15,ly+15,right*k-30,30,'TITLE SLOT / FLEX');slot(lx+(left+gap)*k+15,ly+65,right*k-30,130,'RESULT SLOT / FILL');
+dimH(x,x+W*k,y-40,y,y,'W');dimH(x,x+rail*k,y+580*k+30,y+580*k,y+580*k,'W1');dimH(lx,lx+left*k,y+580*k+30,ly+350*k,ly+350*k,'W2');dimH(lx+left*k,lx+(left+gap)*k,y+580*k+30,ly+350*k,ly+350*k,'S2',{dy:14});dimH(lx+(left+gap)*k,lx+(left+gap+right)*k,y+580*k+30,ly+350*k,ly+350*k,'W3');
+dimV(y,y+68*k,x+W*k+32,x+W*k,x+W*k,'H1',{side:'r'});title(x+W*k/2,y+580*k+78,'Desktop plan','Proportional / source CSS / W=1440');
+// Breakpoint plan comparisons.
+const ix=80,iy=420;rr(ix,iy,340,420,12,'obj');rr(ix,iy,54,420,0,'well');slot(ix+68,iy+18,258,26,'TRAIL SLOT / FLEX');slot(ix+68,iy+66,258,150,'FORM SLOT / FILL');slot(ix+68,iy+232,258,150,'RESULT SLOT / FILL');title(ix+170,iy+452,'Intermediate plan','W1=164 / S1=24 / S2=18');
+const mx=510,my=650;rr(mx,my,198,290,12,'obj');slot(mx+10,my+12,178,30,'NAV SLOT / WRAPS');slot(mx+10,my+54,178,100,'FORM SLOT / FILL');slot(mx+10,my+172,178,92,'RESULT SLOT / FILL');title(mx+99,my+322,'Mobile plan','W1=0 / S1=12 / T1=44');
+// Control detail, not content width.
+rr(800,675,240,116,12,'well');rr(822,697,196,36,7,'hug');slotLabel(822,697,196,36,'ACTION SLOT / HUG');dimV(697,733,1066,1018,1018,'H2',{side:'r'});dimH(800,822,819,791,733,'S3',{dy:14});callout(822,697,774,647,'R2',-1);title(920,870,'Control detail','H2 desktop / T1 mobile / no shadow');
+let ty=610;ty=table(1180,ty,'Spacing',[['S1','outer-pad','32 / 24 / 12'],['S2','column-gap','24 / 18 / 16'],['S3','pane-pad','22 / 14']]);ty=table(1180,ty,'Size',[['W1','rail','184 / 164 / 0'],['H1','header-min','68 / 54'],['H2','action-min','36'],['T1','touch-main','44']]);ty=table(1180,ty,'Radius',[['B','border','1'],['R1','pane','12'],['R2','control','7']]);
+tx(800,955,'W2 = (W - W1 - 2*S1 - S2)*.45 = 525.6 @ W=1440','tc');tx(800,975,'W3 = (W - W1 - 2*S1 - S2)*.55 = 642.4 @ W=1440','tc');
+})();</script></body></html>

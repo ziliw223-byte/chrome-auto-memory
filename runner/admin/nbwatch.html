@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑书管理端 · NB 消耗监测</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  .kpi-live .big { font-size: 30px; font-family: var(--font-mono); letter-spacing: 1px; line-height: 1.3 }
+  .kpi-live .big.bad { color: var(--cinnabar); font-weight: 700 }
+  .kpi-live .big.ok { color: var(--jade) }
+  .spark { display: flex; align-items: flex-end; gap: 2px; height: 46px; margin-top: 10px }
+  .spark i { flex: 1; min-width: 4px; background: var(--jade); border-radius: 1px 1px 0 0; opacity: .75 }
+  .spark i.warn { background: var(--cinnabar); opacity: 1 }
+  .spark i.zero { background: var(--line-2); opacity: .5 }
+  table td.name { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 12px }
+  /* panels 式左右分栏：左=状态栏目（固定 320px）· 右=明细（弹性宽） */
+  .split { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start }
+  .col-side, .col-main { display: flex; flex-direction: column; gap: 16px; min-width: 0 }
+  .st-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line) }
+  .st-row:last-child { border-bottom: 0 }
+  .st-k { font-size: 12px; color: var(--ink-2); letter-spacing: 2px; padding-top: 4px; white-space: nowrap }
+  .st-v { text-align: right; min-width: 0 }
+  .st-v .big { display: inline; font-size: 20px; line-height: 1.4; margin: 0 }
+  .st-v .muted { font-size: 11px }
+  .st-near { font-size: 11.5px; color: var(--ink-2); margin-top: 2px }
+  /* 明细表体内滚（表头吸顶），整页不用滚轮 */
+  .live-scroll { max-height: calc(100vh - 330px); overflow: auto }
+  .live-scroll thead th { position: sticky; top: 0; background: var(--paper-card); z-index: 1; box-shadow: 0 1px 0 var(--line-2) }
+  /* 看板标签：主看板 + 每账号一个（2026-11-06 作者令「独立出不同账号的看板」） */
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: -14px 0 22px }
+  .tab {
+    font-family: var(--font-serif); font-size: 13px; letter-spacing: 2px; padding: 7px 16px;
+    border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--paper-card);
+    color: var(--ink-2); cursor: pointer; transition: .18s; box-shadow: 0 1px 0 rgba(255,255,255,.7) inset;
+    max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: none
+  }
+  .tab:hover { color: var(--cinnabar); border-color: var(--cinnabar); transform: translateY(-1px) }
+  .tab.on { color: #fff; background: var(--cinnabar); border-color: var(--cinnabar-deep); box-shadow: none }
+  @media (max-width: 1080px) { .split { grid-template-columns: 1fr } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker">NB WATCH · 创量标准版监测</div>
+    <h1>NB 消耗监测</h1>
+  </div>
+
+  <!-- 看板标签：主看板（全账户合计）＋ 每账号一个看板 -->
+  <div class="tabs" id="tabs"><span class="tab on">主看板</span></div>
+
+  <div class="split">
+    <!-- ══ 左栏：状态栏目 ══ -->
+    <div class="col-side">
+      <div class="card kpi-live">
+        <h2>状态 <span class="en">STATUS</span></h2>
+        <div class="st-row"><span class="st-k">监测服务</span><div class="st-v" id="k-svc">…</div></div>
+        <div class="st-row" id="row-acc-total" style="display:none"><span class="st-k">项目总数</span><div class="st-v" id="k-acc-total">…</div></div>
+        <div class="st-row"><span class="st-k" id="lbl-total">项目总数</span><div class="st-v" id="k-total">…</div></div>
+        <div class="st-row"><span class="st-k">NB 超阈值</span><div class="st-v"><div id="k-hit">…</div><div class="st-near" id="k-near"></div></div></div>
+        <div class="st-row"><span class="st-k">当前在投</span><div class="st-v" id="k-live">…</div></div>
+        <div class="st-row"><span class="st-k">巨量通道</span><div class="st-v" id="k-oc">…</div></div>
+        <div class="st-row"><span class="st-k" id="lbl-paused">累计暂停</span><div class="st-v" id="k-paused">…</div></div>
+        <div class="st-row"><span class="st-k" id="lbl-verify">核验（双源）</span><div class="st-v" id="k-verify">…</div></div>
+      </div>
+
+      <div class="card" id="card-trend">
+        <h2>轮次趋势 <span class="en">最近 30 轮 · HIT</span></h2>
+        <div class="spark" id="spark"><span class="muted">加载中…</span></div>
+        <div class="hint" id="trend-x" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card" id="card-add">
+        <h2>添加监测账号 <span class="en">SELF-SERVE</span></h2>
+        <div class="hint">填「巨量账户昵称 + aadvid」→ 添加即自动开始监测（超阈值自动暂停）。昵称须与巨量后台逐字一致。</div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <input id="add-nick" type="text" placeholder="巨量账户昵称" maxlength="60">
+          <input id="add-advid" type="text" placeholder="巨量 aadvid（16~19 位数字）" inputmode="numeric">
+          <input id="add-key" type="password" placeholder="口令（服务端未设口令可留空）">
+          <button class="btn sm primary" id="add-btn">添加并开始监测</button>
+        </div>
+        <div class="hint" id="add-msg" style="margin:8px 0 0"></div>
+        <div id="acc-list" style="margin-top:10px"><span class="muted">账号清单加载中…</span></div>
+      </div>
+    </div>
+
+    <!-- ══ 右栏：明细 ══ -->
+    <div class="col-main">
+      <div class="card">
+        <h2>实时明细 <span class="en" id="live-src">—</span></h2>
+        <div style="display:flex;gap:8px;margin:2px 0 10px;align-items:center;flex-wrap:wrap">
+          <button class="btn sm primary" id="live-btn">现场查询</button>
+          <span class="muted" id="live-meta"></span>
+        </div>
+        <div id="live-area" class="live-scroll"><span class="muted">尚未查询</span></div>
+      </div>
+
+      <div class="card">
+        <h2>暂停历史 <span class="en">PAUSE LEDGER</span></h2>
+        <div id="pauses"><span class="muted">加载中…</span></div>
+      </div>
+
+      <div class="card">
+        <h2>最近异常 <span class="en">自愈事件</span></h2>
+        <div id="errors"><span class="muted">加载中…</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+APP.shell('nbwatch');
+var $ = function (id) { return document.getElementById(id); };
+var _st = null;      // /api/nb/status 最新回包
+var _live = null;    // /api/nb/live 最新回包
+var _acc = null;     // 当前看板账户 nick；null = 主看板
+
+// 时间统一显示北京时间（台账 ts 为 UTC ISO；浏览器本机时区=中国）
+function bj(iso, noDate) {
+  if (!iso) return '—';
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  var p = function (n) { return (n < 10 ? '0' : '') + n; };
+  return (noDate ? '' : p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ') +
+    p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+
+function big(v, cls) { return '<div class="big ' + (cls || '') + '">' + APP.esc(v) + '</div>'; }
+
+// 项目名截短：只留「【T汪自立-B书名」段（到第一个 -P 平台段前），避免超长撑破表格；title 仍挂全名
+function shortName(n) {
+  n = String(n || '');
+  var s = n.indexOf('【');
+  if (s >= 0) n = n.slice(s);
+  var i = n.indexOf('-P');
+  if (i > 0) n = n.slice(0, i);
+  return n;
+}
+
+// ── 看板标签（主看板 + 每账号一个；选中项写进 hash，刷新不丢）──────────────
+function accNicks() {
+  if (_st && _st.accounts && _st.accounts.length) return _st.accounts.map(function (a) { return a.nick; });
+  if (_live && _live.accs && _live.accs.length) return _live.accs.slice();
+  return [];
+}
+function syncHash() {
+  try {
+    history.replaceState(null, '', _acc ? '#acc=' + encodeURIComponent(_acc) : location.pathname + location.search);
+  } catch (e) { /* file:// 等场景忽略 */ }
+}
+function renderTabs() {
+  var list = accNicks(), box = $('tabs');
+  if (_acc && list.length && list.indexOf(_acc) < 0) { _acc = null; syncHash(); }   // 账号被移除 → 回主看板
+  var h = '<span class="tab' + (_acc ? '' : ' on') + '" data-acc="">主看板</span>';
+  list.forEach(function (n) {
+    h += '<span class="tab' + (_acc === n ? ' on' : '') + '" data-acc="' + APP.esc(n) +
+      '" title="' + APP.esc(n) + '">' + APP.esc(n) + '</span>';
+  });
+  box.innerHTML = h;
+  var els = box.querySelectorAll('.tab');
+  for (var i = 0; i < els.length; i++) {
+    els[i].onclick = function () { selectAcc(this.getAttribute('data-acc')); };
+  }
+}
+function selectAcc(nick) {
+  _acc = nick || null;
+  syncHash();
+  renderTabs(); renderStatus();
+  renderPauses(_st ? _st.pauses : []); renderErrors(_st ? _st.errors : []);
+  renderLive();
+}
+(function initAcc() {
+  try {
+    var m = /acc=([^&]*)/.exec(location.hash || '');
+    if (m && m[1]) _acc = decodeURIComponent(m[1]) || null;
+  } catch (e) { /* 坏 hash 忽略 */ }
+})();
+
+// ── 当前看板的明细行（账号看板按账户过滤）──────────────────────────────
+function liveOk() { return !!(_live && _live.ok); }
+function liveAll() { return liveOk() ? (_live.rows || []) : []; }
+function liveMine() {
+  if (!liveOk()) return [];
+  return _acc ? (_live.rows || []).filter(function (x) { return x.adv === _acc; }) : (_live.rows || []);
+}
+function advidOf(nick) {
+  if (!_st || !_st.accounts) return '';
+  for (var i = 0; i < _st.accounts.length; i++) if (_st.accounts[i].nick === nick) return _st.accounts[i].advid || '';
+  return '';
+}
+
+// ── 巨量第二通道 KPI（main=全腿合计，账号=该账户那条腿）─────────────────
+function renderOc(last, acc) {
+  var el = $('k-oc');
+  var on = !!(last && (last.src === 'api+oc' || last.hit_oc != null));
+  var legs = (last && last.oc_legs) || [];
+  if (acc) legs = legs.filter(function (l) { return l.acc === acc; });
+  if (!on || (acc && !legs.length)) { el.innerHTML = '<span class="pill">未启用</span>'; return; }
+  var hitVal = acc
+    ? legs.reduce(function (s, l) { return s + (Number(l.hit) || 0); }, 0)
+    : (last.hit_oc != null ? last.hit_oc : '—');
+  var degraded = acc ? legs.some(function (l) { return !!l.err; }) : !!last.oc_err;
+  var legLine = legs.length
+    ? '<div class="muted" style="margin-top:3px;line-height:1.9">' + legs.map(function (l) {
+        return (l.err ? '<span class="pill warn">降级</span> ' : '<span class="pill ok">在线</span> ') +
+          APP.esc(String(l.acc || '').slice(-6)) + '·' + APP.esc(String(l.advid || '').slice(-8)) +
+          (l.hit != null ? ' <b>' + l.hit + '</b>' : '') +
+          (l.err ? '<div style="font-size:10.5px">' + APP.esc(String(l.err).slice(0, 60)) + '</div>' : '');
+      }).join('') + '</div>'
+    : (!acc && last.oc_err ? '<div class="muted" style="margin-top:2px">' + APP.esc(String(last.oc_err).slice(0, 70)) + '</div>' : '');
+  el.innerHTML = big(hitVal, degraded ? 'bad' : '') +
+    (degraded ? '<span class="pill warn">部分降级 · API 单源</span>' : '<span class="pill ok">在线 · 巨量超阈值</span>') + legLine;
+}
+
+// ── 核验 KPI（main=全量；账号=该账户未暂停项）───────────────────────────
+function renderVerify(r, acc) {
+  var el = $('k-verify'), vf = r.verify;
+  if (!vf) { el.innerHTML = '<span class="pill warn">尚无核验</span>'; return; }
+  var pill = vf.online ? '<span class="pill ok">在线</span>' : '<span class="pill bad">离线 ' + vf.freshSec + 's</span>';
+  var list = (vf.failNames || []).filter(function (n) { return !acc || n.acc === acc; });
+  if (acc) {
+    el.innerHTML = big(list.length, list.length ? 'bad' : 'ok') +
+      '<div>' + pill + ' <span class="muted">' + bj(vf.ts) + '</span></div>' +
+      (list.length
+        ? '<div class="muted" style="margin-top:4px">⚠ 未暂停 ' + list.length + '：' +
+          list.slice(0, 6).map(function (n) { return APP.esc(shortName(n.name)) + ' <b>' + APP.esc(n.cost) + '</b>'; }).join('；') +
+          (list.length > 6 ? ' …' : '') + '</div>'
+        : '<span class="muted">全部已核验暂停</span>');
+    return;
+  }
+  var failHtml = vf.fail > 0
+    ? '<div class="muted" style="margin-top:4px">⚠ 未暂停 ' + vf.fail + ' 个：' +
+      (vf.failNames || []).slice(0, 6).map(function (n) { return APP.esc(shortName(n.name)) + ' <b>' + APP.esc(n.cost) + '</b>'; }).join('；') +
+      ((vf.failNames || []).length > 6 ? ' …' : '') + '</div>'
+    : '<span class="muted">全部已核验暂停</span>';
+  el.innerHTML = big(vf.ok + '/' + vf.hit, vf.fail > 0 ? 'bad' : 'ok') +
+    '<div>' + pill + ' <span class="muted">通过/核验 ' + vf.mode + ' · ' + bj(vf.ts) +
+    (vf.ocErr ? ' · <span class="pill warn">巨量降级</span>' : '') + '</span></div>' + failHtml;
+}
+
+// ── 状态 KPI：主看板=台账合计（原口径）；账号看板=实时明细按账户推算 ─────
+function renderStatus() {
+  var r = _st;
+  if (!r) {
+    if (_acc && liveOk()) renderAccKpi(null, _live.threshold || 8, null);
+    return;
+  }
+  var last = r.last || {}, acc = _acc, thr = r.threshold;
+  // 监测服务（服务级，两个看板一致）
+  $('k-svc').innerHTML = big(r.alive ? '运行中' : '已停 ' + (r.ageSec != null ? r.ageSec + 's' : ''), r.alive ? 'ok' : 'bad') +
+    '<span class="pill ' + (r.alive ? 'ok' : 'bad') + '">' + (r.alive ? '在线' : '离线') + '</span> ' +
+    '<span class="muted">轮次 #' + (r.stats.lastRound || '—') + ' · ' + (last.ts ? bj(last.ts) : '—') + (last.src ? ' · ' + APP.esc(last.src) : '') + '</span>';
+
+  if (!acc) {
+    // ── 主看板：原口径不变 ──
+    $('row-acc-total').style.display = 'none';
+    $('lbl-total').textContent = '项目总数';
+    $('lbl-paused').textContent = '累计暂停';
+    $('lbl-verify').textContent = '核验（双源）';
+    var liveN = last.live != null ? last.live : null;
+    var hitN = last.hit != null ? last.hit : null;
+    $('k-total').innerHTML = big(last.total != null ? last.total : '—', '') +
+      '<span class="muted">' + ((r.accounts && r.accounts.length) || '?') + ' 账户 NB 项目全量</span>';
+    $('k-hit').innerHTML = big(hitN != null ? hitN : '—', hitN > 0 ? 'bad' : '') +
+      '<span class="muted">&gt; ' + thr + ' 元</span>';
+    $('k-live').innerHTML = big(liveN != null ? liveN : '—', liveN > 0 ? 'bad' : (liveN === 0 ? 'ok' : '')) +
+      (liveN > 0 ? '<span class="pill bad">告警 · 应为 0</span>' : '<span class="pill ok">全部已停</span>');
+    renderOc(last, null);
+    $('k-paused').innerHTML = big(r.stats.pausedTotal, '') + '<span class="muted">真发暂停项目数</span>';
+    renderVerify(r, null);
+  } else {
+    renderAccKpi(r, thr, last);
+  }
+  $('card-trend').style.display = acc ? 'none' : '';   // 轮次趋势是全账户合计 → 只留主看板
+}
+
+function renderAccKpi(r, thr, last) {
+  var acc = _acc, hasLive = liveOk();
+  // 项目总数（该账户 NB 项目全量，含 0 消耗）：取实时明细回包的分账户统计
+  var at = (_live && _live.accTotal) || null;
+  var has = !!(at && at[acc] != null);
+  $('row-acc-total').style.display = 'flex';
+  $('k-acc-total').innerHTML = big(has ? at[acc] : '—', '') +
+    '<span class="muted">' + (has ? 'NB 项目全量' : '明细源未带') + '</span>';
+  $('lbl-total').textContent = '有消耗项目';
+  $('lbl-paused').textContent = '累计暂停';
+  $('lbl-verify').textContent = '核验未停';
+  var mine = liveMine();
+  var over = mine.filter(function (x) { return x.cost > thr; });
+  var liveCnt = mine.filter(function (x) { return x.live; }).length;
+  var sum = mine.reduce(function (s, x) { return s + (Number(x.cost) || 0); }, 0);
+
+  $('k-total').innerHTML = big(hasLive ? mine.length : '—', '') +
+    '<span class="muted">' + (hasLive
+      ? '当日消耗合计 ' + sum.toFixed(2) + ' 元'
+      : '等待明细') + '</span>';
+  $('k-hit').innerHTML = big(hasLive ? over.length : '—', hasLive && over.length ? 'bad' : '') +
+    '<span class="muted">&gt; ' + thr + ' 元</span>';
+  $('k-live').innerHTML = hasLive
+    ? big(liveCnt, liveCnt > 0 ? 'bad' : 'ok') +
+      (liveCnt > 0 ? '<span class="pill bad">告警 · 应为 0</span>' : '<span class="pill ok">全部已停</span>')
+    : big('—', '');
+  renderOc(last || {}, acc);
+
+  // 累计暂停：台账近 100 条内该账户的 pause_ok 去重项目数
+  var ids = {}, prs = [];
+  if (r) {
+    prs = (r.pauses || []).filter(function (p) { return p.acc === acc; });
+    prs.forEach(function (p) {
+      if (p.event !== 'pause_ok') return;
+      (p.ids || []).forEach(function (id) { ids[String(id)] = 1; });
+    });
+  }
+  $('k-paused').innerHTML = big(r ? Object.keys(ids).length : '—', '') +
+    '<span class="muted">' + (r ? prs.length + ' 笔记录' : '—') + '</span>';
+  if (r) renderVerify(r, acc);
+  else $('k-verify').innerHTML = '<span class="pill warn">尚无核验</span>';
+  if (!hasLive) $('k-near').innerHTML = '';
+  $('card-trend').style.display = 'none';
+}
+
+function loadStatus() {
+  return APP.api('GET', '/api/nb/status').then(function (r) {
+    if (!r.ok) {
+      $('k-svc').innerHTML = '<span class="pill bad">无台账</span><div class="muted" style="margin-top:6px">' + APP.esc(r.error || '') + '</div>';
+      return;
+    }
+    _st = r;
+    renderTabs();
+    renderStatus();
+    renderSpark(r.trend || []);
+    renderPauses(r.pauses || []);
+    renderErrors(r.errors || []);
+  }).catch(function (e) {
+    $('k-svc').innerHTML = '<span class="pill bad">管理端异常</span>';
+  });
+}
+
+function renderSpark(trend) {
+  if (!trend.length) { $('spark').innerHTML = '<span class="muted">暂无轮次</span>'; $('trend-x').textContent = ''; return; }
+  var max = 1;
+  trend.forEach(function (t) { if (t.hit > max) max = t.hit; });
+  var html = '';
+  trend.forEach(function (t) {
+    var h = Math.max(3, Math.round((t.hit / max) * 44));
+    var cls = t.live > 0 ? 'warn' : (t.hit > 0 ? '' : 'zero');
+    html += '<i class="' + cls + '" style="height:' + h + 'px" title="轮#' + t.round + ' 命中' + t.hit + ' 在投' + t.live + ' · ' + bj(t.ts) + '"></i>';
+  });
+  $('spark').innerHTML = html;
+  var f = trend[0], l = trend[trend.length - 1];
+  $('trend-x').textContent = '轮 #' + f.round + '（' + bj(f.ts) + '） → 轮 #' + l.round + '（' + bj(l.ts) + '）';
+}
+
+function renderPauses(pauses) {
+  pauses = pauses || [];
+  if (_acc) pauses = pauses.filter(function (p) { return p.acc === _acc; });
+  if (!pauses.length) { $('pauses').innerHTML = '<span class="muted">' + (_acc ? '该账户暂无暂停记录' : '暂无暂停记录') + '</span>'; return; }
+  var h = '<table><thead><tr><th>时间</th><th>机器</th><th>类型</th><th>账户</th><th>项目（触发消耗 元）</th><th>batch_id</th></tr></thead><tbody>';
+  pauses.forEach(function (p) {
+    var names = (p.names || []).map(function (n) {
+      return APP.esc(shortName(n.name)) + ' <b>' + APP.esc(n.cost) + '</b>' +
+        (n.src && n.src !== '创量' ? ' <span class="muted">·' + APP.esc(n.src) + '</span>' : '');
+    }).join('<br>');
+    // 类型：pause_ok=首停（via=mac-verify 表示 Mac 核验在线档）／pause_repair=核验未暂停返修重停／DRY
+    var evMap = { pause_ok: ['ok', '已暂停'], pause_repair: ['bad', '核验返修·重停'], pause_dry: ['warn', 'DRY'] };
+    var ev = evMap[p.event] || ['warn', p.event];
+    var via = p.event === 'pause_ok' && p.via === 'mac-verify' ? ' <span class="muted">·核验在线</span>' : '';
+    // 账户（2026-11-03 七改：pause_ok/pause_fail 带 acc；老记录无该字段 → 取 names 里第一个）
+    var accCell = p.acc || (p.names && p.names[0] && p.names[0].acc) || '—';
+    h += '<tr><td class="mono-id">' + bj(p.ts) + '</td>' +
+      '<td><span class="pill ' + (p.src === '对端' ? 'warn' : 'ok') + '">' + APP.esc(p.src || '本机') + '</span></td>' +
+      '<td><span class="pill ' + ev[0] + '">' + ev[1] + '</span>' + via + '</td>' +
+      '<td class="muted" style="font-size:11px">' + APP.esc(String(accCell).slice(-12)) + '</td>' +
+      '<td class="name" style="white-space:normal">' + (names || '—') + '</td>' +
+      '<td class="mono-id" style="max-width:210px;overflow:hidden;text-overflow:ellipsis">' + APP.esc(p.batch_id || '—') + '</td></tr>';
+  });
+  $('pauses').innerHTML = h + '</tbody></table>';
+}
+
+function renderErrors(errs) {
+  errs = errs || [];
+  if (_acc) {
+    var advid = advidOf(_acc);
+    errs = errs.filter(function (e) {
+      if (e.acc) return e.acc === _acc;
+      if (advid) return String(e.err || e.tag || '').indexOf(advid) >= 0;
+      return false;
+    });
+  }
+  if (!errs.length) { $('errors').innerHTML = '<span class="pill ok">' + (_acc ? '该账户无异常记录' : '无异常记录') + '</span>'; return; }
+  var h = '<div style="max-height:240px;overflow:auto">';
+  errs.forEach(function (e) {
+    h += '<div class="rec"><span class="pill ' + (e.event === 'round_error' ? 'bad' : 'warn') + '">' + APP.esc(e.event) + '</span> ' +
+      '<span class="muted">' + bj(e.ts) + '</span> ' +
+      APP.esc(String(e.err || e.tag || '').slice(0, 160)) + '</div>';
+  });
+  $('errors').innerHTML = h + '</div>';
+}
+
+// ── 实时明细（现场查询，只读；进页自动 + 60s 自动 + 手动）──────────────
+function loadLive(manual) {
+  var btn = $('live-btn');
+  btn.disabled = true; btn.textContent = '查询中…';
+  return APP.api('GET', '/api/nb/live').then(function (r) {
+    btn.disabled = false; btn.textContent = '现场查询';
+    var srcEl = $('live-src');
+    if (srcEl) srcEl.textContent = (r.src === 'oc-snapshot') ? '巨量快照 · 只读'
+      : ((r.ocOnly && r.ocOnly.length) ? 'API + 巨量快照 · 只读' : '官方 API · 只读');
+    if (!r.ok) {
+      _live = null;
+      $('k-near').innerHTML = '<span class="pill bad">临界数据不可用</span>';
+      $('live-area').innerHTML = '<span class="pill bad">查询失败</span> <span class="muted">' + APP.esc(r.error || '') + '</span>';
+      $('live-meta').textContent = '';
+      if (manual) APP.toast('明细查询失败：' + (r.error || ''), true);
+      return;
+    }
+    _live = r;
+    renderTabs();
+    renderStatus();
+    renderLive();
+    if (manual) APP.toast('查询完成：明细 ' + $('live-meta').__rows + ' 条 · 超阈值在投 ' + $('live-meta').__overLive + ' 个',
+      $('live-meta').__overLive > 0);
+  }).catch(function (e) {
+    btn.disabled = false; btn.textContent = '现场查询';
+    $('k-near').innerHTML = '<span class="pill bad">临界数据不可用</span>';
+    $('live-area').innerHTML = '<span class="pill bad">管理端异常</span>';
+  });
+}
+
+function renderLive() {
+  var r = _live;
+  if (!r || !r.ok) return;
+  var acc = _acc, thr = r.threshold;
+  var all = liveAll();
+  var mine = liveMine();
+  // 显示范围＝超阈值全量（不论状态）＋ 在投项目；0<消耗≤阈值 且已停的不显示（2026-10-27 作者令）
+  var rows = mine.filter(function (x) { return x.cost > thr || x.live; })
+    .sort(function (a, b) { return a.cost - b.cost; });   // 从小到大
+  var overN = mine.filter(function (x) { return x.cost > thr; }).length;
+  var overLive = mine.filter(function (x) { return x.cost > thr && x.live; }).length;
+  var nearLive = mine.filter(function (x) { return x.cost <= thr && x.live; }).length;
+
+  $('k-near').innerHTML = '临界在投 <b style="color:var(--gold)">' + nearLive + '</b>' +
+    (r.truncated && !acc ? ' <span class="pill warn">可能截断</span>' : '');
+  var meta = $('live-meta');
+  meta.__rows = rows.length; meta.__overLive = overLive;
+  meta.textContent = (acc ? '' : '全量 ' + r.total + ' · ') +
+    '有消耗 ' + mine.length + ' · 超阈值 ' + overN + ' · 临界在投 ' + nearLive + ' · 查于 ' + bj(r.at, true);
+
+  if (!rows.length) {
+    $('live-area').innerHTML = '<span class="pill ok">' + (acc ? '该账户当前无超阈值/在投的 NB 项目' : '当前无超阈值/在投的 NB 项目') + '</span>';
+    return;
+  }
+  var h = '<table><thead><tr><th>#</th><th>项目名</th><th>当日消耗</th><th>阈值档</th><th>状态</th><th>账户</th><th>更新时间</th></tr></thead><tbody>';
+  rows.forEach(function (x, i) {
+    var over = x.cost > thr;
+    // 临界=金色行特意标出；超阈值且仍在投=红行告警；超阈值已停=常规
+    var bg = !over ? ' style="background:var(--gold-soft)"' : (x.live ? ' style="background:var(--cinnabar-soft)"' : '');
+    h += '<tr' + bg + '>' +
+      '<td>' + (i + 1) + '</td>' +
+      '<td class="name" title="' + APP.esc(x.name) + '">' + APP.esc(shortName(x.name)) + '</td>' +
+      '<td style="font-family:var(--font-mono);font-weight:' + (over ? '700' : '400') + '">' + x.cost.toFixed(2) + '</td>' +
+      '<td>' + (over
+        ? '<span class="pill bad">超阈值 &gt;' + thr + '</span>'
+        : '<span class="pill warn">临界 0&lt;消耗≤' + thr + '</span>') + '</td>' +
+      '<td>' + (x.live ? '<span class="pill bad">启用中</span>' : '<span class="pill ok">未投放</span>') +
+        (x.sct ? ' <span class="muted">' + APP.esc(x.sct) + '</span>' : '') + '</td>' +
+      '<td class="muted">' + APP.esc(x.adv) + '</td>' +
+      '<td class="muted">' + APP.esc(x.update) + '</td></tr>';
+  });
+  $('live-area').innerHTML = h + '</tbody></table>';
+}
+
+// ── 客户自助加监测账号（2026-11-09 作者令）：POST 写真源 nb-accounts.json → 跑手热加载下一轮自动开测 ──
+function addKey() { return $('add-key').value.trim() || localStorage.getItem('nbAddKey') || ''; }
+function accErr(e) {
+  var d = (e && e.data) && typeof e.data === 'object' ? e.data : {};
+  return String(d.detail || d.error || (e && e.status ? 'HTTP ' + e.status : '网络异常'));
+}
+function afterAccChange(msg) {
+  if (msg) APP.toast(msg);
+  loadAccList();
+  loadStatus(); loadLive(false);   // 看板 tab / 明细跟着刷
+}
+function loadAccList() {
+  return APP.api('GET', '/api/nb/acc-list').then(function (r) {
+    if (!r.ok) { $('acc-list').innerHTML = '<span class="muted">账号清单读取失败</span>'; return; }
+    if (r.keyRequired && !$('add-key').value) $('add-key').value = localStorage.getItem('nbAddKey') || '';
+    if (!r.accounts || !r.accounts.length) { $('acc-list').innerHTML = '<span class="muted">暂无账号</span>'; return; }
+    var h = '<table><thead><tr><th>账户昵称</th><th>aadvid</th><th>状态</th><th style="text-align:right">操作</th></tr></thead><tbody>';
+    r.accounts.forEach(function (a) {
+      h += '<tr><td class="name" title="' + APP.esc(a.nick) + '">' + APP.esc(a.nick) + '</td>' +
+        '<td class="mono-id" style="font-size:11px">' + APP.esc(a.advid || '—') + '</td>' +
+        '<td>' + (a.enabled ? '<span class="pill ok">监测中</span>' : '<span class="pill">已停用</span>') + '</td>' +
+        '<td style="text-align:right;white-space:nowrap">' +
+        '<button class="btn sm ghost" data-act="toggle" data-en="' + (a.enabled ? '0' : '1') + '" data-nick="' + APP.esc(a.nick) + '" data-advid="' + APP.esc(a.advid) + '">' + (a.enabled ? '停用' : '启用') + '</button> ' +
+        '<button class="btn sm danger" data-act="del" data-nick="' + APP.esc(a.nick) + '" data-advid="' + APP.esc(a.advid) + '">删除</button></td></tr>';
+    });
+    $('acc-list').innerHTML = h + '</tbody></table>';
+    var btns = $('acc-list').querySelectorAll('button[data-act]');
+    Array.prototype.forEach.call(btns, function (b) {
+      b.onclick = function () {
+        var act = b.getAttribute('data-act');
+        var body = { nick: b.getAttribute('data-nick'), advid: b.getAttribute('data-advid'), key: addKey() };
+        if (act === 'del') {
+          if (!confirm('删除监测账号「' + body.nick + '」？（只删监测，不影响投放）')) return;
+        } else {
+          body.enabled = b.getAttribute('data-en') === '1';
+        }
+        APP.api('POST', act === 'del' ? '/api/nb/acc-del' : '/api/nb/acc-set', body).then(function () {
+          afterAccChange(act === 'del' ? '已删除「' + body.nick + '」' : (body.enabled ? '已启用「' + body.nick + '」' : '已停用「' + body.nick + '」'));
+        }).catch(function (e) { APP.toast('操作失败：' + accErr(e), true); });
+      };
+    });
+  }).catch(function () {
+    $('acc-list').innerHTML = '<span class="muted">管理端异常</span>';
+  });
+}
+
+$('add-btn').onclick = function () {
+  var nick = $('add-nick').value.trim(), advid = $('add-advid').value.trim();
+  if (!nick || !advid) { $('add-msg').innerHTML = '<span class="pill warn">昵称与 aadvid 都要填</span>'; return; }
+  if ($('add-key').value.trim()) { try { localStorage.setItem('nbAddKey', $('add-key').value.trim()); } catch (e) {} }
+  var b = $('add-btn');
+  b.disabled = true; b.textContent = '提交中…';
+  APP.api('POST', '/api/nb/acc-add', { nick: nick, advid: advid, key: addKey() }).then(function (r) {
+    b.disabled = false; b.textContent = '添加并开始监测';
+    $('add-msg').innerHTML = '<span class="pill ok">' + (r.noop ? '已存在（幂等零动作）' : '已添加 · 跑手热加载后自动开测') + '</span>';
+    $('add-nick').value = ''; $('add-advid').value = '';
+    afterAccChange();
+  }).catch(function (e) {
+    b.disabled = false; b.textContent = '添加并开始监测';
+    $('add-msg').innerHTML = '<span class="pill bad">添加失败</span> <span class="muted">' + APP.esc(accErr(e)) + '</span>';
+  });
+};
+
+$('live-btn').onclick = function () { loadLive(true); };
+
+// 顶栏 ⟳ = 台账 + 明细一起刷
+APP.setRefresh(function () { return Promise.all([loadStatus(), loadLive(false)]); });
+
+loadStatus();
+loadLive(false);
+loadAccList();
+setInterval(loadStatus, 10000);    // 台账读取便宜，10s 一读（数据本身 10s/轮产生）
+setInterval(loadLive, 60000);      // 现场查询走 CDP，60s 一轮
+</script>
+</body>
+</html>

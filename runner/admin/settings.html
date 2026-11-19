@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑书管理端 · 平台设置</title>
+<link rel="stylesheet" href="base.css">
+<style>
+.pf-grid{display:grid;grid-template-columns:220px 1fr;gap:18px}
+@media(max-width:900px){.pf-grid{grid-template-columns:1fr}}
+.pf-list button{display:block;width:100%;text-align:left;margin-bottom:6px}
+.pf-list button.on{border-color:var(--cinnabar);color:var(--cinnabar);background:var(--cinnabar-soft)}
+.field{display:grid;grid-template-columns:150px 1fr auto;gap:8px;align-items:center;margin:7px 0}
+.field .k{font-size:12px;color:var(--ink-2);letter-spacing:1px}
+.field .v input{width:100%}
+.probe-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.st{font-size:15px;font-weight:700;width:20px;text-align:center}
+.st.ok{color:var(--jade)}.st.bad{color:var(--cinnabar)}.st.na{color:var(--ink-3)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker">PLATFORM · SETTINGS & PROBE</div>
+    <h1>平台设置</h1>
+    <div class="sub">八平台矩阵 · 回传/充值探针（只读）· 账号密码只写不读（留空=不改）</div>
+  </div>
+
+  <div class="pf-grid">
+    <div class="card pf-list" style="align-self:start">
+      <h2>平台 <span class="en">FILES</span></h2>
+      <div id="files" style="margin-top:10px"></div>
+      <div class="hint" style="margin-top:12px">探针说明：✓=配置值在平台候选表中命中 · ✗=未命中/探针失败（点开看详情）· —=未探</div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2 id="cur-title">选择左侧平台 <span class="en">CREDENTIALS & PARAMS</span></h2>
+        <div class="hint">密码/密钥永不回显；输入新值才覆盖，留空=不改。改动只落 config*.json（参数层见参数中心）。</div>
+        <div id="cur"></div>
+        <div style="margin-top:14px;display:flex;gap:10px">
+          <button class="btn primary" id="save" disabled>保存本平台改动</button>
+          <button class="btn ghost" id="reload">重载掩码视图</button>
+          <span class="muted" id="save-msg"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>回传 / 充值探针 <span class="en">READ-ONLY PROBE</span></h2>
+        <div class="hint">探针=spawn 平台只读枚举档（*_LIST_TPL / 点众零写入审计），恒零写入；失败原文可展开，禁自动重试</div>
+        <div id="probes"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-note">B 机（机器1）端口跨机不可达（本机无 SSH 通道）→ B/C 侧探针暂只支持九州（纯 API）</div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+APP.shell('settings');
+var $ = function (id) { return document.getElementById(id); };
+
+// 平台 → config 文件映射（展示名）
+var PLAT_FILES = [
+  { name: '宜阅', files: ['config.json', 'config-b.json'] },
+  { name: '点众', files: ['config-dz.json', 'config-dz-b.json', 'config-dz-t1b.json'] },
+  { name: '七猫', files: ['config-qimao.json', 'config-qimao-b.json', 'config-qimao-c.json'] },
+  { name: '知乎', files: ['config-zhihu.json', 'config-zhihu-b.json'] },
+  { name: '掌阅 Gaia', files: ['config-gaia.json'] },
+  { name: '番茄', files: ['config-fanqie.json'] },
+  { name: '边锋', files: ['config-sweety.json'] },
+  { name: '九州', files: ['config-jz.json'] },
+  { name: '巨量（L2）', files: ['config-ocean.json', 'config-ocean-b.json', 'config-ocean-t1.json'] },
+  { name: '创量（L4）', files: ['config-mobgi.json', 'config-mobgi-b.json'] },
+  { name: '五阶段 ttclip', files: ['config-tt.json'] }
+];
+// 平台 → 探针 id 前缀
+var PLAT_PROBE = { '点众': '点众', '宜阅': '宜阅', '七猫': '七猫', '知乎': '知乎', '掌阅 Gaia': '掌阅', '番茄': '番茄', '边锋': '边锋', '九州': '九州' };
+
+var DATA = {};          // 服务端掩码视图
+var probeState = {};    // probeId -> {ok, ...}
+var curPlat = null;
+
+var KEY_LABEL = {
+  username: '用户名', password: '密码', account: '账号', user: '用户名', pass: '密码',
+  port: '端口', baseUrl: '基址', startUrl: '起始页', loginUrl: '登录页', miniProgram: '小程序',
+  platform: '平台标记', media: '媒体', payType: '付费类型', payTypeValue: '付费类型值', amount: '金额(元)',
+  book: '默认书名', remarkTemplate: '备注模板', reportX: '回传X小时', reportBehavior: '回传行为',
+  reportMax: '回传上限', ratio: '回传比', stopBeforeConfirm: '确认前停手',
+  profile: 'profile', note: '备注', group: '分组', ccId: 'ccId', headed: '有头', profileDir: 'profileDir',
+  undid: 'undid(重扫码后刷新)', open_id: 'open_id(重扫码后刷新)', weapp: '小程序名', adminId: 'adminId',
+  name: '名称', template_id: '回传模板ID', template_name: '回传模板名', pay_amount: '卡点金额', tier: '档位', slotType: '槽位'
+};
+
+function load() {
+  APP.api('GET', '/api/settings').then(function (d) {
+    DATA = d;
+    $('files').innerHTML = PLAT_FILES.map(function (p, i) {
+      return '<button class="btn sm' + (i === 0 ? ' on' : '') + '" data-i="' + i + '">' + p.name + '</button>';
+    }).join('');
+    $('files').onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      $('files').querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      renderPlat(+b.dataset.i);
+    };
+    renderPlat(0);
+  });
+}
+
+function fieldRow(k, v, kind, file) {
+  var lbl = KEY_LABEL[k.split('.').pop()] || k;
+  var isNum = typeof v === 'number';
+  var masked = v === '●●●●';
+  return '<div class="field" data-kind="' + kind + '" data-k="' + APP.esc(k) + '">' +
+    '<span class="k">' + APP.esc(lbl) + (masked ? ' <span class="pill warn">只写不读</span>' : '') + '</span>' +
+    '<span class="v"><input type="' + (masked ? 'password' : 'text') + '" value="" placeholder="' + (masked ? '留空=不改' : APP.esc(String(v == null ? '' : v))) + '"></span>' +
+    '<span class="muted">' + (isNum ? '数字' : '') + '</span></div>';
+}
+
+function renderPlat(i) {
+  curPlat = PLAT_FILES[i];
+  $('cur-title').innerHTML = APP.esc(curPlat.name) + ' <span class="en">CREDENTIALS & PARAMS</span>';
+  var html = '';
+  curPlat.files.forEach(function (f) {
+    var view = DATA[f];
+    if (!view || view.error) { html += '<div class="rec err">' + APP.esc(f) + ' 不可读</div>'; return; }
+    html += '<h3 style="font-family:var(--font-serif);letter-spacing:2px;margin:14px 0 4px">' + APP.esc(f) + '</h3>';
+    Object.keys(view.user || {}).forEach(function (k) { html += fieldRow(k, view.user[k], 'user', f); });
+    Object.keys(view.pass || {}).forEach(function (k) { html += fieldRow(k, view.pass[k], 'pass', f); });
+    if (view.userAccounts) {
+      Object.keys(view.userAccounts).forEach(function (slot) {
+        html += '<div class="field" data-kind="account" data-slot="' + APP.esc(slot) + '" data-sub="user" data-file="' + APP.esc(f) + '">' +
+          '<span class="k">槽' + APP.esc(slot) + ' 用户名 ' + (view.userAccounts[slot] ? '<span class="pill warn">已配</span>' : '') + '</span>' +
+          '<span class="v"><input type="text" placeholder="' + (view.userAccounts[slot] ? '留空=不改' : '') + '"></span><span class="muted"></span></div>';
+      });
+      Object.keys(view.passAccounts).forEach(function (slot) {
+        html += '<div class="field" data-kind="account" data-slot="' + APP.esc(slot) + '" data-sub="pass" data-file="' + APP.esc(f) + '">' +
+          '<span class="k">槽' + APP.esc(slot) + ' 密码 ' + (view.passAccounts[slot] ? '<span class="pill warn">只写不读</span>' : '') + '</span>' +
+          '<span class="v"><input type="password" placeholder="' + (view.passAccounts[slot] ? '留空=不改' : '') + '"></span><span class="muted"></span></div>';
+      });
+    }
+    Object.keys(view.edit || {}).forEach(function (k) { html += fieldRow(k, view.edit[k], 'edit', f); });
+  });
+  $('cur').innerHTML = html;
+  $('cur').oninput = function () { $('save').disabled = false; $('save-msg').textContent = ''; };
+  $('save').disabled = true;
+  renderProbes();
+}
+
+$('save').onclick = function () {
+  // 收集改动（只发有输入的字段）
+  var byFile = {};
+  $('cur').querySelectorAll('.field').forEach(function (row) {
+    var input = row.querySelector('input');
+    var v = input.value;
+    if (!v) return;                        // 留空=不改
+    var kind = row.dataset.kind, k = row.dataset.k, f = row.closest('h3') ? null : null;
+    // file 归属：向上找最近的 h3 标题（文件名）
+    var node = row.previousElementSibling, file = null;
+    // 简化：用 data-file 或遍历 curPlat.files 顺序太绕 → 从渲染结构取
+    // 渲染时 field 前最近的 h3 即文件名；DOM 里 h3 与 field 平级
+    var prev = row;
+    while (prev = prev.previousElementSibling) { if (prev.tagName === 'H3') { file = prev.textContent.trim(); break; } }
+    if (!file) return;
+    if (!byFile[file]) byFile[file] = { fields: {}, accounts: {} };
+    if (kind === 'account') {
+      var slot = row.dataset.slot, sub = row.dataset.sub;
+      byFile[file].accounts[slot] = byFile[file].accounts[slot] || {};
+      byFile[file].accounts[slot][sub] = v;
+    } else {
+      byFile[file].fields[kind] = byFile[file].fields[kind] || {};
+      byFile[file].fields[kind][k] = v;
+    }
+  });
+  var keys = Object.keys(byFile);
+  if (!keys.length) { APP.toast('没有改动', true); return; }
+  Promise.all(keys.map(function (f) {
+    return APP.api('POST', '/api/settings', { file: f, fields: byFile[f].fields, accounts: byFile[f].accounts })
+      .then(function (r) { return { f: f, r: r }; })
+      .catch(function (e) { return { f: f, err: e }; });
+  })).then(function (list) {
+    var msg = list.map(function (x) {
+      return x.err ? x.f + '✗' + JSON.stringify(x.err.data || x.err)
+        : x.f + ' ✓改' + (x.r.changed || []).length + (x.r.skipped && x.r.skipped.length ? '（跳过:' + x.r.skipped.join(',') + '）' : '');
+    }).join('；');
+    $('save-msg').textContent = msg;
+    $('save').disabled = true;
+    APP.toast('已保存');
+    load(); // 刷新掩码视图
+  });
+};
+
+// ── 探针 ──────────────────────────────────────
+function renderProbes() {
+  var pre = PLAT_PROBE[curPlat.name];
+  var ids = (window.__probeList || []).filter(function (p) { return !pre || p.id.indexOf(pre + '-') === 0; });
+  var html = '';
+  ids.forEach(function (p) {
+    var st = probeState[p.id];
+    var cls = !st ? 'na' : (st.ok ? 'ok' : 'bad');
+    var mark = !st ? '—' : (st.ok ? '✓' : '✗');
+    html += '<div class="probe-row" data-id="' + APP.esc(p.id) + '">' +
+      '<span class="st ' + cls + '">' + mark + '</span>' +
+      '<b>' + APP.esc(p.id) + '</b>' +
+      '<span class="muted">' + APP.esc(p.note) + '</span>' +
+      '<button class="btn sm" data-probe="' + APP.esc(p.id) + '">探针</button>' +
+      (st ? '<button class="btn sm ghost" data-detail="' + APP.esc(p.id) + '">' + (st.ok ? '看输出' : '看失败详情') + '</button>' : '') +
+      (st && st.ms ? '<span class="muted">' + Math.round(st.ms / 1000) + 's</span>' : '') +
+      '</div>';
+    if (st && st.__open) {
+      html += '<pre class="raw">' + APP.esc(
+        'exit=' + st.exitCode + (st.timeout ? '（超时强杀）' : '') + '\n\n[stderr]\n' + (st.stderr || '(空)') + '\n\n[stdout]\n' + (st.stdout || '(空)')
+      ) + '</pre>';
+    }
+  });
+  $('probes').innerHTML = html || '<div class="muted">本平台暂无探针</div>';
+  $('probes').onclick = function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.probe) {
+      b.disabled = true; b.textContent = '探针中…（≤240s，零写入）';
+      APP.api('POST', '/api/probe/' + encodeURIComponent(b.dataset.probe), {}).then(function (r) {
+        probeState[b.dataset.probe] = r;
+        renderProbes();
+        APP.toast(r.ok ? '✓ 命中' : '✗ 失败 exit=' + r.exitCode, !r.ok);
+      }).catch(function (e2) {
+        probeState[b.dataset.probe] = { ok: false, exitCode: '-', stderr: JSON.stringify(e2.data || e2) };
+        renderProbes();
+      });
+    } else if (b.dataset.detail) {
+      probeState[b.dataset.detail].__open = !probeState[b.dataset.detail].__open;
+      renderProbes();
+    }
+  };
+}
+
+// ── 刷新（2026-10-26）：重载掩码视图；有未保存输入先确认防丢 ──
+function unsavedGuard() {
+  var has = false;
+  $('cur').querySelectorAll('input').forEach(function (i) { if (i.value.trim()) has = true; });
+  if (!has) return true;
+  return window.confirm('本平台有未保存的输入，重载会丢弃。确定刷新吗？');
+}
+$('reload').onclick = function () { if (unsavedGuard()) load(); };
+APP.setRefresh(function () { if (unsavedGuard()) load(); });
+
+APP.api('GET', '/api/probes').then(function (list) { window.__probeList = list; renderProbes(); });
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+// Shared read-only ownership gate. It runs before product upload/save and never chooses another org.
+export async function assertOceanScope(ctx, { ebpid, libId, sleep = ms => new Promise(r => setTimeout(r, ms)), rounds = 12 } = {}) {
+  const org = String(ebpid || ''), library = String(libId || '');
+  if (!/^\d+$/.test(org) || !/^\d+$/.test(library)) throw new Error('ocean-scope-arguments-invalid');
+  const roots = await ctx.ev(`(async()=>{const r=await fetch('/api/ebp/ebp_info/get_root_ebp',{credentials:'include'});if(!r.ok)return null;const j=await r.json();return j&&Array.isArray(j.data)?j.data.map(x=>String(x.rootId||'')):null;})()`);
+  if (!Array.isArray(roots) || !roots.includes(org)) throw new Error('ocean-organization-not-owned');
+  const nav = await ctx.send('Page.navigate', { url: `https://business.oceanengine.com/ebp/asset/dpa/platform/list?ebpid=${org}` });
+  if (nav?.errorText) throw new Error('ocean-library-navigation-failed');
+  for (let n = 0; n < rounds; n++) {
+    const page = await ctx.ev(`({ebpid:new URL(location.href).searchParams.get('ebpid'),rows:[...document.querySelectorAll('tbody tr')].map(r=>r.innerText)})`);
+    if (page?.ebpid && page.ebpid !== org) throw new Error('ocean-library-organization-mismatch');
+    if (page?.ebpid === org && Array.isArray(page.rows) && page.rows.some(row => new RegExp('ID[:：]\\s*' + library + '(?![0-9])').test(String(row)))) return { ok: true, ebpid: org, libId: library };
+    await sleep(500);
+  }
+  throw new Error('ocean-library-not-owned-or-not-visible');
+}

@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑书管理端 · 五阶段素材</title>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker">STAGE 5 · TTCLIP</div>
+    <h1>五阶段素材</h1>
+    <div class="sub">ttclip 视频剪辑：txt 上传 → 解压/滚屏（BOTH）· 与 1-4 链完全独立 · 固定口径不可改</div>
+  </div>
+
+  <div class="card">
+    <h2>派发 <span class="en">DISPATCH</span></h2>
+    <div class="hint">端口 9231（.ttclip-profile，按需口）· 登录态失效=URL 含 /login → 需有头救援</div>
+    <div class="row">
+      <div><label>txt 路径（WSL 侧绝对路径）</label><input type="text" id="txt" placeholder="/home/zilong/xxx.txt"></div>
+      <div><label>账号</label><select id="acc"><option>A</option><option>B</option><option>C</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>解压条数</label><input type="number" id="unzip" value="20"></div>
+      <div><label>滚屏条数</label><input type="number" id="scroll" value="20"></div>
+    </div>
+    <div class="hint" style="margin-top:10px">
+      固定口径（跑手内置，不可经网页改）：任务类型=BOTH（解压+滚屏）· 解压音乐=女频→现代→爽→轻松活泼 ·
+      解压切片=通用 · 滚屏音乐=女频→现代→爽→轻松活泼 · 滚屏背景图=女频→现代→虐
+    </div>
+    <label class="check"><input type="checkbox" id="confirmReal"> 写操作真执行（不勾=只预演命令）</label>
+    <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
+      <button class="btn primary" id="go">执行</button>
+      <button class="btn ghost" id="ensure">拉起端口 9231</button>
+      <button class="btn ghost" id="check">刷新端口状态</button>
+      <span id="port9231" class="pill">9231 状态未知</span>
+    </div>
+    <div id="out" style="margin-top:14px"></div>
+  </div>
+
+  <div class="card">
+    <h2>素材预处理 <span class="en">TXT SEARCH</span></h2>
+    <div class="hint">txt 资源包检索/转档改名仍在原工具页（第五封信/第四封信），点击跳转</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <a class="btn" href="panel/fifth.html" target="_blank">TXT 资源包检索 →</a>
+      <a class="btn" href="panel/fourth.html" target="_blank">Word/txt 转档改名 →</a>
+    </div>
+  </div>
+
+  <div class="footer-note">五阶段不串入 1-4 链 · txt 路径每次由作者给 · 素材段/预览/提交=人工段</div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+APP.shell('stage5');
+var $ = function (id) { return document.getElementById(id); };
+
+$('ensure').onclick = function () {
+  this.disabled = true;
+  APP.api('POST', '/api/port/ensure', { port: 9231 }).then(function (r) {
+    APP.toast(r.ok ? '9231 已就绪' : '拉起失败 exit=' + r.exitCode, !r.ok);
+    $('ensure').disabled = false;
+    checkPort();
+  }).catch(function (e) { APP.toast('失败 ' + JSON.stringify(e.data || e), true); $('ensure').disabled = false; });
+};
+
+// ── 刷新（2026-10-26）：探 9231 端口态（顶栏⟳ + 本页按钮共用）────────
+function checkPort() {
+  return APP.api('GET', '/api/ports').then(function (r) {
+    var all = r.resident.concat(r.ondemand);
+    var hit = all.filter(function (x) { return x.port === 9231; })[0];
+    var up = hit && hit.up;
+    $('port9231').className = 'pill ' + (up ? 'ok' : 'warn');
+    $('port9231').textContent = up ? '9231 在线 ✓' : '9231 未起（按需口，跑前先拉起）';
+  }).catch(function () {
+    $('port9231').className = 'pill bad';
+    $('port9231').textContent = '9231 探活失败';
+  });
+}
+$('check').onclick = function () { checkPort().then(function () { APP.toast('端口态已刷新'); }); };
+APP.setRefresh(checkPort);
+checkPort();
+
+$('go').onclick = function () {
+  var body = {
+    txtPath: $('txt').value.trim(),
+    unzip: $('unzip').value,
+    scroll: $('scroll').value,
+    account: $('acc').value,
+    confirmReal: $('confirmReal').checked
+  };
+  if (!body.txtPath) { APP.toast('txt 路径为空', true); return; }
+  $('out').innerHTML = '<span class="muted">执行中…（真跑可达 10 分钟）</span>';
+  APP.api('POST', '/api/stage5', body).then(function (r) {
+    if (r.error) { $('out').innerHTML = '<div class="pill bad">' + APP.esc(JSON.stringify(r)) + '</div>'; return; }
+    var html = '<div class="rec">' + (r.dry ? '<span class="pill warn">预演</span>' : '<span class="pill ' + (r.ok ? 'ok' : 'bad') + '">exit=' + r.exitCode + '</span>') +
+      ' <code>' + APP.esc(r.cmd || '') + '</code>' + (r.ms ? ' · ' + Math.round(r.ms / 1000) + 's' : '') + '</div>';
+    if (r.note) html += '<div class="muted">' + APP.esc(r.note) + '</div>';
+    if (r.stderr) html += '<pre class="raw">' + APP.esc(r.stderr) + '</pre>';
+    if (r.stdout) html += '<pre class="raw">' + APP.esc(r.stdout) + '</pre>';
+    $('out').innerHTML = html;
+    APP.toast(r.dry ? '预演完成（未真跑）' : (r.ok ? '五阶段完成' : '失败 exit=' + r.exitCode), !r.dry && !r.ok);
+  }).catch(function (e) { $('out').innerHTML = '<div class="pill bad">' + APP.esc(JSON.stringify(e.data || e)) + '</div>'; });
+};
+</script>
+</body>
+</html>

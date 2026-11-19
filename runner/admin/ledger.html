@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑书管理端 · 策略台账</title>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker">STRATEGY LEDGER</div>
+    <h1>策略台账</h1>
+    <div class="sub">cl-strategy-ledger.json 检索（书名/策略ID/平台/FG/命名码）· 只读</div>
+  </div>
+
+  <div class="card">
+    <h2>检索 <span class="en">SEARCH</span></h2>
+    <div style="display:flex;gap:10px">
+      <input type="text" id="q" placeholder="书名 / 策略ID / 平台 / FG / 命名码片段">
+      <button class="btn primary" id="go">检索</button>
+    </div>
+    <div id="stat" class="muted" style="margin-top:8px"></div>
+    <div id="rows" style="margin-top:10px"></div>
+  </div>
+
+  <div class="footer-note">台账只在创量存策略成功时写入 · 网页不改台账</div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+APP.shell('ledger');
+var $ = function (id) { return document.getElementById(id); };
+
+function search() {
+  $('stat').textContent = '检索中…';
+  APP.api('GET', '/api/ledger-search?q=' + encodeURIComponent($('q').value.trim())).then(function (r) {
+    if (!r.ok) { $('stat').textContent = '失败：' + r.error; return; }
+    $('stat').textContent = '台账共 ' + r.total + ' 条 · 命中 ' + r.hits.length + ' 条（最多显示 200）';
+    var html = '<table><thead><tr><th>策略ID</th><th>策略名</th><th>书名</th><th>平台</th><th>账号</th><th>标签</th><th>模式</th><th>FG</th><th>抖音号</th><th>时间</th></tr></thead><tbody>';
+    r.hits.forEach(function (x) {
+      html += '<tr><td class="mono-id">' + APP.esc(x.strategyId) + '</td><td>' + APP.esc(x.strategyName) + '</td>' +
+        '<td>《' + APP.esc(x.book) + '》</td><td>' + APP.esc(x.platform) + '</td>' +
+        '<td>' + APP.esc(x.account || 'A') + '</td><td>' + APP.esc(x.tag || '—') + '</td>' +
+        '<td>' + APP.esc(x.mode || '') + '</td><td class="mono-id">' + APP.esc(x.fgId || '') + '</td>' +
+        '<td class="muted">' + APP.esc((x.douyin || []).join('/')) + '</td>' +
+        '<td class="muted">' + APP.esc((x.createdAt || '').replace('T', ' ').slice(0, 19)) + '</td></tr>';
+    });
+    $('rows').innerHTML = html + '</tbody></table>';
+  }).catch(function (e) { $('stat').textContent = '失败 ' + JSON.stringify(e.data || e); });
+}
+
+$('go').onclick = search;
+$('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') search(); });
+APP.setRefresh(search);   // 顶栏⟳=重跑当前检索
+search();
+</script>
+</body>
+</html>

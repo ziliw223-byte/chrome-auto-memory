@@ -1,0 +1,32 @@
+{
+  "_说明": "账号参数档案骨架（PACKAGE-DESIGN T7）。客户机生成：node runner/setup-params.mjs --gen 再 --fill 补值；体检 --check。本文件仅示例，值是占位禁照抄（红线：禁编造数据）。",
+  "schemaVersion": 1,
+  "HOLDER": { "A": "<主体名>", "B": "<主体名>", "C": "<主体名>" },
+  "EDAN_DEFAULT": { "A": "<如 抖大>", "B": "<如 抖小>", "C": "<如 抖大>" },
+  "EDAN_A_KEEP": {}, "EDAN_B_T1_KEEP": {}, "EDAN_B_OVERRIDE": {}, "EDAN_C_OVERRIDE": {}, "EDAN_D_OVERRIDE": {},
+  "EDAN_NB": "<如 抖超超小>",
+  "L1_NB_TPL": { "<平台>": { "<A|B|C>": "<充值模板id>" } },
+  "FQ_C": { "APP_NAME": "<小程序名>", "CB_NAME": "<回传名>", "CB_ID": "<id>", "RC_NAME": "<充值名>", "RC_ID": "<id>", "TOTAL_PRICE": "<整本价>", "KW_PRICE": "<千字价>" },
+  "GOODS_LIB": {}, "GOODS_LIB_T1": {}, "GOODS_LIB_NB": {}, "GOODS_LIB_MANJU": {},
+  "LIB_MANJU_A": "<商品库id>", "LIB_MANJU_B": "<商品库id>",
+  "TPL_SUBJECT": { "1": { "A": "<创量模板主体>", "B": "<创量模板主体>" } },
+  "CL_TPL": { "1": { "<A|B|C>": { "橙子": "", "常规": "<如 常规-{plat}>", "NB": "<NB模板名>" } } },
+  "MINIAPP_IID": {}, "CL_MINIAPP_NB": {},
+  "MINIAPP": { "<A|B|C>": { "<平台>": "<小程序名>" } },
+  "MINIAPP_T1_B": {},
+  "DOUYIN9": ["<抖音号名>"], "DOUYIN_A": [], "DOUYIN_B": [], "DOUYIN_C18": [],
+  "WXAPP_GH": {},
+  "BID_FIXED": 28, "BUDGET_FIXED": 99999,
+  "l1": {
+    "_说明": "结构同 l1-params.json 的 platforms 节点；点众带 slots.A/slots.B 双槽。callback/recharge 必填（缺=跑手缺参数停问），appType 可选。",
+    "platforms": {
+      "<平台>": {
+        "<A|B|C>": {
+          "miniapp": "<小程序名>",
+          "std": { "callback": { "name": "", "id": "" }, "recharge": { "1": { "name": "", "id": "" }, "2": { "name": "", "id": "" } }, "appType": "" },
+          "nb": { "callback": { "name": "", "id": "" }, "recharge": { "1": { "name": "", "id": "" }, "2": { "name": "", "id": "" } } }
+        }
+      }
+    }
+  }
+}

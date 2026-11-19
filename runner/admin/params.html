@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑书管理端 · 参数中心</title>
+<link rel="stylesheet" href="base.css">
+<style>
+.pg{display:grid;grid-template-columns:260px 1fr;gap:18px}
+@media(max-width:900px){.pg{grid-template-columns:1fr}}
+.grp{margin-bottom:18px}
+.grp h3{font-family:var(--font-serif);letter-spacing:2px;font-size:14px;color:var(--gold);margin-bottom:6px}
+.krow{display:grid;grid-template-columns:200px 1fr;gap:8px;align-items:center;margin:6px 0}
+.krow .k{font-size:12px;color:var(--ink-2);font-family:var(--font-mono);word-break:break-all}
+.toc{font-size:12px;line-height:2}
+.toc a{color:var(--ink-2);text-decoration:none;display:block;padding:2px 6px;border-radius:3px}
+.toc a:hover{background:var(--cinnabar-soft);color:var(--cinnabar)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker">PARAMETER CENTER</div>
+    <h1>参数中心</h1>
+    <div class="sub">runner/params.json 可视化编辑（唯一参数写口）· 跑手读 params 回落硬编码缺省 · 代码文件永远在终端改</div>
+  </div>
+
+  <div class="pg">
+    <div class="card" style="align-self:start">
+      <h2>参数组 <span class="en">GROUPS</span></h2>
+      <div class="toc" id="toc" style="margin-top:10px"></div>
+      <div class="hint" style="margin-top:14px">
+        params.json 当前为空=跑手全用硬编码缺省（行为零变化）。<br>
+        在右侧「新增参数」加入后，跑手下次执行即读到新值（跑手侧需已接 params 读取）。
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>现值 <span class="en">CURRENT</span></h2>
+        <div class="hint">值域护栏：字符串≤2000、数组≤200、深度≤4、键名白名单（防注入）</div>
+        <div id="cur"></div>
+        <div style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="btn primary" id="save">提交改动</button>
+          <button class="btn ghost" id="reload">放弃改动重载</button>
+          <span class="muted" id="msg"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>新增参数 <span class="en">ADD</span></h2>
+        <div class="row">
+          <div><label>键（点分路径，如 jz.pay_episode）</label><input type="text" id="nk" placeholder="如 dz.cb_id.A 或 jz.pay_amount.B"></div>
+          <div><label>值（字符串/数字自动判别）</label><input type="text" id="nv" placeholder="5"></div>
+        </div>
+        <div style="margin-top:12px"><button class="btn" id="add">加入并展开到编辑区</button></div>
+      </div>
+
+      <div class="card">
+        <h2>常用参数速查 <span class="en">REFERENCE</span></h2>
+        <div class="hint">这些是代码里的硬编码常量（真源=account.mjs / 各跑手）；想让网页可改，需先把跑手接上 params 读取（终端改码）</div>
+        <table>
+          <thead><tr><th>参数</th><th>现硬编码值</th><th>真源</th></tr></thead>
+          <tbody>
+            <tr><td>jz.pay_episode</td><td>5</td><td>jz-api.mjs JZ_PAY_EPISODE</td></tr>
+            <tr><td>jz.pay_amount.A/B</td><td>400 / 200</td><td>config-jz.json users.*.pay_amount</td></tr>
+            <tr><td>sw.want_pay_tpl.A/B</td><td>大额W / 小额W</td><td>sw-api.mjs WANT_PAY_TPL</td></tr>
+            <tr><td>sw.want_cb_tpl.A/B</td><td>卡50%W / ROI</td><td>sw-api.mjs WANT_CB_TPL</td></tr>
+            <tr><td>dz.cb_id.A</td><td>448588（卡50）</td><td>dz-run1.mjs CB_OF</td></tr>
+            <tr><td>dz.tpl.标号1/2</td><td>18580833 / 18580834</td><td>dz-run1.mjs TPL_OF</td></tr>
+            <tr><td>fq.price.A/B（整本）</td><td>19.9 / 6.9</td><td>fq-create1.mjs</td></tr>
+            <tr><td>ttclip 固定口径</td><td>BOTH·女频→现代→爽→轻松活泼…</td><td>tt-run5.mjs</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="footer-note">只写参数 · 不改代码 · 网关侧参数改动须重启网关才生效（本页只落跑手侧参数）</div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+APP.shell('params');
+var $ = function (id) { return document.getElementById(id); };
+var ORIG = {}, WORK = {};
+
+function flat(obj, prefix, out) {
+  out = out || {}; prefix = prefix || '';
+  if (obj === null || typeof obj !== 'object') { out[prefix] = obj; return out; }
+  if (Array.isArray(obj)) { out[prefix] = JSON.stringify(obj); return out; }
+  for (var k in obj) if (Object.prototype.hasOwnProperty.call(obj, k)) flat(obj[k], prefix ? prefix + '.' + k : k, out);
+  return out;
+}
+// 把点分路径展开回对象
+function unflat(flatObj) {
+  var root = {};
+  for (var path in flatObj) {
+    var ks = path.split('.'), cur = root;
+    for (var i = 0; i < ks.length - 1; i++) { if (typeof cur[ks[i]] !== 'object' || cur[ks[i]] === null) cur[ks[i]] = {}; cur = cur[ks[i]]; }
+    cur[ks[ks.length - 1]] = flatObj[path];
+  }
+  return root;
+}
+function coerce(s) {
+  if (s === 'true') return true; if (s === 'false') return false; if (s === 'null') return null;
+  if (s !== '' && isFinite(+s) && /^-?\d+(\.\d+)?$/.test(s)) return +s;
+  if (/^[\[{]/.test(s)) { try { return JSON.parse(s); } catch {} }
+  return s;
+}
+
+function load() {
+  APP.api('GET', '/api/params').then(function (r) {
+    ORIG = r.params || {}; WORK = JSON.parse(JSON.stringify(ORIG));
+    render();
+    $('msg').textContent = r.note || '';
+  });
+}
+
+function render() {
+  var f = flat(WORK);
+  var keys = Object.keys(f).sort();
+  if (!keys.length) {
+    $('cur').innerHTML = '<div class="muted">（空）用下方「新增参数」加入第一条</div>';
+  } else {
+    var html = '';
+    keys.forEach(function (k) {
+      var grp = k.split('.')[0];
+      html += '<div class="krow" data-k="' + APP.esc(k) + '">' +
+        '<span class="k" title="' + APP.esc(k) + '">' + APP.esc(k) + '</span>' +
+        '<input type="text" value="' + APP.esc(String(f[k] == null ? '' : f[k])) + '"></div>';
+    });
+    $('cur').innerHTML = html;
+    $('cur').oninput = function (e) {
+      var row = e.target.closest('.krow'); if (!row) return;
+      f[row.dataset.k] = e.target.value;
+      WORK = unflat(f);
+      $('msg').textContent = '有未提交改动';
+    };
+  }
+  // 目录（按前缀分组）
+  var groups = {};
+  keys.forEach(function (k) { var g = k.split('.')[0]; (groups[g] = groups[g] || []).push(k); });
+  $('toc').innerHTML = Object.keys(groups).map(function (g) {
+    return '<a href="#" data-g="' + APP.esc(g) + '">' + APP.esc(g) + '（' + groups[g].length + '）</a>';
+  }).join('') || '<span class="muted">无分组</span>';
+  $('toc').onclick = function (e) {
+    var a = e.target.closest('a'); if (!a) return; e.preventDefault();
+    var row = $('cur').querySelector('.krow[data-k^="' + a.dataset.g + '."]');
+    if (row) { row.scrollIntoView({ behavior: 'smooth', block: 'center' }); row.querySelector('input').focus(); }
+  };
+}
+
+$('add').onclick = function () {
+  var k = $('nk').value.trim(), v = $('nv').value;
+  if (!k || !/^[A-Za-z0-9一-龥_.\-+]{1,60}$/.test(k)) { APP.toast('键名不合法', true); return; }
+  var f = flat(WORK); f[k] = v; WORK = unflat(f);
+  // 立即按类型折叠
+  (function retype(obj) {
+    for (var kk in obj) {
+      if (obj[kk] !== null && typeof obj[kk] === 'object') retype(obj[kk]);
+      else if (typeof obj[kk] === 'string') obj[kk] = coerce(obj[kk]);
+    }
+  })(WORK);
+  $('nk').value = ''; $('nv').value = '';
+  render(); $('msg').textContent = '已加入，记得提交';
+};
+
+$('save').onclick = function () {
+  // 值按输入重 coerce
+  var f = flat(WORK); var out = {};
+  for (var k in f) out[k] = coerce(String(f[k] == null ? '' : f[k]));
+  APP.api('POST', '/api/params', { params: unflat(out) }).then(function (r) {
+    if (r.error) { APP.toast('拒绝：' + (r.detail || r.error), true); return; }
+    APP.toast('已写入 params.json');
+    load();
+  }).catch(function (e) { APP.toast('失败 ' + JSON.stringify(e.data || e), true); });
+};
+// ── 刷新（2026-10-26）：有未提交改动先确认防丢 ──
+function unsavedGuard() {
+  if (JSON.stringify(WORK) === JSON.stringify(ORIG)) return true;
+  return window.confirm('参数有未提交改动，刷新会丢弃。确定刷新吗？');
+}
+$('reload').onclick = function () { if (unsavedGuard()) load(); };
+APP.setRefresh(function () { if (unsavedGuard()) load(); });
+load();
+</script>
+</body>
+</html>

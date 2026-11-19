@@ -1,0 +1,1317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设备总控 / 一分传媒</title>
+<link rel="icon" href="data:,">
+<style>
+/*ZAPLINE-CSS-START*/
+:root{
+  --bg:#000000;
+  --panel:rgba(12,11,18,.74); --card:#131219; --card-deep:#0c0b12;
+  --text:#f7f7f8; --text-2:#c9c7d2; --muted:#8b8988; --dim:#6b6a72;
+  --violet:#9312ff; --violet-hi:#a020ff; --violet-lo:#7a1cf8;
+  --violet-soft:rgba(160,32,255,.14); --violet-line:rgba(147,18,255,.42);
+  --violet-glow:rgba(147,18,255,.75); --violet-txt:#c66bff;
+  --green:#45b558; --green-soft:rgba(69,181,88,.13);
+  --red:#f03b2a;   --red-soft:rgba(240,59,42,.13);
+  --amber:#e8b64c; --amber-soft:rgba(232,182,76,.13);
+  --line:rgba(255,255,255,.10); --line-2:rgba(255,255,255,.20);
+  --font-ui:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --font-display:"Space Grotesk",Inter,-apple-system,BlinkMacSystemFont,"Arial Black","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --font-mono:"SF Mono",ui-monospace,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{background:#000}
+body{margin:0;background:transparent;color:var(--text);font-family:var(--font-ui);font-size:14px;
+  line-height:1.6;padding-bottom:90px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+
+/* ── 天空：星空 + 巨行星紫弧（视频动，星与弧在代码里不动） ── */
+canvas#bg{position:fixed;inset:0;z-index:0;display:block;width:100%;height:100%;opacity:.28}
+.sky{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.stars{position:absolute;inset:0;opacity:.9;
+  background-image:
+    radial-gradient(1.5px 1.5px at 18% 24%, rgba(255,255,255,.95), rgba(255,255,255,0) 100%),
+    radial-gradient(1.1px 1.1px at 62% 17%, rgba(255,255,255,.82), rgba(255,255,255,0) 100%),
+    radial-gradient(1.7px 1.7px at 83% 41%, rgba(255,255,255,.78), rgba(255,255,255,0) 100%),
+    radial-gradient(1.1px 1.1px at 37% 61%, rgba(255,255,255,.72), rgba(255,255,255,0) 100%),
+    radial-gradient(1.4px 1.4px at 7% 73%, rgba(255,255,255,.66), rgba(255,255,255,0) 100%),
+    radial-gradient(1.2px 1.2px at 71% 85%, rgba(255,255,255,.6), rgba(255,255,255,0) 100%),
+    radial-gradient(1px 1px at 48% 33%, rgba(255,255,255,.55), rgba(255,255,255,0) 100%),
+    radial-gradient(1.3px 1.3px at 92% 68%, rgba(255,255,255,.55), rgba(255,255,255,0) 100%);
+  background-size:260px 240px,340px 300px,430px 380px,300px 350px,390px 270px,470px 420px,520px 460px,610px 540px;
+  background-repeat:repeat}
+.rim{position:absolute;left:50%;top:-242vh;transform:translateX(-50%);
+  width:260vh;height:260vh;border-radius:50%}
+.rim::before{content:"";position:absolute;inset:0;border-radius:50%;
+  border-bottom:2px solid rgba(234,208,255,.95);
+  box-shadow:inset 0 -46px 100px -34px rgba(147,18,255,.9),
+             inset 0 -12px 34px -8px rgba(160,32,255,.7),
+             inset 0 -2px 0 rgba(255,255,255,.55)}
+.rim::after{content:"";position:absolute;inset:-10px;border-radius:50%;
+  border-bottom:16px solid rgba(147,18,255,.5);filter:blur(26px)}
+.rimvid{position:absolute;top:-1vh;left:50%;transform:translateX(-50%);
+  width:min(1672px,144vw);max-height:56vh;object-fit:cover;object-position:top center;
+  mix-blend-mode:screen;opacity:.72}
+.skyfade{position:absolute;inset:0;
+  background:
+    linear-gradient(180deg, rgba(0,0,0,.16) 0%, rgba(0,0,0,.34) 16%, rgba(0,0,0,.56) 34%,
+                    rgba(0,0,0,.66) 54%, rgba(0,0,0,.8) 80%, rgba(0,0,0,.92) 100%),
+    radial-gradient(130% 56% at 50% 34%, rgba(0,0,0,.5), rgba(0,0,0,0) 72%)}
+
+/* ── 顶栏 nav ── */
+header{position:sticky;top:0;z-index:9;display:flex;align-items:center;gap:16px;padding:13px 26px;
+  background:linear-gradient(180deg,rgba(7,6,12,.93),rgba(7,6,12,.72));
+  backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2);
+  border-bottom:1px solid rgba(147,18,255,.35);
+  box-shadow:0 1px 0 rgba(198,107,255,.22), 0 18px 44px -26px rgba(147,18,255,.85)}
+.brand{display:flex;align-items:center;gap:11px}
+.bolt{width:26px;height:26px;display:block;fill:var(--violet-txt);
+  filter:drop-shadow(0 0 9px rgba(147,18,255,.95))}
+.logo{font-family:var(--font-display);font-size:18px;font-weight:700;letter-spacing:.16em;color:#fff;white-space:nowrap}
+.logo em{font-style:normal;background:linear-gradient(92deg,#c66bff,#9312ff 55%,#7a1cf8);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.nav-status{margin-left:auto;display:flex;gap:12px;align-items:center;font-size:12px;color:var(--muted)}
+.state-pill{font-family:var(--font-mono);font-size:11.5px;letter-spacing:.05em;color:#dcd7ea;white-space:nowrap;
+  background:var(--violet-soft);border:1px solid var(--violet-line);border-radius:999px;padding:4px 12px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.nav-link{color:var(--text-2);text-decoration:none;border:1px solid rgba(255,255,255,.16);
+  padding:5px 13px;border-radius:999px;background:rgba(255,255,255,.05);transition:.18s ease;white-space:nowrap}
+.nav-link:hover{border-color:rgba(160,32,255,.8);color:#fff;background:rgba(147,18,255,.2);
+  box-shadow:0 0 18px -6px var(--violet-glow)}
+
+/* ── hero：星空下的大标题 ── */
+.hero{position:relative;z-index:1;text-align:center;padding:44px 24px 6px;max-width:1120px;margin:0 auto}
+.kicker{font-size:11px;letter-spacing:.26em;text-transform:uppercase;color:#c9a6ff;margin-bottom:14px;
+  font-weight:600;text-shadow:0 1px 14px rgba(0,0,0,.9)}
+h1{font-family:var(--font-display);font-weight:800;font-size:clamp(32px,4.6vw,62px);line-height:1.08;
+  letter-spacing:-.015em;margin:0 0 16px;color:#f7f7f8;text-shadow:0 3px 26px rgba(0,0,0,.8)}
+h1 .grad{background:linear-gradient(94deg,#e9d0ff 0%,#bd74ff 45%,#9040ff 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 3px 20px rgba(0,0,0,.85)) drop-shadow(0 0 34px rgba(147,18,255,.5))}
+.sub{font-size:14.5px;line-height:1.9;color:#a3a1a8;max-width:940px;margin:0 auto;letter-spacing:.01em;
+  text-shadow:0 1px 14px rgba(0,0,0,.9)}
+.sub b{color:#f2f0f7;font-weight:600}
+
+/* ── dashboard 面板（左工作台 / 右仓库） ── */
+.wrap{width:100%;margin:0;padding:26px 18px 40px;display:grid;
+  grid-template-columns:620px minmax(0,1fr);gap:24px;align-items:start;position:relative;z-index:1}
+@media (max-width:1100px){.wrap{grid-template-columns:1fr}}
+.pane{min-width:0;position:relative;background:var(--panel);border:1px solid rgba(255,255,255,.09);
+  border-radius:16px;padding:18px 18px 20px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:0 34px 80px -46px rgba(0,0,0,.95), inset 0 1px 0 rgba(255,255,255,.05)}
+.pane::before{content:"";position:absolute;left:16px;right:16px;top:-1px;height:2px;border-radius:2px;
+  background:linear-gradient(90deg,rgba(160,32,255,0),rgba(160,32,255,.95) 18%,#d9a6ff 50%,rgba(160,32,255,.95) 82%,rgba(160,32,255,0));
+  box-shadow:0 0 20px 2px rgba(147,18,255,.7)}
+
+/* ── 仓库条 ── */
+.store-bar{display:flex;align-items:center;gap:12px;padding:10px 14px;flex-wrap:wrap;
+  border:1px solid rgba(147,18,255,.3);border-bottom:1px solid rgba(147,18,255,.16);
+  border-radius:12px 12px 0 0;
+  background:linear-gradient(180deg,rgba(147,18,255,.16),rgba(147,18,255,.03))}
+.store-bar .st{font-family:var(--font-display);font-size:13px;font-weight:700;letter-spacing:.26em;color:#e8dcff}
+.store-bar .sp{margin-left:auto}
+.cnt{font-family:var(--font-mono);font-size:12px;color:#dcd7ea;background:rgba(255,255,255,.06);
+  border:1px solid var(--line);border-radius:999px;padding:1px 11px}
+.store-body{border:1px solid var(--line);border-top:none;border-radius:0 0 12px 12px;
+  padding:2px 14px 14px;background:rgba(8,7,12,.6);min-height:180px}
+.stat{font-family:var(--font-mono);font-size:11px;color:var(--muted);letter-spacing:.3px}
+.stat b{color:var(--violet-txt);font-weight:600}
+
+/* ── 表单与按钮 ── */
+textarea{width:100%;font-family:var(--font-mono);font-size:13px;line-height:1.85;padding:12px 14px;
+  border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(10,9,16,.92);
+  color:var(--text);resize:vertical;min-height:96px;transition:.18s}
+textarea::placeholder,textarea{color:var(--text)}
+textarea::placeholder{color:#5f5d68}
+textarea:focus{outline:none;border-color:rgba(160,32,255,.85);box-shadow:0 0 0 3px rgba(160,32,255,.18)}
+.bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:14px 0 8px}
+button{font-family:var(--font-ui);font-size:13px;font-weight:500;letter-spacing:.02em;padding:9px 18px;
+  border-radius:999px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.05);
+  color:#e9e9ec;cursor:pointer;transition:.18s ease}
+button:hover:not(:disabled){border-color:rgba(160,32,255,.75);color:#fff;background:rgba(147,18,255,.18);
+  box-shadow:0 0 20px -5px var(--violet-glow)}
+button.primary{background:linear-gradient(135deg,#a020ff,#7a1cf8);border-color:rgba(198,107,255,.55);
+  color:#fff;font-weight:600;
+  box-shadow:0 10px 26px -14px rgba(160,32,255,.95), inset 0 1px 0 rgba(255,255,255,.28)}
+button.primary:hover:not(:disabled){background:linear-gradient(135deg,#b648ff,#8c34ff);color:#fff;
+  border-color:rgba(226,190,255,.8);
+  box-shadow:0 0 30px -4px rgba(160,32,255,1), inset 0 1px 0 rgba(255,255,255,.35)}
+button:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
+button.mini{font-size:11.5px;padding:4px 11px;letter-spacing:.02em}
+input.conc-in{width:48px;font-size:11.5px;padding:3px 6px;text-align:center;border-radius:9px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:inherit;outline:none}
+input.conc-in:focus{border-color:rgba(120,180,255,.5)}
+label.ck{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);
+  cursor:pointer;letter-spacing:.02em}
+label.ck input{width:auto;min-width:0;accent-color:var(--violet-hi);margin:0}
+label.ck:hover{color:var(--text)}
+.acc-lab{font-size:11px;letter-spacing:.18em;color:#b98cff;font-weight:600;white-space:nowrap}
+label.ck.acc{border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:6px 13px;
+  background:rgba(255,255,255,.05);color:var(--text-2);transition:.18s ease;white-space:nowrap}
+label.ck.acc:hover{border-color:rgba(160,32,255,.6);color:#fff;background:rgba(147,18,255,.12)}
+label.ck.acc:has(input:checked){border-color:rgba(160,32,255,.9);color:#fff;background:rgba(147,18,255,.24);
+  box-shadow:0 0 18px -7px var(--violet-glow), inset 0 1px 0 rgba(255,255,255,.12)}
+.hint{font-size:11.5px;color:var(--dim);letter-spacing:.02em}
+.msg-line{font-size:12.5px;color:var(--text-2);min-height:18px;margin:8px 0 2px;line-height:1.8}
+.msg-line.err{color:#ff7a6b}
+
+/* ── 使用说明 ── */
+details.guide{margin:4px 0 6px}
+details.guide>summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:8px;font-size:12.5px;
+  letter-spacing:.08em;color:var(--text-2);border:1px solid rgba(255,255,255,.14);border-radius:999px;
+  padding:7px 17px;background:rgba(255,255,255,.05);transition:.18s ease}
+details.guide>summary::-webkit-details-marker{display:none}
+details.guide>summary::before{content:"▸";font-size:10px;color:var(--violet-txt);transition:transform .18s}
+details.guide[open]>summary::before{transform:rotate(90deg)}
+details.guide>summary:hover{border-color:rgba(160,32,255,.8);color:#fff;background:rgba(147,18,255,.18);
+  box-shadow:0 0 20px -6px var(--violet-glow)}
+details.guide[open]>summary{color:#fff;border-color:rgba(160,32,255,.85);background:rgba(147,18,255,.2)}
+details.guide .legend{margin-top:10px}
+.legend{font-size:12px;line-height:2;color:var(--text-2);background:rgba(147,18,255,.06);
+  border:1px solid rgba(147,18,255,.24);border-radius:12px;padding:12px 16px;margin:6px 0 4px;letter-spacing:.01em}
+.legend b{color:#fff;font-weight:600}
+.legend a{color:var(--violet-txt);text-decoration:none;border-bottom:1px solid rgba(198,107,255,.4)}
+.legend a:hover{color:#fff;border-bottom-color:#fff}
+.legend code,code{font-family:var(--font-mono);font-size:.92em;background:rgba(147,18,255,.16);
+  border:1px solid rgba(147,18,255,.32);border-radius:5px;padding:1px 6px;color:#e6d9ff}
+
+/* ── 卡片 / 标签 / 状态 ── */
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-top:16px}
+.card h3{font-size:12px;letter-spacing:.2em;text-transform:uppercase;margin:0 0 6px;color:var(--violet-txt);font-weight:600}
+.tags{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.tag{font-size:11px;border:1px dashed var(--line-2);border-radius:999px;padding:2px 11px;color:var(--muted)}
+.tag.ok{border-color:rgba(69,181,88,.7);color:#6fd483;background:var(--green-soft)}
+.tag.bad{border-color:rgba(240,59,42,.7);color:#ff7a6b;background:var(--red-soft)}
+.tag.gold{border-color:rgba(160,32,255,.7);color:var(--violet-txt);background:var(--violet-soft)}
+.empty{color:var(--dim);font-size:12.5px;letter-spacing:.12em;padding:30px 0;text-align:center}
+.footer-note{margin-top:24px;font-size:11px;color:var(--dim);letter-spacing:.12em;text-align:center}
+
+/* ── 草稿预览 ── */
+.draft-prev{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 4px;min-height:6px}
+.dp{display:inline-flex;align-items:center;gap:5px;font-size:12px;border:1px dashed rgba(160,32,255,.5);
+  border-radius:999px;padding:2px 4px 2px 12px;background:rgba(147,18,255,.12);max-width:100%;color:var(--text-2)}
+.dp .x{border:none;background:none;cursor:pointer;color:var(--dim);font-size:12px;padding:0 6px;line-height:1.5}
+.dp .x:hover{color:#ff7a6b}
+
+/* ── 表格 ── */
+.tbl-wrap{border:1px solid var(--line);border-radius:12px;background:rgba(8,7,12,.66);
+  overflow-x:auto;margin-top:4px}
+table.grid{width:100%;border-collapse:collapse;font-size:12.5px}
+table.grid th{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#b98cff;font-weight:600;
+  text-align:left;padding:9px 8px;background:rgba(147,18,255,.1);
+  border-bottom:1px solid rgba(147,18,255,.26);white-space:nowrap}
+table.grid td{padding:7px 8px;border-bottom:1px dashed rgba(255,255,255,.09);vertical-align:middle}
+table.grid tbody tr:last-child td{border-bottom:none}
+table.grid tbody tr:hover td{background:rgba(147,18,255,.05)}
+.q-empty{text-align:center;color:var(--dim);font-size:12.5px;letter-spacing:.1em;padding:22px 0}
+.q-no{font-family:var(--font-mono);font-size:11px;color:var(--dim);text-align:center;width:26px}
+.q-book{width:100%;min-width:150px;font-family:var(--font-mono);font-size:12px;padding:5px 7px;
+  border:1px solid rgba(255,255,255,.12);border-radius:8px;background:rgba(10,9,16,.92);color:var(--text)}
+.q-in{width:100%;min-width:110px;font-family:var(--font-mono);font-size:11.5px;padding:5px 7px;
+  border:1px solid rgba(255,255,255,.12);border-radius:8px;background:rgba(10,9,16,.92);color:var(--text)}
+.q-in.wide{min-width:180px}
+.q-book:focus,.q-in:focus{outline:none;border-color:rgba(160,32,255,.85);box-shadow:0 0 0 3px rgba(160,32,255,.18)}
+.cellbox{display:flex;gap:4px;align-items:center}
+select.q-sel{font-family:var(--font-ui);font-size:12px;padding:4px 5px;border:1px solid rgba(255,255,255,.12);
+  border-radius:8px;background:#14131c;color:var(--text);flex:1;min-width:0}
+select.q-sel:focus{outline:none;border-color:rgba(160,32,255,.85);box-shadow:0 0 0 3px rgba(160,32,255,.18)}
+select.q-sel option{background:#14131c;color:var(--text)}
+button.mini.q-clr{font-size:10.5px;padding:2px 7px;letter-spacing:0}
+button.mini.q-del{font-size:12px;padding:2px 9px}
+.store-tbl{margin-top:14px}
+.val{font-family:var(--font-mono);font-size:11.5px;word-break:break-all;white-space:normal;vertical-align:bottom}
+.val.hl{color:var(--violet-txt);font-weight:600}
+.val.short{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dim{color:var(--dim)}
+.st-bad{color:#ff7a6b;font-weight:600}
+.st-ok{color:#6fd483;font-weight:600}
+.st-skip{color:#f0c453;font-weight:600}
+tr.res.fail td{background:rgba(240,59,42,.06)}
+tr.res.ok td{background:rgba(69,181,88,.045)}
+tr.res.skip td{background:rgba(232,182,76,.07)}
+tr.det td{background:#0b0a10}
+tr.det pre{margin-top:6px;max-height:200px}
+pre{font-family:var(--font-mono);font-size:11.5px;line-height:1.7;background:#0b0a10;
+  border:1px solid var(--line);border-radius:10px;padding:12px;max-height:260px;overflow:auto;
+  white-space:pre-wrap;word-break:break-all;margin:8px 0 0}
+td .cp{margin-left:5px}
+
+/* ── 入场动效（一次时间线；reduced-motion 全关） ── */
+@keyframes zap-drop{from{opacity:0;transform:translateY(-16px)}to{opacity:1;transform:none}}
+@keyframes zap-rise{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@keyframes zap-fade{from{opacity:0}to{opacity:.72}}
+@media (prefers-reduced-motion:no-preference){
+  header{animation:zap-drop .55s cubic-bezier(.22,.75,.2,1) both}
+  .hero .kicker{animation:zap-rise .65s cubic-bezier(.22,.75,.2,1) both}
+  .hero h1{animation:zap-rise .7s cubic-bezier(.22,.75,.2,1) .07s both}
+  .hero .sub{animation:zap-rise .7s cubic-bezier(.22,.75,.2,1) .15s both}
+  .pane{animation:zap-rise .75s cubic-bezier(.22,.75,.2,1) both}
+  .pane-work{animation-delay:.22s}
+  .pane-store{animation-delay:.32s}
+  .pane-c{animation-delay:.42s}
+  .rimvid{animation:zap-fade .8s ease both}
+}
+@media (prefers-reduced-motion:reduce){
+  .rimvid{display:none}
+}
+
+/* ── 手机 / 竖屏：行星光只留 CSS 弧、标题三行内换行、面板单列 ── */
+@media (max-width:900px), (orientation:portrait){
+  .rimvid{display:none}
+  .hero{padding:32px 16px 4px}
+  h1{font-size:clamp(28px,7.6vw,42px)}
+  .sub{font-size:13px;line-height:1.85}
+  .kicker{font-size:10px;letter-spacing:.18em}
+  header{padding:11px 14px;gap:10px}
+  .logo{font-size:15px;letter-spacing:.1em}
+  .bolt{width:22px;height:22px}
+  .state-pill{font-size:10.5px;padding:3px 9px}
+  .wrap{padding:16px 12px 40px;gap:16px}
+  .pane{padding:14px 13px 16px;border-radius:14px}
+}
+
+/* ── ctrl 专属（三机总控台：电脑D / 机器1 / 客户机ww 三栏 + 端口形态灯；2026-11-08 客户机ww 入总控） ── */
+.wrap.ctrl{grid-template-columns:repeat(auto-fit,minmax(430px,1fr))}
+.ctrl .guide,.ctrl .footer-note{grid-column:1/-1}
+@media (max-width:1100px){.wrap.ctrl{grid-template-columns:1fr}}
+.mc-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;
+  border:1px solid rgba(147,18,255,.3);border-radius:12px;
+  background:linear-gradient(180deg,rgba(147,18,255,.16),rgba(147,18,255,.03));margin-bottom:6px}
+.mc-name{font-family:var(--font-display);font-size:14px;font-weight:700;letter-spacing:.14em;color:#e8dcff}
+.mc-addr{font-family:var(--font-mono);font-size:11px;color:var(--muted)}
+.mc-live{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-family:var(--font-mono);
+  font-size:11px;color:var(--muted);white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:#4a4952;display:inline-block}
+.dot.on{background:var(--green);box-shadow:0 0 9px rgba(69,181,88,.95)}
+.dot.off{background:var(--red);box-shadow:0 0 9px rgba(240,59,42,.95)}
+.sec{font-family:var(--font-display);font-size:12px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--violet-txt);font-weight:600;margin:16px 0 8px;padding-bottom:6px;
+  border-bottom:1px solid rgba(147,18,255,.24)}
+.sec .no{color:#8f68d8;margin-right:8px}
+.row{display:flex;align-items:center;gap:10px;padding:7px 2px}
+.row .lb{font-size:13px;color:var(--text-2);flex:1;min-width:0}
+.row .lb .sub2{font-family:var(--font-mono);font-size:11px;color:var(--dim);margin-left:8px}
+.row .ops{display:flex;gap:6px;white-space:nowrap}
+.pnum{font-family:var(--font-mono);font-size:12px;color:#dcd7ea;background:rgba(255,255,255,.06);
+  border:1px solid var(--line);border-radius:7px;padding:1px 8px;min-width:54px;text-align:center}
+.plat{font-size:12.5px;color:var(--text-2)}
+.lamp{display:inline-flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:11px;
+  white-space:nowrap;color:var(--muted)}
+.lamp i{width:9px;height:9px;border-radius:50%;background:#4a4952;display:inline-block;flex:none}
+.lamp.headed i{background:var(--green);box-shadow:0 0 8px rgba(69,181,88,.95)}
+.lamp.headed{color:#6fd483}
+.lamp.headless i{background:var(--amber);box-shadow:0 0 8px rgba(232,182,76,.95)}
+.lamp.headless{color:#f0c453}
+.lamp.off i{background:#4a4952}
+.lamp.unknown i{background:#8b8988}
+tr.busy td{opacity:.5}
+tr.busy td button{pointer-events:none}
+.row.busy{opacity:.5;pointer-events:none}
+.bar.tight{margin:12px 0 4px}
+
+/* ── 操作提示 toast（2026-11-07 补令：每次操作 5 秒成功/失败提示） ── */
+#toasts{position:fixed;top:72px;right:16px;z-index:99;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.toast{min-width:250px;max-width:460px;padding:10px 14px;border-radius:12px;font-size:12.5px;line-height:1.65;
+  background:rgba(17,16,24,.97);border:1px solid var(--violet-line);color:var(--text-2);word-break:break-all;
+  box-shadow:0 22px 48px -20px rgba(0,0,0,.95), inset 0 1px 0 rgba(255,255,255,.06);
+  animation:zap-drop .3s ease both;transition:opacity .4s ease,transform .4s ease}
+.toast.ok{border-color:rgba(69,181,88,.65);color:#a9e6b6;
+  box-shadow:0 22px 48px -20px rgba(0,0,0,.95), inset 0 1px 0 rgba(255,255,255,.06), 0 0 24px -10px rgba(69,181,88,.9)}
+.toast.err{border-color:rgba(240,59,42,.65);color:#ffb3a8;
+  box-shadow:0 22px 48px -20px rgba(0,0,0,.95), inset 0 1px 0 rgba(255,255,255,.06), 0 0 24px -10px rgba(240,59,42,.9)}
+.toast.out{opacity:0;transform:translateY(-8px)}
+@media (prefers-reduced-motion:reduce){.toast{animation:none}}
+/*ZAPLINE-CSS-END*/
+</style>
+<!-- SUITE-DESIGN-START -->
+<style data-suite-version="1">
+/* 一分传媒 · 纸本编辑室 / shared presentation, embedded for standalone services. */
+:root:root {
+ color-scheme:light;--bg:#f5f4ef;--paper:#f5f4ef;--panel:#fffefa;--paper-card:#fffefa;
+ --card:#f0f1e9;--card2:#f9f9f4;--card-deep:#f9f9f4;--paper-deep:#edf0e6;
+ --text:#26382c;--fg:#26382c;--ink:#26382c;--text-2:#4d5c4e;--ink-2:#4d5c4e;
+ --muted:#687365;--dim:#687365;--ink-3:#687365;--accent:#294f3d;--acc:#294f3d;
+ --accent-ink:#fffef7;--accent-soft:#e9eee2;--accent-line:#9cab91;
+ --violet:#294f3d;--violet-hi:#365d47;--violet-lo:#294f3d;--violet-soft:#e9eee2;
+ --violet-line:#9cab91;--violet-txt:#294f3d;--violet-glow:transparent;
+ --cinnabar:#294f3d;--cinnabar-deep:#243a2e;--cinnabar-soft:#e9eee2;
+ --green:#2d6444;--ok:#2d6444;--green-soft:#e3eddf;--red:#a54132;--bad:#a54132;--red-soft:#f7e9e2;
+ --amber:#806121;--warn:#806121;--amber-soft:#f1ebda;--gold:#806121;--gold-soft:#f1ebda;
+ --line:#e0e3d8;--line-2:#b9c2b1;--brass:#b2a16c;--radius:12px;
+ --font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+ --font-display:"Iowan Old Style","Palatino Linotype","Songti SC","Noto Serif CJK SC",SimSun,serif;
+ --font-serif:var(--font-display);--font-mono:ui-monospace,"SF Mono",Consolas,monospace;
+ --rail-bg:#243a2e;--nav-selected-border:#9cab91;--stage-fill:#e9eee2;--stage-border:#9cab91;--button-fill:#fffefa;--disabled-fill:#f0f1e9;--action-fill:#e9eee2;--danger-border:#dfb9ae;--count-fill:#f0f1e9;--empty-ink:#687365;--table-head:#f9f9f4;--row-error:#f7e9e2;--row-success:#e3eddf;--row-warning:#f1ebda;--log-bg:#f9f9f4;--hover-fill:#e9eee2;--hover-border:#9cab91;--accent-hover:#365d47;--nav-hover:#344d3b;--row-hover:#f9f9f4;
+ --suite-rail:216px;--suite-ease:cubic-bezier(.23,1,.32,1);--suite-inout:cubic-bezier(.77,0,.175,1);
+}
+html:has(body.atelier){background:var(--bg);scroll-padding-top:86px}
+body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--text);font:14px/1.65 var(--font-ui);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.atelier *{box-sizing:border-box}
+.atelier [hidden]{display:none!important}
+.atelier ::selection{color:var(--accent-ink);background:var(--accent)}
+.atelier :focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+.atelier input,.atelier textarea,.atelier select{font-family:var(--font-ui);accent-color:var(--accent);caret-color:var(--accent)}
+.atelier a{color:var(--accent);text-underline-offset:4px}
+.atelier .suite-app{margin-left:var(--suite-rail);min-width:0;position:relative;padding-bottom:24px}
+.atelier .suite-nav{position:fixed;inset:0 auto 0 0;width:var(--suite-rail);z-index:30;display:flex;flex-direction:column;padding:28px 16px 20px;background:#243a2e;color:#e8ebdf;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#63745d #243a2e}
+.atelier .suite-brand{display:flex;align-items:center;gap:12px;padding:0 12px 28px;color:#e8ebdf;text-decoration:none}
+.atelier .suite-mark{width:32px;height:32px;color:var(--brass);flex:none}
+.atelier .suite-brand span{display:grid;gap:2px}.atelier .suite-brand b{font-size:18px;font-weight:550;letter-spacing:0}.atelier .suite-brand small{font:12px var(--font-display);color:#b5c0ad}
+.atelier .suite-group{margin:12px 0 8px;padding:0 12px;color:#b5c0ad;font-size:11px;font-weight:400;letter-spacing:0}
+.atelier .suite-links{display:grid;gap:3px}.atelier .suite-link{display:flex;align-items:center;gap:12px;min-height:42px;padding:9px 12px;border:0;border-radius:6px;color:#e8ebdf;text-decoration:none;font:12px/1.6 var(--font-ui);background:none;cursor:pointer;text-align:left;width:100%;white-space:normal;box-shadow:none}
+.atelier .suite-link svg{width:17px;height:17px;flex:none;color:#b5c0ad}.atelier .suite-link small{font:10px var(--font-mono);color:#b5c0ad;margin-left:auto}
+.atelier .suite-link[aria-current=page]{background:var(--accent-soft);color:var(--text)}.atelier .suite-link[aria-current=page] svg,.atelier .suite-link[aria-current=page] small{color:var(--accent)}
+.atelier .suite-tools{margin-top:12px;border-top:1px solid #41523f;padding-top:12px}.atelier .suite-tools>summary{padding:8px 12px;cursor:pointer;font-size:11px;color:#b5c0ad;list-style:none}.atelier .suite-tools>summary::after{content:'＋';float:right}.atelier .suite-tools[open]>summary::after{content:'−'}
+.atelier .suite-colophon{margin-top:auto;padding:26px 12px 0;font:17px/1.8 var(--font-display);color:#e8ebdf}.atelier .suite-colophon small{display:block;font:10px/1.8 var(--font-ui);color:#b5c0ad;margin-top:14px}
+.atelier .suite-mobile{display:none}.atelier .suite-skip{position:fixed;left:232px;top:12px;z-index:90;transform:translateY(-200%);padding:12px 16px;background:var(--accent);color:var(--accent-ink);border-radius:6px;text-decoration:none}.atelier .suite-skip:focus{transform:none}
+.atelier .suite-top{min-height:64px;padding:16px 32px;display:flex;gap:16px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}.atelier .suite-top strong{font-weight:500;color:var(--text)}.atelier .suite-top-actions{display:flex;gap:16px;align-items:center}.atelier .suite-top-actions a{font-size:11px;text-decoration:none}
+.atelier .suite-help-button{display:inline-grid;place-items:center;width:32px;min-height:32px;padding:0;border:1px solid var(--line);border-radius:50%;background:transparent;color:var(--text-2)}.atelier .suite-help-button svg{width:16px;height:16px}
+.atelier .suite-heading{padding:32px 32px 24px;display:flex;align-items:baseline;gap:24px;justify-content:space-between}.atelier .suite-heading h1{font:500 32px/1.35 var(--font-display);letter-spacing:-.025em;margin:0;text-shadow:none;color:var(--text)}.atelier .suite-heading p{font-size:12px;line-height:1.8;color:var(--muted);margin:10px 0 0}.atelier .suite-heading em{font:italic 24px/1.3 var(--font-display);color:var(--muted);white-space:nowrap}
+.atelier aside.rail,.atelier .app-footer,.atelier .page-heading,.atelier .app-header,.atelier .skip-link,.atelier .rail-caption,.atelier .sky,.atelier canvas#bg,.atelier .spine,.atelier .punch,.atelier .crop,.atelier .squid,.atelier .kicker,.atelier .hero>.idx{display:none!important}
+.atelier .app-canvas{max-width:none;min-width:0}
+.atelier header:not(.suite-top){position:relative;top:auto;z-index:2;display:flex;flex-wrap:wrap;gap:12px;margin:0 32px;padding:12px 0;background:none;border:0;border-bottom:1px solid var(--line);box-shadow:none;backdrop-filter:none;color:var(--text-2)}
+.atelier header .logo,.atelier header>.brand,.atelier header .breadcrumb{display:none}.atelier header .nav{max-width:none;width:100%;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:12px}.atelier header .nav-status{margin:0;gap:12px;display:flex;flex-wrap:wrap;align-items:center;color:var(--muted);font:11px var(--font-ui);letter-spacing:0}
+.atelier .hero{padding:24px 32px 0;margin:0;max-width:none;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:20px}.atelier .hero h1{display:none}.atelier .hero .sub{font:12px/1.9 var(--font-ui);color:var(--muted);text-shadow:none;margin:0;letter-spacing:0;max-width:90ch}.atelier .hero .en{display:none}.atelier .grad{background:none!important;-webkit-text-fill-color:var(--text);color:var(--text);text-shadow:none}
+.atelier .wrap{width:100%;max-width:none;margin:0;padding:24px 32px 36px;gap:24px;min-width:0;position:relative}
+.atelier :is(.wrap,.cols,.shelf,.shelf-body,.pane,.ticket,.card,.grid,.pane-store,.store-body,.tblwrap,.tbl-wrap)>*{min-width:0}
+.atelier :is(.pane,.ticket,.card,.rail#rail,.modal,.entry,.proof,.sets,.stat,.stage,.mcard,.machine,.mc-card){background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:none;color:var(--text);backdrop-filter:none;filter:none;animation:none;transform:none}
+.atelier :is(.pane,.ticket,.card,.entry,.proof,.stage)::before,.atelier :is(.pane,.ticket,.card,.entry,.proof,.stage)::after{display:none}
+.atelier .ticket{padding:24px}.atelier :is(.ticket-title,.rail-title){font:550 18px/1.5 var(--font-ui);letter-spacing:-.015em;color:var(--text)}.atelier .ticket-sub{font:11px/1.8 var(--font-ui);letter-spacing:0;color:var(--muted);margin-top:6px}
+.atelier :is(h2,.pane-heading h2,.shelf-head,.shelf-title){font:550 16px/1.5 var(--font-ui);letter-spacing:-.01em;color:var(--text)}.atelier h3{font:550 14px/1.5 var(--font-ui);color:var(--text)}
+.atelier :is(.pane-heading,.store-bar){padding:24px;margin:0;border-bottom:1px solid var(--line);background:transparent}.atelier .pane-work>.pane-heading{padding:0 0 20px;margin:0 0 24px}.atelier :is(.pane-heading p,.hint,.meta,.sub2,.f-meta,.p-hint,.locked-note,.run-note,.foot-note){color:var(--muted);text-shadow:none;font-family:var(--font-ui);letter-spacing:0;overflow-wrap:anywhere}
+.atelier .pane-work{padding:24px}.atelier .store-body{padding:0 24px 20px}.atelier :is(.bar,.run-row,.run-bar,.toolbar,.pick-row,.sets,.submit-row){gap:10px}.atelier .bar{margin:14px 0;flex-wrap:wrap}.atelier .run-bar{background:var(--card-deep);border-color:var(--line);padding:16px;margin:24px -24px 0}.atelier .run-bar:has(#confirm:checked){background:var(--accent-soft)}
+.atelier :is(.defaults,.store-bar,.shelf-head,.shelf-bar,.rail-head,.sec,.set-row,.mc-head,.stats,.body){border-color:var(--line)}.atelier :is(.defaults,.section-title){font-family:var(--font-ui)}
+.atelier :is(button,.btn,.mini-btn,.nav-link){font-family:var(--font-ui);border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text-2);font-size:12px;font-weight:450;line-height:1.45;letter-spacing:0;box-shadow:none;text-shadow:none;filter:none;min-height:36px;padding:8px 12px;cursor:pointer;transition:background-color 160ms ease,border-color 160ms ease,color 160ms ease,transform 160ms var(--suite-ease)}
+.atelier :is(button.primary,.btn-primary,.btn-go,#go,#btnRun,#btnStage,#save:not(:disabled)){background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:none;font-weight:500}
+.atelier :is(button.mini,.btn-sm,.mini-btn,.icon-btn){min-height:30px;padding:5px 9px;font-size:11px}.atelier .nav-link{min-height:30px;padding:5px 9px;text-decoration:none;display:inline-flex;align-items:center}
+.atelier :is(button:disabled,.btn:disabled){opacity:1;cursor:not-allowed;background:var(--card);color:#5f6a5c;border-color:var(--line);filter:none;transform:none}
+.atelier :is(.danger,.btn-stop,#btnHalt){color:var(--red);background:var(--red-soft);border-color:#dfb9ae}.atelier :is(button,.btn):active:not(:disabled){transform:scale(.98)}.atelier[data-keyboard] :is(button,.btn):active{transform:none}
+.atelier :is(input:not([type=radio]):not([type=checkbox]):not([type=file]),select,textarea){background:var(--card-deep);border:1px solid var(--line);border-radius:8px;color:var(--text);box-shadow:none;text-shadow:none;max-width:100%;min-height:36px;padding:8px 10px;font:13px/1.65 var(--font-ui);letter-spacing:0;transition:background-color 160ms ease,border-color 160ms ease;outline-offset:3px}
+.atelier :is(textarea){padding:14px;resize:vertical;line-height:1.85}.atelier textarea#books{min-height:128px}.atelier :is(input,select,textarea)::placeholder{color:var(--muted);opacity:1}.atelier :is(input,select,textarea):focus{border-color:var(--accent-line);outline:2px solid var(--accent-line);box-shadow:none;background:var(--panel)}.atelier input[type=checkbox],.atelier input[type=radio]{accent-color:var(--accent)}
+.atelier :is(.ck,.check-row,.radio-row,.acc-lab,.field label,.fl){font:12px/1.7 var(--font-ui);letter-spacing:0;color:var(--text-2)}.atelier label.ck{gap:8px;min-height:32px}.atelier :is(.ck.acc,.stage-chip){border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:6px 10px;color:var(--text-2)}.atelier :is(.ck.acc,.stage-chip):has(input:checked){background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+.atelier :is(.state-pill,.badge,.tag,.chip,.cnt,.cnt-badge,.seal,.mini-stamp){font:11px/1.5 var(--font-ui);color:var(--text-2);background:var(--card);border:1px solid var(--line);border-radius:4px;letter-spacing:0;text-shadow:none;box-shadow:none;transform:none;padding:3px 7px;animation:none}
+.atelier :is(.chip.c-ok,.tag.ok,.seal,.mini-stamp,.fix-tag.ok){color:var(--green);background:var(--green-soft);border-color:#b6cbb2}.atelier :is(.err,.bad,.error,.warn,.errban){text-shadow:none}.atelier :is(.err,.bad,.error){color:var(--red)}.atelier .warn{color:var(--amber)}
+.atelier :is(.num,.cnt,.stat .v,.v,.ftime,.mc-addr,.q-no,.elapsed){font-variant-numeric:tabular-nums}.atelier :is(.code,.live-code,.proof,.det-pre,.log,pre,code,.mono,.mc-addr){font-family:var(--font-mono);letter-spacing:0}.atelier :is(.live-code,.proof,.det-pre,.log,pre){background:var(--card-deep);color:var(--text-2);border-color:var(--line);border-radius:8px;box-shadow:none;text-shadow:none}
+.atelier :is(.live-code,.det-pre,pre){white-space:pre-wrap;overflow-wrap:anywhere}.atelier code{background:var(--accent-soft);color:var(--accent);padding:2px 4px;border-radius:3px}.atelier .proof{padding:20px}.atelier :is(.live-code.empty,.empty){color:var(--muted);font-family:var(--font-ui);text-shadow:none;letter-spacing:0}
+.atelier .empty{padding:40px 20px;min-height:160px;line-height:1.9;animation:none}.atelier .pane-store .empty{min-height:380px}.atelier .empty strong{color:var(--text);font:500 22px/1.5 var(--font-display)}
+.atelier table{border-collapse:collapse;max-width:100%;font-family:var(--font-ui);color:var(--text);font-variant-numeric:tabular-nums}.atelier th{background:var(--card-deep);color:var(--muted);font:500 11px/1.7 var(--font-ui);letter-spacing:0;border-color:var(--line);text-shadow:none}.atelier td{border-color:var(--line);font-size:12px;color:var(--text-2)}.atelier :is(td,th){padding:10px 12px}.atelier :is(.tblwrap,.tbl-wrap,.tblbox,.table-wrap,.table-scroll){max-width:100%;overflow:auto;overscroll-behavior-inline:contain;border-color:var(--line);scrollbar-width:thin}
+.atelier :is(.tblwrap,.tbl-wrap,.suite-table-scroll):focus-visible{outline-offset:2px}.atelier .suite-table-scroll{width:100%;max-width:100%;overflow:auto;overscroll-behavior-inline:contain}.atelier .suite-table-scroll>table{min-width:640px;width:100%}.atelier :is(.q-book,.q-bid,.q-in,.q-sel){font-size:12px!important;min-height:32px!important}.atelier table.grid{background:var(--panel)}
+.atelier tr.fail td{background:var(--red-soft)}.atelier tr.ok td{background:var(--green-soft)}.atelier .cellbox{min-width:0}.atelier :is(.q-book,.q-bid){width:100%}.atelier .grid.qtbl{min-width:640px}.atelier .grid.stbl{min-width:740px}
+.atelier :is(.dropzone){background:var(--card-deep);border:1px dashed var(--line-2);border-radius:8px;color:var(--text-2);box-shadow:none;padding:28px 20px;transform:none}.atelier .dropzone.drag{background:var(--accent-soft);border-color:var(--accent)}.atelier .dz-icon{font:32px var(--font-display);color:var(--accent);text-shadow:none}.atelier .dz-main{font:500 14px/1.7 var(--font-ui)}.atelier .dz-sub{font:11px/1.8 var(--font-ui);color:var(--muted)}
+.atelier :is(.flow,.stages){border-color:var(--line);background:none;box-shadow:none}.atelier :is(.fnode,.flow>span,.stage){color:var(--muted);letter-spacing:0;font-family:var(--font-ui)}.atelier :is(.fnode.active,.fnode.on,.flow .current,.stage.run){color:var(--accent);background:var(--accent-soft)}.atelier .fdot{box-shadow:none;animation:none}.atelier .flow b{font-family:var(--font-mono)}.atelier .stages{margin:24px 32px 0;padding:0;max-width:none;gap:12px}.atelier .stage{padding:16px}.atelier .stage .no{font:10px var(--font-mono);color:var(--muted)}.atelier .stage .nm{font-size:12px;color:var(--text)}
+.atelier :is(.legend,.guide[open],.locked-note,.find-box,.ren-panel){background:var(--card-deep);color:var(--text-2);border-color:var(--line);border-radius:8px;box-shadow:none;text-shadow:none;font-size:12px;line-height:1.9}.atelier .legend{padding:16px;max-height:360px;overflow:auto}.atelier details.guide{background:transparent;border:0}.atelier details.guide>summary{font:12px/1.7 var(--font-ui);color:var(--muted);padding:8px 0;cursor:pointer}
+.atelier .toast{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;box-shadow:0 12px 32px -12px #182b2240;letter-spacing:0;font-family:var(--font-ui)}
+.atelier .suite-footer{display:flex;gap:20px;justify-content:space-between;align-items:center;padding:24px 32px 0;margin:0 32px;border-top:1px solid var(--line);font-size:10px;color:var(--muted)}
+.atelier .suite-dialog{padding:0;border:0;border-radius:14px;width:min(780px,calc(100% - 32px));max-height:85vh;background:var(--panel);color:var(--text);box-shadow:0 24px 100px -20px #10281955}.atelier .suite-dialog::backdrop{background:#182b22aa}.atelier .suite-dialog-head{display:flex;justify-content:space-between;gap:20px;align-items:center;padding:24px 28px;border-bottom:1px solid var(--line)}.atelier .suite-dialog h2{margin:0;font:500 24px var(--font-display)}.atelier .suite-dialog-body{padding:24px 28px;overflow:auto}.atelier .suite-dialog p{font-size:13px;line-height:1.9;color:var(--text-2);margin:0 0 16px}.atelier .suite-dialog li{margin:8px 0;font-size:13px}.atelier .suite-dialog[open]{animation:suite-arrive 220ms var(--suite-ease)}
+.atelier .suite-home-intro{padding:0 0 28px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr auto;gap:28px;align-items:end}.atelier .suite-home-intro p{font:500 27px/1.6 var(--font-display);margin:0;max-width:28ch}.atelier .suite-home-intro a{font-size:12px}.atelier .suite-directory{display:grid;grid-template-columns:1fr 1fr;gap:0 32px;margin-top:28px}.atelier .suite-directory h2{grid-column:1/-1;margin:24px 0 8px}.atelier .suite-directory a{display:grid;grid-template-columns:40px 1fr 20px;gap:16px;align-items:start;padding:24px 0;border-bottom:1px solid var(--line);text-decoration:none}.atelier .suite-directory a>svg{width:22px;height:22px;color:var(--accent);margin-top:4px}.atelier .suite-directory b{display:block;font-size:15px;font-weight:500;color:var(--text)}.atelier .suite-directory p{font-size:12px;color:var(--muted);margin:8px 0 0;line-height:1.8}.atelier .suite-directory small{font:11px var(--font-mono);color:var(--muted);margin-top:4px}.atelier .suite-home-legacy{margin-top:32px;border-top:1px solid var(--line);padding-top:20px}.atelier .suite-home-legacy summary{cursor:pointer;font-size:13px;color:var(--text-2)}.atelier .suite-home-legacy .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:20px 0}.atelier .suite-home-legacy a.card{padding:20px}.atelier .suite-home-legacy .idx{display:none}.atelier .suite-home-legacy .t{font:500 16px var(--font-ui);color:var(--text)}.atelier .suite-home-legacy .en{display:none}.atelier .suite-home-legacy .desc{font:12px/1.9 var(--font-ui);color:var(--muted);margin:12px 0}.atelier .suite-home-legacy :is(.foot,.go){font:11px/1.7 var(--font-ui);color:var(--muted);letter-spacing:0}
+.atelier.page-jz1 .wrap,.atelier.page-l4 .wrap{display:grid;grid-template-columns:minmax(380px,.9fr) minmax(0,1.1fr);align-items:start}.atelier.page-jz1 .workflow,.atelier.page-l4 .workflow{margin:0 32px 20px}.atelier .section-title{margin:20px 0 12px;font-size:13px}.atelier .empty .folio{width:180px;height:165px}
+.atelier.page-ctrl .wrap.ctrl{grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr))}.atelier.page-ctrl .mc-head{background:var(--card-deep);padding:18px;border-color:var(--line)}.atelier.page-ctrl .mc-name{font:550 15px var(--font-ui);color:var(--text);letter-spacing:0}.atelier.page-ctrl .sec{font:550 12px var(--font-ui);color:var(--text);padding:16px 12px 8px}.atelier.page-ctrl .row{padding:10px 12px;border-color:var(--line)}.atelier.page-ctrl .ops{gap:5px}.atelier.page-ctrl .lamp{color:var(--muted);font-size:10px;text-shadow:none;box-shadow:none}.atelier.page-ctrl .dot{box-shadow:none}.atelier.page-ctrl .pane-work{padding:0;overflow:hidden}
+.atelier.page-cust-watch :is(#dispatch,#results,#textq){margin:20px 32px 0;border:1px solid var(--line);border-radius:12px;box-shadow:none;background:var(--panel);color:var(--text)}.atelier.page-cust-watch :is(#dispatch,#results,#textq)::before{display:none}.atelier.page-cust-watch #main{padding:24px 32px;gap:20px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.atelier.page-cust-watch :is(.machine,.mcard,.card,.mc){background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:none}.atelier.page-cust-watch :is(.mc-title,.m-name,.name,.mtitle,.sect-title){color:var(--text);font-family:var(--font-ui);text-shadow:none;letter-spacing:0}.atelier.page-cust-watch :is(#offline-banner,#stale-banner){margin-inline:32px;color:var(--red);background:var(--red-soft);border-color:#dfb9ae}.atelier.page-cust-watch .dp-btn{font:12px var(--font-ui);letter-spacing:0;min-height:36px;box-shadow:none}.atelier.page-cust-watch [style*="display:grid"]{min-width:0}.atelier.page-cust-watch .hero{padding-top:12px}
+.atelier.page-l5 .cols,.atelier.page-l6 .cols{grid-template-columns:minmax(340px,.8fr) minmax(0,1.2fr);gap:24px}.atelier.page-l5 #rail,.atelier.page-l6 #rail{padding:20px 24px}.atelier :is(.rail-head,.rail-actions){flex-wrap:wrap;gap:12px}.atelier .rail-state{font:11px var(--font-ui);color:var(--muted);letter-spacing:0}.atelier :is(.mask){background:#182b22aa;backdrop-filter:none}
+.atelier.page-l7 .wrap{max-width:1100px;margin-inline:auto}.atelier.page-l7 .card{padding:28px}.atelier.page-l7 .row{flex-wrap:wrap}.atelier.page-l7 label{font-size:12px;color:var(--muted)}.atelier.page-l7 .result{background:var(--panel);border-color:var(--line);border-radius:12px}.atelier.page-l7 .dirbox{color:var(--text-2);background:var(--card-deep)}
+.atelier.page-l1params .wrap>.kicker{display:none}.atelier.page-l1params .wrap>h1{display:none}.atelier.page-l1params .sub{font:12px/1.9 var(--font-ui);color:var(--muted);max-width:100ch;margin:0 0 20px}.atelier.page-l1params .tblwrap{border-radius:8px;border:1px solid var(--line);background:var(--panel)}.atelier.page-l1params table{min-width:960px}.atelier.page-l1params :is(.plat,.acc-lab){font-family:var(--font-ui);color:var(--text)}
+.atelier.page-scql .wrap{margin-top:0;grid-template-columns:360px minmax(0,1fr)}.atelier.page-scql .pane{padding:24px}.atelier.page-scql .stat{padding:12px;border-radius:8px}.atelier.page-scql :is(.pt,.v,.nm){color:var(--text);text-shadow:none;letter-spacing:0}.atelier.page-scql :is(.v.r,.mono.dg,.mono.dl){color:var(--red)}.atelier.page-scql .v.g{color:var(--green)}
+.atelier.page-first .wrap,.atelier.page-second .wrap,.atelier.page-third .wrap,.atelier.page-fourth .wrap,.atelier.page-fifth .wrap,.atelier.page-sixth .wrap{grid-template-columns:minmax(340px,.8fr) minmax(0,1.2fr)}
+@media(hover:hover) and (pointer:fine){.atelier :is(button,.btn,.mini-btn,.nav-link):hover:not(:disabled){background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent);box-shadow:none;filter:none}.atelier :is(button.primary,.btn-primary,.btn-go,#go,#btnRun,#btnStage):hover:not(:disabled){background:#365d47;color:var(--accent-ink);border-color:#365d47;transform:translateY(-1px)}.atelier .suite-link:hover{background:#344d3b;color:#e8ebdf}.atelier .suite-link[aria-current=page]:hover{background:var(--accent-soft);color:var(--text)}.atelier .suite-directory a:hover b{color:var(--accent)}.atelier .suite-directory a:hover{background:var(--accent-soft)}.atelier tbody tr:hover td{background:var(--card-deep)}}
+@keyframes suite-arrive{from{opacity:.4;transform:translateY(8px)}to{opacity:1;transform:none}}
+.atelier .suite-new-row{animation:suite-arrive 220ms var(--suite-ease)}
+@media(max-width:1240px){:root:root{--suite-rail:192px}.atelier.page-jz1 .wrap,.atelier.page-l4 .wrap,.atelier.page-scql .wrap{grid-template-columns:1fr}.atelier.page-l5 .cols,.atelier.page-l6 .cols{grid-template-columns:1fr}.atelier.page-cust-watch #main{grid-template-columns:1fr}.atelier :is(.page-heading,.pane-heading){gap:12px}}
+@media(max-width:1000px){.atelier.page-first .wrap,.atelier.page-second .wrap,.atelier.page-third .wrap,.atelier.page-fourth .wrap,.atelier.page-fifth .wrap,.atelier.page-sixth .wrap{grid-template-columns:1fr}.atelier .suite-heading em{display:none}.atelier .hero{align-items:start;flex-direction:column}.atelier.page-cust-watch #dp-body>[style*="display:grid"]{grid-template-columns:1fr!important}}
+@media(max-width:767px){:root:root{--suite-rail:0px}.atelier .suite-mobile{display:flex;min-height:64px;align-items:center;justify-content:space-between;gap:16px;padding:12px 20px;background:#243a2e;color:#e8ebdf}.atelier .suite-mobile .suite-brand{padding:0}.atelier .suite-mobile .suite-brand b{font-size:16px}.atelier .suite-mobile .suite-brand small{display:none}.atelier .suite-mobile button{min-height:40px;background:transparent;color:#e8ebdf;border-color:#74836b}.atelier .suite-nav{width:264px;max-width:calc(100vw - 32px);transform:translateX(-105%);visibility:hidden;transition:transform 220ms var(--suite-ease),visibility 220ms;z-index:60}.atelier.suite-nav-open .suite-nav{transform:none;visibility:visible}.atelier .suite-nav-shade{position:fixed;inset:0;z-index:59;background:#182b22aa;border:0;padding:0;border-radius:0}.atelier .suite-top{min-height:52px;padding:12px 20px}.atelier .suite-top-actions>a{display:none}.atelier .suite-heading{padding:24px 20px 20px}.atelier .suite-heading h1{font-size:28px}.atelier .suite-heading p{font-size:12px;max-width:38ch}.atelier header:not(.suite-top){margin-inline:20px}.atelier .hero{padding:16px 20px 0}.atelier .wrap{padding:20px 12px 28px;gap:20px}.atelier .pane-work,.atelier .ticket{padding:20px}.atelier .pane-heading,.atelier .store-bar{padding:20px}.atelier .store-body{padding:0 16px 20px}.atelier .run-bar{margin-inline:-20px;padding-inline:20px}.atelier .run-bar #go{width:100%;min-height:44px}.atelier .run-bar label.ck{min-height:36px}.atelier .pane-store .empty{min-height:300px}.atelier .suite-footer{margin:0 20px;padding:20px 0;gap:12px;flex-wrap:wrap}.atelier .suite-skip{left:12px}.atelier :is(input:not([type=radio]):not([type=checkbox]):not([type=file]),select,textarea){font-size:16px;min-height:44px}.atelier :is(button,.btn,.nav-link){min-height:44px}.atelier :is(button.mini,.btn-sm,.mini-btn){min-height:36px}.atelier .stages{grid-template-columns:repeat(2,minmax(0,1fr));margin:20px 12px 0}.atelier.page-cust-watch :is(#dispatch,#results,#textq,#offline-banner,#stale-banner){margin-inline:12px}.atelier.page-cust-watch #main{padding:20px 12px;gap:20px}.atelier.page-cust-watch :is(#dp-head,#rs-head){flex-wrap:wrap}.atelier.page-cust-watch #dp-head>span:last-child{flex-basis:100%;margin:0!important;font-size:11px!important}.atelier.page-l7 .card{padding:20px}.atelier .suite-directory{grid-template-columns:1fr;gap:0}.atelier .suite-home-intro{grid-template-columns:1fr;gap:16px}.atelier .suite-home-intro p{font-size:24px}.atelier .suite-home-legacy .grid{grid-template-columns:1fr}.atelier .suite-home-legacy .card{min-height:0}.atelier .workflow{margin-inline:12px!important}.atelier .suite-dialog-body,.atelier .suite-dialog-head{padding:20px}.atelier .suite-dialog{width:calc(100% - 20px)}.atelier.page-ctrl .row{flex-wrap:wrap}.atelier.page-ctrl .lb{min-width:0;flex:1 1 100%}.atelier.page-ctrl .ops{margin-left:0;flex-wrap:wrap}.atelier.page-ctrl .mc-head{gap:8px}.atelier.page-l5 .wrap,.atelier.page-l6 .wrap{padding-inline:12px}.atelier :is(.set-two,.row2){grid-template-columns:1fr!important}.atelier .rail-actions{width:100%}.atelier .rail-actions .btn-run{width:100%}}
+@media(prefers-reduced-motion:reduce){.atelier *,.atelier *::before,.atelier *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media(forced-colors:active){.atelier .suite-link[aria-current=page],.atelier button.primary{border:2px solid Highlight}}
+.atelier.page-home .suite-app>header,.atelier.page-home .wrap>.hero,.atelier.page-home .wrap>.footer-note{display:none}
+.atelier .empty>svg:not(.folio){width:76px;height:76px;display:block;margin:0 auto 24px;color:var(--line-2)}
+.atelier .suite-top{flex-wrap:wrap}.atelier .suite-top-actions{min-width:0;flex-wrap:wrap}.atelier .suite-top .nav-status{margin:0;gap:8px;color:var(--muted);font:11px var(--font-ui);min-width:0}.atelier .suite-top .saved{display:none}.atelier .suite-top .state-pill{max-width:400px;white-space:normal;overflow-wrap:anywhere}
+.atelier.page-jz1 .hero,.atelier.page-l4 .hero{padding-top:0;padding-bottom:0;justify-content:flex-end}.atelier.page-jz1 .hero .sub,.atelier.page-l4 .hero .sub{display:none}.atelier.page-jz1 .hero+.wrap,.atelier.page-l4 .hero+.wrap{padding-top:20px}
+.atelier.page-cust-watch #stage{margin:20px 32px 0;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:none}.atelier.page-cust-watch #stage::before,.atelier.page-cust-watch #textq::before,.atelier.page-cust-watch .machine::before{display:none}.atelier.page-cust-watch .m-head{background:var(--card-deep);border-color:var(--line);box-shadow:none}.atelier.page-cust-watch .m-head .nm{font:550 14px var(--font-ui);color:var(--text);letter-spacing:0}.atelier.page-cust-watch :is(.dot,.dot.on){box-shadow:none}.atelier.page-cust-watch :is(.fill,#rs-segs .segbarfill){background:var(--accent)}.atelier.page-cust-watch :is(.rs-chip.on,.toggle-btn:hover){background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line);box-shadow:none}
+.atelier ::-webkit-scrollbar{width:9px;height:9px}.atelier ::-webkit-scrollbar-track{background:transparent}.atelier ::-webkit-scrollbar-thumb{background:#b9c2b1;border-radius:6px}.atelier ::-webkit-scrollbar-thumb:hover{background:#8b9c80}
+.atelier .suite-nav::-webkit-scrollbar-thumb{background:#63745d}.atelier .suite-nav::-webkit-scrollbar-track{background:#243a2e}
+.atelier .suite-offline-notice{margin:0 32px 20px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--muted);font-size:11px}
+.atelier.page-cust-watch .suite-top .state-pill{max-width:280px;font-size:10px}
+.atelier :is(.shelf,.ticket,.entry,.seal,.num-flip,.stamp-flash){animation:none}
+.atelier .ticket>*,.atelier .cols{animation:none!important}.atelier .stamp-flash{display:none!important}.atelier::before,.atelier::after{display:none!important}
+.atelier .suite-app :is(.hero,.hero>*,.pane,.pane>*,.stage,.rail-head,.flow,.fnode,.store-bar){animation:none!important}
+.atelier .suite-app table th{background:var(--card-deep);color:var(--muted);border-color:var(--line);font:500 11px/1.7 var(--font-ui);letter-spacing:0}
+.atelier .folio{overflow:visible}.atelier .folio-back{fill:var(--card);stroke:var(--line-2);transform:rotate(9deg);transform-origin:120px 120px}.atelier .folio-mid{fill:var(--accent-soft);stroke:var(--line-2);transform:rotate(-9deg);transform-origin:120px 120px}.atelier .folio-front rect{fill:var(--panel);stroke:var(--line-2)}.atelier .folio-front path,.atelier .folio-line{stroke:var(--line-2);stroke-width:1}.atelier .folio-sign{stroke:var(--brass)!important}.atelier :is(.folio-back,.folio-mid,.folio-front){transition:transform 600ms var(--suite-ease)}
+@media(hover:hover) and (pointer:fine){.atelier .empty:hover .folio-back{transform:translate(4px,-4px) rotate(12deg)}.atelier .empty:hover .folio-mid{transform:translate(-4px,-2px) rotate(-12deg)}.atelier .empty:hover .folio-front{transform:translateY(-4px)}}
+.atelier.page-ctrl .pane{padding:0}.atelier.page-ctrl .sec .no{color:var(--muted)}.atelier.page-ctrl .pnum{color:var(--text-2);background:var(--card-deep)}.atelier.page-ctrl .lamp.headed{color:var(--green)}.atelier.page-ctrl .lamp.headless{color:var(--amber)}.atelier.page-ctrl .lamp i{box-shadow:none}.atelier :is(.toast.ok,.toast.err){box-shadow:0 12px 32px -12px #182b2240;background:var(--panel)}.atelier .toast.ok{color:var(--green)}.atelier .toast.err{color:var(--red)}
+@media(hover:none){.atelier .entry .acts{opacity:1}}
+@media(max-width:767px){.atelier .flow .fnode{flex:1;min-width:0;padding-inline:2px}.atelier .flow .fname{font-size:11px;white-space:normal}.atelier .flow .ftime{font-size:10px}.atelier .field-label span:not(.step-index){float:none;display:block;margin-top:6px}.atelier .suite-top{column-gap:8px}.atelier .suite-top .state-pill{max-width:170px}.atelier .suite-top-actions{margin-left:auto}}
+@media(max-width:767px){.atelier .suite-top .nav-status{font-size:10px}.atelier .suite-top-actions{gap:8px}.atelier .suite-top .state-pill{max-width:190px;font-size:10px}.atelier.page-cust-watch #stage{margin-inline:12px}.atelier .suite-offline-notice{margin-inline:12px}.atelier.page-ctrl .suite-heading{padding-bottom:16px}}
+.atelier :is(.page-jz1,.page-l4){min-width:0}
+.atelier.page-jz1 .pane-store,.atelier.page-l4 .pane-store{padding:0;overflow:hidden}
+.atelier .store-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}
+.atelier .store-bar .st{color:var(--text);font:550 16px/1.5 var(--font-ui);letter-spacing:0;text-shadow:none;background:none;-webkit-text-fill-color:var(--text);margin:0}
+.atelier .store-bar .sp{flex:1}.atelier .store-body{background:transparent}.atelier .empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:transparent;border:0;box-shadow:none}.atelier .empty>span{max-width:34ch;font:12px/1.9 var(--font-ui);color:var(--muted)}
+.atelier .field-label{display:block;font-size:12px;font-weight:500;color:var(--text);margin:0 0 12px}.atelier .field-label>span{float:right;font-size:10px;color:var(--muted);font-weight:400}.atelier textarea#books{width:100%;display:block;margin-bottom:16px}.atelier .pane-heading{display:flex;align-items:start;justify-content:space-between;gap:12px}.atelier .pane-heading h2{margin:0}.atelier .pane-heading p{margin:8px 0 0;font-size:11px;color:var(--muted)}
+@media(max-width:767px){.atelier .field-label>span{float:none;display:block;margin-top:4px}.atelier .pane-heading{flex-wrap:wrap}}
+@media print{.atelier .suite-nav,.atelier .suite-top,.atelier .suite-mobile,.atelier .suite-footer{display:none}.atelier .suite-app{margin:0}.atelier .wrap{padding:0}.atelier .pane{break-inside:avoid}}
+
+/* Account management uses the existing editor and business handlers. */
+.atelier #accMgr{margin:24px 0;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.atelier #accMgr>summary,.atelier #accMgr[open]>summary{display:flex;align-items:center;gap:12px;padding:20px 24px;min-height:56px;border:0;border-radius:0;background:var(--card-deep);color:var(--text);font:500 14px/1.7 var(--font-ui);letter-spacing:0;box-shadow:none}
+.atelier #accMgr>summary::before{color:var(--accent)}
+.atelier #accMgr>.legend{max-height:none;overflow:visible;margin:0;padding:24px;border:0;border-radius:0;background:transparent;letter-spacing:0}
+.atelier #accMgr .legend :is(b,strong){color:var(--text)}
+.atelier #accMgr .legend code{color:var(--text);background:var(--card-deep)}
+.atelier #accMgr .legend>.bar:first-child{align-items:start;margin:0 0 24px;gap:16px}
+.atelier #accMgr .legend>.bar:first-child>.hint{flex:1 1 320px;font-size:12px;line-height:1.9}
+.atelier #accSetList{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.atelier #accSetList table{width:100%;min-width:800px;border-collapse:collapse}
+.atelier #accSetList :is(th,td){padding:12px;white-space:normal;overflow-wrap:anywhere}
+.atelier #accSetList td:last-child{min-width:120px}
+.atelier #accSetForm{margin-top:28px;padding-top:28px;border-top:1px solid var(--line)}
+.atelier #accSetForm .suite-account-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px 24px;align-items:start;margin:0 0 28px}
+.atelier .suite-account-field{min-width:0;display:flex;flex-direction:column;gap:8px}
+.atelier #accSetForm .suite-account-field>.acc-lab{font-size:12px;color:var(--text);margin:0}
+.atelier .suite-field-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:40px;min-width:0}
+.atelier #accSetForm .suite-field-controls .inp{width:100%!important;max-width:100%;min-width:0}
+.atelier #accSetForm .bar{gap:12px;margin:24px 0 12px}
+.atelier #accSetForm>.bar:last-child{margin:28px 0 0;padding-top:24px;border-top:1px solid var(--line)}
+.atelier #afClTpls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin:16px 0 24px}
+.atelier #afClTpls .af-row{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center;margin:0;padding:0}
+.atelier #afClTpls input{width:100%!important;min-width:0}
+.atelier #afPlats{margin-top:24px}
+.atelier #afPlats .af-plat{margin:0;padding:24px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}
+.atelier #afPlats .af-h{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:0 0 16px;color:var(--text);font:550 14px/1.7 var(--font-ui);letter-spacing:0}
+.atelier #afPlats .af-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:12px 0;min-width:0}
+.atelier #afPlats .af-row>.k{flex:0 0 100px;color:var(--muted);font:12px/1.7 var(--font-ui)}
+.atelier #afPlats .af-row>.hint{flex:1 1 100%;font-size:11px;line-height:1.9}
+.atelier #afPlats :is(input,select){max-width:100%;min-width:0}
+.atelier #afPlats .af-slot{margin:20px 0 0;padding:16px 0 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}
+.atelier #afPlats .af-slot .af-h{font-size:12px;color:var(--text-2)}
+.atelier #afNbModeBar{align-items:start;padding:20px;background:var(--card-deep);border-radius:8px}
+.atelier #afNbModeBar>.hint{flex-basis:100%}
+.atelier .suite-account-shortcut{margin:0 32px 8px;padding:16px 0;border-block:1px solid var(--line);display:flex;align-items:center;flex-wrap:wrap;gap:8px 20px}
+.atelier .suite-account-shortcut a{display:inline-flex;gap:8px;align-items:center;font-size:13px;font-weight:500;text-decoration:none;white-space:nowrap}
+.atelier .suite-account-shortcut svg{width:18px;height:18px}
+.atelier .suite-account-shortcut>span{font-size:12px;color:var(--muted)}
+.atelier .suite-account-hub{padding:0 32px 32px;max-width:1360px;margin:0 auto}
+.atelier .suite-account-capabilities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:0 0 28px;padding:24px 0;border-block:1px solid var(--line)}
+.atelier .suite-account-capabilities dt{font:500 14px/1.7 var(--font-ui);color:var(--text);margin-bottom:8px}
+.atelier .suite-account-capabilities dd{margin:0;font-size:12px;line-height:1.9;color:var(--muted);max-width:36ch}
+.atelier .suite-account-state{padding:16px 0;font-size:12px;color:var(--muted)}
+.atelier .suite-account-state a{margin-left:12px}
+.atelier .suite-account-view .suite-app>.hero,.atelier .suite-account-view .workflow{display:none}
+.atelier.suite-account-view .suite-app>.hero,.atelier.suite-account-view .suite-app>.wrap,.atelier.suite-account-view .workflow{display:none}
+.atelier .suite-account-hub #accMgr{margin:0}
+.atelier .suite-account-notes{display:grid;grid-template-columns:180px minmax(0,1fr);gap:24px;margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}
+.atelier .suite-account-notes h2{font:500 14px/1.7 var(--font-ui);margin:0}
+.atelier .suite-account-notes ol{margin:0;padding-left:20px;font-size:12px;color:var(--muted);line-height:2}
+.atelier .suite-account-status-label{font-size:11px;color:var(--muted)}
+@media(max-width:1000px){.atelier #afClTpls{grid-template-columns:1fr}.atelier .suite-account-capabilities{gap:20px}}
+@media(max-width:767px){.atelier #accMgr>summary,.atelier #accMgr[open]>summary,.atelier #accMgr>.legend{padding:20px}.atelier .suite-account-shortcut{margin-inline:20px}.atelier .suite-account-hub{padding:0 12px 24px}.atelier .suite-account-capabilities{grid-template-columns:1fr;gap:20px;padding:20px 8px}.atelier .suite-account-capabilities dd{max-width:none}.atelier .suite-account-notes{grid-template-columns:1fr;gap:12px;padding-inline:8px}.atelier #accSetForm .suite-account-fields{grid-template-columns:1fr}.atelier #afPlats .af-row>.k{flex-basis:100%}.atelier #afPlats :is(input,select){width:100%!important}.atelier #afNbModeBar{padding:16px}.atelier #afNbModeBar .ck{width:100%}.atelier #btnSetSave{width:100%}.atelier .suite-account-state{padding-inline:8px}}
+
+.atelier.suite-account-view .suite-top .nav-status{display:none}
+
+@media(max-width:767px){.atelier .suite-account-capabilities{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:16px 8px;margin-bottom:16px}.atelier .suite-account-capabilities dt{font-size:12px;line-height:1.8;margin:0}.atelier .suite-account-capabilities dd{display:none}}
+
+.atelier .suite-design-link{display:block;margin:20px 12px 0;padding:16px 0 0;border-top:1px solid #52634d;color:#d4ddc8;font-size:11px;text-decoration:none}.atelier .suite-design-link:hover{color:#fffefa;text-decoration:underline}
+
+</style>
+<!-- SUITE-DESIGN-END -->
+</head>
+<body class="atelier page-ctrl"><a class="suite-skip" href="#suite-workspace">跳到工作区</a><div class="suite-mobile"><a class="suite-brand" href="home.html"><svg class="suite-mark" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M5 8h30v4H5zM5 18h15L9 32H4l11-10H5zM23 18h12v4h-7l8 10h-6l-9-12z"/></svg><span><b>一分传媒</b><small>Yifen studio</small></span></a><button type="button" data-suite-menu aria-controls="suite-navigation" aria-expanded="false">菜单</button></div><button class="suite-nav-shade" aria-label="关闭菜单" hidden></button><aside class="suite-nav" id="suite-navigation" aria-label="工作台导航"><a class="suite-brand" href="home.html"><svg class="suite-mark" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M5 8h30v4H5zM5 18h15L9 32H4l11-10H5zM23 18h12v4h-7l8 10h-6l-9-12z"/></svg><span><b>一分传媒</b><small>Yifen studio</small></span></a><div class="suite-group">工作空间</div><nav class="suite-links" aria-label="工作空间"><a class="suite-link" href="home.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/></svg><span>工作总览</span></a></nav><div class="suite-group">内容与投放</div><nav class="suite-links" aria-label="内容与投放"><a class="suite-link" href="jz1.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v16M3 4h5a5 5 0 0 1 4 2 5 5 0 0 1 4-2h5v16h-5a5 5 0 0 0-4 2 5 5 0 0 0-4-2H3z"/></svg><span>书单出参</span><small>L1</small></a><a class="suite-link" href="l4.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span>策略编排</span><small>L4</small></a><a class="suite-link" href="l5.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span>视频素材</span><small>L5</small></a><a class="suite-link" href="l6.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/></svg><span>图文素材</span><small>L6</small></a><a class="suite-link" href="l7.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg><span>链接抓文本</span><small>L7</small></a><a class="suite-link" href="l8.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg><span>起量素材</span><small>L8</small></a></nav><div class="suite-group">管理与设置</div><nav class="suite-links" aria-label="管理与设置"><a class="suite-link" href="jz1.html?view=accounts" data-suite-account-link><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v2"/></svg><span>投放账户</span><small>本机</small></a><a class="suite-link" href="l1params.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg><span>投放参数</span></a><a class="suite-link" href="scql.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></svg><span>素材清理</span></a><a class="suite-link" href="ctrl.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="13" rx="2"/><path d="M8 21h8M12 16v5"/></svg><span>设备总控</span></a></nav><details class="suite-tools"><summary>本地工具与存档</summary><nav class="suite-links" aria-label="本地工具与存档"><a class="suite-link" href="first.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>命名码工具</span></a><a class="suite-link" href="second.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>九州交接工具</span></a><a class="suite-link" href="third.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>派发格式存档</span></a><a class="suite-link" href="fourth.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>文档转文本</span></a><a class="suite-link" href="fifth.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>文本检索</span></a><a class="suite-link" href="sixth.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>音轨提取</span></a></nav></details><a class="suite-design-link" href="atelier/index.html">设计图册 ↗</a><div class="suite-colophon">给我一本书，<br>还你一份未来。<small>一分，恰好的分寸。</small></div></aside><div class="suite-app"><div class="suite-top"><span>工作台 / <strong>设备总控</strong></span><div class="suite-top-actions"><a href="home.html">工作总览</a><button type="button" class="suite-help-button" data-suite-help aria-label="查看设备总控操作指引"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4M12 17h.01"/></svg></button></div></div><div class="suite-heading" id="suite-workspace" tabindex="-1"><div><h1>设备总控</h1><p>查看执行设备、工作窗口与端口状态。</p></div><em lang="en">An orderly workspace</em></div>
+<canvas id="bg"></canvas>
+<div class="sky" aria-hidden="true">
+  <div class="stars"></div>
+  <div class="rim"></div>
+  
+  <div class="skyfade"></div>
+</div>
+<header>
+  <div class="brand">
+    <svg class="bolt" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.4 1.8 4.4 13.9h6.2L9.2 22.2l9.9-12.4h-6.3z"/></svg>
+    <span class="logo">一分<em>传媒</em></span>
+  </div>
+  <div class="nav-status">
+    <span id="state" class="state-pill">总控 · 三机端口</span>
+    <a class="nav-link" href="jz1.html">← 一阶段</a>
+    <a class="nav-link" href="l4.html">← L4</a>
+    <a class="nav-link" href="home.html">← 首页</a>
+  </div>
+</header>
+<div id="toasts" aria-live="polite"></div>
+
+<div class="hero">
+  <div class="kicker">MASTER CONTROL · 7 MACHINES · L1 + L4 PORTS</div>
+  <h1><span class="grad">三台机器</span>一屏总控</h1>
+  <div class="sub">雷霆战机（账号B）＋ 电脑D（账号A）＋ 客户机ww（账号C）· 工作网页（该机桌面）开关 · nbwatch 守护窗 · L1 六平台端口 · 巨量端口 · L4 创量端口 · NB 监测端口 —— <b>拉有头 / 无头 / down / 形态灯</b></div>
+</div>
+
+<div class="wrap ctrl">
+
+  <details class="guide">
+    <summary>使用说明</summary>
+    <div class="legend">
+    ▸ <b>打开方式</b>：只在 Mac 浏览器开本页 —— <code>http://100.124.192.63:19223/ctrl.html</code>（机器1）／<code>http://100.100.254.125:19223/ctrl.html</code>（电脑D）／<code>http://100.107.49.19:19223/ctrl.html</code>（客户机ww），也可本地双击文件（file://）；三台 panel 须在线（<code>PANEL_BIND=0.0.0.0</code>）才可跨机操作。<br>
+    ▸ <b>① 工作网页</b>：「拉起」=<b>在该机桌面开有头窗口</b>（<a href="jz1.html">jz1</a>=专用口 19224、L4=专用口 19227、scql=专用口 19228，各配独立 profile；已开会提示「窗口已在」不重复开）；「down」=<b>关掉该机上</b>的这个窗口。⚠️ 不是在 Mac 开标签——Mac 只发令，窗口落在 机器1／电脑D 桌面（WSLg）。<br>
+    ▸ <b>nbwatch</b>（NB 消耗监测窗，profile <code>.nbwatch-headed</code> 无调试口）：「拉起」=开窗 <b>并拉 60s 守护</b>（<code>nbwatch-headed.mjs serve</code>，窗挂自动补）；「down」=<b>先停守护再关窗</b>（只关窗不杀守护=60s 内被弹回）。灯文案带 <b>·守护在/·无守护</b>；页面地址按该机 admin 端口自动解析（机器1=19225／电脑D=19224／客户机ww=19225）。<b>客户机ww 2026-11-09 起有 nbwatch</b>（作者令「给C侧加上」：巨量腿=<code>9368</code> 鹏市新 NB 口、配置 <code>nb-accounts-c.json</code> 网页自助加号、ONLY_OC 巨量单源空档待加号）。<br>
+    ▸ <b>清理并发池</b>（①区 scql 行下）：s7 清理跑手的项目并发数（<b>1~8，缺省 4</b>）——改数字点「<b>设</b>」＝持久化到<b>该机</b> panel（<code>POST /api/s7conc</code>），后续 scql 清理任务把该值写进 task 的 <code>conc</code> 生效；越大越快、越贴近平台限流，出现 429/风控就调小。<br>
+    ▸ <b>②③④ 端口形态灯</b>：绿=<b>UP·有头</b>／黄=<b>UP·无头</b>／灰=<b>DOWN</b>，5 秒自动刷新；每口三键：<br>
+    &nbsp;&nbsp;· ③<b> 巨量端口</b>=L2 入库/回查口（电脑D=9286 一类A + 9288 L2 第二口／机器1=9287 一类B + 9288 L2 第二口／客户机ww=9304 + 9288 L2 第二口〔2026-11-08 三栏 9288 全入总控，三键作者自选有头/无头/down〕），三键与形态灯同款；二类巨量 9224/9264 已清二类除名不在列。9288 被 down 或选形态后，若有跑手/预检再拉起会按 START 规格（有头）回来——要长期无头需改启动规格（问作者）。<br>
+    &nbsp;&nbsp;·「<b>拉有头</b>」/「<b>无头</b>」（2026-11-07 补令）：已是该形态=不动；异形态=先关旧实例再按 <code>ENSURE_FORM=headed|headless</code> 重拉（ensure-port 唯一拉起纪律，有头自动补 <code>DISPLAY=:0</code>，WSLg 必需）；灰灯=直接按档拉起。拉起 ≤75s，期间该行置灰。<br>
+    &nbsp;&nbsp;·「<b>down</b>」=closePort 真关实例（Chrome 只由 ensure-port 拉起／关闭，无手搓）。<br>
+    &nbsp;&nbsp;· ⑤<b> NB 监测端口</b>=9248 NB 监测创量口 + 9249 NB 监测巨量腿（监测跑手 <code>cl-nb-api-watch</code> 自管自愈；机器1 B 侧 ONLY_OC 只走 9249 巨量腿）。三键与形态灯同款；<b>不参与「本机全部拉有头/关闭」批量</b>（防误关监测通道）。9249 被 down 后跑手下一轮自愈自动拉回（≤30s）；⚠️ 机器1 跑手启动带 <code>ENSURE_FORM=headed</code> → 自愈拉回的是<b>有头</b>，要长期无头需改启动命令（问作者）。<br>
+    ▸ <b>账号B 栏设备（2026-11-13 作者令）</b>：由 <s>机器1</s> 换成 <b>雷霆战机（100.119.235.6）</b>——L1 七口 / L4 五口 / <b>巨量 9287·9288、NB 监测 9248·9249 四口已于同日迁到该机</b>（profile+凭据随迁，四口实测可拉起）；9248/9249 首开会停登录页＝创量会话进程级、跑手自愈或人工登一次，9287/9288 按规格 about:blank（L2 已冻结暂无消费方）。原机器1 不再出现在总控。<br>
+    ▸ <b>提示</b>：每次操作右上角弹 <b>成功 / 失败 toast，5 秒自动消失</b>（同屏最多 6 条）——端口三键、工作网页开关、本机批量全覆盖。<br>
+    ▸ <b>护栏</b>：面板有跑手在跑、或该口有 L4 跑批在跑 → 操作被拒（禁带病抢口）；同一口操作互斥不并发。<br>
+    ▸ <b>注意</b>：L4 口跑完 2 分钟空闲会自动关口（既有策略），要看窗口就再点一次「拉有头」；「本机全部关闭」有二次确认；跨机=各调各的 panel（CORS 只放行同端口源与 file://）。
+    </div>
+  </details>
+
+  <!-- 雷霆战机（账号B）· 2026-11-13 作者令：设备由机器1 换成雷霆战机 -->
+  <div class="pane pane-work" data-m="m1">
+    <div class="mc-head">
+      <span class="mc-name">雷霆战机 · 账号B</span>
+      <span class="mc-addr">100.119.235.6:19223</span>
+      <span class="dot" id="m1-dot"></span>
+      <span class="mc-live"><span id="m1-live">检测中…</span></span>
+    </div>
+
+    <div class="sec"><span class="no">①</span>工作网页</div>
+    <div class="row">
+      <span class="lb">jz1 · 一阶段出参<span class="sub2">/jz1.html · 口19224</span></span>
+      <span class="lamp unknown" data-win="jz1"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="jz1" data-act="open">拉起</button>
+        <button class="mini" data-page="jz1" data-act="close">down</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">L4 · 出策略<span class="sub2">/l4.html · 口19227</span></span>
+      <span class="lamp unknown" data-win="l4"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="l4" data-act="open">拉起</button>
+        <button class="mini" data-page="l4" data-act="close">down</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">scql · 建议素材清理<span class="sub2">/scql.html · 口19228</span></span>
+      <span class="lamp unknown" data-win="scql"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="scql" data-act="open">拉起</button>
+        <button class="mini" data-page="scql" data-act="close">down</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">清理并发池<span class="sub2">s7 项目并发数 · 1~8</span></span>
+      <span class="lamp unknown" data-conc><i></i><span>读取中…</span></span>
+      <span class="ops">
+        <input class="conc-in" data-conc-input type="number" min="1" max="8" step="1" value="4">
+        <button class="mini" data-conc-set>设</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">nbwatch · NB消耗监测<span class="sub2">nbwatch.html · 无调试口·连守护</span></span>
+      <span class="lamp unknown" data-win="nbwatch"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="nbwatch" data-act="open">拉起</button>
+        <button class="mini" data-page="nbwatch" data-act="close">down</button>
+      </span>
+    </div>
+
+    <div class="sec"><span class="no">②</span>L1 平台端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>平台</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="m1-l1"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">③</span>巨量端口 · L2</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="m1-oc"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">④</span>L4 创量端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="m1-l4"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">⑤</span>NB 监测端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="m1-nb"></tbody>
+    </table></div>
+
+    <div class="bar tight">
+      <button class="primary" data-bulk="headed">本机全部拉有头</button>
+      <button data-bulk="down">本机全部关闭</button>
+      <span class="hint" id="m1-cnt">逐口串行</span>
+    </div>
+    <div class="msg-line" id="m1-msg"></div>
+  </div>
+
+  <!-- 电脑D（账号A） -->
+  <div class="pane pane-store" data-m="d">
+    <div class="mc-head">
+      <span class="mc-name">电脑D · 账号A</span>
+      <span class="mc-addr">100.100.254.125:19223</span>
+      <span class="dot" id="d-dot"></span>
+      <span class="mc-live"><span id="d-live">检测中…</span></span>
+    </div>
+
+    <div class="sec"><span class="no">①</span>工作网页</div>
+    <div class="row">
+      <span class="lb">jz1 · 一阶段出参<span class="sub2">/jz1.html · 口19224</span></span>
+      <span class="lamp unknown" data-win="jz1"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="jz1" data-act="open">拉起</button>
+        <button class="mini" data-page="jz1" data-act="close">down</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">L4 · 出策略<span class="sub2">/l4.html · 口19227</span></span>
+      <span class="lamp unknown" data-win="l4"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="l4" data-act="open">拉起</button>
+        <button class="mini" data-page="l4" data-act="close">down</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">scql · 建议素材清理<span class="sub2">/scql.html · 口19228</span></span>
+      <span class="lamp unknown" data-win="scql"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="scql" data-act="open">拉起</button>
+        <button class="mini" data-page="scql" data-act="close">down</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">清理并发池<span class="sub2">s7 项目并发数 · 1~8</span></span>
+      <span class="lamp unknown" data-conc><i></i><span>读取中…</span></span>
+      <span class="ops">
+        <input class="conc-in" data-conc-input type="number" min="1" max="8" step="1" value="4">
+        <button class="mini" data-conc-set>设</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">nbwatch · NB消耗监测<span class="sub2">nbwatch.html · 无调试口·连守护</span></span>
+      <span class="lamp unknown" data-win="nbwatch"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="nbwatch" data-act="open">拉起</button>
+        <button class="mini" data-page="nbwatch" data-act="close">down</button>
+      </span>
+    </div>
+
+    <div class="sec"><span class="no">②</span>L1 平台端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>平台</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="d-l1"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">③</span>巨量端口 · L2</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="d-oc"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">④</span>L4 创量端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="d-l4"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">⑤</span>NB 监测端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="d-nb"></tbody>
+    </table></div>
+
+    <div class="bar tight">
+      <button class="primary" data-bulk="headed">本机全部拉有头</button>
+      <button data-bulk="down">本机全部关闭</button>
+      <span class="hint" id="d-cnt">逐口串行</span>
+    </div>
+    <div class="msg-line" id="d-msg"></div>
+  </div>
+
+  <!-- 徐丹妮（账号A·客户机） -->
+  <div class="pane pane-work" data-m="xdn">
+    <div class="mc-head">
+      <span class="mc-name">徐丹妮 · 账号A</span>
+      <span class="mc-addr">100.82.229.7:19223</span>
+      <span class="dot" id="xdn-dot"></span>
+      <span class="mc-live"><span id="xdn-live">检测中…</span></span>
+    </div>
+
+    <div class="sec"><span class="no">②</span>L1 平台端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>平台</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="xdn-l1"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">③</span>巨量端口 · L2</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="xdn-oc"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">④</span>L4 创量端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="xdn-l4"></tbody>
+    </table></div>
+
+    <div class="bar tight">
+      <button class="primary" data-bulk="headed">本机全部拉有头</button>
+      <button data-bulk="down">本机全部关闭</button>
+      <span class="hint" id="xdn-cnt">逐口串行</span>
+    </div>
+    <div class="msg-line" id="xdn-msg"></div>
+  </div>
+
+  <!-- 谢雨洁（账号A·客户机）2026-11-09 入总控（全部 23 口） -->
+  <div class="pane pane-work" data-m="xyj">
+    <div class="mc-head">
+      <span class="mc-name">谢雨洁 · 账号A</span>
+      <span class="mc-addr">100.96.121.38:19223</span>
+      <span class="dot" id="xyj-dot"></span>
+      <span class="mc-live"><span id="xyj-live">检测中…</span></span>
+    </div>
+
+    <div class="sec"><span class="no">②</span>L1 平台端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>平台</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="xyj-l1"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">③</span>巨量端口 · L2</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="xyj-oc"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">④</span>L4 创量端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="xyj-l4"></tbody>
+    </table></div>
+
+    <div class="bar tight">
+      <button class="primary" data-bulk="headed">本机全部拉有头</button>
+      <button data-bulk="down">本机全部关闭</button>
+      <span class="hint" id="xyj-cnt">逐口串行</span>
+    </div>
+    <div class="msg-line" id="xyj-msg"></div>
+  </div>
+
+  <!-- 文海燕（账号A·客户机）2026-11-09 入总控（全部 23 口） -->
+  <div class="pane pane-work" data-m="why">
+    <div class="mc-head">
+      <span class="mc-name">文海燕 · 账号A</span>
+      <span class="mc-addr">100.89.107.119:19223</span>
+      <span class="dot" id="why-dot"></span>
+      <span class="mc-live"><span id="why-live">检测中…</span></span>
+    </div>
+
+    <div class="sec"><span class="no">②</span>L1 平台端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>平台</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="why-l1"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">③</span>巨量端口 · L2</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="why-oc"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">④</span>L4 创量端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="why-l4"></tbody>
+    </table></div>
+
+    <div class="bar tight">
+      <button class="primary" data-bulk="headed">本机全部拉有头</button>
+      <button data-bulk="down">本机全部关闭</button>
+      <span class="hint" id="why-cnt">逐口串行</span>
+    </div>
+    <div class="msg-line" id="why-msg"></div>
+  </div>
+
+  <!-- 雷霆战机（新机 desktop-qrjhkol-1 · L6 图文产线）2026-11-11 作者命名入总控 -->
+  <div class="pane pane-work" data-m="lt">
+    <div class="mc-head">
+      <span class="mc-name">雷霆战机 · L6 产线</span>
+      <span class="mc-addr">100.119.235.6:19223</span>
+      <span class="dot" id="lt-dot"></span>
+      <span class="mc-live"><span id="lt-live">检测中…</span></span>
+    </div>
+
+    <div class="sec"><span class="no">④</span>创量端口 · L6 图文建组</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="lt-l4"></tbody>
+    </table></div>
+
+    <div class="bar tight">
+      <button class="primary" data-bulk="headed">本机全部拉有头</button>
+      <button data-bulk="down">本机全部关闭</button>
+      <span class="hint" id="lt-cnt">逐口串行</span>
+    </div>
+    <div class="msg-line" id="lt-msg"></div>
+  </div>
+
+  <!-- 客户机ww（账号C）2026-11-08 入总控（RULES.md §5 转正令） -->
+  <div class="pane pane-c" data-m="c">
+    <div class="mc-head">
+      <span class="mc-name">客户机ww · 账号C</span>
+      <span class="mc-addr">100.107.49.19:19223</span>
+      <span class="dot" id="c-dot"></span>
+      <span class="mc-live"><span id="c-live">检测中…</span></span>
+    </div>
+
+    <div class="sec"><span class="no">①</span>工作网页</div>
+    <div class="row">
+      <span class="lb">jz1 · 一阶段出参<span class="sub2">/jz1.html · 口19224</span></span>
+      <span class="lamp unknown" data-win="jz1"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="jz1" data-act="open">拉起</button>
+        <button class="mini" data-page="jz1" data-act="close">down</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">L4 · 出策略<span class="sub2">/l4.html · 口19227</span></span>
+      <span class="lamp unknown" data-win="l4"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="l4" data-act="open">拉起</button>
+        <button class="mini" data-page="l4" data-act="close">down</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">scql · 建议素材清理<span class="sub2">/scql.html · 口19228</span></span>
+      <span class="lamp unknown" data-win="scql"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="scql" data-act="open">拉起</button>
+        <button class="mini" data-page="scql" data-act="close">down</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">清理并发池<span class="sub2">s7 项目并发数 · 1~8</span></span>
+      <span class="lamp unknown" data-conc><i></i><span>读取中…</span></span>
+      <span class="ops">
+        <input class="conc-in" data-conc-input type="number" min="1" max="8" step="1" value="4">
+        <button class="mini" data-conc-set>设</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lb">nbwatch · NB消耗监测<span class="sub2">nbwatch.html · 无调试口·连守护</span></span>
+      <span class="lamp unknown" data-win="nbwatch"><i></i><span>探测中…</span></span>
+      <span class="ops">
+        <button class="mini" data-page="nbwatch" data-act="open">拉起</button>
+        <button class="mini" data-page="nbwatch" data-act="close">down</button>
+      </span>
+    </div>
+
+    <div class="sec"><span class="no">②</span>L1 平台端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>平台</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="c-l1"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">③</span>巨量端口 · L2</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="c-oc"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">④</span>L4 创量端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="c-l4"></tbody>
+    </table></div>
+
+    <div class="sec"><span class="no">⑤</span>NB 监测端口</div>
+    <div class="tbl-wrap"><table class="grid">
+      <thead><tr><th>端口</th><th>用途</th><th>形态</th><th>操作</th></tr></thead>
+      <tbody id="c-nb"></tbody>
+    </table></div>
+
+    <div class="bar tight">
+      <button class="primary" data-bulk="headed">本机全部拉有头</button>
+      <button data-bulk="down">本机全部关闭</button>
+      <span class="hint" id="c-cnt">逐口串行</span>
+    </div>
+    <div class="msg-line" id="c-msg"></div>
+  </div>
+
+  <div class="footer-note">总控只在 Mac 打开 · 端口/窗口操作走各机 panel /api/port · /api/page · Chrome 只由 ensure-port / chrome-ctl 拉起（工作网页窗落在该机桌面）</div>
+</div>
+
+<script>
+'use strict';
+/* ── 多机总控台（2026-11-07 作者令建两机；2026-11-08 客户机ww 转正令扩三机；2026-11-09 徐丹妮/文海燕客户机入总控）：调各机 panel 的 /api/ports + /api/port ── */
+const MACHINES = [
+  { key: 'm1', name: '雷霆战机 · 账号B', base: 'http://100.119.235.6:19223', // 2026-11-13 作者令：账号B 的设备由机器1 换成雷霆战机（key 仍 m1，面板/表格接线零改动）
+    l1: [[9290,'点众 · 中短（一类B）'],[9291,'点众 · 超短（一类B）'],[9270,'七猫'],[9272,'知乎'],[9274,'番茄'],[9233,'边锋（AB共用）'],[9250,'九州（AB共用）']],
+    oc: [[9287,'巨量 · 一类B（L2入库/回查）'],[9288,'巨量 · L2 第二口']],
+    l4: [[9265,'创量 · 主口'],[9276,'创量 · 池2'],[9277,'创量 · 池3'],[9278,'创量 · 池4'],[9279,'创量 · 池5']],
+    nb: [[9248,'NB 监测 · 创量口'],[9249,'NB 监测 · 巨量腿']] },
+  { key: 'd', name: '电脑D · 账号A', base: 'http://100.100.254.125:19223',
+    l1: [[9228,'点众 · 中短'],[9229,'点众 · 超短'],[9230,'七猫'],[9232,'知乎'],[9234,'番茄'],[9233,'边锋（AB共用）'],[9250,'九州（AB共用）']],
+    oc: [[9286,'巨量 · 一类A（L2入库/回查）'],[9288,'巨量 · L2 第二口']],
+    l4: [[9225,'创量 · 主口'],[9236,'创量 · 池2'],[9237,'创量 · 池3'],[9238,'创量 · 池4'],[9239,'创量 · 池5']],
+    nb: [[9248,'NB 监测 · 创量口'],[9249,'NB 监测 · 巨量腿']] },
+  { key: 'c', name: '客户机ww · 账号C', base: 'http://100.107.49.19:19223',
+    l1: [[9308,'点众 · 中短'],[9309,'点众 · 超短'],[9310,'七猫'],[9312,'知乎'],[9314,'番茄'],[9313,'边锋'],[9330,'九州']],
+    oc: [[9304,'巨量 · L2入库/回查'],[9288,'巨量 · L2 第二口']],
+    l4: [[9305,'创量 · 主口'],[9316,'创量 · 池2'],[9317,'创量 · 池3'],[9318,'创量 · 池4'],[9319,'创量 · 池5'],[9306,'创量 · 池6'],[9372,'创量 · 池7'],[9373,'创量 · 池8'],[9374,'创量 · 池9'],[9375,'创量 · 池10']],
+    nb: [[9368,'NB 监测 · 巨量腿（鹏市新 NB 口）']] }, // C 机 NB 监测 2026-11-09 作者令「给C侧加上」：巨量腿=9368、admin=19225、nb-accounts-c.json 自助加号（ONLY_OC 空档待加）
+  { key: 'xdn', name: '徐丹妮 · 账号A', base: 'http://100.82.229.7:19223',
+    l1: [[9223,'掌阅'],[9228,'点众 · 中短'],[9229,'点众 · 超短'],[9230,'七猫'],[9232,'知乎'],[9234,'番茄'],[9233,'边锋'],[9250,'九州']],
+    oc: [[9286,'巨量 · 一类A（L2）'],[9224,'巨量 · SCQL 清理口']], // 9224 2026-11-14 作者令=客户机 SCQL 固定口（原二类巨量口改任）
+    l4: [[9225,'创量 · 主口'],[9236,'创量 · 池2']], // 2026-11-11 作者令「多余创量口完全删掉」：留 9225+9236，删 9226/9237-9239/9292-9297（machine.json assets.A.ports 同步）
+    nb: [] },
+  // 文海燕（账号A·客户机 desktop-qrjhkol）2026-11-09 入总控：全部 23 口（含 ttclip 9231、9224）
+  //   9224 2026-11-14 起=SCQL 清理专用口（作者令「客户机scql固定对应这个端口」，原二类巨量口改任）
+  { key: 'why', name: '文海燕 · 账号A', base: 'http://100.89.107.119:19223',
+    l1: [[9223,'掌阅'],[9228,'点众 · 中短'],[9229,'点众 · 超短'],[9230,'七猫'],[9231,'剪映 ttclip'],[9232,'知乎'],[9234,'番茄'],[9233,'边锋'],[9250,'九州']],
+    oc: [[9286,'巨量 · 一类A（L2）'],[9224,'巨量 · SCQL 清理口']],
+    l4: [[9225,'创量 · 主口'],[9236,'创量 · 池2']], // 2026-11-11 作者令「多余创量口完全删掉」：留 9225+9236，删 9226/9237-9239/9292-9297（machine.json assets.A.ports 同步）
+    nb: [] },
+  // 谢雨洁（账号A·客户机 pc-20220120bdii）2026-11-09 入总控：全部 23 口（含 ttclip 9231、9224）
+  //   9224 2026-11-14 起=SCQL 清理专用口（作者令「客户机scql固定对应这个端口」，原二类巨量口改任）
+  { key: 'xyj', name: '谢雨洁 · 账号A', base: 'http://100.96.121.38:19223',
+    l1: [[9223,'掌阅'],[9228,'点众 · 中短'],[9229,'点众 · 超短'],[9230,'七猫'],[9231,'剪映 ttclip'],[9232,'知乎'],[9234,'番茄'],[9233,'边锋'],[9250,'九州']],
+    oc: [[9286,'巨量 · 一类A（L2）'],[9224,'巨量 · SCQL 清理口']],
+    l4: [[9225,'创量 · 主口'],[9236,'创量 · 池2']], // 2026-11-11 作者令「多余创量口完全删掉」：留 9225+9236，删 9226/9237-9239/9292-9297（machine.json assets.A.ports 同步）
+    nb: [] },
+  // 雷霆战机（新机 desktop-qrjhkol-1 · 100.119.235.6 · L6 图文素材产线）2026-11-11 作者命名「雷霆战机」入总控
+  //   ⚠️ 与文海燕旧机 desktop-qrjhkol（100.89.107.119）Windows 主机名相同，靠 Tailscale 名/本名区分；2026-11-13 起账号B 栏（key=m1）也指向本机，本栏专管 L6 9251 口
+  { key: 'lt', name: '雷霆战机 · L6 产线', base: 'http://100.119.235.6:19223',
+    l1: [], oc: [],
+    l4: [[9251,'创量 · 图文建组（L6）']],
+    nb: [] },
+];
+const rows = {};   // key -> Map(port -> {tr, lamp, lampTxt})
+const bulkBusy = {}; // key -> bool（本机批量操作中）
+
+const lampCls = f => f === 'headed' ? 'headed' : f === 'headless' ? 'headless' : f === 'down' ? 'off' : 'unknown';
+const lampTxt = f => f === 'headed' ? 'UP·有头' : f === 'headless' ? 'UP·无头' : f === 'down' ? 'DOWN' : '未知';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function msg(m, text, isErr) {
+  const el = document.getElementById(m.key + '-msg');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'msg-line' + (isErr ? ' err' : '');
+}
+function setLive(m, on, txt) {
+  document.getElementById(m.key + '-dot').className = 'dot ' + (on ? 'on' : 'off');
+  document.getElementById(m.key + '-live').textContent = txt;
+}
+function setLamp(m, port, form) {
+  const r = rows[m.key] && rows[m.key].get(port);
+  if (!r) return;
+  r.lamp.className = 'lamp ' + lampCls(form);
+  r.lampTxt.textContent = lampTxt(form);
+}
+/* 工作网页窗口灯（①区）：jz1/l4=19224/19227、nbwatch=独立 profile 无调试口；extra.guard=nbwatch 守护态 */
+function setWinLamp(m, page, form, extra) {
+  const pane = document.querySelector('.pane[data-m="' + m.key + '"]');
+  const el = pane && pane.querySelector('[data-win="' + page + '"]');
+  if (!el) return;
+  el.className = 'lamp ' + (form === 'headed' ? 'headed' : form === 'down' ? 'off' : 'unknown');
+  const base = form === 'headed' ? '窗口开' : form === 'down' ? '窗口关' : '未知';
+  const suf = extra && typeof extra.guard === 'boolean' ? (extra.guard ? '·守护在' : '·无守护') : '';
+  el.lastChild.textContent = base + suf;
+}
+/* 清理并发池（①区，2026-11-08 作者令「并发池放入总控」）：读写该机 /api/s7conc（1~8，缺省 4） */
+function setConc(m, v) {
+  const pane = document.querySelector('.pane[data-m="' + m.key + '"]');
+  const el = pane && pane.querySelector('[data-conc]');
+  const inp = pane && pane.querySelector('[data-conc-input]');
+  if (el) { el.className = 'lamp headed'; el.lastChild.textContent = '并发 ' + v; }
+  if (inp && document.activeElement !== inp) inp.value = String(v);
+}
+async function concSet(m) {
+  const pane = document.querySelector('.pane[data-m="' + m.key + '"]');
+  const inp = pane && pane.querySelector('[data-conc-input]');
+  const v = inp ? Number(inp.value) : NaN;
+  const tag = '清理并发池（' + m.name + '）';
+  if (!Number.isInteger(v) || v < 1 || v > 8) { const line = tag + '：只认 1~8 整数'; msg(m, '✗ ' + line, true); toast(line, false); return; }
+  try {
+    const j = await jfetch(m.base + '/api/s7conc',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ conc: v }) }, 8000);
+    const line = tag + '：' + (j.ok ? '已设 ' + v + '（后续清理任务生效）' : (j.note || j.error || '失败'));
+    msg(m, (j.ok ? '✓ ' : '✗ ') + line, !j.ok);
+    toast(line, !!j.ok);
+    if (j.ok) setConc(m, v);
+  } catch (e) {
+    const line = tag + ' 请求失败：' + (e && e.message || e);
+    msg(m, '✗ ' + line, true);
+    toast(line, false);
+  }
+}
+function mkRow(m, tb, port, label, withActions) {
+  const tr = document.createElement('tr');
+  const td1 = document.createElement('td'); td1.innerHTML = '<span class="pnum"></span>';
+  td1.firstChild.textContent = String(port);
+  const td2 = document.createElement('td'); td2.className = 'plat'; td2.textContent = label;
+  const td3 = document.createElement('td');
+  const lamp = document.createElement('span'); lamp.className = 'lamp unknown';
+  const li = document.createElement('i'); const lt = document.createElement('span');
+  lt.textContent = '探测中…';
+  lamp.appendChild(li); lamp.appendChild(lt); td3.appendChild(lamp);
+  tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
+  if (withActions) {
+    const td4 = document.createElement('td');
+    const ops = document.createElement('span'); ops.className = 'ops';
+    const bh = document.createElement('button'); bh.className = 'mini'; bh.textContent = '拉有头';
+    bh.dataset.op = 'headed'; bh.dataset.port = String(port);
+    const bm = document.createElement('button'); bm.className = 'mini'; bm.textContent = '无头';
+    bm.dataset.op = 'headless'; bm.dataset.port = String(port);
+    const bd = document.createElement('button'); bd.className = 'mini'; bd.textContent = 'down';
+    bd.dataset.op = 'down'; bd.dataset.port = String(port);
+    ops.appendChild(bh); ops.appendChild(bm); ops.appendChild(bd); td4.appendChild(ops); tr.appendChild(td4);
+  }
+  tb.appendChild(tr);
+  rows[m.key].set(port, { tr, lamp, lampTxt: lt });
+}
+function buildPane(m) {
+  rows[m.key] = new Map();
+  const tb1 = document.getElementById(m.key + '-l1');
+  const tbo = document.getElementById(m.key + '-oc');
+  const tb4 = document.getElementById(m.key + '-l4');
+  const tbn = document.getElementById(m.key + '-nb');
+  for (const [p, label] of m.l1) mkRow(m, tb1, p, label, true);
+  for (const [p, label] of m.oc) mkRow(m, tbo, p, label, true);
+  for (const [p, label] of m.l4) mkRow(m, tb4, p, label, true);
+  if (tbn) for (const [p, label] of m.nb) mkRow(m, tbn, p, label, true); // C 栏无⑤区（nb=[] 且表不存在）
+  const cnt = document.getElementById(m.key + '-cnt');
+  if (cnt) cnt.textContent = '逐口串行 · 共 ' + (m.l1.length + m.oc.length + m.l4.length) + ' 口' + (m.nb.length ? '（另 NB 监测 ' + m.nb.length + ' 口·不参与批量）' : '');
+}
+async function jfetch(url, opts, ms) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, Object.assign({ signal: ctl.signal }, opts || {}));
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+async function pollMachine(m) {
+  const all = m.l1.concat(m.oc, m.l4, m.nb).map(x => x[0]);
+  try {
+    const j = await jfetch(m.base + '/api/ports?ports=' + all.join(','), null, 8000);
+    if (!j.ok) throw new Error(j.error || 'bad-reply');
+    for (const it of j.list) setLamp(m, it.port, it.form);
+    setLive(m, true, 'panel 在线');
+  } catch (e) {
+    setLive(m, false, 'panel 离线');
+  }
+  // ①区窗口灯：独立端点 /api/pages（按 profile 识别进程；D 机 19224 IPv4 被占 → 端口探测不可用）
+  try {
+    const p = await jfetch(m.base + '/api/pages', null, 6000);
+    if (p.ok) for (const it of p.list) setWinLamp(m, it.page, it.open ? 'headed' : 'down', it);
+  } catch { /* 探测失败保持原灯 */ }
+  // ①区清理并发池值（/api/s7conc，轻量设置读取）
+  try {
+    const c = await jfetch(m.base + '/api/s7conc', null, 4000);
+    if (c && c.ok) setConc(m, c.conc);
+  } catch { /* 探测失败保持原值 */ }
+}
+const msgOp = op => op === 'headed' ? '拉有头' : op === 'headless' ? '无头' : '关闭';
+/* 操作提示（2026-11-07 补令）：每次操作右上角弹 成功/失败 toast，5 秒自动消失（同屏最多 6 条） */
+function toast(text, ok) {
+  const box = document.getElementById('toasts');
+  if (!box) return;
+  const el = document.createElement('div');
+  el.className = 'toast ' + (ok ? 'ok' : 'err');
+  el.textContent = (ok ? '✓ ' : '✗ ') + text;
+  box.appendChild(el);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, 5000);
+  while (box.children.length > 6) box.firstChild.remove();
+}
+async function doOp(m, port, op) {
+  const r = rows[m.key] && rows[m.key].get(port);
+  if (r) r.tr.classList.add('busy');
+  try {
+    const j = await jfetch(m.base + '/api/port',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ port, op }) }, 95000);
+    const line = '口 ' + port + ' ' + msgOp(op) + '：' + (j.note || j.error || '');
+    msg(m, (j.ok ? '✓ ' : '✗ ') + line, !j.ok);
+    toast(line, !!j.ok);
+    return j;
+  } catch (e) {
+    const line = '口 ' + port + ' ' + msgOp(op) + ' 请求失败：' + (e && e.message || e);
+    msg(m, '✗ ' + line, true);
+    toast(line, false);
+    return { ok: false };
+  } finally {
+    if (r) r.tr.classList.remove('busy');
+    await pollMachine(m);
+  }
+}
+async function bulkOp(m, op) {
+  if (bulkBusy[m.key]) return;
+  const ports = m.l1.concat(m.oc, m.l4).map(x => x[0]); // 刻意不含 m.nb：⑤NB 监测口不参与「本机全部」批量（防误关监测通道）
+  if (op === 'down' && !window.confirm(m.name + '：确认关闭全部 ' + ports.length + ' 个端口？（拉起中的窗口全关）')) return;
+  bulkBusy[m.key] = true;
+  const pane = document.querySelector('.pane[data-m="' + m.key + '"]');
+  if (pane) pane.querySelectorAll('[data-bulk]').forEach(b => { b.disabled = true; });
+  try {
+    for (let i = 0; i < ports.length; i++) {
+      msg(m, '… ' + (op === 'headed' ? '拉有头' : '关闭') + ' ' + (i + 1) + '/' + ports.length + '（口 ' + ports[i] + '）');
+      await doOp(m, ports[i], op);
+    }
+    const done = '本机全部' + (op === 'headed' ? '拉有头' : '关闭') + '完成（' + ports.length + ' 口·' + m.name + '）';
+    msg(m, '✓ ' + done);
+    toast(done, true);
+  } finally {
+    bulkBusy[m.key] = false;
+    if (pane) pane.querySelectorAll('[data-bulk]').forEach(b => { b.disabled = false; });
+  }
+}
+/* 工作网页（2026-11-07 作者澄清口径）：拉起/down = 在**该机桌面**开/关有头窗口
+   （jz1=专用口 19224、L4=专用口 19227，独立 profile），走该机 panel POST /api/page；Mac 只发令 */
+async function pageAct(m, page, act, row) {
+  if (row) row.classList.add('busy');
+  const tag = (act === 'open' ? '拉起 ' : '关闭 ') + page + ' 窗口（' + m.name + '）';
+  try {
+    const j = await jfetch(m.base + '/api/page',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page, op: act === 'open' ? 'open' : 'close' }) }, 60000);
+    const line = tag + '：' + (j.note || j.error || '');
+    msg(m, (j.ok ? '✓ ' : '✗ ') + line, !j.ok);
+    toast(line, !!j.ok);
+    return j;
+  } catch (e) {
+    const line = tag + ' 失败：' + (e && e.message || e);
+    msg(m, '✗ ' + line, true);
+    toast(line, false);
+    return { ok: false };
+  } finally { if (row) row.classList.remove('busy'); await pollMachine(m); }
+}
+function machineOf(el) {
+  const pane = el.closest('.pane');
+  if (!pane) return null;
+  return MACHINES.find(x => x.key === pane.dataset.m) || null;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const m = machineOf(b);
+  if (!m) return;
+  if (b.dataset.page) { pageAct(m, b.dataset.page, b.dataset.act, b.closest('.row')); return; }
+  if (b.dataset.bulk) { bulkOp(m, b.dataset.bulk); return; }
+  if (b.dataset.concSet !== undefined) { concSet(m); return; }
+  if (b.dataset.op && b.dataset.port) { doOp(m, Number(b.dataset.port), b.dataset.op); return; }
+});
+
+/* file:// 打开时导航链指向账号B 机（2026-11-13 起=雷霆战机；相对路径在本地文件下不可用） */
+if (location.protocol === 'file:') {
+  document.querySelectorAll('.nav-link, details.guide a[href$=".html"]').forEach(a => {
+    const h = a.getAttribute('href');
+    if (h && !/^https?:/.test(h)) a.href = 'http://100.119.235.6:19223/' + h;
+  });
+}
+
+for (const m of MACHINES) buildPane(m);
+for (const m of MACHINES) pollMachine(m);
+setInterval(() => { for (const m of MACHINES) if (!bulkBusy[m.key]) pollMachine(m); }, 5000);
+</script>
+<footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">设备总控 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>先查看设备与端口当前状态。</li><li>拉起、关闭等操作作用于目标执行设备，请核对设备名称。</li><li>有在途任务时遵循现有护栏，不中断运行中的作业。</li></ol><p>具体选项、执行权限和失败处理以本页现有业务提示为准。</p></div></dialog>
+<script data-suite-controller>
+/* Presentation only: no business requests, account state, or persistent storage. */
+(() => {
+ const body=document.body, app=document.querySelector('.suite-app'), nav=document.querySelector('.suite-nav');
+ const toggle=document.querySelector('[data-suite-menu]'), shade=document.querySelector('.suite-nav-shade');
+ const narrow=matchMedia('(max-width:767px)'), reduced=matchMedia('(prefers-reduced-motion:reduce)');
+ const closeNav=(restore=true)=>{body.classList.remove('suite-nav-open');app.removeAttribute('inert');app.removeAttribute('aria-hidden');toggle?.setAttribute('aria-expanded','false');shade.hidden=true;nav.toggleAttribute('inert',narrow.matches);if(narrow.matches)nav.setAttribute('aria-hidden','true');else nav.removeAttribute('aria-hidden');if(restore)toggle?.focus()};
+ const openNav=()=>{body.classList.add('suite-nav-open');nav.removeAttribute('inert');nav.removeAttribute('aria-hidden');app.setAttribute('inert','');app.setAttribute('aria-hidden','true');shade.hidden=false;toggle.setAttribute('aria-expanded','true');nav.getBoundingClientRect();(nav.querySelector('[aria-current=page]')||nav.querySelector('a')).focus()};
+ toggle?.addEventListener('click',()=>body.classList.contains('suite-nav-open')?closeNav():openNav());
+ shade.addEventListener('click',()=>closeNav());
+ narrow.addEventListener('change',()=>closeNav(false));closeNav(false);
+ document.addEventListener('keydown',e=>{body.dataset.keyboard='';if(!body.classList.contains('suite-nav-open'))return;if(e.key==='Escape'){e.preventDefault();closeNav()}if(e.key==='Tab'){const els=[...nav.querySelectorAll('a,button,summary')].filter(x=>x.getClientRects().length);const first=els[0],last=els.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}},{capture:true});
+ document.addEventListener('pointerdown',()=>delete body.dataset.keyboard,{capture:true});
+ const originalHeader=app.querySelector('header'), status=originalHeader?.querySelector('.nav-status');
+ if(status){status.querySelectorAll('a.nav-link').forEach(a=>a.hidden=true);app.querySelector('.suite-top-actions').prepend(status);originalHeader.hidden=true}
+ const dialog=document.querySelector('.suite-dialog');
+ document.querySelectorAll('[data-suite-help]').forEach(x=>x.addEventListener('click',()=>dialog.showModal()));
+ dialog.querySelector('[data-suite-close]').addEventListener('click',()=>dialog.close());
+ dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()});
+ // Standalone watch service exposes only its own HTML. Other tools live on panel's port.
+ if(body.classList.contains('page-cust-watch')&&location.port!=='19342'){
+  document.querySelectorAll('.suite-nav a[href],.suite-top a[href],.suite-mobile a[href]').forEach(a=>{const href=a.getAttribute('href');if(href!=='cust-watch.html'&&!/^https?:/.test(href)&&/\.html(?:[?#]|$)/.test(href)){a.title='在机器1工作台打开';a.href=`http://100.124.192.63:19223/${href}`}});
+ }
+ // Customer watch belongs to the separate Mac service; shared pages expose no watch entry.
+ if(location.port==='19342'){
+  const notice=document.createElement('div');notice.className='suite-offline-notice';notice.textContent='隔离设计预览 · 未连接执行服务，真实任务写入已停用。';app.querySelector('.suite-heading').after(notice);
+  for(const [id,text] of [['built-at','隔离预览 · 未连接看板服务'],['comboStat','连接执行机后显示余量'],['fileState','未连接参数服务']]){
+   const el=document.getElementById(id);if(!el)continue;const update=()=>{if(/offline-preview|TypeError|读取失败|看板服务未运行/.test(el.textContent))el.textContent=text};new MutationObserver(update).observe(el,{childList:true,characterData:true,subtree:true});update();
+  }
+ }
+ // Account workspace: present the existing editor without duplicating business logic.
+ const accountView=body.classList.contains('page-jz1')&&new URLSearchParams(location.search).get('view')==='accounts';
+ const accountIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v2"/></svg>';
+ if(body.classList.contains('page-jz1')||body.classList.contains('page-l1params')){
+  if(!accountView){const quick=document.createElement('div');quick.className='suite-account-shortcut';quick.innerHTML='<a href="jz1.html?view=accounts">'+accountIcon+'投放账户 →</a><span>管理常规 / NB 账户档、平台配置与账户池</span>';app.querySelector('.suite-heading').after(quick)}
+ }
+ const manager=document.getElementById('accMgr');
+ if(manager){
+  manager.querySelector('summary').textContent='账户档与平台设置';
+  manager.querySelector('.legend>.bar>.hint').textContent='常规与 NB 分开建档。先核对平台模板、小程序与回传充值，再填写账户池。各平台登录信息可选；填写完整后用于掉登重登。';
+  document.getElementById('btnSetNew').textContent='新建账户档';
+  const fields=document.querySelector('#accSetForm>.bar');
+  if(fields&&!fields.classList.contains('suite-account-fields')){
+   const nodes=[...fields.childNodes];let controls;fields.classList.add('suite-account-fields');
+   nodes.forEach(node=>{
+    if(node.nodeType===1&&node.classList.contains('acc-lab')){
+     const field=document.createElement('div');field.className='suite-account-field';controls=document.createElement('div');controls.className='suite-field-controls';fields.append(field);field.append(node,controls);
+    }else if(controls)controls.append(node);
+   });
+   fields.querySelectorAll('.suite-account-field').forEach((field,i)=>{const label=field.querySelector('.acc-lab');label.id='suite-account-label-'+i;field.querySelectorAll('input:not([type=radio]),select').forEach(input=>input.setAttribute('aria-labelledby',label.id))});
+  }
+  const labelDynamicFields=()=>{
+   document.querySelectorAll('#afClTpls input[data-cltpl]').forEach(input=>input.setAttribute('aria-label',input.dataset.cltpl+'创量策略模板'));
+   document.querySelectorAll('#afPlats input[data-cred]').forEach(input=>input.setAttribute('aria-label',input.dataset.cred+(input.dataset.k==='password'?'登录密码':'登录账号')));
+   document.querySelector('#afPlats input[data-acct]')?.setAttribute('aria-label','点众登录账号');
+   document.querySelectorAll('#afPlats select[data-mp]').forEach(input=>input.setAttribute('aria-label',input.dataset.mp+'小程序'));
+   document.querySelectorAll('#afPlats .af-row').forEach(row=>{const name=row.querySelector('.k')?.textContent;const platform=row.closest('.af-plat')?.querySelector('.af-h')?.firstChild?.textContent?.trim();if(name&&platform)row.querySelectorAll('select:not([aria-label])').forEach(input=>input.setAttribute('aria-label',platform+' '+name))});
+  };labelDynamicFields();
+  for(const id of ['afClTpls','afPlats']){const el=document.getElementById(id);if(el)new MutationObserver(labelDynamicFields).observe(el,{childList:true,subtree:true})}
+ }
+ if(accountView&&manager){
+  body.classList.add('suite-account-view');document.title='投放账户 / 一分传媒';
+  app.querySelector('.suite-heading h1').textContent='投放账户';app.querySelector('.suite-heading p').textContent='配置常规与 NB 账户档，管理平台参数、登录信息和投放账户池。';app.querySelector('.suite-heading em').textContent='Ready for the next campaign';
+  app.querySelector('.suite-top>span').innerHTML='工作台 / <strong>投放账户</strong>';
+  nav.querySelectorAll('[aria-current]').forEach(a=>a.removeAttribute('aria-current'));nav.querySelector('[data-suite-account-link]')?.setAttribute('aria-current','page');
+  const hub=document.createElement('section');hub.className='suite-account-hub';hub.setAttribute('aria-label','投放账户工作区');
+  hub.innerHTML='<dl class="suite-account-capabilities"><div><dt>常规与 NB 账户档</dt><dd>分别维护面板、模板和商品库，投放时使用对应账户档。</dd></div><div><dt>平台配置与登录</dt><dd>选择小程序与回传充值配置，按需测试各平台登录。</dd></div><div><dt>投放账户池</dt><dd>常规使用整池；NB 可选择逐账户轮换或池内循环复用。</dd></div></dl><div class="suite-account-state" role="status" aria-live="polite">正在确认本机服务账号…</div><div class="suite-account-host"></div><div class="suite-account-notes"><h2>配置顺序</h2><ol><li>新建或编辑账户档，选择常规或 NB，并核对面板与商品库。</li><li>核对各平台模板、小程序与回传充值；填写登录信息后可按需测试登录。</li><li>整理投放账户池，NB 档选择轮换或复用；保存前沿用原有探针校验。</li></ol></div>';
+  (app.querySelector('.suite-offline-notice')||app.querySelector('.suite-heading')).after(hub);hub.querySelector('.suite-account-host').append(manager);manager.open=true;
+  const helpTitle=dialog.querySelector('h2');helpTitle.textContent='投放账户 · 操作指引';dialog.querySelector('.suite-dialog-body').innerHTML='<p>此工作区使用本机账号的账户档编辑器。新建、编辑、平台探针、登录测试、池设置和保存校验均沿用现有功能。</p><p>配置完成后，可从侧栏返回书单出参，选择对应账户档。</p>';
+  app.querySelector('[data-suite-help]').setAttribute('aria-label','查看投放账户操作指引');
+  const status=hub.querySelector('.suite-account-state'),previewMode=location.port==='19342';
+  const syncAccountView=()=>{
+   const known=typeof ACCS_KNOWN!=='undefined'&&ACCS_KNOWN;
+   const account=document.querySelector('input[name=acc]:checked')?.value;
+   const served=known&&L4_ACCS.includes(account);   // 2026-11-19 作者令：C 账号与 A/客户机同权（原 ['A','B'] 白名单删除，C 不再被判未服务）
+   if(previewMode){if(manager.hidden)manager.hidden=false;status.textContent='隔离设计预览 · 账户数据未连接，保存、探针和登录测试不执行。';document.getElementById('accSetList').textContent='账户档列表将在连接执行机后显示。';return}
+   if(manager.hidden===served)manager.hidden=!served;
+   const text=served?'本机服务账号 '+account+' · 修改与保存沿用原有校验':known?'当前账号未接入账户档管理，请核对本机服务账号。':'正在确认本机服务账号；若长时间未显示，请检查执行机连接。';
+   if(status.textContent!==text)status.textContent=text;
+  };syncAccountView();
+  new MutationObserver(syncAccountView).observe(document.getElementById('accWrap'),{childList:true,subtree:true});
+  new MutationObserver(syncAccountView).observe(manager,{attributes:true,attributeFilter:['hidden']});
+  document.addEventListener('change',e=>{if(e.target.matches('input[name=acc],input[name=chain]'))syncAccountView()});
+ }
+
+ // Tables keep their columns at narrow widths; the work area itself stays on screen.
+ const tableSetup=()=>document.querySelectorAll('.suite-app table').forEach(table=>{
+  if(table.closest('.suite-table-scroll,.tblwrap,.tbl-wrap,.tblbox,.table-scroll')||table.dataset.suiteFit)return;
+  table.dataset.suiteFit='';const wrap=document.createElement('div');wrap.className='suite-table-scroll';wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label',`${table.getAttribute('aria-label')||'数据表格'}，可横向滚动`);table.before(wrap);wrap.append(table);
+ });tableSetup();
+ const containers=[...document.querySelectorAll('#qrows,#strows,#draftPrev')];
+ for(const el of containers){let count=el.children.length;new MutationObserver(()=>{const rows=[...el.children],added=rows.length-count;count=rows.length;if(added<=0||reduced.matches||body.hasAttribute('data-keyboard'))return;for(const row of rows.slice(-added)){if(row.querySelector('.q-empty'))continue;row.classList.add('suite-new-row');row.addEventListener('animationend',()=>row.classList.remove('suite-new-row'),{once:true})}}).observe(el,{childList:true})}
+ // Hidden legacy background media must not keep downloading during daily work.
+ document.querySelectorAll('.sky video').forEach(v=>{v.pause();v.removeAttribute('src');v.querySelectorAll('source').forEach(s=>s.removeAttribute('src'));v.load()});
+})();
+
+
+</script>
+<script src="atelier/assets/showcase-trigger.js" data-suite-showcase-loader defer></script>
+</body>
+</html>

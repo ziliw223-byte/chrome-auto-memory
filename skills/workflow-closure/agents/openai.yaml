@@ -1,0 +1,3 @@
+interface:
+  display_name: "关联链路闭环"
+  short_description: "Verify directly connected workflows before closing a task"

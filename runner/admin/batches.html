@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑书管理端 · 批次台账</title>
+<link rel="stylesheet" href="base.css">
+<style>
+.side-toggle{display:flex;gap:8px;margin-bottom:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker">BATCH LEDGER</div>
+    <h1>批次台账</h1>
+    <div class="sub">A 机批次=本机文件直读 · B 机（机器1）/ C 机（C机独立）批次=经各自网关摘要 · 失败条目禁自动重跑，待裁决</div>
+  </div>
+
+  <div class="card">
+    <h2>批次列表 <span class="en">LIST</span></h2>
+    <div class="side-toggle">
+      <button class="btn sm on" data-side="local">A 机（本机文件）</button>
+      <button class="btn sm" data-side="a">经网关 A</button>
+      <button class="btn sm" data-side="b">经网关 B</button>
+      <button class="btn sm" data-side="c">经网关 C</button>
+      <input type="text" id="bid" placeholder="或直接输入 batchId" style="max-width:260px">
+      <button class="btn sm" id="go">查询</button>
+    </div>
+    <div id="list"><span class="muted">加载中…</span></div>
+  </div>
+
+  <div class="card" id="detail-card" style="display:none">
+    <h2>批次明细 <span class="en" id="d-title"></span></h2>
+    <div class="hint" id="d-hint"></div>
+    <div id="detail"></div>
+    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn" id="re-report">重跑报表（report.mjs --push）</button>
+      <span class="muted" id="rpt-note">报表在执行机侧跑；本按钮仅复制命令到剪贴板，不代跑</span>
+    </div>
+    <pre class="raw" id="rpt-cmd" style="display:none"></pre>
+  </div>
+
+  <div class="footer-note">恢复在途批用「一键复活」（resume）：终端/跑手侧执行，网页只读展示</div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+APP.shell('batches');
+var $ = function (id) { return document.getElementById(id); };
+var cur = { side: 'local', batchId: null };
+
+function stPill(s) {
+  var m = { success: 'ok', failed: 'bad', skipped: '', 'await-verify': 'warn' };
+  return '<span class="pill ' + (m[s] || '') + '">' + APP.esc(s) + '</span>';
+}
+
+function loadList() {
+  $('list').innerHTML = '<span class="muted">加载中…</span>';
+  if (cur.side === 'local') {
+    APP.api('GET', '/api/batches').then(function (r) {
+      if (!r.ok) { $('list').innerHTML = '<span class="pill bad">' + APP.esc(r.error) + '</span>'; return; }
+      var html = '<table><thead><tr><th>batchId</th><th class="num">书数</th><th>状态分布</th><th>L4</th><th>创建</th><th></th></tr></thead><tbody>';
+      r.rows.forEach(function (x) {
+        var c = x.counts || {};
+        html += '<tr><td class="mono-id">' + APP.esc(x.batchId || x.file) + '</td><td class="num">' + (x.n || '-') + '</td>' +
+          '<td>' + Object.keys(c).map(function (k) { return stPill(k) + '×' + c[k]; }).join(' ') + '</td>' +
+          '<td>' + (x.stage4 ? '<span class="pill">' + APP.esc(x.stage4) + '</span>' : '—') + '</td>' +
+          '<td class="muted">' + APP.esc((x.createdAt || '').replace('T', ' ').slice(0, 19)) + '</td>' +
+          '<td><button class="btn sm" data-b="' + APP.esc(x.batchId || '') + '">明细</button></td></tr>';
+      });
+      $('list').innerHTML = html + '</tbody></table>';
+      $('list').onclick = function (e) {
+        var b = e.target.closest('button[data-b]'); if (b) showDetail('local', b.dataset.b);
+      };
+    });
+  } else {
+    // 经网关：网关无「批次列表」接口 → 展示本网页登记过的该泳道 batchId（派批时自动登记），也可手输
+    var lane = cur.side;
+    APP.api('GET', '/api/lanes').then(function (r) {
+      var ids = (r.lanes && r.lanes[lane]) || [];
+      var hint = '<div class="muted">网关无「批次列表」接口（只有按 batchId 查）。' +
+        (lane === 'c' ? 'C 机批次文件不在本机——' : (lane === 'b' ? 'B 机批次文件不在本机——' : '')) +
+        '下方是本网页派发时登记过的 ' + lane.toUpperCase() + ' 泳道批次（终端 CLI 派的批不在表内，请手输 batchId）。</div>';
+      if (!ids.length) { $('list').innerHTML = hint; return; }
+      var html = hint + '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">';
+      ids.forEach(function (id) { html += '<button class="btn sm" data-b="' + APP.esc(id) + '">' + APP.esc(id) + '</button>'; });
+      $('list').innerHTML = html + '</div>';
+      $('list').onclick = function (e) {
+        var b = e.target.closest('button[data-b]'); if (b) showDetail(lane, b.dataset.b);
+      };
+    }).catch(function () { $('list').innerHTML = '<span class="pill bad">登记表读取失败，请手输 batchId</span>'; });
+  }
+}
+
+$('go').onclick = function () {
+  var id = $('bid').value.trim();
+  if (!id) { APP.toast('输入 batchId', true); return; }
+  showDetail(cur.side === 'local' ? 'local' : cur.side, id);
+};
+
+document.querySelector('.side-toggle').onclick = function (e) {
+  var b = e.target.closest('button[data-side]'); if (!b) return;
+  this.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
+  b.classList.add('on');
+  cur.side = b.dataset.side;
+  loadList();
+};
+
+function showDetail(side, batchId) {
+  cur.batchId = batchId;
+  $('detail-card').style.display = 'block';
+  $('d-title').textContent = side.toUpperCase() + ' · ' + batchId;
+  var rn = document.getElementById('rpt-note');
+  if (rn) rn.textContent = '报表须在 ' + (side === 'c' ? 'C 机（C机独立）' : (side === 'b' ? 'B 机（机器1）' : 'A 机（电脑D）')) +
+    ' 上跑（该机才有批次文件）；本按钮仅复制命令，不代跑';
+  $('detail').innerHTML = '<span class="muted">加载中…</span>';
+  var req = side === 'local'
+    ? APP.api('GET', '/api/batch/' + encodeURIComponent(batchId)).then(function (r) { return r.batch || r; })
+    : APP.api('GET', '/api/gw/' + side + '/task/batch-summary?batchId=' + encodeURIComponent(batchId) + '&full=1');
+  req.then(function (b) {
+    var tasks = b.tasks || [];
+    var failed = tasks.filter(function (t) { return t.state === 'failed'; });
+    $('d-hint').innerHTML = '共 ' + tasks.length + ' 任务 · 失败 ' + failed.length +
+      ' · verify=' + APP.esc((b.verify && b.verify.status) || '-') + ' · L4=' + APP.esc((b.stage4 && b.stage4.status) || '-');
+    var html = '<table><thead><tr><th>taskId</th><th>书名</th><th>账号</th><th>链</th><th>状态</th><th>phase</th><th>FG</th><th>策略</th><th>错误</th></tr></thead><tbody>';
+    tasks.forEach(function (t) {
+      html += '<tr><td class="mono-id">' + APP.esc(t.taskId) + '</td><td>《' + APP.esc(t.bookName) + '》</td>' +
+        '<td>' + APP.esc(t.account || 'A') + '</td><td>' + APP.esc(t.chain || '-') + '</td>' +
+        '<td>' + stPill(t.state) + '</td><td>' + APP.esc(t.phase || '') + '</td>' +
+        '<td class="mono-id">' + APP.esc(t.fgId || '') + '</td><td class="mono-id">' + APP.esc((t.l4 && t.l4.strategyId) || '') + '</td>' +
+        '<td class="muted" title="' + APP.esc(t.errorMsg || '') + '">' + APP.esc((t.errorMsg || '').slice(0, 60)) + '</td></tr>';
+      if (t.state === 'failed') {
+        html += '<tr><td colspan="9"><pre class="raw">' + APP.esc(
+          'errorMsg: ' + (t.errorMsg || '') + '\nstderrTail: ' + (t.errTail || '(无)') + '\nstdoutTail: ' + (t.outTail || '(无)')
+        ) + '</pre></td></tr>';
+      }
+    });
+    $('detail').innerHTML = html + '</tbody></table>';
+    $('rpt-cmd').style.display = 'none';
+    $('rpt-cmd').textContent = 'node runner/report.mjs ' + batchId + ' --expect "书A\\n书B" --push';
+  }).catch(function (e) {
+    $('detail').innerHTML = '<div class="pill bad">' + APP.esc(JSON.stringify(e.data || e)) + '</div>';
+  });
+}
+
+$('re-report').onclick = function () {
+  $('rpt-cmd').style.display = 'block';
+  navigator.clipboard && navigator.clipboard.writeText($('rpt-cmd').textContent);
+  APP.toast('命令已复制（报表须在执行机侧跑，网页不代跑）');
+};
+
+// URL 参数直达
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.get('batchId')) { $('bid').value = q.get('batchId'); cur.side = q.get('side') || 'local'; showDetail(cur.side, q.get('batchId')); }
+})();
+
+// 顶栏⟳=重载列表 + 明细（若开着）重查
+APP.setRefresh(function () {
+  loadList();
+  if (cur.batchId && $('detail-card').style.display !== 'none') showDetail(cur.side, cur.batchId);
+});
+loadList();
+</script>
+</body>
+</html>

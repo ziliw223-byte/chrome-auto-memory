@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑书管理端 · 工具台</title>
+<link rel="stylesheet" href="base.css">
+<style>
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:900px){.tools{grid-template-columns:1fr}}
+.tcard{position:relative;background:var(--paper-card);border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px 18px 38px;box-shadow:0 1px 2px rgba(32,29,25,.05),0 10px 24px rgba(32,29,25,.06);transition:.2s}
+.tcard:hover{transform:translateY(-3px);border-color:var(--line-2)}
+.tcard .punch{position:absolute;left:12px;top:18px;bottom:18px;width:7px;background-image:radial-gradient(circle 2.6px at 3.5px 7px,var(--paper-deep) 0 2.6px,transparent 3px);background-size:7px 22px;border-right:1px dashed var(--line)}
+.tcard h3{font-family:var(--font-serif);font-size:16px;letter-spacing:3px}
+.tcard .en{font-size:10px;letter-spacing:2px;color:var(--ink-3);margin:2px 0 10px}
+.tcard p{font-size:12px;color:var(--ink-2);line-height:1.9;min-height:44px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker">TOOLBOX</div>
+    <h1>工具台</h1>
+    <div class="sub">跑书工作台五封信原样并入（同一工坊风格）· 零改动</div>
+  </div>
+
+  <div class="tools">
+    <a class="tcard" href="panel/first.html" target="_blank">
+      <div class="punch"></div><h3>爱的第一次信</h3><div class="en">NAMING CODE</div>
+      <p>命名码生成器 —— T 人名／B 书名／P 平台／PF 类型／E 主题／FG 推广ID，逐条入仓装订架</p>
+    </a>
+    <a class="tcard" href="panel/second.html" target="_blank">
+      <div class="punch"></div><h3>爱的第二次信</h3><div class="en">JZ L1 HANDOFF（已退役）</div>
+      <p>九州一阶段人工交接 —— ⚠ 2026-10-22 已废除（九州改纯 API 全自动），本页仅作史实保留</p>
+    </a>
+    <a class="tcard" href="panel/third.html" target="_blank">
+      <div class="punch"></div><h3>爱的第三次信</h3><div class="en">V3 DISPATCH TEXT</div>
+      <p>V3 书单派发文本生成 —— 阶段/书名/平台逐行拼装，付印样直出；真派批请走「跑书」页</p>
+    </a>
+    <a class="tcard" href="panel/fourth.html" target="_blank">
+      <div class="punch"></div><h3>爱的第四次信</h3><div class="en">WORD TO TXT</div>
+      <p>Word 转 txt / txt 直接入仓 —— 前缀+自定义重命名，转完入仓装订架，勾选下载或打包 zip</p>
+    </a>
+    <a class="tcard" href="panel/fifth.html" target="_blank">
+      <div class="punch"></div><h3>爱的第五次信</h3><div class="en">TXT SEARCH</div>
+      <p>TXT 资源包检索 —— 投文件夹批量粘贴检索目标，命中出副本，预览高亮/下载/打包/清单 CSV</p>
+    </a>
+  </div>
+
+  <div class="footer-note">老页由 panel.mjs 同款静态服务直出（本 admin 端 /panel/ 前缀兼容）</div>
+</div>
+<script src="shell.js"></script>
+<script>APP.shell('tools');</script>
+</body>
+</html>

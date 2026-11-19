@@ -1,0 +1,59 @@
+// Actual queue, wrapper and inline UI under isolated IndexedDB/DOM and inert network.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { submitState, submitFailure, parseSubmitState } from './l4-submit-state.mjs';
+const require = createRequire(path.join(process.env.L4_TEST_DEPS || '/tmp/l4-cleanup-test', 'package.json'));
+const { JSDOM } = require('jsdom'), { IDBFactory } = require('fake-indexeddb');
+const read = name => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
+const between = (s,a,b) => { const i=s.indexOf(a),j=s.indexOf(b,i+a.length); assert(i>=0&&j>i); return s.slice(i,j); };
+let checks=0;
+const check=(label,fn)=>{fn();checks++;};
+const db=new IDBFactory(), row={deliveryId:'fixture-delivery',acc:'A',book:'fixture-book',plat:'yy',chain:'std',page:'pages/fixture',params:'fixture=1',nc:'fixture-nc'};
+function queue(){const box=vm.createContext({indexedDB:db,crypto:{randomUUID:()=> 'fixture-run'},structuredClone});vm.runInContext(read('./panel/l4-queue.js'),box);return box.L4Queue;}
+const q=queue();await q.enqueue([row]);const identity=q.keyOf(row);
+await q.updateMaterials({...row,page:'evil-page',params:'evil'},[123],['fixture-material']);
+let stored=(await queue().rows())[0];
+check('material selection survives a new consumer and preserves immutable contract',()=>{assert.equal(stored.row.matIds[0],123);assert.equal(stored.row.matNames[0],'fixture-material');assert.equal(stored.row.page,row.page);assert.equal(stored.row.params,row.params);assert.equal(stored.key,identity);assert.equal(stored.state,'pending');});
+await q.updateMaterials(row,[],[]);assert.equal((await queue().rows())[0].row.matIds.length,0);checks++;
+await q.updateMaterials(row,[456],['fixture-material-two']);const id=await queue().claim(row);
+check('claim sees persisted selection',()=>assert(id));assert.equal((await q.rows())[0].row.matIds[0],456);checks++;
+await assert.rejects(q.updateMaterials(row,[789],['forbidden']));checks++;
+await q.complete(row,id,{status:'ok'});await assert.rejects(q.updateMaterials(row,[],[]));checks++;
+const blocked={...row,deliveryId:'fixture-blocked'};await q.enqueue([blocked]);const bid=await q.claim(blocked);await q.complete(blocked,bid,{status:'fail'});await assert.rejects(q.updateMaterials(blocked,[1],[]));checks++;
+await assert.rejects(q.updateMaterials({...row,deliveryId:'absent'},[1],[]));checks++;
+const runner=read('./cl-run4.mjs');
+const wrapper=between(runner,'const runSubmitChain = async (','const stop =').replace("const { submitChainApi } = await import('./cl-submit-api.mjs');",'const submitChainApi = fixtureSubmit;');
+async function runWrapper({requested=true,matIds='123',result,error}={}){
+ const logs=[];let exitCode=0,calls=0;
+ const box={submitState,submitFailure,process:{env:{CL_SUBMIT:requested?'1':'0',CL_MAT_IDS:matIds},stdout:{write:(s,fn)=>fn()},exit:code=>{exitCode=code;}},console:{log:line=>logs.push(line),error(){}},PORT:1234,BOOK:'fixture-book',BOOK_FULL:'fixture-book',NAME_CODE:'fixture-nc',VARIANT:'常规',PLATFORM:'宜阅',acc:()=> 'A',ws:{close(){}},fixtureSubmit:async()=>{calls++;if(error)throw error;return result;}};
+ vm.createContext(box);await vm.runInContext(wrapper+';runSubmitChain({strategyId:123});',box);
+ return {fact:parseSubmitState({stdout:logs.join('\n'),exitCode},{requested}),logs,exitCode,calls};
+}
+for(const [label,args,expected] of [
+ ['not requested',{requested:false},'not-requested'],['missing materials',{matIds:''},'failed'],['verified',{result:{ok:true,taskId:12345}},'verified'],['dry',{result:{ok:true,dry:true}},'dry'],
+ ['preview rejection',{error:Object.assign(Error('preview rejected fixture-secret'),{exit:5})},'failed'],['unique rejection',{error:Object.assign(Error('项目名冲突 fixture-secret'),{exit:5})},'failed'],
+ ['duplicate rejection',{error:Object.assign(Error('12h 内同书同链 fixture-secret'),{exit:5})},'failed'],['submit unknown',{error:Object.assign(Error('fixture-secret'),{exit:6,submitAttempted:true})},'unknown'],
+ ['verification failed',{error:Object.assign(Error('fixture-secret'),{exit:7,taskId:12345,submitAttempted:true})},'unknown'],['post-submit connection error',{error:Object.assign(Error('fixture-secret'),{exit:3,taskId:12345,submitAttempted:true})},'unknown'],['invalid task ID',{result:{ok:true,taskId:'fixture-secret'}},'unknown']]){
+ const r=await runWrapper(args);check(label,()=>{assert.equal(r.fact.status,expected);assert(!JSON.stringify(r.fact).includes('fixture-secret'));if(['failed','unknown'].includes(expected))assert.equal(r.exitCode,6);if(args.error?.taskId)assert.equal(r.fact.taskId,'12345');if(label==='missing materials')assert.equal(r.calls,0);});
+}
+check('missing state never verifies an automatic request',()=>assert.equal(parseSubmitState({exitCode:0},{requested:true}).status,'unknown'));
+check('forged verified state with failing child remains unknown',()=>assert.equal(parseSubmitState({exitCode:6,stdout:'[submit-state] '+JSON.stringify({requested:true,status:'verified',taskId:123,reason:'verified'})},{requested:true}).status,'unknown'));
+const html=read('./panel/l4.html'),main=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(m=>m[1]).find(s=>s.includes('async function boot()'));
+async function ui({missing=false}={}){
+ const dom=new JSDOM(html,{url:'http://fixture.invalid/',runScripts:'outside-only'}),w=dom.window;w.indexedDB=new IDBFactory();w.confirm=()=>true;w.setInterval=()=>1;w.clearInterval=()=>{};
+ w.fetch=async url=>({json:async()=>({ok:true,accs:['A'],combo:false,maxConc:1})});w.eval(read('./panel/l4-queue.js'));
+ w.eval(main.replace(/\nboot\(\);\s*$/,'\nglobalThis.fixtureRun=expression=>eval(expression);'));
+ w.fixtureRun("qrows="+JSON.stringify([{...row,matIds:missing?[]:[123]},{...row,deliveryId:'fixture-two',book:'fixture-two',matIds:[123]}])+";L4_ACCS=['A'];L4_CONC=1;");
+ await w.L4Queue.enqueue(w.fixtureRun('qrows'));w.document.querySelector('#confirm').checked=true;w.document.querySelector('#autoSubmit').checked=true;
+ const requests=[];w.fetch=async(url,opt)=>{if(url==='/api/l4'){const body=JSON.parse(opt.body);requests.push(body);w.document.querySelector('#autoSubmit').checked=false;return {status:200,json:async()=>({ok:true,strategyId:'123',saveState:'verified',submitState:{requested:true,status:'verified',taskId:'456',reason:'verified'},taskId:'456'})};}return {json:async()=>({ok:true,accs:['A'],combo:false,maxConc:1})};};
+ w.document.querySelector('#go').disabled=false;
+ w.document.querySelector('#go').click();for(let i=0;i<100;i++){await new Promise(r=>setTimeout(r,5));if(missing||w.fixtureRun('running')===false)break;}
+ if(missing){check('UI refuses missing materials before claim',()=>{assert.equal(requests.length,0);assert(w.document.querySelector('#msg').textContent.includes('自动提交未开始'));});const rows=await w.L4Queue.rows();assert(rows.every(r=>r.state==='pending'));checks++;}
+ else{check('batch fixes automatic intention across checkbox changes',()=>{assert.equal(requests.length,2);assert(requests.every(r=>r.autoSubmit===true));});const history=await w.L4Queue.history();check('verified submission survives history persistence',()=>{assert.equal(history.length,2);assert(history.every(r=>r.autoSubmit&&r.submitState.status==='verified'&&r.taskId==='456'));});}
+ dom.window.close();
+}
+await ui({missing:true});await ui();
+console.log('l4-submit-handoff: '+checks+'/'+checks+' passed; inert queue/wrapper/UI, no real platform writes');

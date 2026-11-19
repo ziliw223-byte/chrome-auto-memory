@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑书管理端 · 首页</title>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker">BOOKBINDING · ADMIN CONSOLE</div>
+    <h1>驾驶舱</h1>
+    <div class="sub">输入 书名 / 批次号 / FG → 展开该对象的全链轨迹；留空则显示总览</div>
+  </div>
+
+  <div class="searchbox" style="margin-bottom:26px">
+    <input type="text" id="q" placeholder="书名 · 批次号(batch-*) · FG(推广ID) · 策略ID" autocomplete="off">
+    <button class="btn primary" id="q-btn">展开轨迹</button>
+    <button class="btn ghost" id="q-clear">清空</button>
+  </div>
+
+  <div id="trace"></div>
+
+  <div class="grid g5" id="kpi" style="margin-bottom:20px">
+    <div class="card"><h2>网关 A <span class="en">D机 · 账号A</span></h2><div id="gw-a" class="muted">…</div></div>
+    <div class="card"><h2>网关 B <span class="en">机器1 · 账号B</span></h2><div id="gw-b" class="muted">…</div></div>
+    <div class="card"><h2>网关 C <span class="en">C机(机器2) · 账号C</span></h2><div id="gw-c" class="muted">…</div></div>
+    <div class="card"><h2>在途任务 <span class="en">IN FLIGHT</span></h2><div id="k-flight" class="muted">…</div></div>
+    <div class="card"><h2>常驻端口 <span class="en">A机 12口</span></h2><div id="k-ports" class="muted">…</div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="card">
+      <h2>待裁决 <span class="en">NEEDS REVIEW</span></h2>
+      <div class="hint">最近批次里的 failed 条目——点批次号进批次台账，禁网页自动重跑</div>
+      <div id="review"><span class="muted">加载中…</span></div>
+    </div>
+    <div class="card">
+      <h2>端口地图 <span class="en">A机本机探活</span></h2>
+      <div class="hint" id="ports-note">只读探活（/json/version，1s 超时）</div>
+      <div id="portmap"><span class="muted">加载中…</span></div>
+    </div>
+  </div>
+
+  <div class="footer-note">管理端只写 参数与凭据（密码只写不读）· 代码改动一律走终端入口</div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+APP.shell('index');
+
+var $ = function (id) { return document.getElementById(id); };
+
+function pill(v, okText, badText) {
+  return v ? '<span class="pill ok">' + (okText || 'up') + '</span>' : '<span class="pill bad">' + (badText || 'DOWN') + '</span>';
+}
+
+function renderGw(el, g) {
+  if (!g) { el.innerHTML = '<span class="pill bad">无数据</span>'; return; }
+  if (!g.up) { el.innerHTML = '<span class="pill bad">DOWN</span> <span class="muted">' + APP.esc(g.error || g.http || '') + '</span>' +
+    '<div class="muted" style="margin-top:6px;font-size:10.5px">' + APP.esc(g.url || '') + '</div>'; return; }
+  // 过渡态：C 网关与 B 同端点（C 机网关尚未独立）→ 不重复机器级计数，只出探活 + C 账号明细
+  if (g.shared) {
+    el.innerHTML = pill(true) + ' <span class="muted">与 B 同端点（过渡态）</span>' +
+      '<div class="muted" style="margin-top:6px;font-size:10.5px">' + APP.esc(g.url || '') + '</div>' +
+      '<div class="acc-dist muted" style="margin-top:6px;font-size:10.5px"></div>';
+    return;
+  }
+  var counts = g.counts || {};
+  var flight = (counts['running-l1'] || 0) + (counts['running-l2'] || 0) + (counts['wait-l1'] || 0) + (counts['wait-l2'] || 0) + (counts['await-verify'] || 0);
+  var batchLine = g.batch
+    ? '<dt>在途批</dt><dd class="mono-id">' + APP.esc(g.batch.batchId) + '（' + (g.batch.settled ? '已收口' : '进行中') + '）</dd>'
+    : '<dt>在途批</dt><dd>无</dd>';
+  el.innerHTML =
+    pill(true) + ' <span class="muted">' + APP.esc(g.url) + '</span>' +
+    '<div class="kv" style="margin-top:8px">' +
+    '<dt>任务计数</dt><dd>成功 ' + (counts.success || 0) + ' · 失败 ' + (counts.failed || 0) + ' · 在途 ' + flight + '</dd>' +
+    batchLine +
+    '</div>' +
+    '<div class="acc-dist muted" style="margin-top:6px;font-size:10.5px"></div>';
+}
+
+// 最近批账号分布（/api/review 回填）：三条泳道 a=账号A / b=账号B / c=账号C，各自网关卡各看各的
+// （2026-10-26 作者令「C 机独立跑 C 账号，网页新增 C 的部分，不与 B 混在一起」）
+function paintAccDist(r) {
+  ['a', 'b', 'c'].forEach(function (s) {
+    var el = document.querySelector('#gw-' + s + ' .acc-dist');
+    if (!el) return;
+    var L = r.latest && r.latest[s];
+    if (!L) { el.innerHTML = s === 'c' ? '<span class="muted">暂无 C 批记录</span>' : ''; return; }
+    var accs = Object.keys(L.accounts || {}).sort().map(function (k) {
+      return '<span class="pill' + (k === 'C' ? ' ok' : '') + '">账号' + k + ' ×' + L.accounts[k] + '</span>';
+    }).join(' ');
+    var st = Object.keys(L.states || {}).sort().map(function (k) { return k + ' ' + L.states[k]; }).join(' · ');
+    el.innerHTML = '最近批 ' + APP.esc(L.batchId) + ' 账号分布：' + (accs || '—') + ' <span class="muted">（' + APP.esc(st) + '）</span>';
+  });
+}
+
+var health = null;
+
+function loadHealth() {
+  return APP.api('GET', '/api/health/all').then(function (r) {
+    health = r;
+    renderGw($('gw-a'), r.a);
+    renderGw($('gw-b'), r.b);
+    renderGw($('gw-c'), r.c);
+    // 在途任务：按物理网关去重（C 与 B 同端点时不重复计数）
+    var flight = ['a', 'b', 'c'].map(function (s) {
+      var g = r[s]; if (!g || !g.up || !g.counts) return '';
+      if (g.shared) return '';
+      var c = g.counts, n = (c['running-l1'] || 0) + (c['running-l2'] || 0) + (c['wait-l1'] || 0) + (c['wait-l2'] || 0) + (c['await-verify'] || 0);
+      return n ? (s.toUpperCase() + ' 机 ' + n + ' 个任务在途') : '';
+    }).filter(Boolean).join(' · ');
+    $('k-flight').innerHTML = flight || '<span class="pill">无在途任务</span>';
+    renderReview();
+  }).catch(function (e) {
+    $('gw-a').innerHTML = '<span class="pill bad">管理端请求失败</span>';
+    $('gw-b').innerHTML = '<span class="pill bad">' + APP.esc(JSON.stringify(e.data || e)) + '</span>';
+    $('gw-c').innerHTML = '<span class="pill bad">管理端请求失败</span>';
+  });
+}
+
+// 待裁决（2026-10-26 改版）：后端 /api/review 聚合+自动销账判定；30s 轮询=自动同步，零人工点头
+function reviewItem(x, cls, extra) {
+  return '<div class="rec">' +
+    '<span class="pill ' + cls + '">' + (cls === 'bad' ? '待裁决' : (cls === 'warn' ? '已覆盖' : '已处理')) + '</span> ' +
+    '<span class="pill">' + x.side.toUpperCase() + '机</span> ' +
+    '<b>《' + APP.esc(x.bookName) + '》</b> ' +
+    '<span class="pill">' + APP.esc(x.account) + '</span>' +
+    (x.chain ? '<span class="pill">' + APP.esc(x.chain) + '链</span>' : '') +
+    ' <span class="muted">' + APP.esc(x.phase) + ' · ' + APP.esc(x.errorMsg.slice(0, 90)) + '</span> ' +
+    (extra || '') + '</div>';
+}
+function renderReview() {
+  APP.api('GET', '/api/review').then(function (r) {
+    paintAccDist(r);   // 网关卡账号分布（含 C）回填
+    var html = '';
+    if (!r.pending.length) html += '<div><span class="pill ok">无待裁决（全绿）</span></div>';
+    r.pending.forEach(function (x) {
+      html += reviewItem(x, 'bad',
+        '<button class="btn sm" data-dismiss="' + APP.esc(JSON.stringify({ side: x.side, batchId: x.batchId, taskId: x.taskId })) + '">✓ 已处理</button>');
+    });
+    if (r.autoCov.length) {
+      html += '<details style="margin-top:8px"><summary class="muted" style="cursor:pointer">已自动销账 ' + r.autoCov.length +
+        ' 条（同书既有成功/台账策略，无需处理）</summary>';
+      r.autoCov.forEach(function (x) {
+        html += reviewItem(x, 'warn', '<span class="muted">依据：' +
+          (x.cover.by === 'earlier-batch'
+            ? '批次 ' + APP.esc(x.cover.ref) + ' 已 success' + (x.cover.strategyId ? '（策略 ' + APP.esc(x.cover.strategyId) + '）' : '')
+            : '台账策略 ' + APP.esc(x.cover.ref)) + '</span>');
+      });
+      html += '</details>';
+    }
+    if (r.dismissed.length) {
+      html += '<details style="margin-top:8px"><summary class="muted" style="cursor:pointer">手工已处理 ' + r.dismissed.length + ' 条（可撤销）</summary>';
+      r.dismissed.forEach(function (x) {
+        html += reviewItem(x, '',
+          '<button class="btn sm ghost" data-undismiss="' + APP.esc(JSON.stringify({ side: x.side, batchId: x.batchId, taskId: x.taskId })) + '">↩ 撤销</button>');
+      });
+      html += '</details>';
+    }
+    html += '<div class="muted" style="margin-top:10px;font-size:10.5px">' + APP.esc(r.rule || '') + '</div>';
+    $('review').innerHTML = html;
+  }).catch(function (e) {
+    $('review').innerHTML = '<span class="pill bad">读取失败 ' + APP.esc(JSON.stringify(e.data || e)) + '</span>';
+  });
+}
+$('review').onclick = function (e) {
+  var b = e.target.closest('button[data-dismiss],button[data-undismiss]');
+  if (!b) return;
+  var arg = JSON.parse(b.getAttribute(b.dataset.dismiss ? 'data-dismiss' : 'data-undismiss'));
+  var url = b.dataset.dismiss ? '/api/review/dismiss' : '/api/review/undismiss';
+  b.disabled = true;
+  APP.api('POST', url, arg).then(function () {
+    APP.toast(b.dataset.dismiss ? '已销账' : '已撤销');
+    renderReview();
+  }).catch(function (err) { APP.toast('操作失败 ' + JSON.stringify(err.data || err), true); b.disabled = false; });
+};
+
+function loadPorts() {
+  APP.api('GET', '/api/ports').then(function (r) {
+    $('ports-note').textContent = r.note;
+    var upN = r.resident.filter(function (x) { return x.up; }).length;
+    $('k-ports').innerHTML = '<span class="pill ' + (upN === r.resident.length ? 'ok' : 'warn') + '">' +
+      upN + '/' + r.resident.length + ' 常驻在线</span><div class="muted" style="margin-top:6px">按需 ' +
+      r.ondemand.filter(function (x) { return x.up; }).length + '/' + r.ondemand.length + ' 在线</div>';
+    var html = '<div style="display:flex;flex-wrap:wrap;gap:6px">';
+    r.resident.concat(r.ondemand).forEach(function (x) {
+      html += '<span class="pill ' + (x.up ? 'ok' : '') + '" title="' + (x.browser || '') + '">' + x.port + (x.up ? ' ✓' : ' ·') + '</span>';
+    });
+    html += '</div><div class="muted" style="margin-top:8px">实心=在线 · 灰=未起（按需口平时 DOWN=正常）</div>';
+    $('portmap').innerHTML = html;
+  }).catch(function (e) { $('portmap').innerHTML = '<span class="pill bad">探活失败 ' + APP.esc(JSON.stringify(e.data || '')) + '</span>'; });
+}
+
+// ── 全局检索：书名 / 批次号 / FG / 策略ID → 全链轨迹 ─────────────────
+function search() {
+  var q = $('q').value.trim();
+  if (!q) { $('trace').innerHTML = ''; return; }
+  var box = $('trace');
+  box.innerHTML = '<div class="card"><h2>检索中 <span class="en">' + APP.esc(q) + '</span></h2><div class="muted">扫描两台机的批次与策略台账…</div></div>';
+
+  var isBatch = /^batch-/i.test(q);
+  var sides = ['a', 'b', 'c'];   // 三泳道全扫（C 机网关与 B 不同端点；同端点时该次查询 404/重复已由后端去重）
+
+  var tasks = [];
+  sides.forEach(function (s) {
+    if (health && health[s] && !health[s].up) return;
+    if (health && health[s] && health[s].shared) return;   // 同端点过渡态：避免对同一网关重复拉包
+    var id = isBatch ? q : (health && health[s] && health[s].batch ? health[s].batch.batchId : null);
+    if (!id) return;
+    tasks.push(APP.api('GET', '/api/gw/' + s + '/task/batch-summary?batchId=' + encodeURIComponent(id) + '&full=1')
+      .then(function (p) { return { side: s, id: id, p: p }; })
+      .catch(function (e) { return isBatch ? { side: s, id: id, err: e } : null; }));
+  });
+
+  Promise.all(tasks).then(function (list) {
+    var out = '';
+    var hits = [];
+    list.filter(Boolean).forEach(function (it) {
+      if (it.err) {
+        if (isBatch) out += '<div class="card"><h2>' + APP.esc(it.id) + '</h2><div class="muted">' +
+          (it.err.status === 404 ? '该机无此批次' : '读取失败：' + APP.esc(JSON.stringify(it.err.data || ''))) + '</div></div>';
+        return;
+      }
+      (it.p.tasks || []).forEach(function (t) {
+        var hay = [t.bookName, t.fgId, t.fg, t.strategyId, t.namingCode, t.taskId, t.promoteUrl]
+          .map(function (x) { return x == null ? '' : String(x); }).join(' ');
+        var ok = isBatch || hay.indexOf(q) >= 0;
+        if (ok) hits.push({ side: it.side, batchId: it.id, t: t, p: it.p });
+      });
+    });
+
+    // 策略台账（本机文件经 params/ledger 只读接口）
+    var ledgerHit = APP.api('GET', '/api/ledger-search?q=' + encodeURIComponent(q)).catch(function () { return null; });
+
+    return ledgerHit.then(function (lg) {
+      if (!hits.length && !out) {
+        out = '<div class="card"><h2>未命中 <span class="en">' + APP.esc(q) + '</span></h2>' +
+          '<div class="hint">批次检索仅扫「最近活动批次」；更早批次请到批次台账按 batchId 查，或直接输入 batch-YYYYMMDD-HHMM。</div></div>';
+      }
+      hits.forEach(function (h) { out += traceCard(h); });
+      if (lg && lg.hits && lg.hits.length) {
+        out += '<div class="card"><h2>策略台账命中 <span class="en">' + lg.hits.length + '</span></h2>' + ledgerTable(lg.hits) + '</div>';
+      }
+      box.innerHTML = out;
+    });
+  }).catch(function (e) {
+    box.innerHTML = '<div class="card"><h2>检索失败</h2><pre class="raw">' + APP.esc(JSON.stringify(e.data || e, null, 1)) + '</pre></div>';
+  });
+}
+
+function traceCard(h) {
+  var t = h.t;
+  var st = t.state === 'success' ? 'ok' : (t.state === 'failed' ? 'bad' : 'warn');
+  var h2 = '<div class="card"><h2>《' + APP.esc(t.bookName) + '》 <span class="en">' + APP.esc(t.taskId) + '</span></h2>' +
+    '<div class="hint"><span class="pill ' + st + '">' + APP.esc(t.state) + '</span> ' +
+    '<span class="pill">' + h.side.toUpperCase() + ' 机</span> ' +
+    '<span class="pill">' + APP.esc(t.account || 'A') + '</span> ' +
+    (t.tag ? '<span class="pill warn">' + APP.esc(t.tag) + '</span>' : '') +
+    (t.chain ? '<span class="pill">' + APP.esc(t.chain) + '链</span>' : '') + '</div>' +
+    '<div class="kv">' +
+    '<dt>批次</dt><dd><a href="batches.html?side=' + h.side + '&batchId=' + encodeURIComponent(h.batchId) + '" class="mono-id">' + APP.esc(h.batchId) + '</a></dd>' +
+    '<dt>L1 · FG</dt><dd class="mono-id">' + APP.esc(t.fgId || t.fg || '—') + '</dd>' +
+    '<dt>推广链接</dt><dd class="mono-id">' + APP.esc(t.promoteUrl || '—') + '</dd>' +
+    '<dt>命名码</dt><dd class="mono-id">' + APP.esc(t.namingCode || '—') + '</dd>' +
+    '<dt>L2 · 商品</dt><dd class="mono-id">' + APP.esc(t.productId || t.productRowId || '—') + '</dd>' +
+    '<dt>L4 · 策略</dt><dd class="mono-id">' + APP.esc(t.strategyId || '—') + '</dd>' +
+    '<dt>phase</dt><dd>' + APP.esc(t.phase || '—') + '</dd>' +
+    '</div>';
+  if (t.errorMsg) h2 += '<div style="margin-top:10px"><pre class="raw">' + APP.esc(t.errorMsg) + '</pre></div>';
+  return h2 + '</div>';
+}
+
+function ledgerTable(rows) {
+  var h = '<table><thead><tr><th>策略</th><th>书名</th><th>变体</th><th>平台</th><th>时间</th></tr></thead><tbody>';
+  rows.slice(0, 20).forEach(function (r) {
+    h += '<tr><td>' + APP.esc(r.id || r.strategyId || '') + '</td><td>' + APP.esc(r.name || r.bookName || '') +
+      '</td><td>' + APP.esc(r.variant || '') + '</td><td>' + APP.esc(r.platform || '') + '</td><td>' + APP.esc(r.at || r.createdAt || '') + '</td></tr>';
+  });
+  return h + '</tbody></table>';
+}
+
+$('q-btn').onclick = search;
+$('q-clear').onclick = function () { $('q').value = ''; $('trace').innerHTML = ''; };
+$('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') search(); });
+
+// ── 刷新（2026-10-26）：顶栏⟳=手动；网关卡+待裁决 30s 自动对齐端口节拍 ──
+function refreshAll() {
+  if ($('q').value.trim() && $('trace').innerHTML) search();   // 有检索结果时一并重跑
+  return Promise.all([loadHealth(), loadPorts()]);
+}
+APP.setRefresh(refreshAll);
+
+loadHealth();
+loadPorts();
+setInterval(loadPorts, 30000);
+setInterval(loadHealth, 30000);   // 网关卡/在途/待裁决：原只加载一次 → 改 30s 自动刷新
+</script>
+</body>
+</html>

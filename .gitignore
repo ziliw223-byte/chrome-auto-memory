@@ -88,3 +88,4 @@ backup-*/
 /*.pdf
 /*.pptx
 /*-add.ps1
+/runner/bin/ffprobe

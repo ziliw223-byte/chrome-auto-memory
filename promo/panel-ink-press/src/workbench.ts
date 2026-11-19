@@ -1,0 +1,4 @@
+import {Film,C,COMPONENTS,TitleCard} from './Film';
+import {SHOTS,TOTAL,SFX,TITLES} from './timeline';
+const labels={open:'品牌压印与首页聚焦',title1:'书单交接字卡',l1:'书单出参',l4:'策略编排',title2:'素材字卡',l5:'视频素材',l6:'图文素材',l7:'链接抓文本',title3:'管理字卡',management:'账户参数清理总控',tools:'本地工具',outro:'功能合影与品牌结束'};
+export const WORKBENCH={name:'一分传媒 · Ink Press',fps:30,width:1920,height:1080,total:TOTAL,background:C.paper,shots:Object.entries(SHOTS).map(([id,s])=>({id,label:labels[id as keyof typeof labels],...s,component:id in TITLES?TitleCard:COMPONENTS[id as keyof typeof COMPONENTS],...(id in TITLES?{props:{...TITLES[id as keyof typeof TITLES]},durationProp:'duration',schema:[{type:'textarea',key:'line1',label:'上句',default:''},{type:'textarea',key:'line2',label:'下句',default:''},{type:'text',key:'accent',label:'强调词',default:''}]}:{})})),transitions:[],captions:[],overlays:[],sfx:SFX.map(s=>({...s})),bgm:[],original:Film};

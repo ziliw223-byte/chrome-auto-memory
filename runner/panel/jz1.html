@@ -248,6 +248,20 @@ button.mini.q-del{font-size:12px;padding:2px 9px}
 .l1c-msg{font-size:11.5px;max-width:56ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .l1c-msg.err{color:#ff7a6b}
 .l1c-msg.ok{color:#6fd483}
+/* ── 2026-11-19 作者令：档位→平台前置灰禁 + 登录指示灯（绿=隐藏登录 / 红=红点下出「登录」）── */
+#platBar{transition:opacity .15s}
+#platBar[data-tier-on="0"]{opacity:.55}
+#platBar[data-tier-on="0"] :is(label,select,input,button,a){pointer-events:none}
+.plat-cell{display:inline-flex;flex-direction:column;align-items:center;gap:2px;vertical-align:top}
+.plat-cell.off>label{opacity:.55}
+.auth-lamp{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:32px;justify-content:flex-start}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.28)}
+.dot.green{background:#6fd483;box-shadow:0 0 4px rgba(111,212,131,.85)}
+.dot.red{background:#ff7a6b;box-shadow:0 0 4px rgba(255,122,107,.75)}
+.dot.gray{background:#9aa4b2}
+.auth-login{font-size:11px;color:#7ab8ff;cursor:pointer;text-decoration:underline;line-height:1.1;user-select:none}
+.auth-login.disabled{color:#8b93a1;cursor:not-allowed;text-decoration:none}
+.auth-login.busy{color:#f0c453}
 tr.res.fail td{background:rgba(240,59,42,.06)}
 tr.res.ok td{background:rgba(69,181,88,.045)}
 tr.res.skip td{background:rgba(232,182,76,.07)}
@@ -533,7 +547,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     ▸ <b>急停（2026-11-09 新增）</b>：跑批中点「急停」= 停派 + <b>立即杀掉在途跑手</b>（走 /api/stop 全杀本机 panel 在途子进程，含其它页面的）——在途本按「急停掐断」落仓，<b>可能留半程写入</b>（链接可能已建但参数没回），重跑前须按平台同名预检核对；剩余行留表可再跑。<br>
     ▸ <b>失败清单（2026-11-09 新增；2026-11-10 持久化）</b>：失败书自动落入左下 txt 框（每行「书名 · 平台」，入库/批查失败带「· 入库失败/· 批查失败」标），<b>持久化跨页不丢</b>（localStorage，跳页/关窗仍在，「清空」连存储清），「一键复制」整框带走用于补跑。<br>
     ▸ <b>仓库=表格</b>：四键（命名码/推广链接/启动页面/启动参数）<b>只读、每格可复制、每行可清空</b>；失败行「详情」展开末段 stderr；点众双槽逃生档（DZ_TWO_SLOTS=1）=行内分链展示。<br>
-    ▸ <b>送 L4（2026-11-04 新增）</b>：成功行末列「<b>送L4</b>」把本行<b>四键+平台+链</b>打包跳到 <a href="l4.html">L4 出策略页</a> 并自动进待发表格；仓栏「<b>整仓送 L4</b>」=所有成功行一次打包（点众双槽只取首段）。账号须 ∈ 本机 L4 服务集（<b>电脑D=A、机器1=B、客户机ww=C</b>，跨机行置灰）、须有命名码+启动页面，缺任一则按钮置灰。<b>C·NB／客户机 NB 收尾二选一（2026-11-10）</b>：前置巨量入库/批查有失败 → 不秒跳 L4，成功卡移除、<b>失败书留左侧</b>（入库卡红字+失败清单框），出两按钮「<b>复制失败书名并跳转L4</b>」/「<b>继续重新跑失败的书</b>」（重跑=失败行重走入库→批查→送L4，手动明令才跑、绝不自动重试）；无失败照旧直跳。<br>
+    ▸ <b>送 L4（2026-11-04 新增）</b>：成功行末列「<b>送L4</b>」把本行<b>四键+平台+链</b>打包跳到 <a href="l4.html">L4 出策略页</a> 并自动进待发表格；仓栏「<b>整仓送 L4</b>」=所有成功行一次打包（点众双槽只取首段）。账号须 ∈ 本机 L4 服务集（<b>电脑D=A、机器1=B、机器C=C</b>，跨机行置灰）、须有命名码+启动页面，缺任一则按钮置灰。<b>C·NB／客户机 NB 收尾二选一（2026-11-10）</b>：前置巨量入库/批查有失败 → 不秒跳 L4，成功卡移除、<b>失败书留左侧</b>（入库卡红字+失败清单框），出两按钮「<b>复制失败书名并跳转L4</b>」/「<b>继续重新跑失败的书</b>」（重跑=失败行重走入库→批查→送L4，手动明令才跑、绝不自动重试）；无失败照旧直跳。<br>
     ▸ ⚠️ 这是<b>写操作</b>（平台真建推广链接）——<b>2026-11-17 起确认框删除、恒为真建链</b>（确认即发）；执行机 panel 需以 <b>L1_PROBE_ALLOW=1</b> 启动（Mac 禁执行跑手，本机会拒绝）。<br>
     ▸ 链口径：<b>常规</b>=抖小前缀（A/B 同 E段；2026-11-10 A 改抖小）+常规充值回传；<b>NB</b>=抖超超小-汪自立/抖超超小-向子龙前缀（2026-11-05 E 段改名，原抖汐/超超小）+NB 充值回传（抖汐-xzl·ROI，AB 同值，模板名不随 E 段改），其余参数与常规一致。失败（非 0 退出码）只呈报不换路救；标号/卡点/金额均为各跑手缺省，本页不改参。
     </div>
@@ -558,34 +572,36 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
   </div>
   <div id="draftPrev" class="draft-prev"></div>
 
-  <div class="bar">
-    <span class="acc-lab">平台默认</span>
-    <label class="ck acc"><input type="radio" name="plat" value="jz" checked> 九州</label>
-    <label class="ck acc"><input type="radio" name="plat" value="dz"> 点众</label>
-    <label class="ck acc"><input type="radio" name="plat" value="qm"> 七猫</label>
-    <label class="ck acc"><input type="radio" name="plat" value="zh"> 知乎</label>
-    <label class="ck acc"><input type="radio" name="plat" value="fq"> 番茄</label>
-    <label class="ck acc"><input type="radio" name="plat" value="sw"> 边锋</label>
-    <label class="ck acc"><input type="radio" name="plat" value="ga"> 掌阅</label>
-    <label class="ck acc" title="宜阅支持常规链账户池（A/B/客户机/C 同权，2026-11-19 起）；NB 尚未配置"><input type="radio" name="plat" value="yy"> 宜阅</label>
-    <label class="ck acc" title="凤凰网：使用本机账户池中填写并测试登录的账号"><input type="radio" name="plat" value="fh"> 凤凰网</label>
-  </div>
-  <!-- 2026-11-16 作者令①：L1 登录缓存条（每日首开自动检查+静默续期；唯一按键「一键刷新缓存」；失败=红字提示可重试） -->
-  <div class="bar l1c-bar" hidden>
-    <span class="acc-lab">登录缓存</span>
-    <span class="l1c-chips" id="l1cChips"></span>
-    <button type="button" id="btnL1c" class="mini">一键刷新缓存</button>
-    <span class="l1c-msg" id="l1cMsg"></span>
-  </div>
-  <div class="bar">
-    <span class="acc-lab">备书默认档</span>
-    <!-- 2026-11-17 作者令④「常规和NB改为下拉出档模板」：链默认 + 原 cidWrap/cidWrapNb 档单选条合并为一个下拉 -->
-    <select id="chainSel" class="inp" style="min-width:240px" title="备书时写入每行；切换后只影响新备书的行"><option value="">载入中…</option></select>
+  <!-- ══ 2026-11-19 作者令「L1 界面重构」① 档位前置：档位 → 平台 的前置筛选；默认必须为空（只能下拉选） ══ -->
+  <div class="bar" id="tierBar">
+    <span class="acc-lab">档位</span>
+    <!-- 2026-11-17 作者令④（链默认改下拉）+ 2026-11-19 档位置顶：恒空占位「请选择档位」，不默认选中任何档 -->
+    <select id="chainSel" class="inp" style="min-width:240px" title="必须先选档位：选档后平台区才可用；切换只影响新备书的行"><option value="">请选择档位</option></select>
     <span id="accMgrWrap" hidden><button type="button" class="mini" id="btnAccMgr" title="新建/编辑 B 投放账户档（常规/NB · 探针选回传充值 · 创量模板绑定 · 商品库ID · 账户池）">档管理</button></span>
     <button id="go" class="primary" disabled>生成参数</button>
     <button id="btnPause" class="primary" hidden>暂停</button>
     <button id="btnStop" class="mini" hidden>收工</button>
     <button id="btnHalt" class="mini" hidden>急停</button>
+  </div>
+  <!-- ══ ② 平台区：未选档位=整条灰禁且零状态请求；选档后按所选档加载/过滤；每平台下方红/绿指示灯 ══ -->
+  <div class="bar" id="platBar" data-tier-on="0">
+    <span class="acc-lab">平台默认</span>
+    <div class="plat-cell off" data-p="jz"><label class="ck acc"><input type="radio" name="plat" value="jz" checked> 九州</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="dz"><label class="ck acc"><input type="radio" name="plat" value="dz"> 点众</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="qm"><label class="ck acc"><input type="radio" name="plat" value="qm"> 七猫</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="zh"><label class="ck acc"><input type="radio" name="plat" value="zh"> 知乎</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="fq"><label class="ck acc"><input type="radio" name="plat" value="fq"> 番茄</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="sw"><label class="ck acc"><input type="radio" name="plat" value="sw"> 边锋</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="ga"><label class="ck acc"><input type="radio" name="plat" value="ga"> 掌阅</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="yy"><label class="ck acc" title="宜阅支持 A/B 常规链账户池；NB 尚未配置"><input type="radio" name="plat" value="yy"> 宜阅</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="fh"><label class="ck acc" title="凤凰网：使用本机账户池中填写并测试登录的账号"><input type="radio" name="plat" value="fh"> 凤凰网</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+  </div>
+  <!-- 2026-11-16 作者令①：L1 登录缓存条（2026-11-19 起灯色职责移交给上方②的灯位；本条=手动工具，L1C_FROZEN 冻结位不动） -->
+  <div class="bar l1c-bar" hidden>
+    <span class="acc-lab">登录缓存</span>
+    <span class="l1c-chips" id="l1cChips"></span>
+    <button type="button" id="btnL1c" class="mini">一键刷新缓存</button>
+    <span class="l1c-msg" id="l1cMsg"></span>
   </div>
 
   <!-- 2026-11-14 B·投放账户档管理 v2（作者令八条改版：两链档/探针下拉/clTpl/libId/池≥1；仅账号 B 显示，显隐随 cidWrap 同步） -->
@@ -709,6 +725,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 
 <script src="l4-queue.js"></script>
 <script src="account-draft-memory.js"></script>
+<script src="l1-auth-ui.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -717,10 +734,10 @@ const CUSTOMER_PANEL = document.documentElement.hasAttribute('data-customer-pane
 const PLAT_NAMES = { jz:'九州', dz:'点众', qm:'七猫', zh:'知乎', fq:'番茄', sw:'边锋', ga:'掌阅', fh:'凤凰网', yy:'宜阅' };
 const CHAIN_NAMES = { std:'常规', nb:'NB' };
 const KEY_ORDER = ['命名码','推广链接','启动页面','启动参数'];   // 出参四键（六平台同）
-function acc(){ // 2026-11-17 作者令③「账号按钮删除」：账号恒=本机服务账号 L4_ACCS[0]（电脑D=A/机器1=B/客户机ww=C）；
+function acc(){ // 2026-11-17 作者令③「账号按钮删除」：账号恒=本机服务账号 L4_ACCS[0]（电脑D=A/机器1=B/机器C=C）；
   //   状态未到（ACCS_KNOWN=false）→ null → 生成参数/档管理禁用，禁回落猜账号（try 包住 L4_ACCS 的 TDZ 期）
   try { return (ACCS_KNOWN && Array.isArray(L4_ACCS) && L4_ACCS.length) ? L4_ACCS[0] : null; } catch { return null; } }
-/* ── 账号单选：按本机 panel 服务集渲染（2026-11-08 客户机ww 转正令「页面只有C账号单选择」）──
+/* ── 账号单选：按本机 panel 服务集渲染（2026-11-08 机器C 转正令「页面只有C账号单选择」）──
    C 机只出 C 一个单选、电脑D 只出 A、机器1 只出 B；/api/l4/state 拿不到 accs 时回退 A+B 显示（旧行为） */
 const ACC_LABELS = { A: 'A · 抖小-汪自立', B: 'B · 抖小-向子龙', C: 'C · 抖大-王伟' };
 let ACCS_KNOWN = false;
@@ -790,7 +807,7 @@ function renderChainSel(){
   cidBarKey = key;
   if (B_SETS && CHAIN_SEL.std && !stdSets.some(x => x.id === CHAIN_SEL.std)) CHAIN_SEL.std = '';
   if (B_SETS && CHAIN_SEL.nb && !nbSets.some(x => x.id === CHAIN_SEL.nb)) CHAIN_SEL.nb = '';
-  if (a === 'A' && !CHAIN_SEL.std && stdSets.some(x => x.id === 'bid-1')) CHAIN_SEL.std = 'bid-1';   // 旧「A 自动选 bid-1」行为保留
+  // 2026-11-19 作者令「档位选择器默认必须为空、不允许默认选中任何档」：删掉旧「A 自动选 bid-1」缺省行为（A/B/C 一致）
   const stdTitle = x => x.builtin
     ? 'bid-1 = 原配置：充值/回传与账户池沿用本机原配置'
     : esc(`${x.id}：面板=${x.edan} · 尾标=${x.chanSfx} · 商品库=${x.libId || '缺'} · 创量模板=档绑定(${(CUSTOMER_PANEL ? afConfiguredKeys(x.plats, x.chain) : afTplKeys()).length}平台) · 池${typeof x.poolCount === 'number' ? x.poolCount : ((x.pool || []).length)} 个（std 整池注入 L4）· 策略名=${x.name || ''}<平台><书名>`);
@@ -801,11 +818,11 @@ function renderChainSel(){
   const nbOpts = nbSets.length
     ? nbSets.map(x => `<option value="nb:${esc(x.id)}" data-chain="nb" data-set="${esc(x.id)}" title="${nbTitle(x)}">${esc((x.name || x.label || x.id) + `（${x.id}）`)}</option>`).join('')
     : `<option value="nb:" data-chain="nb" data-set="">NB（无自建档 · 现行为）</option>`;
-  const ph = a === 'B' ? `<option value="sel:" data-chain="std" data-set="">— 选档模板 —</option>` : '';   // B·常规必选无缺省（服务端 runL1 acc-set-required 同口径）
+  const ph = `<option value="" data-chain="std" data-set="">请选择档位</option>`;   // 2026-11-19：恒空默认（A/B/C 一致），未选档=平台全灰禁
   const wantChain = chain();   // 重建前的链（DOM 尚未替换）
   const want = wantChain === 'nb'
-    ? (CHAIN_SEL.nb ? `nb:${CHAIN_SEL.nb}` : 'nb:')
-    : (CHAIN_SEL.std ? `std:${CHAIN_SEL.std}` : (ph ? 'sel:' : (stdSets.length ? `std:${stdSets[0].id}` : 'std:')));
+    ? (CHAIN_SEL.nb ? `nb:${CHAIN_SEL.nb}` : '')
+    : (CHAIN_SEL.std ? `std:${CHAIN_SEL.std}` : '');
   s.innerHTML = `<optgroup label="常规">${ph}${stdOpts}</optgroup><optgroup label="NB">${nbOpts}</optgroup>`;
   const hit = Array.from(s.options).find(o => o.value === want);
   if (hit) hit.selected = true; else if (s.options.length) s.options[0].selected = true;
@@ -831,12 +848,19 @@ function platformEnabled(code, selectedChain, setId) {
   return Boolean(code && config && Object.hasOwn(config, PLAT_NAMES[code]));
 }
 function syncPlatformRadios() {
-  if (!CUSTOMER_PANEL) return;
+  // 2026-11-19 作者令「L1 界面重构」：档位→平台前置筛选——未选档=整条灰禁；选档后按所选档的 plats 过滤（主形态同样生效）
+  const g = tierGateNow();
   const radios = [...document.querySelectorAll('input[name=plat]')];
   for (const radio of radios) {
-    radio.disabled = !platformEnabled(radio.value, chain(), CHAIN_SEL[chain()]);
-    radio.closest('label').classList.toggle('platform-disabled', radio.disabled);
-    radio.closest('label').title = radio.disabled ? '当前账户档未配置此平台' : '';
+    const enabled = platEnabledForTier(radio.value, g);
+    radio.disabled = !enabled;
+    radio.closest('label')?.classList.toggle('platform-disabled', radio.disabled);
+    const cell = radio.closest('.plat-cell');
+    if (cell) cell.classList.toggle('off', radio.disabled);
+    const lab = radio.closest('label');
+    if (lab) lab.title = !g.picked ? '请先选择档位' : radio.disabled ? '当前账户档未配置此平台'
+      : (radio.value === 'yy' ? '宜阅支持 A/B 常规链账户池；NB 尚未配置'
+        : radio.value === 'fh' ? '凤凰网：使用本机账户池中填写并测试登录的账号' : '');
     if (radio.disabled) radio.checked = false;
   }
   if (!plat()) {
@@ -847,6 +871,7 @@ function syncPlatformRadios() {
 function refreshState(){
   syncCidBar();
   syncPlatformRadios();
+  applyTierGate();   // 2026-11-19：档位闸（未选档=平台灰禁+零状态请求；选档=启动认证轮询）——幂等，可反复调
   const nb = chain() === 'nb';
   const cur = nb ? accSetNb() : accSet();
   $('#state').textContent = `默认${PLAT_NAMES[plat()] || '平台未选'} · 账号${acc() || '…'} · ${nb ? 'NB链' : '常规链'} · ${nb ? 'NB档' : '档'}${cur || '未选'}`;
@@ -1888,7 +1913,7 @@ function accTip(){
     if (!nb && !cs) return 'B·常规：⚠️ 未选档模板——生成参数前必须在上方「链默认」下拉选常规档（bid-1 原配置 / 自建档 bid-N），无缺省（新档在「档管理」里建）';
   }
   if (plat() === 'jz' && acc() === 'B') return '九州 B=抖音-都视故事会(21534) · 回传/充值=抖小-xzl(6622) · 金额200（2026-11-03 换新后现值）';
-  if (acc() === 'C') return 'C 账号（客户机ww）：E段抖大·主体王伟（2026-11-08 新表换抖大体系）· 七平台新号新小程序（云锦书阁/书白小故事/青檐小说/夜澜歌故事会/芦汐小说/一分抖音-芙蓉故事会/紫藤故事会）· 回传充值三参数 2026-11-11 王伟表更新（NB 回传全回传单列）';
+  if (acc() === 'C') return 'C 账号（机器C）：E段抖大·主体王伟（2026-11-08 新表换抖大体系）· 七平台新号新小程序（云锦书阁/书白小故事/青檐小说/夜澜歌故事会/芦汐小说/一分抖音-芙蓉故事会/紫藤故事会）· 回传充值三参数 2026-11-11 王伟表更新（NB 回传全回传单列）';
   return '';
 }
 let running = false;
@@ -1901,8 +1926,8 @@ const inflight = new Set();   // 急停兜底：在途请求 AbortController 集
 function refresh(){
   refreshState();   // 2026-11-13 池按钮显隐挂在状态刷新上：行增删/切链/切账号都会走 refresh → 显隐不漏更新（作者令：NB 时藏常规 cid 选项）
   const has = qrows.some(rowLive);
-  $('#go').disabled = running || !has || !ACCS_KNOWN;   // 2026-11-17：确认框删除恒真建链（#confirm 已删）+ 账号状态未到禁发（禁猜账号）
-  $('#btnStage').disabled = running || (CUSTOMER_PANEL && !plat());
+  $('#go').disabled = running || !has || !ACCS_KNOWN || !tierPicked();   // 2026-11-17：账号状态未到禁发；2026-11-19：未选档位禁发（档位前置闸）
+  $('#btnStage').disabled = running || !tierPicked() || (CUSTOMER_PANEL && !plat());   // 2026-11-19：未选档位不可备书（平台区整体灰禁）
   $('#btnStageMulti').disabled = running;
   $('#btnPause').hidden = !running;
   $('#btnPause').textContent = paused ? '继续' : '暂停';
@@ -1946,6 +1971,7 @@ function stageBooks(platforms, selectedChain, selectedSet, multi = false) {
     $('#msg').textContent = ids ? '多平台复用需要书名，书籍 ID 已留在草稿' : bad ? `草稿无有效书名 · ${bad} 行超 100 字留在草稿` : '草稿为空';
     return;
   }
+  if (!tierPicked()) { $('#msg').textContent = '请先选择档位（未选档位时平台区灰禁、不可备书）'; return; }
   if (!B_SETS || (acc() === 'B' && selectedChain === 'std' && !selectedSet)) {
     $('#msg').textContent = !B_SETS ? '账户档正在载入，请稍后备书。' : '请先选择常规账户档，再备书。';
     return;
@@ -1959,6 +1985,7 @@ function stageBooks(platforms, selectedChain, selectedSet, multi = false) {
   $('#msg').textContent = `已备书 ${push.length * platforms.length} 行入待发表格` +
     (multi ? `（${push.length} 本 × ${platforms.length} 平台）` : '') +
     (ids ? ` · ${ids} 行书籍 ID 留在草稿` : '') + (bad ? ` · ${bad} 行超100字留在草稿` : '');
+  authGateMsg(platforms.filter(Boolean));   // 2026-11-19：备书只提示认证状态（红灯不拦备书）；真建链硬闸在「生成参数」#go
   l1cGate(platforms.filter(Boolean));
 }
 $('#btnStage').addEventListener('click', () => stageBooks([plat()], chain(), CHAIN_SEL[chain()]));
@@ -1968,7 +1995,7 @@ function reusePlatforms(selectedChain, setId) {
   const set = sets?.find(entry => entry.id === setId);
   if (!set) return [];
   return Object.entries(PLAT_NAMES)
-    .filter(([code, name]) => (code !== 'yy' || selectedChain === 'std') &&   // 2026-11-19 作者令「C 对齐客户机的 A」：宜阅只按链滤（std 收、nb 滤），删 A/B 白名单= C 与 A/客户机同权
+    .filter(([code, name]) => (code !== 'yy' || (selectedChain === 'std' && ['A', 'B'].includes(acc()))) &&
       (set.builtin || Object.hasOwn(set.plats || {}, name)))
     .map(([code]) => code);
 }
@@ -2325,6 +2352,182 @@ fetch('/api/l4/state').then(r => r.json()).then(j => {
   if (j.fqMode) FQ_MAX = j.fqMode === 'dom' ? 1 : 3;   // 番茄并发闸联动 panel 档位（2026-11-10）：DOM 逃生档=1、纯 fetch 档=3
   l1cBoot();   // 2026-11-16 作者令②：打开 jz1 即对本机服务集全部平台当日检一次（首开自动，已检过=零动作）
 }).catch(() => { l1cBoot().catch(() => {}); });
+/* ══ 2026-11-19 作者令「L1 界面重构 + 登录缓存状态判定」前端段 ═══════════════════════
+   真源：GET /api/l1/auth/status（后端固定 8 步判定；Redis 异常/只读=503）+ l1-auth-ui.js（判绿唯一真源）
+   纪律：① 绿 = auth_status==='VALID' && can_run===true（后端双条件，禁 EXISTS/本地缓存推绿）；
+        ② 红 → 红点下方出「登录」入口；reason=redis_error → 登录显示但禁用（提示「认证服务异常」）；
+        ③ 未选档位 → 平台全灰禁 + **零状态请求**；④ 跑书前必须过 authGate 硬闸。
+   Token 载体=Authorization: Bearer（按平台各存一份，localStorage['l1.tokens']）。 */
+var AUTH = {}, AUTH_TIMER = null, TOKENS = {};
+try { TOKENS = JSON.parse(localStorage.getItem('l1.tokens') || '{}') || {}; } catch { TOKENS = {}; }
+const AUTH_ACC = () => acc();
+function tierGateNow(){ return window.L1AuthUI ? window.L1AuthUI.tierGate(chainSelEl() ? chainSelEl().value : '') : { picked: false, chain: '', setId: '' }; }
+function tierPicked(){ return tierGateNow().picked; }
+function platEnabledForTier(code, g) {
+  if (!g || !g.picked) return false;                                   // 未选档 → 全灰禁（不发任何状态请求）
+  const sets = g.chain === 'nb' ? B_NB_SETS : B_SETS;
+  const set = Array.isArray(sets) ? sets.find(x => x.id === g.setId) : null;
+  if (!set) return true;                                               // 注册表未载 / 该档无 plats 配置 → 不裁剪（禁静默禁用全部平台）
+  if (set.builtin) return code !== 'yy' || g.chain === 'std';          // builtin 档=全平台，宜阅仅常规（与 reusePlatforms 同口径）
+  return Object.hasOwn(set.plats || {}, PLAT_NAMES[code]);
+}
+function authCell(p){ return document.querySelector('.plat-cell[data-p="' + p + '"]'); }
+function authSaveTokens(){ try { localStorage.setItem('l1.tokens', JSON.stringify(TOKENS)); } catch { /* 隐私模式：忽略，仍用内存 token */ } }
+async function authStatus(p) {
+  try {
+    // 2026-11-19 作者令「换挡必须重检平台账号」：status 带当前档 → 后端比对『档配置的平台账号 vs 登录时档』；
+    //   不带 Bearer（服务端当前票 auth:cur 走完整 8 步）→ 账号没变无需重新登录即回绿
+    const tierVal = chainSelEl() ? chainSelEl().value : '';
+    const tierQ = tierVal ? '&tier=' + encodeURIComponent(tierVal) : '';
+    const r = await fetch('/api/l1/auth/status?platform=' + encodeURIComponent(p) + '&account_id=' + encodeURIComponent(AUTH_ACC()) + tierQ);
+    const j = await r.json().catch(() => null);
+    if (!j || typeof j !== 'object') return { auth_status: 'REDIS_ERROR', reason: 'redis_error', login_mode: 'auto' };
+    if (r.status === 400) {   // 档位/凭据配置问题（tier-*、cred-incomplete）→ 红且给正确 tooltip；修档后自动恢复
+      const tierErr = ['tier-required', 'tier-invalid', 'tier-not-found', 'tier-resolve-failed', 'cred-incomplete'].includes(j.error);
+      return { auth_status: 'EXPIRED', reason: tierErr ? 'tier-changed' : 'bad-param', can_run: false, need_login: true, login_mode: j.login_mode || 'auto' };
+    }
+    return j;                                                          // 200/401/503 的 body 都带 auth_status/can_run/reason/login_mode
+  } catch { return { auth_status: 'REDIS_ERROR', reason: 'redis_error', login_mode: 'auto' }; }  // 网络异常=红（fail-closed）
+}
+function authPaint(p) {
+  const cell = authCell(p); if (!cell) return;
+  const dot = cell.querySelector('.dot'), lamp = cell.querySelector('.auth-lamp');
+  if (!dot || !lamp) return;
+  const resp = AUTH[p];
+  const old = lamp.querySelector('.auth-login');
+  if (!resp) { dot.className = 'dot gray'; dot.title = '请选择档位'; if (old) old.remove(); return; }
+  const l = window.L1AuthUI.lampOf(resp);
+  dot.className = 'dot ' + l.color;
+  dot.title = l.tip || PLAT_NAMES[p] || p;
+  if (l.showLogin) {
+    let link = old;
+    if (!link) {
+      link = document.createElement('a');
+      link.className = 'auth-login'; link.href = 'javascript:void(0)'; link.textContent = '登录';
+      link.addEventListener('click', e => { e.preventDefault(); onLogin(p); });
+      lamp.appendChild(link);
+    }
+    link.classList.toggle('disabled', !!l.loginDisabled);
+    if (l.loginDisabled) link.setAttribute('aria-disabled', 'true'); else link.removeAttribute('aria-disabled');
+  } else if (old) old.remove();                                        // 绿 → 隐藏登录入口
+}
+async function authRefreshOne(p) { const j = await authStatus(p); AUTH[p] = j; authPaint(p); return j; }
+async function authRefreshAll() {
+  if (!tierPicked()) return;                                           // 未选档：不请求
+  const ps = [...document.querySelectorAll('.plat-cell[data-p]')].map(c => c.dataset.p);
+  const rs = await Promise.all(ps.map(async p => [p, await authStatus(p)]));
+  for (const [p, j] of rs) { AUTH[p] = j; authPaint(p); }
+}
+function authPoll(on) {
+  AUTH = AUTH || {}; TOKENS = TOKENS || {};
+  if (on) {
+    authRefreshAll();
+    if (!AUTH_TIMER) AUTH_TIMER = setInterval(() => { if (document.hidden) return; authRefreshAll(); }, 15000);
+  } else {
+    if (AUTH_TIMER) { clearInterval(AUTH_TIMER); AUTH_TIMER = null; }
+    AUTH = {};                                                          // 清档 → 停轮询、清状态、灯回灰（零请求）
+    document.querySelectorAll('.plat-cell[data-p]').forEach(c => authPaint(c.dataset.p));
+  }
+}
+var AUTH_TIER = null;   // 上次参与检测的档位值（var 提升：refreshState 可能早于本段执行）
+function applyTierGate() {
+  const g = tierGateNow();
+  const bar = document.getElementById('platBar');
+  if (bar) bar.dataset.tierOn = g.picked ? '1' : '0';
+  const val = g.picked ? (chainSelEl() ? chainSelEl().value : '') : '';
+  const changed = val !== AUTH_TIER;
+  AUTH_TIER = val;
+  if (changed) { authResetLamps(g); authPoll(g.picked); }   // ① 换档/清档 → 灯先置「检测中」再重检（可见的红→绿过程）
+  else if (g.picked && !AUTH_TIMER) authPoll(true);         // ② 兜底：已选档但轮询未起（首载/恢复）
+}
+function authResetLamps(g) {   // 清旧色：禁用格不残留上一档的红/绿（2026-11-19 作者令「换挡要重新检测」）
+  AUTH = {};
+  document.querySelectorAll('.plat-cell').forEach(cell => {
+    const p = cell.dataset.p, dot = cell.querySelector('.dot'), radio = cell.querySelector('input[name=plat]');
+    const link = cell.querySelector('.auth-login'); if (link) link.remove();
+    if (!dot) return;
+    dot.className = 'dot gray';
+    dot.title = !g.picked ? '请选择档位' : (radio && radio.disabled ? '当前档位未配置该平台' : '检测中…');
+  });
+}
+function authMsg(text) { const el = $('#msg'); if (el) el.textContent = text; }   // 走页面既有消息位（class 不改，沿用原样式）
+function authGateMsg(plats) {   // 备书软提示：红/未知只提示不拦（备书不写平台）
+  const red = plats.filter(p => !AUTH[p] || window.L1AuthUI.lampOf(AUTH[p]).state !== 'GREEN');
+  if (red.length) authMsg(`已入待发表格；提示：${red.map(p => PLAT_NAMES[p] || p).join('/')} 登录态未就绪（红灯处点「登录」处置后再生成参数）`);
+}
+async function authGate(plats) {   // 跑书硬闸：全部绿才放行；认证服务异常=禁止跑书（fail-closed）
+  if (!tierPicked()) return { ok: false, why: '请先选择档位（未选档位时平台不可选）' };
+  const list = [...new Set(plats.filter(Boolean))];
+  if (!list.length) return { ok: false, why: '没有可跑平台' };
+  const rs = await Promise.all(list.map(async p => [p, await authStatus(p)]));
+  const bad = []; let down = false;
+  for (const [p, j] of rs) {
+    AUTH[p] = j; authPaint(p);
+    const l = window.L1AuthUI.lampOf(j);
+    if (l.state !== 'GREEN') { bad.push(p); if (l.loginDisabled) down = true; }
+  }
+  if (!bad.length) return { ok: true };
+  if (down) return { ok: false, why: '认证服务异常（认证状态存储不可用），禁止跑书——请稍后重试' };
+  return { ok: false, why: `登录态未就绪，禁止跑书：${bad.map(p => PLAT_NAMES[p] || p).join('/')}（红灯处点「登录」完成后再生成参数）` };
+}
+async function pollPending(p, sid, budgetMs) {   // manual 登录：轮询 pending 拿 token
+  const t0 = Date.now();
+  while (Date.now() - t0 < budgetMs) {
+    try {
+      const r = await fetch('/api/l1/auth/pending?session_id=' + encodeURIComponent(sid) + '&platform=' + encodeURIComponent(p) + '&account_id=' + encodeURIComponent(AUTH_ACC()));
+      const j = await r.json().catch(() => null);
+      if (j && j.done && j.token) { TOKENS[p] = j.token; authSaveTokens(); return true; }
+      if (j && j.timeout) return false;
+    } catch { /* 网络抖动：继续轮询 */ }
+    await new Promise(res => setTimeout(res, 1500));
+  }
+  return false;
+}
+async function pollUntilGreen(p, budgetMs) {
+  const t0 = Date.now();
+  for (;;) {
+    const j = await authRefreshOne(p);
+    if (window.L1AuthUI.lampOf(j).state === 'GREEN') return true;
+    if (Date.now() - t0 > budgetMs) return false;
+    await new Promise(res => setTimeout(res, 1000));
+  }
+}
+async function onLogin(p) {
+  const resp = AUTH[p] || {};
+  const l = window.L1AuthUI.lampOf(Object.keys(resp).length ? resp : { auth_status: 'EXPIRED', reason: 'expired' });
+  if (l.loginDisabled) { authMsg('认证服务异常，请稍后重试（登录暂不可用）'); return; }   // redis_error → 禁止误放行
+  const mode = resp.login_mode || 'auto';
+  const ep = window.L1AuthUI.loginEndpoint(mode);
+  if (!ep) { authMsg(`${PLAT_NAMES[p] || p} 登录方式未知`); return; }
+  const cell = authCell(p), link = cell && cell.querySelector('.auth-login');
+  if (link) link.classList.add('busy');
+  authMsg(`${PLAT_NAMES[p] || p} 登录中…（${mode === 'manual' ? '有头窗口手动完成' : '自动登录脚本'}）`);
+  try {
+    const tierVal = chainSelEl() ? chainSelEl().value : '';
+    const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ platform: p, account_id: AUTH_ACC(), tier: tierVal }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) {
+      if (j.error !== 'manual-login-busy') {
+        const why = r.status === 503 || j.error === 'AUTH_BACKEND_UNAVAILABLE'
+          ? '认证服务异常：登录暂不可用（存储只读/不可达）'
+          : j.error === 'login-env-not-ready'
+            ? `认证环境未就绪（Chrome 调试端口未起），已自动重试 ${j.attempts || 1} 次仍失败——属环境问题、非账号/密码/缓存问题：${String(j.detail || '').slice(0, 140)}`
+            : (j.note || j.detail || j.error || String(r.status));
+        authMsg(`${PLAT_NAMES[p] || p} 登录失败：${why}`);
+        await authRefreshOne(p);
+        return;
+      }
+    }
+    if (mode === 'manual' && j.login_session_id) {
+      const got = await pollPending(p, j.login_session_id, 300000);
+      if (!got) { authMsg(`${PLAT_NAMES[p] || p} 手动登录超时（300s 内未完成），请重试`); await authRefreshOne(p); return; }
+    } else if (j.token) { TOKENS[p] = j.token; authSaveTokens(); }
+    const green = await pollUntilGreen(p, 60000);
+    authMsg(green ? `${PLAT_NAMES[p] || p} 登录成功（绿灯，可跑书）` : `${PLAT_NAMES[p] || p} 登录已提交，但状态未变绿，请重试`);
+    if (green) refresh();
+  } catch (e) { authMsg(`${PLAT_NAMES[p] || p} 登录请求异常：${(e && e.message) || e}`); }
+  finally { if (link) link.classList.remove('busy'); }
+}
 function l4Row(rec, one){
   one = one || {};
   return { book: rec.book, page: String(one['启动页面'] || ''), params: String(one['启动参数'] || ''),
@@ -2336,7 +2539,7 @@ function l4Row(rec, one){
 }
 function l4Btn(rec, one, si){
   const a = rec.acc || 'A';
-  if (!L4_ACCS.includes(a)) return `<span class="dim" title="本机 L4 不服务账号 ${a}（L4_ACCS=${L4_ACCS.join(',')}）——A 在电脑D、B 在机器1、C 在客户机ww，到对应机器的页面送">L4·${a}</span>`;
+  if (!L4_ACCS.includes(a)) return `<span class="dim" title="本机 L4 不服务账号 ${a}（L4_ACCS=${L4_ACCS.join(',')}）——A 在电脑D、B 在机器1、C 在机器C，到对应机器的页面送">L4·${a}</span>`;
   const r = l4Row(rec, one);
   if (!r.nc || !r.page) return `<span class="dim" title="缺命名码/启动页面，无法送 L4">—</span>`;
   return `<button class="mini" data-to-l4="${rec.rid}" data-si="${si || 0}" title="把本行四键打包送到 L4 出策略页">送L4</button>`;
@@ -2753,6 +2956,11 @@ $('#go').addEventListener('click', async () => {
     $('#msg').textContent = `请为待发表格第 ${unavailable.join('、')} 行选择账户档已配置的平台`;
     return;
   }
+  // 2026-11-19 作者令：跑书硬闸——全部平台 auth_status=VALID && can_run=true 才放行；
+  //   认证服务异常（存储只读/不可达）一律禁止跑书（fail-closed，绝不因"缓存存在"放行）
+  const gatePlats = [...new Set(rows.filter(rowLive).map(r => r.plat || plat()).filter(Boolean))];
+  const gate = await authGate(gatePlats);
+  if (!gate.ok) { $('#msg').textContent = gate.why; return; }
   running = true; paused = false; stopFlag = false; hardStop = false; renderQueue(); refresh(); startProgPoll();
   const A = acc();
   runAcc = A;   // 仓库行按本次账号记账（小程序名称列查表用）

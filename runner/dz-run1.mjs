@@ -40,6 +40,7 @@ import { bSetLoginCred, bSetActive } from './acc-sets.mjs'; // 档账号密码�
 import { acquirePageLock, releasePageLock } from './page-lock.mjs'; // 2026-11-09 多路并行·回落锁（页内通道互斥）
 import { lookup as dnsLookup } from 'node:dns/promises'; // 2026-11-10 RCA B1-1：网络级失败诊断取 DNS 解析（只读，3s 上限，禁写盘禁落凭据）
 import net from 'node:net'; // 2026-11-10 RCA B1-5（第 2 轮）：网络可达性快探=纯 TCP connect 443（零 HTTP、零凭据）
+import { spawn } from 'node:child_process'; // 2026-11-19 作者令：ensure-port 前置（auto-login 档环境就绪闸）
 import { readDzBindings } from './dz-authswitch.mjs';
 import { readDzOwner } from './dz-owner.mjs';
 import { resolveDzSlotSessions, dzSlotCacheKey } from './dz-slot-session.mjs';
@@ -241,10 +242,51 @@ const STG = String(process.env.DZ_STAGES || '1-4').match(/\d+/g).map(Number);
 const STG_LO = Math.min(...STG), STG_HI = Math.max(...STG);
 const WANT4 = STG_LO <= 4 && STG_HI >= 4;   // 2026-10-19 三阶段删除（模板替代），WANT3 随之退役
 
+// ── 2026-11-19 作者令（点众 auto-login 环境前置；实测报错复盘）────────────────────────
+// 实锤链：DZ_LOGIN_ONLY 档**从未 connect()** → ensureLogin→nav 时 ws=undefined → `ws-send-failed:
+//   Cannot read properties of undefined (reading 'send')` → nav 重连 connect(DZ_CUR_PORT=null)
+//   → fetch http://127.0.0.1:null/json → ERR_INVALID_URL「端口 null…先跑 ensure-port null」exit 2。
+// 修复四条（作者令）：①构造 URL 前端口硬校验 ②导航前先 ensure-port 成功 ③ws 发送前校验连接对象+连接用 await
+//   ④重连重发前重新 ensure-port（不复用旧/空端口）；并把「环境未就绪」做成明确原因（login-only 档吐结构化 JSON）。
+const envReadyFail = detail => {            // 环境未就绪：明确报因，禁裸退 2 让人工跑 ensure-port
+  console.error(`[env-not-ready] ${detail}`);
+  if (process.env.DZ_LOGIN_ONLY === '1') {   // 仅登录档吐结构化 JSON（供 l1-login/panel 分类）；L1 主流程 stdout 契约不动
+    process.stdout.write(JSON.stringify({ ok: false, error: 'env-not-ready', detail }) + '\n', () => process.exit(2));
+    setTimeout(() => process.exit(2), 1000);
+  } else { process.exit(2); }
+};
+const resolveRuntimePort = () => {          // 运行时端口来源：已落定值 > DZ_PORT > 当前槽 > 配置 A/B
+  const p = Number(DZ_CUR_PORT) || Number(process.env.DZ_PORT) || Number(slotPort(CUR_ACCT)) || Number(slotPort('A')) || Number(slotPort('B'));
+  return Number.isInteger(p) && p > 0 && p <= 65535 ? p : 0;
+};
+const probePort = async p => { try { const r = await fetch(`http://127.0.0.1:${p}/json`, { signal: AbortSignal.timeout(3000) }); return Array.isArray(await r.json()); } catch { return false; } };
+async function ensureReadyPort(port) {      // #2/#4：导航/重连前先确保 Chrome 调试端口就绪（至多 ensure 一次，再失败=明确报环境问题）
+  const p = Number(port);
+  if (!Number.isInteger(p) || p <= 0 || p > 65535) envReadyFail(`端口未就绪（resolve=${JSON.stringify(port)}）——Chrome 未起或端口配置缺失`);
+  if (await probePort(p)) return p;
+  console.error(`[env] 端口 ${p} 不可达 → ensure-port 拉起一次`);
+  try {
+    const ch = spawn(process.execPath, [fileURLToPath(new URL('./ensure-port.mjs', import.meta.url)), String(p)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const code = await new Promise(res => {
+      const t = setTimeout(() => { try { ch.kill('SIGKILL'); } catch { /* 已退 */ } res(-1); }, 120000);
+      ch.on('close', c => { clearTimeout(t); res(c); });
+      ch.on('error', e => { clearTimeout(t); res(-1); console.error(`[env] ensure-port spawn 失败：${String(e && e.message || e)}`); });
+    });
+    console.error(`[env] ensure-port ${p} exit=${code}`);
+  } catch (e) { console.error(`[env] ensure-port 异常：${String(e && e.message || e)}`); }
+  const dl = Date.now() + 45000;            // 拉起落地窗（对齐 ensure-port 30s 预算 + 余量）
+  while (Date.now() < dl) { if (await probePort(p)) return p; await sleep(1000); }
+  envReadyFail(`端口 ${p} 仍不可达（ensure-port 已试一次）——属环境问题（本机 Chrome 未拉起该口），非账号/密码/缓存问题`);
+  return p;                                 // envReadyFail 必退出，此处仅为语法完整
+}
 // ── CDP ──
 let ws, id = 0; const pend = new Map();
 async function connect(port) {
-  DZ_CUR_PORT = +port; // 2026-10-23 改造：落定运行时端口（缓存文件按端口分，防四槽串账号）
+  // 2026-11-19 作者令①：构造 URL 前端口硬校验——非法端口不再进 fetch（原报 ERR_INVALID_URL「端口 null…先跑 ensure-port null」）
+  const cp = Number(port);
+  if (!Number.isInteger(cp) || cp <= 0 || cp > 65535) envReadyFail(`connect 端口非法：${JSON.stringify(port)}（未 resolve 或配置缺失）——不导航、不重连`);
+  port = cp;
+  DZ_CUR_PORT = cp; // 2026-10-23 改造：落定运行时端口（缓存文件按端口分，防四槽串账号）
   // 2026-10-19 修：端口 DOWN（未起/空闲已关）时原实现直接 uncaught `fetch failed` 炸栈 exit 1，
   //   排障看不出是端口问题。改为明确报态+给处置路径 exit 2（端口 2026-10-16 起全按需，DOWN≠异常）
   let pages;
@@ -289,6 +331,7 @@ const dieWs = why => {
 const rejectAll = why => { for (const [i, rj] of [...pend]) { pend.delete(i); try { rj(new Error('cdp-dead:' + why)); } catch {} } };
 const send = (m, p = {}) => new Promise((resolve, reject) => {
   if (wsDead) return reject(new Error('cdp-dead:' + wsDead));
+  if (!ws || typeof ws.send !== 'function') return reject(new Error('ws-not-connected: CDP 连接未建立（交 nav 前 ensure+connect 补挂）'));   // 2026-11-19 作者令③：发送前校验连接对象（原 TypeError `undefined.send`）
   const i = ++id;
   const timer = setTimeout(() => { if (pend.delete(i)) reject(new Error(`cdp-send-timeout:${m}(${WS_TIMEOUT / 1000}s)`)); }, WS_TIMEOUT);
   pend.set(i, x => { clearTimeout(timer); resolve(x); });
@@ -354,11 +397,19 @@ const navOnce = async url => { await send('Page.enable'); await send('Page.navig
 const nav = async url => {
   await navLock();
   try {
+    // 2026-11-19 作者令②③：导航前必须连接就绪（DZ_LOGIN_ONLY 档此前从未 connect → ws=undefined → ws-send-failed）
+    if (!ws || typeof ws.send !== 'function') {
+      const p0 = resolveRuntimePort();
+      if (!p0) envReadyFail('nav 前端口未就绪：DZ_CUR_PORT/DZ_PORT/slotPort 均取不到有效值（配置缺失）');
+      await ensureReadyPort(p0);   // ② 先 ensure-port 成功
+      await connect(p0);           // ③ 连接建立用 await
+    }
     try { await navOnce(url); }
     catch (e) {
       const msg = String(e && e.message || e);
       if (VERIFIED_SLOTS || !/cdp-|ws-/.test(msg)) throw e;
       console.error(`[nav] ${msg} → 重连重发 1 次: ${String(url).slice(0, 90)}`);
+      await ensureReadyPort(resolveRuntimePort());   // ④ 重连前重新 ensure，不复用旧/空端口
       await reconnect();
       try { await navOnce(url); }
       catch (e2) {
@@ -402,6 +453,11 @@ const DOC = `(() => { const f = [...document.querySelectorAll('iframe')].find(x 
 // ── 登录（凭据自读 config，不打印）──
 async function ensureLogin(port, acct) {
   if (VERIFIED_SLOTS) throw new Error('dz-verified-session-login-forbidden');
+  // 2026-11-19 作者令②：登录执行体先确保 ensure-port 成功再导航；并先落定运行时端口（根治 nav 重连打到 null 端口）
+  const p0 = Number(port);
+  if (!Number.isInteger(p0) || p0 <= 0 || p0 > 65535) envReadyFail(`ensureLogin 端口非法：${JSON.stringify(port)}（配置缺失/未 resolve）——环境问题非账号问题`);
+  DZ_CUR_PORT = p0;
+  await ensureReadyPort(p0);
   await nav(CFG.startUrl);
   const onLogin = String(await ev('location.href.includes("/login")')) === 'true';
   if (!onLogin) return;
@@ -1468,6 +1524,7 @@ async function findFgUi(channel) {
 if (process.env.DZ_LOGIN_ONLY === '1') {
   if (VERIFIED_SLOTS) throw new Error('dz-verified-session-login-forbidden');
   const slots = DZ_PORT ? [DZ_PORT] : [...new Set(Object.values(CFG.accounts || {}).map(a => a && a.port).filter(Boolean))];
+  if (!slots.length) envReadyFail(`点众登录档端口配置缺失：${dzCfgName()} 的 accounts 无有效 port 且未给 DZ_PORT——环境问题非账号问题（禁静默 exit 0 假绿）`);
   const dead = [], errs = [];
   for (const p of slots) {
     const acctOf = Object.entries(CFG.accounts || {}).find(([, a]) => a && a.port === p);

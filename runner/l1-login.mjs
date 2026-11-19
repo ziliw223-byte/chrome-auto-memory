@@ -171,6 +171,10 @@ async function doRefresh() {
       if (r.code === 0) return { ok: true, alive: true, detail: (lastJson(r.so) && lastJson(r.so).detail) || `点众 ${ports.join('/')} 登录态 OK（逐槽 ensureLogin 续期）` };
       const loginish = /登录失败|登录框未找到|落登录页|仍停登录页/.test(String(r.se));
       const j = lastJson(r.so);
+      // 2026-11-19 作者令：环境未就绪（端口/Chrome/CDP）单独成因——不误判 needHuman（拉有头也没用），交 panel 分类+自动重试一次
+      if ((j && j.error === 'env-not-ready') || /env-not-ready|ERR_INVALID_URL|端口未就绪|端口 null|仍不可达|ensure-port/.test(String(r.se))) {
+        return { ok: false, error: 'env-not-ready', detail: (j && j.detail) || `dz-run1 环境未就绪：${tail(r)}`, ports, needHuman: false };
+      }
       if (r.code === 3 || (r.code === 2 && loginish)) {
         return { ok: true, alive: false, needHuman: true, ports: (j && j.ports) || ports, detail: `点众自动填登未全过（可能滑块/账密）：${(j && j.detail) || tail(r)}` };
       }

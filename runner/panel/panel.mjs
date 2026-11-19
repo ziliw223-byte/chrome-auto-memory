@@ -25,6 +25,9 @@ import { createRequire } from 'node:module';
 import { createHash, randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { parseSaveState } from '../l4-save-state.mjs';
+// ── 2026-11-19 L1 登录缓存状态判定（真源 runner/l1-auth.mjs；平台维贯穿 + fail-closed）────
+import { checkAuth, issueToken, logoutSession, parseBearer, storeHealth, setPending, getPending, tierFingerprint, classifyLoginError, setLoginErr, getLoginErr, clearLoginErr, LOGIN_MODE, L1_LOGIN_SUPPORT } from '../l1-auth.mjs';
+import { RedisDown } from '../redis-client.mjs';
 import { l4Diagnostic } from '../l4-diagnostics.mjs';
 import { parseSubmitState, submitState as makeSubmitState } from '../l4-submit-state.mjs';
 import { directSubmitJournal, legacyDirectSubmissions } from '../l4-submit-journal.mjs';
@@ -87,6 +90,7 @@ const runProgress = new Map();
 // 2026-11-16 作者令①：L1 登录缓存条——单飞作业位（同一时刻只跑一个登录作业）+ 平台互斥占位
 //   （refresh/probe 在途的平台禁与 runL1 同平台并发，runL1 同理拒收；真源=POST /api/l1/logins、/api/l1/loginrefresh）
 const L1C = { active: false, plats: new Set() };
+const L1_MANUAL = new Set();   // 2026-11-19 manual 登录单飞（平台维）：同平台同时只允许一个 manual 登录 watcher
 // 账户档登录测试会话：同一平台/槽的同一组账密复用已验证的 scratch 端口；更换账号时关闭旧会话。
 const LOGIN_TEST_SESSIONS = openSessionStore(path.join(PROJECT_ROOT, 'runner/tmp/accset-session-receipts-v1.json'), { legacyFile: path.join(PROJECT_ROOT, 'runner/tmp/verified-login-sessions.json') });
 const LOGIN_TEST_ACTIVE = new Set();
@@ -782,7 +786,7 @@ function runL1Probe(plat, acc) {
 // ═══════════════════ 一阶段出参 · 六平台（2026-11-03 作者令「填书名就吐参数」；同日「其余五个平台按这个模式接入」）═══════════════════
 // 页面 runner/panel/jz1.html → POST /api/jz1（同义 /api/l1out）{platform, acc, books[], confirmReal}
 //   → ensure-port（保活该平台端口，九州无浏览器跳过）→ spawn 对应跑手（账号 A/B·真建链）→ 契约解析 → 启动页面/启动参数拆段
-// 平台规格：2026-11-17 作者令重新接入凤凰网/宜阅；宜阅恢复常规账户池（A/B/C·客户机同权，2026-11-19 作者令 C 对齐客户机的A），NB 缺参数硬停。
+// 平台规格：2026-11-17 作者令重新接入凤凰网/宜阅；宜阅恢复 A/B 常规账户池，NB 缺参数硬停。
 //   jz=九州 jz-api（纯API）／dz=点众 dz-run1（V3 l1 同参：1-2+SKIP_OCEAN+SKIP_CL+API）／qm=七猫 qm-run1（+qm-link 补取推广链接）
 //   zh=知乎 zh-api／fq=番茄 fq-api3 纯fetch（2026-11-10 切档，见 fq 条目）／sw=边锋 sw-api／ga=掌阅 gaia-run1（args=端口/页面/应用/书名，应用与三参数走 l1-params 真源）—— 账号一律 env ACCOUNT 透传（跑手/网关口径一致）
 // 红线：① 默认关（Mac 禁执行跑手）——执行机 L1_PROBE_ALLOW=1 才放行，同 /api/l1probe；
@@ -815,7 +819,7 @@ const L1_PLATS = {
   //   **另一窗口保存 panel.mjs 前必须先重新读取本文件**，否则凤凰接线会反复丢失（作者已知）。
   //   2026-11-12 free 批量窗口并集合并时原样保留（作者裁决「并集推机器1、Mac 不动」）；两段式提速轮次（同日）重建并集时同样保留。
   //   2026-11-13 第 4 次被 cid-1 双池窗口整文件覆盖 → 作者裁决「并集恢复」：本 fh 组补回，cid-1 改动原样保留。
-  yy: { name: '宜阅', runner: 'yy-api.mjs', pkey: 'yiyue', timeout: 600000, env: a => ({ ACCOUNT: a, YY_PORT: a === 'B' ? '9263' : a === 'C' ? '9303' : '9223' }), args: (a, book) => [book, '--confirm'], idEnv: null }, // 2026-11-19 作者令「客户机ww回传充值配置加入」：C 口=9303（真源 account.mjs portsFor('yiyue','C')=A+80，同掌阅先例）
+  yy: { name: '宜阅', runner: 'yy-api.mjs', pkey: 'yiyue', timeout: 600000, env: a => ({ ACCOUNT: a, YY_PORT: a === 'B' ? '9263' : a === 'C' ? '9303' : '9223' }), args: (a, book) => [book, '--confirm'], idEnv: null }, // 2026-11-19 作者令「机器C回传充值配置加入」：C 口=9303（真源 account.mjs portsFor('yiyue','C')=A+80，同掌阅先例）
   fh: { name: '凤凰网', runner: 'fh-api.mjs', pkey: 'fh', timeout: 360000, env: a => ({ ACCOUNT: a, FH_SUBMIT: '1' }), idEnv: 'FH_BOOK_ID' }, // FH_SUBMIT=1 只在「我确认真建链」闸后才 spawn（runL1 confirm-required 先拦）
 };
 // 端口兜底表（真源 account.mjs portsFor；import 失败时的等价缺省，一类档）
@@ -1347,13 +1351,13 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
     return { ok: false, error: 'platform-set-not-configured', note: `账户档 ${l1Set} 未配置 ${L1_PLATS[platform].name}` };
   }
   if (!L1_PLATS[platform]) return { ok: false, error: 'bad-platform', available: Object.keys(L1_PLATS) };
-  // 2026-11-19 作者令「C 对齐客户机的A」：宜阅 A/B 白名单闸删除（C 与 A/客户机同权）——C 参数未配由下方账户档闸与跑手层停问，禁借用他号
+  if (platform === 'yy' && !['A', 'B'].includes(acc)) return { ok: false, error: 'platform-not-served', note: '宜阅只恢复已有 A/B 参数；本机账号尚未配置，禁借用其他账号' };
   if (platform === 'yy' && ch === 'nb') return { ok: false, error: 'platform-chain-not-configured', note: '宜阅 NB 回传/充值参数尚未配置，禁止回落常规链' };
   if (platform === 'yy' && l1Set && !bSetOf(l1Set, acc, ch)?.builtin) {
     const yn = bSetOf(l1Set, acc, 'std')?.plats?.宜阅;
     if (!yn || !yn.miniapp || !yn.callback?.id || !yn.recharge?.id) return { ok: false, error: 'platform-set-not-configured', note: '此账户池尚未配置宜阅；先测试登录、选择小程序和回传充值、保存后再建链' };
   }
-  if (!['A', 'B', 'C'].includes(acc)) return { ok: false, error: 'bad-account', note: '账号只认 A / B / C（2026-11-08 客户机ww 转正令接 C）' };
+  if (!['A', 'B', 'C'].includes(acc)) return { ok: false, error: 'bad-account', note: '账号只认 A / B / C（2026-11-08 机器C 转正令接 C）' };
   const spec = L1_PLATS[platform];
   const abs = path.join(PROJECT_ROOT, 'runner', spec.runner);
   if (!fs.existsSync(abs)) return { ok: false, error: 'script-missing', cmd: spec.runner };
@@ -1781,7 +1785,7 @@ function accLabels() {
 // ═══════════════════ L4 出策略 · 「商品 × 抖音号」排列组合（2026-11-04 作者令；页面 l4.html）═══════════════════
 // POST /api/l4 {row:{book,page,params,platform,chain,nc}, acc, confirmReal, accSet?, route?}  → 单本串行执行（2026-11-16 dry 参数删除）
 // GET  /api/l4/state?acc=A|B                                                   → combo.stats() 只读（已用/余量/next/轴）
-// 平台键沿用 L1_PLATS（jz九州/dz点众/qm七猫/zh知乎/fq番茄/sw边锋/ga掌阅〔2026-11-09 入 jz1，L4 侧照常按 L1_PLATS 放行〕，宜阅 2026-11-17 恢复 L1）；账号 A/B/C（2026-11-04 加 B、2026-11-08 接 C，2026-11-19 起 C 与 A/客户机同权）。
+// 平台键沿用 L1_PLATS（jz九州/dz点众/qm七猫/zh知乎/fq番茄/sw边锋/ga掌阅〔2026-11-09 入 jz1，L4 侧照常按 L1_PLATS 放行〕，宜阅 2026-11-17 恢复 L1）；账号 A/B（2026-11-04（二）加 B）。
 // 链：std=智擎常规模板（A `常规<平台>`／B `常规-<平台>`，cl-run4，CL_VARIANT=常规 + CL_ZERO_RW=0 走回选行选号）
 //     nb =旧版 NB 模板（A `NB<平台>`／B `NB-<平台>`，cl-std-nb，CL_COMBO_MODE=1：模板小程序只写 path + 按名换抖音号）
 // 模板/商品/抖音号三者都是「实盘精确命中，未命中停问」，禁猜。
@@ -1902,10 +1906,10 @@ function l4Validate(row) {
 async function l4Run(v, opt) {
   const confirmReal = opt.confirmReal === true; // 2026-11-16 作者令⑥：零写入预演（dry/CL_NO_SAVE/CL_DRY）UI+API 整体删除——只留真存单路
   const accRaw = String(opt.acc || '').toUpperCase();
-  const acc = accRaw === 'B' || accRaw === 'C' ? accRaw : 'A';   // 2026-11-08 客户机ww 转正令：C 账号接入（页面按本机服务集单选）
+  const acc = accRaw === 'B' || accRaw === 'C' ? accRaw : 'A';   // 2026-11-08 机器C 转正令：C 账号接入（页面按本机服务集单选）
   const cust = customerMode();                                    // 2026-11-09 客户机 L4 接线（account.json 存在=客户模式）
   if (!L4_ACC().includes(acc)) {
-    return { ok: false, error: 'account-not-served', note: `本机 panel 不服务 L4 账号 ${acc}（本机 L4_ACCS=${L4_ACC().join(',')}）——A 在电脑D、B 在机器1、C 在客户机ww（方案甲），禁换路` };
+    return { ok: false, error: 'account-not-served', note: `本机 panel 不服务 L4 账号 ${acc}（本机 L4_ACCS=${L4_ACC().join(',')}）——A 在电脑D、B 在机器1、C 在机器C（方案甲），禁换路` };
   }
   // 2026-11-09 C·NB 解禁（design §5.1）：C·NB 改走智擎 cl-run4（CL_VARIANT=NB），原 c-nb-not-wired 拦截删除
   if (process.env.L1_PROBE_ALLOW !== '1') {
@@ -5120,6 +5124,265 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  // ── 2026-11-19 作者令「L1 界面重构 + 登录缓存状态判定」：认证五接口（真源 runner/l1-auth.mjs）──
+  //   所有请求必须带 platform（后端禁止只按 account_id 查询）；存储异常/只读 → 503 AUTH_BACKEND_UNAVAILABLE
+  //   GET  /api/l1/auth/status?platform=&account_id=              → {auth_status,can_run,need_login,login_mode,reason,ttl_seconds}
+  //   POST /api/l1/auth/auto-login   {platform,account_id}        → l1-login refresh 执行体 → 签发 token
+  //   POST /api/l1/auth/manual-login {platform,account_id}        → 拉有头/九州指引 + pending 回执 + 有界 watcher
+  //   GET  /api/l1/auth/pending?session_id=&platform=&account_id= → {done,token?}
+  //   POST /api/l1/auth/logout       {platform,account_id}        → logout 短 TTL 墓碑（按 token 内 jti 定向）
+  const l1AuthPlat = s => (Object.hasOwn(L1_PLATS, String(s || '')) ? String(s) : '');
+  const l1AuthAcc = s => (['A', 'B', 'C'].includes(String(s || '')) ? String(s) : '');
+  const l1AuthBearer = rq => { const h = String(rq.headers.authorization || ''); return h.startsWith('Bearer ') ? h.slice(7).trim() : ''; };
+  const l1AuthBad = (code, note) => send(res, 400, JSON.stringify({ error: code, ...(note ? { note } : {}) }), MIME['.json']);
+  const l1AuthDown = (platform, account_id, note) => send(res, 503, JSON.stringify({ platform, account_id, auth_status: 'REDIS_ERROR', can_run: false, need_login: true, reason: 'redis_error', ttl_seconds: 0, error: 'AUTH_BACKEND_UNAVAILABLE', ...(note ? { note } : {}) }), MIME['.json']);
+  const l1AuthBody = (rq, cb) => { let raw = ''; rq.on('data', c => { raw += c; if (raw.length > 1e5) rq.destroy(); }); rq.on('end', () => cb(raw)); };
+  const l1AuthLastJson = s => { const ls = String(s || '').trim().split('\n'); for (let i = ls.length - 1; i >= 0; i--) { try { const x = JSON.parse(ls[i]); if (x && typeof x === 'object') return x; } catch { /* 上溯末行契约 */ } } return null; };
+  // ── 2026-11-19 作者令「第一层闭环」：档位解析 + 配置一致性校验 + 档指纹（单一真源）────────
+  //   tier 形如 `std:bid-2` / `nb:nbid-1`；setId 空（"现行为"档）= 显式无档 → 无基准不比对
+  //   校验：tier 缺→tier-required；链非法→tier-invalid；注册表无此档→tier-not-found（禁猜禁静默）
+  //        节点凭据**半配**（只填账号或只填密码）→ incomplete（登录侧拒绝，status 侧按档配置变更拒绝）
+  //   凭据源：两值齐 → credSource='tier'（登录用档凭据、覆盖 config）；无节点/两值全空 → 'config'（回落 runner config）
+  //   指纹 fp = tierFingerprint(platform, 账号集合, 密码哈希集)（只进哈希，明文密码不落 Redis 不出本函数）
+  const l1TierResolve = (account_id, tier, platform) => {
+    const empty = { chain: '', setId: '', accounts: [], fp: '', incomplete: false, credSource: 'config' };
+    try {
+      const t = String(tier || ''), i = t.indexOf(':');
+      if (i <= 0) return { ok: false, error: 'tier-required', note: '换档检测/登录必须带档位（如 std:bid-2）', ...empty };
+      const chain = t.slice(0, i), setId = t.slice(i + 1);
+      if (chain !== 'std' && chain !== 'nb') return { ok: false, error: 'tier-invalid', note: '档位链只认 std/nb', ...empty };
+      if (!setId) return { ok: true, ...empty };                              // 显式无档（现行为）→ accounts/fp 空=不比对
+      const set = (bSetsList(account_id, chain) || []).find(x => x && x.id === setId);
+      if (!set) return { ok: false, error: 'tier-not-found', note: `档 ${t} 不在账号 ${account_id} 的 ${chain} 注册表（先在档管理确认，禁猜）`, ...empty, chain, setId };
+      const name = L1_PLATS[platform] && L1_PLATS[platform].name;
+      const node = name ? (set.plats || {})[name] : null;
+      const accounts = new Set(), passwords = new Set();
+      let incomplete = false, hasAny = false;
+      const add = (a, pw) => {
+        const acc = String(a == null ? '' : a).trim(), pass = String(pw == null ? '' : pw);
+        if (!acc && !pass) return;
+        hasAny = true;
+        if (!acc || !pass) incomplete = true;                                 // 半配（只账号/只密码）= 配置不一致
+        if (acc) accounts.add(acc);
+        if (pass) passwords.add(pass);
+      };
+      if (node && typeof node === 'object') {
+        add(node.account, node.password);
+        if (node.slots && typeof node.slots === 'object') for (const sl of Object.values(node.slots)) if (sl && typeof sl === 'object') add(sl.account, sl.password);
+      }
+      const accs = [...accounts].sort(), pws = [...passwords];
+      return { ok: true, chain, setId, accounts: accs, fp: tierFingerprint(platform, accs, pws), incomplete, credSource: hasAny ? 'tier' : 'config' };
+    } catch (e) { return { ok: false, error: 'tier-resolve-failed', note: String((e && e.message) || e).slice(0, 160), ...empty }; }
+  };
+  // 第二层（2026-11-19 作者令「读回执比对做第二层」）：登录回执里的**实际登录账号**（platform+账号维度过滤；无账号信息=空，禁猜）
+  const l1ReceiptAccounts = (platform, account_id) => {
+    try {
+      const name = L1_PLATS[platform] && L1_PLATS[platform].name;
+      if (!name) return [];
+      const out = new Set();
+      for (const r of LOGIN_TEST_SESSIONS.values()) {
+        if (!r || r.plat !== name || String(r.servedAccount || '') !== String(account_id)) continue;
+        const a = String(r.loginAccount || '').trim();
+        if (a) out.add(a);
+      }
+      return [...out].sort();
+    } catch { return []; }        // 回执读取异常 → 第二层不判（第一层 + Redis 8 步照旧，fail-closed 不放松）
+  };
+
+  if (req.method === 'GET' && url.pathname === '/api/l1/auth/status') {
+    const platform = l1AuthPlat(url.searchParams.get('platform'));
+    const account_id = l1AuthAcc(url.searchParams.get('account_id'));
+    if (!platform) return l1AuthBad('platform-required', '所有认证接口必须带 platform（禁只按 account_id 查询）');
+    if (!account_id) return l1AuthBad('account-required', 'account_id 只认 A/B/C');
+    const tier = String(url.searchParams.get('tier') || '');   // 2026-11-19：带档查（换档重检；不带=只判 Redis 8 步+回执层）
+    const tr = tier ? l1TierResolve(account_id, tier, platform) : { ok: true, accounts: [], fp: '' };
+    if (tier && !tr.ok) return l1AuthBad(tr.error, tr.note);                    // 400 → 前端映射红（tier-changed 口径）
+    if (tier && tr.incomplete) return l1AuthBad('cred-incomplete', '该平台账号/密码半配（只填一个），无法建立比对基准——请在档管理补齐或清空');
+    checkAuth({ platform, account_id, token: l1AuthBearer(req), expectAccounts: tr.accounts, expectFp: tr.fp, receiptAccounts: l1ReceiptAccounts(platform, account_id) })
+      .then(async r => {
+        // 2026-11-19 作者令⑤：失败原因映射到认证状态——非绿时带最近一次登录失败现场（如 env-not-ready）
+        let lasterr = null;
+        if (r.auth_status && r.auth_status !== 'VALID') { const le = await getLoginErr(platform, account_id); if (le) lasterr = le; }
+        return send(res, r.http || 200, JSON.stringify({
+          platform, account_id,
+          auth_status: r.auth_status, can_run: r.can_run === true, need_login: r.need_login === true,
+          login_mode: LOGIN_MODE[platform] || 'auto',
+          reason: r.reason === undefined ? null : r.reason,
+          ttl_seconds: r.ttl_seconds || 0,
+          ...(r.error ? { error: r.error } : {}),
+          ...(lasterr ? { last_login_error: lasterr } : {}),
+          checked_at: Math.floor(Date.now() / 1000),
+        }), MIME['.json']);
+      })
+      .catch(e => l1AuthDown(platform, account_id, String((e && e.message) || e).slice(0, 120)));
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/l1/auth/auto-login') {
+    l1AuthBody(req, async raw => {
+      let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ error: 'bad json' }), MIME['.json']); }
+      const platform = l1AuthPlat(body.platform), account_id = l1AuthAcc(body.account_id);
+      const tier = String(body.tier || '');   // 2026-11-19：登录时记录所选档的平台账号（换档比对依据）
+      if (!platform) return l1AuthBad('platform-required', 'auto-login 必须带 platform');
+      if (!account_id) return l1AuthBad('account-required', 'account_id 只认 A/B/C');
+      // 第一层闭环入口（2026-11-19 作者令）：auto-login **执行前**先做档位配置一致性校验——tier 必给、注册表必有、凭据禁半配
+      const tr = l1TierResolve(account_id, tier, platform);
+      if (!tr.ok) return l1AuthBad(tr.error, tr.note);
+      if (tr.incomplete) return l1AuthBad('cred-incomplete', '该平台账号/密码半配（只填一个）——请在档管理补齐或清空，禁静默回落 config');
+      if (process.env.L1_PROBE_ALLOW !== '1') return l1AuthBad('run-disabled', '本机 panel 未开放跑手执行');
+      if (LOGIN_MODE[platform] !== 'auto') return l1AuthBad('login-mode-manual', `${platform} 走有头手动登录，请用 manual-login`);
+      if (!L1_LOGIN_SUPPORT.includes(platform)) return l1AuthBad('unsupported-platform', `${platform} 未接登录执行体（宜阅已放弃）`);
+      const health = await storeHealth();
+      if (!health.ok) return l1AuthDown(platform, account_id, health.error ? `存储不可达：${health.error}` : `存储只读（state=${health.state}），fail-closed 拒发 token`);
+      if (L1C.active) return l1AuthBad('loginjob-busy', '已有登录作业在跑（单飞）');
+      if (l1cRunBusy(platform)) return l1AuthBad('login-run-busy', '该平台有 L1/登录作业在跑');
+      L1C.active = true;
+      try {
+        let r = null, j = null, alive = false, envNotReady = false, detail = '', attempts = 0;
+        for (let attempt = 1; attempt <= 2; attempt++) {   // 2026-11-19 作者令：环境未就绪 → **自动重试一次**（禁直接退 2 让人工跑 ensure-port）
+          attempts = attempt;
+          r = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'l1-login.mjs'), ['refresh', platform, '--acc', account_id], { ACCOUNT: account_id }, 300000);
+          j = l1AuthLastJson(r.stdout);
+          alive = !!(j && j.alive);
+          detail = (j && j.detail) || String(r.stderr || '').slice(-400);
+          envNotReady = !alive && ((j && j.error === 'env-not-ready') || classifyLoginError(detail) === 'env-not-ready' || classifyLoginError(String(r.stderr || '')) === 'env-not-ready');
+          if (alive || !envNotReady || attempt === 2) break;
+          console.log(`[l1-auth] auto-login env-not-ready → 自动重试一次 ${platform}/${account_id}（attempt1: ${String(detail).slice(0, 160)}）`);
+          await new Promise(res2 => setTimeout(res2, 1500));
+        }
+        if (!alive) {
+          const errCode = envNotReady ? 'login-env-not-ready' : 'login-failed';
+          try { await setLoginErr(platform, account_id, { code: errCode, detail, tier }); } catch { /* 现场写失败不改判 */ }
+          console.log(`[l1-auth] auto-login fail ${platform}/${account_id} attempts=${attempts} error=${errCode} detail=${String(detail).slice(0, 160)}`);
+          return send(res, 400, JSON.stringify({ ok: false, error: errCode, retryable: envNotReady, attempts, exit: r && r.exitCode, needHuman: !!(j && j.needHuman), detail }), MIME['.json']);
+        }
+        try { await clearLoginErr(platform, account_id); } catch { /* 登录成功清掉旧失败现场 */ }
+        const issued = await issueToken({ platform, account_id, login_mode: 'auto', login_accounts: tr.accounts, tier, tier_fp: tr.fp });
+        console.log(`[l1-auth] auto-login ok ${platform}/${account_id} ttl=${issued.ttl} attempts=${attempts}`);
+        return send(res, 200, JSON.stringify({ ok: true, platform, account_id, token: issued.token, auth_status: 'VALID', can_run: true, ttl_seconds: issued.ttl, cred_source: tr.credSource, attempts, detail: (j && j.detail) || '' }), MIME['.json']);
+      } catch (e) {
+        if (e instanceof RedisDown) return l1AuthDown(platform, account_id, '签发期存储异常，未发 token');
+        return send(res, 400, JSON.stringify({ ok: false, error: 'login-exec-error', detail: String((e && e.message) || e).slice(-400) }), MIME['.json']);
+      } finally { L1C.active = false; }
+    });
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/l1/auth/manual-login') {
+    l1AuthBody(req, async raw => {
+      let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ error: 'bad json' }), MIME['.json']); }
+      const platform = l1AuthPlat(body.platform), account_id = l1AuthAcc(body.account_id);
+      const tier = String(body.tier || '');   // 2026-11-19：登录时记录所选档的平台账号（换档比对依据）
+      if (!platform) return l1AuthBad('platform-required', 'manual-login 必须带 platform');
+      if (!account_id) return l1AuthBad('account-required', 'account_id 只认 A/B/C');
+      // 第一层闭环入口（2026-11-19 作者令）：manual-login 同样先过档位配置一致性校验
+      const tr = l1TierResolve(account_id, tier, platform);
+      if (!tr.ok) return l1AuthBad(tr.error, tr.note);
+      if (tr.incomplete) return l1AuthBad('cred-incomplete', '该平台账号/密码半配（只填一个）——请在档管理补齐或清空，禁静默回落 config');
+      if (process.env.L1_PROBE_ALLOW !== '1') return l1AuthBad('run-disabled', '本机 panel 未开放跑手执行');
+      if (LOGIN_MODE[platform] !== 'manual') return l1AuthBad('login-mode-auto', `${platform} 是自动登录平台，请用 auto-login`);
+      if (L1_MANUAL.has(platform)) return l1AuthBad('manual-login-busy', '该平台已有手动登录在进行');
+      const health = await storeHealth();
+      if (!health.ok) return l1AuthDown(platform, account_id, health.error ? `存储不可达：${health.error}` : `存储只读（state=${health.state}），fail-closed 拒发起`);
+      const sid = 'sid-' + randomUUID();
+      try { await setPending(platform, account_id, sid, { done: false, platform, account_id, opened: false }, 300); }
+      catch (e) { return l1AuthDown(platform, account_id, 'pending 写入期存储异常'); }
+      const zzz = ms => new Promise(r => setTimeout(r, ms));
+      L1_MANUAL.add(platform);
+      let note = '', opened = false;
+      try {
+        if (platform === 'jz') {
+          note = '九州需在面板「档管理 → 测试登录」完成扫码并保存（本接口不另开窗口）；保存后本页会自动变绿';
+        } else {
+          const r = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'l1-login.mjs'), ['probe', platform, '--acc', account_id], { ACCOUNT: account_id }, 180000);
+          const j = l1AuthLastJson(r.stdout);
+          if (j && j.alive) {
+            const issued = await issueToken({ platform, account_id, login_mode: 'manual', login_accounts: tr.accounts, tier, tier_fp: tr.fp });
+            await setPending(platform, account_id, sid, { done: true, platform, account_id, token: issued.token, ttl_seconds: issued.ttl }, 300);
+            opened = true;
+            note = '该平台登录态本就有效，已直接签发';
+          } else if (j && j.needHuman) {
+            for (const port of (Array.isArray(j.ports) ? j.ports : [])) {
+              const pr = await portOp(Number(port), 'headed', null);
+              if (pr && pr.ok) opened = true;
+            }
+            note = (j.detail || '已开有头窗，请在窗口完成登录') + '（完成后本页自动轮询变绿）';
+          } else {
+            L1_MANUAL.delete(platform);
+            return send(res, 400, JSON.stringify({ ok: false, error: 'login-probe-failed', exit: r.exitCode, detail: (j && j.detail) || String(r.stderr || '').slice(-400) }), MIME['.json']);
+          }
+        }
+      } catch (e) {
+        L1_MANUAL.delete(platform);
+        if (e instanceof RedisDown) return l1AuthDown(platform, account_id, 'manual 登录期存储异常');
+        return send(res, 400, JSON.stringify({ ok: false, error: 'login-probe-error', detail: String((e && e.message) || e).slice(-400) }), MIME['.json']);
+      }
+      // 有界 watcher（300s，与 pending TTL 同窗）：探到登录成功 → 签发 → pending done+token（前端据此再轮询 status）
+      const deadline = Date.now() + 300000;
+      (async () => {
+        try {
+          while (Date.now() < deadline) {
+            await zzz(3000);
+            let alive = false;
+            if (platform === 'jz') {
+              const c = await l1cSavedJz(account_id);
+              alive = !!(c && c.ok && c.alive);
+            } else {
+              const r = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'l1-login.mjs'), ['probe', platform, '--acc', account_id], { ACCOUNT: account_id }, 180000);
+              const j = l1AuthLastJson(r.stdout);
+              alive = !!(j && j.alive);
+            }
+            if (alive) {
+              const issued = await issueToken({ platform, account_id, login_mode: 'manual', login_accounts: tr.accounts, tier, tier_fp: tr.fp });
+              await setPending(platform, account_id, sid, { done: true, platform, account_id, token: issued.token, ttl_seconds: issued.ttl }, 300);
+              console.log(`[l1-auth] manual-login ok ${platform}/${account_id} sid=${sid}`);
+              return;
+            }
+          }
+          await setPending(platform, account_id, sid, { done: false, timeout: true, platform, account_id }, 300);
+          console.log(`[l1-auth] manual-login timeout ${platform}/${account_id} sid=${sid}`);
+        } catch (e) {
+          console.error(`[l1-auth] manual watcher ${platform} 异常（不改判，pending 到期即红）: ${String((e && e.message) || e).slice(0, 160)}`);
+        } finally { L1_MANUAL.delete(platform); }
+      })();
+      return send(res, 200, JSON.stringify({ ok: true, login_session_id: sid, platform, account_id, opened, expires_in: 300, cred_source: tr.credSource, note }), MIME['.json']);
+    });
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/l1/auth/pending') {
+    const platform = l1AuthPlat(url.searchParams.get('platform'));
+    const account_id = l1AuthAcc(url.searchParams.get('account_id'));
+    const sid = String(url.searchParams.get('session_id') || '');
+    if (!platform) return l1AuthBad('platform-required', 'pending 必须带 platform');
+    if (!account_id) return l1AuthBad('account-required', 'account_id 只认 A/B/C');
+    if (!sid) return l1AuthBad('session-id-required');
+    getPending(platform, account_id, sid)
+      .then(p => (p ? send(res, 200, JSON.stringify({ ok: true, platform, account_id, ...p }), MIME['.json'])
+                    : send(res, 404, JSON.stringify({ ok: false, error: 'pending-not-found' }), MIME['.json'])))
+      .catch(e => l1AuthDown(platform, account_id, String((e && e.message) || e).slice(0, 120)));
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/l1/auth/logout') {
+    l1AuthBody(req, async raw => {
+      let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ error: 'bad json' }), MIME['.json']); }
+      const platform = l1AuthPlat(body.platform), account_id = l1AuthAcc(body.account_id);
+      if (!platform) return l1AuthBad('platform-required', 'logout 必须带 platform');
+      if (!account_id) return l1AuthBad('account-required', 'account_id 只认 A/B/C');
+      const claims = parseBearer(l1AuthBearer(req));
+      if (!claims) return l1AuthBad('bad-bearer', '登出需带有效签名的 Bearer');
+      if (claims.platform !== platform || String(claims.account_id) !== String(account_id)) return l1AuthBad('platform-mismatch', 'token 的 platform/account_id 与请求不符');
+      try {
+        await logoutSession({ platform, account_id, jti: String(claims.jti) });
+        return send(res, 200, JSON.stringify({ ok: true, platform, account_id, auth_status: 'LOGOUT', can_run: false }), MIME['.json']);
+      } catch (e) {
+        if (e instanceof RedisDown) return l1AuthDown(platform, account_id, '登出期存储异常，未改状态');
+        return send(res, 400, JSON.stringify({ ok: false, error: 'logout-failed', detail: String((e && e.message) || e).slice(0, 200) }), MIME['.json']);
+      }
+    });
+    return;
+  }
   // 2026-11-09 仓库进度条：在跑条目只读快照（jz1 页轮询；轻量纯内存，无副作用）
   if (req.method === 'GET' && url.pathname === '/api/jz1/progress') {
     return send(res, 200, JSON.stringify({ ok: true, runs: [...runProgress.values()] }), MIME['.json']);
@@ -5400,7 +5663,7 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ error: 'bad json' }), MIME['.json']); }
       if (CUSTOMER_PANEL && body?.autoSubmit === true) return send(res, 403, JSON.stringify({ ok: false, error: 'customer-strategy-only' }), MIME['.json']);
-      const acc = ['A', 'B', 'C'].includes(body.acc) ? body.acc : 'A'; // 2026-11-08 接 C（客户机ww L4_ACCS=C），坏值缺省 A
+      const acc = ['A', 'B', 'C'].includes(body.acc) ? body.acc : 'A'; // 2026-11-08 接 C（机器C L4_ACCS=C），坏值缺省 A
       if (!L4_ACC().includes(acc)) {
         return send(res, 400, JSON.stringify({ error: 'account-not-served', note: `本机 panel 不服务 L4 账号 ${acc}（L4_ACCS=${L4_ACC().join(',')}）——A 在电脑D、B 在机器1（方案甲），禁换路`, accs: L4_ACC() }), MIME['.json']);
       }

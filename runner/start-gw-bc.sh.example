@@ -1,0 +1,16 @@
+#!/bin/bash
+# 2026-10-19 WSL 迁移：网关启动脚本（node25 PATH + 绑 0.0.0.0 + bearer 鉴权）
+cd ~/chrome-auto-memory
+export PATH="$HOME/.local/node25/bin:$PATH"
+export GW_ACCOUNTS=B,C
+export DISPLAY=:0
+export GW_PORT=9100
+export GW_BIND=0.0.0.0
+export GW_TOKEN=a1e940ffcd940c16dacd55384236fd95
+export CHROME_AGENT=http://127.0.0.1:9300
+export CHROME_AGENT_ROOT=/home/wangwei/chrome-br
+export CHROME_AGENT_PORTS=9303-9330
+export CHROME_AGENT_PROFILES=.c-
+# ⛔ 2026-11-08 机器C 转正令（RULES.md §5）：以上 CHROME_AGENT 四件套=退役史实（机器C 本地直管 Chrome），
+#    BC 混服口径作废（网关已停用 + C 独立）；新部署禁再抄本段。
+exec node runner/gateway.mjs

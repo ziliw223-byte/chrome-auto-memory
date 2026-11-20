@@ -282,7 +282,9 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:12px}
 #autoRows .af-book{cursor:pointer}
 #autoRows .af-detail td{background:var(--card-deep)}
-.af-targets{display:grid;gap:2px;padding:4px 6px;font-size:11.5px;color:var(--muted);font-family:var(--font-mono)}
+.af-targets{display:grid;gap:8px;padding:4px 6px;color:var(--text-2)}
+.af-explanation{margin-top:2px;font-size:.9em;color:var(--muted);overflow-wrap:anywhere}
+.af-result-summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
 .stat{background:var(--card-deep);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center}
 .stat b{display:block;font:500 22px/1.2 var(--font-display);color:var(--text)}
 .stat span{font-size:11px;color:var(--muted)}
@@ -407,7 +409,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
 </dialog>
 
 <script type="module">
-import { materialBookTitle, followPlatforms, followPlatform, seriesPlatform, followBookStatus, followTargetResult } from "./l8-material-title.mjs";
+import { materialBookTitle, followPlatforms, followPlatform, seriesPlatform, followBookStatus, followTargetResult, followResultCopy, followResultSummary } from "./l8-material-title.mjs";
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cell = v => esc(v === null || v === undefined || v === '' ? '—' : v);
@@ -450,21 +452,33 @@ function renderAutoFollow() {
   $('#autoConfirm').hidden=!autoPlan || busy || !queued.length;
   $('#autoConfirm button').disabled=autoPosting;
   $('#autoRows').hidden=!tasks.length;
-  const rows=tasks.map(task=>{
-    const key=autoKey(task);
+  const rows=tasks.map((task,index)=>{
+    const key=autoKey(task) + '|' + index;
     const open=autoExpanded.has(key);
-    const summary=task.targets.map(target=>
-      target.status==='accepted' && target.taskId ? `${target.tier} 任务 ${target.taskId}` : target.reason ? `${target.tier} ${target.reason}` : ''
-    ).filter(Boolean).join('；');
-    const main='<tr class="af-book" data-af-key="'+esc(key)+'" title="点击展开或收起各档结果">'
-      +[task.book,task.platformName,task.targets.map(target=>target.tier).join('、'),followBookStatus(task),summary]
-      .map(value=>'<td>'+esc(value || '—')+'</td>').join('')+'</tr>';
-    const detail='<tr class="af-detail" data-af-detail="'+esc(key)+'"'+(open?'':' hidden')+'><td colspan="5"><div class="af-targets">'
-      +task.targets.map(target=>'<span>'+esc(followTargetResult(target))+'</span>').join('')+'</div></td></tr>';
+    const detailId='auto-follow-detail-'+index;
+    const detailButton='<button type="button" class="mini af-result-toggle" aria-expanded="'+open+
+      '" aria-controls="'+detailId+'">'+(open?'收起详情':'查看详情')+'</button>';
+    const main='<tr class="af-book" data-af-key="'+esc(key)+'">'
+      +[task.book,task.platformName,task.targets.map(target=>target.tier).join('、'),followBookStatus(task)]
+      .map(value=>'<td>'+esc(value || '—')+'</td>').join('')
+      +'<td><div class="af-result-summary">'+esc(followResultSummary(task.targets) || '—')+detailButton+'</div></td></tr>';
+    const detail='<tr id="'+detailId+'" class="af-detail"'+(open?'':' hidden')+'><td colspan="5"><div class="af-targets">'
+      +task.targets.map(target=>{
+        const label=followResultCopy(target);
+        const explanation=target.status==='accepted' && target.taskId ? '任务 '+target.taskId : target.reason;
+        return '<div><strong>'+esc(target.tier)+'</strong> · '+esc(label)+
+          (explanation && explanation!==label ? '<div class="af-explanation">'+esc(explanation)+'</div>' : '')+'</div>';
+      }).join('')+'</div></td></tr>';
     return main+detail;
   }).join('');
   const body=$('#autoRows tbody');
-  if (body.innerHTML!==rows) body.innerHTML=rows;
+  if (body.innerHTML!==rows) {
+    const focused = document.activeElement?.closest('.af-result-toggle');
+    const focusKey = focused?.closest('tr')?.dataset.afKey;
+    body.innerHTML=rows;
+    if (focusKey) [...body.querySelectorAll('.af-book')].find(row=>row.dataset.afKey===focusKey)
+      ?.querySelector('.af-result-toggle')?.focus({preventScroll:true});
+  }
   // 计划书 3：需要人工验证的档单独提示（不自动重提）
   const reviews=tasks.flatMap(task=>task.targets.filter(target=>target.status==='review')
     .map(target=>`《${task.book}》· ${task.platformName} · ${followTargetResult(target)}`));

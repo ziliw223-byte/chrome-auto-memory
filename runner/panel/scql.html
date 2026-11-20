@@ -444,6 +444,8 @@ function handleEv(o) {
     const tr = a ? accRow(a) : null;
     if (o.action === 'scan') {
       bump('#s-diag', o.diag); if (tr) tr.querySelector('.dg').textContent = String(Number(tr.querySelector('.dg').textContent) + o.diag);
+    } else if (o.action === 'skip-protected') {
+      logLine(`已跳过 ${o.name || o.pid} · ${o.note}`, 'warn');
     } else if (o.action === 'dry-plan') {
       logLine(`[DRY] ${o.name || o.pid} · ${o.diag} 条 · ${o.note || ''}`, 'warn');
     } else if (o.action === 'del-material' || o.action === 'gone') {

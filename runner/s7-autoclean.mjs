@@ -284,7 +284,8 @@ async function main() {
       const rows = (j && j.data && j.data.rows) || [];
       for (const x of rows) projs.push({
         projectId: String(x.project_id), promotionId: String(x.promotion_id || ''),
-        name: String(x.project_name || '').slice(0, 40), status: String(x.oc_project_status_first_name || ''),
+        name: String(x.project_name || '').slice(0, 40), status: String(x.oc_project_status_first_name || '').trim(),
+        secondaryStatus: String(x.oc_project_status_second_name || '').trim(),
       });
       if (rows.length < 100) break;
     }
@@ -294,6 +295,15 @@ async function main() {
     const touched = [];
     let scanned = 0;
     await pool(projs, CONC, async it => {
+      scanned++;
+      if (scanned % 25 === 0) emit({ ev: 'progress', phase: 'scan', aadvid: acc.aadvid, at: scanned, total: projs.length });
+      const protection = projectProtection(it);
+      if (protection) {
+        const event = { aadvid: acc.aadvid, pid: it.projectId, name: it.name, action: 'skip-protected', note: protection };
+        emit({ ev: 'proj', ...event });
+        ledger({ ev: 'scan', ...event });
+        return;
+      }
       // projectInfo（1 次往返）
       const d = await post('/superior/api/v2/std/project/detail', {
         ProjectId: it.projectId, PromotionId: it.promotionId, NeedMaster: true, NeedIsDel: true,
@@ -302,8 +312,6 @@ async function main() {
       if (!d || d.code !== 0 || !d.data) { emit({ ev: 'proj', aadvid: acc.aadvid, pid: it.projectId, name: it.name, action: 'detail-fail', code: d && d.code }); aSum.fails++; totals.fails++; return; }
       // 全 type 素材清单 → 清理判据行（5 类型合并单批，1 次往返）
       const diag = await fetchBad(batch, it, d.data);
-      scanned++;
-      if (scanned % 25 === 0) emit({ ev: 'progress', phase: 'scan', aadvid: acc.aadvid, at: scanned, total: projs.length });
       if (!diag.length) return;
       aSum.diag += diag.length;
       touched.push({ it, diag });
@@ -358,6 +366,12 @@ async function main() {
   emit({ ev: 'done', ok, totals, ledger: path.relative(ROOT, OUT_LEDGER), unresolved });
   log(`收口 ok=${ok}`, J(totals));
   process.exit(ok ? 0 : 1);
+}
+
+function projectProtection(it) {
+  if ([it.status, it.secondaryStatus].some(status => /审核中|待审核/.test(status))) return '项目正在审核或等待审核';
+  if (!it.status) return '项目状态未知';
+  return '';
 }
 
 // 单项目清理：批量删 → 逐条删 → 项目级删（按开关联动）

@@ -560,7 +560,6 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <span class="acc-lab">档位</span>
     <!-- 2026-11-17 作者令④（链默认改下拉）+ 2026-11-19 档位置顶：恒空占位「请选择档位」，不默认选中任何档 -->
     <select id="chainSel" class="inp" style="min-width:240px" title="必须先选档位：选档后平台区才可用；切换只影响新备书的行"><option value="">请选择档位</option></select>
-    <a class="mini" id="btnAccMgr" href="#accMgr">投放档设置</a>
     <button type="button" class="mini" id="btnCheckLogin" disabled>检查当前档登录状态</button>
   </div>
   <!-- ══ ② 平台区：未选档位=整条灰禁且零状态请求；选档后按所选档加载/过滤；每平台下方红/绿指示灯 ══ -->
@@ -874,9 +873,6 @@ function syncCidBar(){
   const showMgr = accountSetsOn();
   const manager = document.getElementById('accMgr');
   if (manager) manager.hidden = accountWorkspace || !showMgr;
-  const link = document.getElementById('btnAccMgr');
-  const bid = chainSelEl()?.selectedOptions[0]?.dataset.set;
-  link.textContent = bid ? '配置当前档' : '投放档设置';
   return showMgr;
 }
 async function openCurrentTierSettings(platform = '') {
@@ -890,9 +886,6 @@ async function openCurrentTierSettings(platform = '') {
   (target || manager).scrollIntoView?.({ block: 'nearest' });
   target?.focus();
 }
-document.getElementById('btnAccMgr').addEventListener('click', event => {
-  event.preventDefault(); openCurrentTierSettings();
-});
 function platformEnabled(code, selectedChain, setId) {
   const sets = selectedChain === 'nb' ? B_NB_SETS : B_SETS;
   const selected = sets?.find(set => set.id === setId);
@@ -951,10 +944,19 @@ async function loadAccSets(){
       }
       if (!AF_MEMORY_BOOTED && !accountWorkspace) {
         AF_MEMORY_BOOTED = true;
-        const target = new URLSearchParams(location.search).get('bid');
-        const selected = [...B_SETS, ...B_NB_SETS].find(set => set.id === target);
-        if (selected) await openSetForm(selected.id);
-        else { const latest = afMemoryRows()[0]; if (latest) await openSetForm(null, null, false, latest.id); }
+        const url = new URL(location.href);
+        if (url.searchParams.get('newTier') === '1') {
+          await openSetForm(null);
+          if (AF_DRAFT) {
+            url.searchParams.delete('newTier');
+            history.replaceState(history.state, '', url);
+          }
+        } else {
+          const target = url.searchParams.get('bid');
+          const selected = [...B_SETS, ...B_NB_SETS].find(set => set.id === target);
+          if (selected) await openSetForm(selected.id);
+          else { const latest = afMemoryRows()[0]; if (latest) await openSetForm(null, null, false, latest.id); }
+        }
       }
       return true;
     }
@@ -1522,6 +1524,7 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
   document.getElementById('afL1Only').checked = AF_DRAFT.l1Only === true;
   afL1OnlySync();
   form.hidden = false;
+  document.getElementById('accMgr').open = true;
   form.scrollIntoView({ block: 'nearest' });
   if (remembered) afMsg('已恢复未完成配置，可接着填写。登录测试状态需重新核验；正式保存仍执行原校验。');
   if (fromSaved) afMsg('已载入当前保存版本。旧草稿仍在「未完成配置」，请在此表单重新填写要保留的修改。');
@@ -3221,7 +3224,7 @@ refresh();
   app.querySelector('.suite-top>span').innerHTML='工作台 / <strong>投放账户</strong>';
   nav.querySelectorAll('[aria-current]').forEach(a=>a.removeAttribute('aria-current'));nav.querySelector('[data-suite-account-link]')?.setAttribute('aria-current','page');
   const hub=document.createElement('section');hub.className='suite-account-hub';hub.setAttribute('aria-label','投放账户工作区');
-  hub.innerHTML='<div id="loginAccounts" class="suite-account-state">正在读取本机账号清单…</div><p class="hint">九州扫码在书单出参的投放档设置中完成。</p>';
+  hub.innerHTML='<div class="bar"><a class="primary" id="btnOpenNewTier" href="jz1.html?newTier=1">新建投放档</a></div><div id="loginAccounts" class="suite-account-state">正在读取本机账号清单…</div><p class="hint">九州扫码在书单出参的投放档设置中完成。</p>';
   (app.querySelector('.suite-offline-notice')||app.querySelector('.suite-heading')).after(hub);
   renderLoginAccounts();
   dialog.querySelector('h2').textContent='投放账户 · 操作指引';

@@ -18,10 +18,10 @@ let checks = 0;
 const checked = (label, action) => { action(); checks++; console.log('ok ' + label); };
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
 const windows = [];
-async function page(saved = [], strictHandoff = false, accountView = false) {
+async function page(saved = [], strictHandoff = false, accountView = false, newTier = false) {
   const errors = [], requests = [], consoleSink = new VirtualConsole();
   consoleSink.on('jsdomError', error => errors.push(error));
-  const dom = new JSDOM(html, { url: 'http://fixture.invalid:19223/jz1.html' + (accountView ? '?view=accounts' : ''), runScripts: 'outside-only', virtualConsole: consoleSink });
+  const dom = new JSDOM(html, { url: 'http://fixture.invalid:19223/jz1.html' + (accountView ? '?view=accounts' : newTier ? '?newTier=1' : ''), runScripts: 'outside-only', virtualConsole: consoleSink });
   const w = dom.window; windows.push(w);
   w.indexedDB = new IDBFactory(); w.CSS = { escape: value => value }; w.structuredClone = structuredClone;
   w.HTMLElement.prototype.scrollIntoView = () => {}; w.confirm = () => true;
@@ -68,6 +68,18 @@ try {
     assert(accounts.w.document.getElementById('accMgr').hidden);
     assert.equal(loginForm.elements.password.value, '');
     assert.deepEqual(accounts.requests.filter(r => r.body).map(r => r.body.op), ['save-login-account']);
+  });
+  const entry = accounts.w.document.getElementById('btnOpenNewTier');
+  assert.equal(new URL(entry.href).searchParams.get('newTier'), '1');
+  const newTier = await page([], false, false, true);
+  const nextTier = await page(newTier.snapshot(), false, false, true);
+  checked('account shortcut opens successive new tier drafts in the book workspace', () => {
+    assert(!newTier.w.document.getElementById('btnAccMgr'));
+    assert(newTier.w.document.getElementById('accMgr').open);
+    assert(!newTier.w.document.getElementById('accSetForm').hidden);
+    assert.notEqual(newTier.w.fixture.draft.id, nextTier.w.fixture.draft.id);
+    assert.equal(nextTier.w.afMemoryRows().length, 2);
+    assert.equal(new URL(nextTier.w.location.href).searchParams.has('newTier'), false);
   });
   const first = await page(); const { w, input, change } = first;
   await w.openSetForm(null);

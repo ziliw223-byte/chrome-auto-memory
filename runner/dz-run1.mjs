@@ -1349,7 +1349,8 @@ async function submitApi() {
 //   逃生开关：DZ_WRITE_UI=1 → 回旧 submitApi（DOM 填表+浏览器序列化），零改动保留
 //   成败判定不在本段：提交后主流程照旧走 findFG 回查（查不到→exit 2 停问），与 UI 路同一道闸
 async function submitPureApi(bookId, mark) {
-  if (VERIFIED_SLOTS) await readDzOwner(ev, { expectedId: slotOwner(CUR_ACCT), bookId });
+  // HTTP 快照使用下方同书、同会话的 GET 核验归属，不使用浏览器。
+  if (VERIFIED_SLOTS && !httpSnapshot) await readDzOwner(ev, { expectedId: slotOwner(CUR_ACCT), bookId });
   if (!CHARGE_KANDIAN) { console.error(`STOP: 自定义短剧收费配置看点值未覆盖 E段「${edan()}」（作者表只有 抖超超小[NB]=100/抖大=400/抖小=200）→ 停问作者，禁猜值不提交`); process.exit(4); }
   const addUrl = `https://admin.wqxsw.com/admin/referral/referral/add?book_id=${bookId}&chapter_id=1`;
   // ① 归属硬闸（纯 HTTP 实现，不再依赖 DOM 隐藏位——与 verifyOwner 同判据、同 config 真源）
@@ -1370,8 +1371,12 @@ async function submitPureApi(bookId, mark) {
         const html = await r.text();
         const m = html.match(/name="row\[admin_id\]"[^>]*value="(\d+)"/) || html.match(/value="(\d+)"[^>]*name="row\[admin_id\]"/);
         if (m) { curAdmin = m[1]; nodeCh = true; console.error('[纯API] 建链页 GET node 直跑命中缓存 cookie（免浏览器）'); }
-      } else console.error(`[纯API] node 建链页 GET 非 200（${r.status}）→ 回落页内 fetch`);
-    } catch (e) { console.error('[纯API] node 建链页 GET 异常 → 回落页内 fetch: ' + String(e && e.message || e)); }
+      } else console.error(`[纯API] node 建链页 GET 非 200（${r.status}）`);
+    } catch (e) { console.error('[纯API] node 建链页 GET 异常: ' + String(e && e.message || e)); }
+  }
+  if (!curAdmin && httpSnapshot) {
+    console.error('[纯API] 建链页未取得有效归属，未提交');
+    process.exit(2);
   }
   if (!curAdmin) {
     try {

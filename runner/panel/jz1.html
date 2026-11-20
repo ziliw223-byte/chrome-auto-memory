@@ -2868,7 +2868,12 @@ function storeRowHTML(rec){
   const del = `<button class="mini" data-rid-del="${rec.rid}" title="清空本行">✕</button>`;
   const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'} · ${PLAT_NAMES[rec.plat] || rec.plat} · ${CHAIN_NAMES[rec.chain] || rec.chain}`;
   if (rec.status === 'running'){
-    // 2026-11-09 仓库进度条：跑中行=进度条按跑手 [stage] 阶段走格 + 当前阶段名 + 最新日志行（轮询刷新）
+    const state = rec.requestState || 'dispatching';
+    const statusText = {
+      dispatching: '等待面板确认', queued: '等待执行位', 'waiting-browser': '等待浏览器',
+      preparing: '核对会话', starting: '启动跑手', running: '跑中', finishing: '整理回执',
+    }[state];
+    const modeText = rec.executionMode === 'http' ? ' · 纯 HTTP' : rec.executionMode === 'browser' ? ' · 共享浏览器串行' : '';
     const STAGES = ['启动', '登录', '搜书', '备参', '建链', '回查'];
     const seq = Math.min(Math.max((rec.prog && rec.prog.stageSeq) || 1, 1), 6);
     const bars = STAGES.map((s, i) => `<span title="${s}" style="display:inline-block;width:26px;height:7px;border-radius:3px;background:${i < seq ? '#4a9e5c' : '#e2e2e2'}"></span>`).join(' ');
@@ -2876,10 +2881,10 @@ function storeRowHTML(rec){
     return `<tr class="res run" data-rid="${rec.rid}">
       <td>《${esc(rec.book)}》</td><td>${esc(meta)}</td><td>${miniappInner(rec.plat, rec.acc, rec.chain, rec)}</td>
       <td colspan="4">
-        <span style="color:#2f6fd0;font-weight:600">跑中</span>
+        <span style="color:#2f6fd0;font-weight:600">${statusText}</span>
         <span class="tag">${el}</span>
-        ${bars}
-        <span class="dim"> ${STAGES[seq - 1]}${rec.prog && rec.prog.lastLog ? ' · ' + esc(rec.prog.lastLog) : ''}</span>
+        ${state === 'running' && rec.prog ? bars : ''}
+        <span class="dim">${state === 'running' && rec.prog ? STAGES[seq - 1] + (rec.prog.lastLog ? ' · ' + esc(rec.prog.lastLog) : '') : ''}${modeText}</span>
       </td>
       <td></td></tr>`;
   }
@@ -2959,31 +2964,40 @@ function removeStoreRow(rid){
 }
 /* ── 仓库进度条轮询（2026-11-09）：2s 拉 /api/jz1/progress，把跑手 [stage] 阶段/最新日志刷进跑中行 ── */
 let progTimer = null;
+let progPolling = false;
 function startProgPoll(){
   stopProgPoll();
   progTimer = setInterval(async () => {
     const runs0 = storeRecs.filter(r => r.status === 'running');
-    if (!runs0.length) return;
+    if (progPolling || !runs0.length) return;
+    progPolling = true;
     try {
-      const j = await (await fetch('/api/jz1/progress')).json();
-      const runs = (j && j.runs) || [];
-      const used = new Set();
-      for (const rec of runs0){
-        const sameBook = other => other.book === rec.book && other.chain === rec.chain && other.plat === rec.plat;
-        // 进度接口只返回书、平台和链。同书使用不同账户档时等待各自的请求回执。
-        if (runs0.some(other => sameBook(other) && other.accSet !== rec.accSet)) continue;
-        const k = runs.findIndex((x, i) => !used.has(i) && x.book === rec.book
-          && x.chain === rec.chain && x.platform === rec.plat && x.acc === runAcc);
-        if (k >= 0){
-          used.add(k);
-          const x = runs[k];
-          rec.prog = { stageSeq: x.stageSeq, lastLog: x.lastLog };
+      const j = await (await fetch('/api/jz1/progress', { cache: 'no-store' })).json();
+      const runs = new Map((j?.runs || []).map(run => [run.runId, run]));
+      const requests = Array.isArray(j?.requests) ? new Map(j.requests.map(request => [request.clientRunId, request])) : null;
+      for (const rec of runs0) {
+        if (rec.status !== 'running') continue;
+        const request = requests?.get(rec.runId);
+        if (request) {
+          rec.requestState = request.state;
+          rec.executionMode = request.mode;
+          rec.prog = runs.get(request.runId);
+        } else if (!requests) {
+          // 面板升级前只有跑手快照；同名请求无法可靠对应时继续等各自回执。
+          const matchingRows = runs0.filter(row => row.book === rec.book && row.acc === rec.acc && row.chain === rec.chain && row.plat === rec.plat);
+          const matchingRuns = [...runs.values()].filter(run => run.book === rec.book && run.acc === rec.acc && run.chain === rec.chain && run.platform === rec.plat);
+          if (matchingRows.length === 1 && matchingRuns.length === 1) {
+            rec.requestState = 'running';
+            rec.prog = matchingRuns[0];
+          } else {
+            rec.requestState = 'dispatching';
+            rec.prog = undefined;
+          }
         }
-      }
-      for (const rec of runs0){
-        if (rec.status === 'running') updateStoreRow(rec);
+        updateStoreRow(rec);
       }
     } catch { /* panel 暂不可达：本轮跳过，下轮再试 */ }
+    finally { progPolling = false; }
   }, 2000);
 }
 function stopProgPoll(){ if (progTimer){ clearInterval(progTimer); progTimer = null; } }
@@ -3126,11 +3140,11 @@ $('#go').addEventListener('click', async () => {
     }
     execN++;
     $('#msg').textContent = `执行 ${execN}/${attempted} · ${PLAT_NAMES[P]} · 账号${A} · ${CHAIN_NAMES[C]}链 · 《${label}》（单本最长 14 分钟）`;
-    const runRec = { book: label, bid, plat: P, chain: C, accSet, status: 'running', startedAt: Date.now(), prog: { stageSeq: 1, lastLog: '' } };
+    const runRec = { book: label, bid, plat: P, chain: C, accSet, status: 'running', startedAt: Date.now() };
     appendStore(runRec);   // 2026-11-09 仓库进度条：派发即入仓占行，结果到达后原地替换
     let status = 0, j = null;
     try {
-      const rr = await postTO('/api/jz1', { books: [{ book, id: bid }], platform: P, acc: A, chain: C, accSet, confirmReal: true }, L1_FETCH_TIMEOUT);
+      const rr = await postTO('/api/jz1', { books: [{ book, id: bid }], platform: P, acc: A, chain: C, accSet, confirmReal: true, clientRunId: runRec.runId }, L1_FETCH_TIMEOUT);
       status = rr.status; j = rr.json;
       timeoutStreak = 0;   // 任一非超时响应到达清零（含失败响应）
     } catch (err){

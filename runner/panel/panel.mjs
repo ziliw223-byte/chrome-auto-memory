@@ -132,6 +132,7 @@ const live = new Set(); // 当前子进程集（2026-11-09 多路并行：可多
 // 2026-11-09 仓库进度条：在跑 runId → 进度快照（jz1 页 2s 轮询 /api/jz1/progress 渲染每本进度条）
 //   进度真源=跑手 stderr 的 [stage] <key> 标记（7 个 L1 跑手统一 6 键）；纯只读展示，不影响执行/判定/写入
 const runProgress = new Map();
+const l1Requests = new Map();
 // 2026-11-16 作者令①：L1 登录缓存条——单飞作业位（同一时刻只跑一个登录作业）+ 平台互斥占位
 //   （refresh/probe 在途的平台禁与 runL1 同平台并发，runL1 同理拒收；真源=POST /api/l1/logins、/api/l1/loginrefresh）
 const L1C = { active: false, plats: new Set() };
@@ -177,7 +178,20 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
   const selectedScope = scopeOverride || ACCOUNT_WORK.getStore();
   const materialSession = platform === '创量' && selectedScope?.kind === 'l4-material';
   const useLiveMaterialSession = materialSession && record && await loginTestAlive(record.port);
-  if(record && automaticSession(platform) && !useLiveMaterialSession){const old=record;const lane=selectedScope?.kind==='l4' ? String(selectedScope.l4Lane||'main') : 'main';try{record=await ACCOUNT_SESSIONS.load(key,{account:user,password},selectedScope,{lane,restoreOnly:selectedScope?.kind==='l1'||materialSession,onAuthentication});retireLegacyAutomatic(key,old,selectedScope);}catch(e){console.error(`[accsets] selectedSession 拒绝 plat=${platform} acc=${account} lane=${lane} error=${e.message} stage=${e.stage||''} exit=${Number.isInteger(e.exitCode)?e.exitCode:''} signal=${e.signal||''} timeout=${e.timeout===true}`);return {ok:false,error:e.message,note:selectedScope?.kind==='l1'?'本档会话无法恢复，请到投放账户重新验证后再生成参数':'自动会话未就绪，未执行任务或切换在途账号'};}}
+  let verifiedDzForL1 = false;
+  if (record && automaticSession(platform) && !useLiveMaterialSession) {
+    const old = record;
+    const lane = selectedScope?.kind === 'l4' ? String(selectedScope.l4Lane || 'main') : 'main';
+    try {
+      record = await ACCOUNT_SESSIONS.load(key, { account: user, password }, selectedScope, { lane, restoreOnly: selectedScope?.kind === 'l1' || materialSession, onAuthentication });
+      // 点众 L1 的 restoreOnly 成功返回时，当前工作范围已持有端口并核验了会话。
+      verifiedDzForL1 = platform === '点众' && record.plat === platform && selectedScope?.kind === 'l1';
+      retireLegacyAutomatic(key, old, selectedScope);
+    } catch (e) {
+      console.error(`[accsets] selectedSession 拒绝 plat=${platform} acc=${account} lane=${lane} error=${e.message} stage=${e.stage||''} exit=${Number.isInteger(e.exitCode)?e.exitCode:''} signal=${e.signal||''} timeout=${e.timeout===true}`);
+      return { ok: false, error: e.message, note: selectedScope?.kind === 'l1' ? '本档会话无法恢复，请到投放账户重新验证后再生成参数' : '自动会话未就绪，未执行任务或切换在途账号' };
+    }
+  }
   if (record) record.loginAccount = user; // Credential-derived key binds the receipt; plaintext login names are not persisted.
   if (!record || record.servedAccount !== account || record.closing) return { ok: false, error: 'login-test-required', note: platform + '缺本账号已验证独立会话，未回落生产口' };
   // Reserve before the first await so cleanup cannot remove a session being verified.
@@ -196,8 +210,10 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
       holdWorkPort(record.port, null, scope);
     }
     if (!(await ownsLoginTestProcess(record))) return { ok: false, error: 'session-process-changed', needHuman: !automaticSession(platform), note: '登录窗口已关闭或会话进程已更换，请重新测试登录' };
-    const verified = await verifiedLoginTestSession(record);
-    if (!verified.ok) return { ok: false, error: verified.reason, port:record.port, needHuman:!automaticSession(platform), note: '请在原有头窗口完成登录后重新测试；原窗口已保留，未更换端口' };
+    if (!verifiedDzForL1) {
+      const verified = await verifiedLoginTestSession(record);
+      if (!verified.ok) return { ok: false, error: verified.reason, port:record.port, needHuman:!automaticSession(platform), note: '请在原有头窗口完成登录后重新测试；原窗口已保留，未更换端口' };
+    }
     let fqCookie;
     if (detachedFq) {
       try {
@@ -1257,7 +1273,7 @@ async function accSetSaveProbes(e, leases = new Map(), tested = null) { // 保�
   }
   return { ok: true, accounts: a.j, tpls: t.j, lib };
 }
-function l1Spawn(file, argv, env, timeout, onChunk) {
+function l1Spawn(file, argv, env, timeout, onChunk, onSpawn) {
   return new Promise(resolve => {
     const child = spawn(process.execPath, [file, ...argv], {
       cwd: PROJECT_ROOT,
@@ -1265,6 +1281,7 @@ function l1Spawn(file, argv, env, timeout, onChunk) {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     current = child; live.add(child);
+    if (onSpawn) child.once('spawn', onSpawn);
     let out = '', err = '', killed = false;
     child.stdout.on('data', b => { out += b; if (out.length > 2e5) out = out.slice(-120000); try { onChunk && onChunk('stdout', b); } catch { /* 进度回调不许影响主流程 */ } });
     child.stderr.on('data', b => { err += b; if (err.length > 2e5) err = err.slice(-120000); try { onChunk && onChunk('stderr', b); } catch { /* 进度回调不许影响主流程 */ } });
@@ -1344,23 +1361,30 @@ function ensureExclusive(fn) {
 // 宜阅旧跑手共享浏览器会话；跨页面请求也按平台串行，失败不会自动补跑。
 let yyL1Chain = Promise.resolve();
 let dzL1Chain = Promise.resolve();
-const dzRunLanes = [Promise.resolve(), Promise.resolve()];
-let dzNextLane = 0;
-function queueDzRun(run) {
-  const lane = dzNextLane++ % dzRunLanes.length;
-  const next = dzRunLanes[lane].then(() => {
-    let release;
-    const browserDone = new Promise(resolve => { release = resolve; });
-    let result;
-    const reservation = queueDzL1(() => {
-      result = run(release);
-      result.then(release, release);
-      return browserDone;
-    });
-    return reservation.then(() => result);
+const DZ_CONCURRENCY = 2;
+let dzActiveRuns = 0;
+const dzWaiters = [];
+function queueDzRun(run, request) {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      dzActiveRuns++;
+      if (request) request.state = 'waiting-browser';
+      let release;
+      const browserDone = new Promise(done => { release = done; });
+      let result;
+      queueDzL1(() => {
+        result = run(release);
+        result.then(release, release);
+        return browserDone;
+      }).then(() => result).then(resolve, reject).finally(() => {
+        dzActiveRuns--;
+        const next = dzWaiters.shift();
+        if (next) next();
+      });
+    };
+    if (dzActiveRuns < DZ_CONCURRENCY) start();
+    else dzWaiters.push(start);
   });
-  dzRunLanes[lane] = next.then(() => {}, () => {});
-  return next;
 }
 function queueDzL1(action) {
   const next = dzL1Chain.then(action, action);
@@ -1369,15 +1393,16 @@ function queueDzL1(action) {
 }
 let fhL1Chain = Promise.resolve();
 let fhL1Busy = false;
-function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected) {
+function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected, request) {
   const run = async (releaseDzBrowser) => {
     if (disconnected?.()) return { ok: false, error: 'request-cancelled' };
+    if (request) request.state = 'preparing';
     const gate = acquireLease('accset:' + acc, { purpose: 'l1-start' });
     if (!gate) return { ok: false, error: 'accset-busy', note: '账户档正在保存，本次未启动建链' };
     let readLease;
     try { readLease = acquireLease('l1:' + acc + ':' + randomUUID(), { purpose: 'l1' }); } finally { releaseLease(gate); }
     if (!readLease) return { ok: false, error: 'l1-lease-failed' };
-    try { return await withAccountWork(acc, 'l1', () => runL1Once(platform, acc, books, confirmReal, chain, accSet, releaseDzBrowser)); } finally { releaseLease(readLease); }
+    try { return await withAccountWork(acc, 'l1', () => runL1Once(platform, acc, books, confirmReal, chain, accSet, releaseDzBrowser, request)); } finally { releaseLease(readLease); }
   };
   if (platform === 'fh') {
     const exclusive = async () => {
@@ -1387,13 +1412,13 @@ function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected) {
     };
     const next = fhL1Chain.then(exclusive,exclusive);fhL1Chain=next.then(()=>{},()=>{});return next;
   }
-  if (platform === 'dz') return queueDzRun(run);
+  if (platform === 'dz') return queueDzRun(run, request);
   if (platform !== 'yy') return run();
   const next = yyL1Chain.then(run, run);
   yyL1Chain = next.then(() => {}, () => {});
   return next;
 }
-async function runL1Once(platform, acc, books, confirmReal, chain, accSet, releaseDzBrowser) {
+async function runL1Once(platform, acc, books, confirmReal, chain, accSet, releaseDzBrowser, request) {
   const ch = chain === 'nb' ? 'nb' : 'std'; // 2026-11-03 作者令 NB 并入本页：nb → env 注入 L1_CHAIN=nb（跑手据此 E段/充值/回传走 NB 档；缺省 std 零变化）
   // 2026-11-14 作者令清理：C·常规 cid-1/cid-2 选池闸与注入整体移除（C 回退 cid-1 原配置缺省）；
   //   accSet 形参保留——B 档行级池只认 L1 行载荷（2026-11-14 作者令「L1 绑池、L4 只选路」），B 门见下
@@ -1539,6 +1564,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, relea
     scope.ports.clear();
     releaseDzBrowser();
   }
+  if (request && platform === 'dz') request.mode = detachedDz ? 'http' : 'browser';
   const results = [];
   for (const book of books) {
     const t0 = Date.now();
@@ -1550,7 +1576,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, relea
     // 2026-11-09 仓库进度条：本本注册进度条目，onChunk 实时解析 stderr [stage] 标记 + 最新日志行（失败不许影响主流程）
     const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const prog = { runId, book: book.name || `ID:${bid}`, platform, acc, chain: ch, stage: 'start', stageSeq: 1, lastLog: '', lastLogAt: Date.now(), startAt: Date.now() };
-    runProgress.set(runId, prog);
+    if (request) request.state = 'starting';
     let _pbuf = '';
     const r = await l1Spawn(abs, argv, {
       ...spec.env(acc),
@@ -1568,8 +1594,19 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, relea
         if (t) prog.lastLog = t.slice(0, 160);
       }
       prog.lastLogAt = Date.now();
+    }, () => {
+      prog.startAt = Date.now();
+      runProgress.set(runId, prog);
+      if (request) {
+        request.runId = runId;
+        request.state = 'running';
+      }
     });
     runProgress.delete(runId);   // 本本跑完出表（结果由 results 回执落仓）
+    if (request) {
+      request.runId = '';
+      request.state = 'finishing';
+    }
     let contract = pickContract(r.stdout);
     let note = '';
     if (r.exitCode === 0 && contract && !Array.isArray(contract) && spec.link && contract['推广链接'] == null) {
@@ -5607,7 +5644,7 @@ const server = http.createServer((req, res) => {
   }
   // 2026-11-09 仓库进度条：在跑条目只读快照（jz1 页轮询；轻量纯内存，无副作用）
   if (req.method === 'GET' && url.pathname === '/api/jz1/progress') {
-    return send(res, 200, JSON.stringify({ ok: true, runs: [...runProgress.values()] }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, runs: [...runProgress.values()], requests: [...l1Requests.values()] }), MIME['.json']);
   }
   // 一阶段出参·六平台（jz1.html：填书名 → 真建链 → 契约，启动页面/启动参数拆开）；/api/l1out 为同义别名
   if (req.method === 'POST' && (url.pathname === '/api/jz1' || url.pathname === '/api/l1out')) {
@@ -5651,7 +5688,15 @@ const server = http.createServer((req, res) => {
       }).filter(Boolean).join('|');
       const _t0 = Date.now();
       console.log(`[l1] req plat=${platform} acc=${acc} chain=${chain} books=${_bk}×${books.length} confirmReal=${body.confirmReal === true}`);
-      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim(), () => res.destroyed).then(r => { // 2026-11-13 C·cid-2：accSet 由 jz1 选池后随请求体传入（缺=acc-set-required 拦）
+      let request;
+      if (body.clientRunId !== undefined) {
+        const id = body.clientRunId;
+        if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) return send(res, 400, JSON.stringify({ ok: false, error: 'bad-client-run-id' }), MIME['.json']);
+        if (l1Requests.has(id)) return send(res, 409, JSON.stringify({ ok: false, error: 'duplicate-client-run-id' }), MIME['.json']);
+        request = { clientRunId: id, state: 'queued' };
+        l1Requests.set(id, request);
+      }
+      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim(), () => res.destroyed, request).then(r => {
         const rs = Array.isArray(r && r.results) ? r.results : [];
         const _res = rs.length
           ? rs.map(x => `${String(x.book || '').slice(0, 20)}:exit=${x.exitCode}/ms=${x.ms}/timeout=${x.timeout ? 1 : 0}/ok=${x.ok ? 1 : 0}`).join(' | ')
@@ -5678,6 +5723,8 @@ const server = http.createServer((req, res) => {
       }).catch(e => {
         console.error('[l1] error ' + ((e && e.stack) || e));
         send(res, 200, JSON.stringify({ ok: false, error: 'l1-crash', note: String((e && e.message) || e) }), MIME['.json']);
+      }).finally(() => {
+        if (request) l1Requests.delete(request.clientRunId);
       });
     });
     return;

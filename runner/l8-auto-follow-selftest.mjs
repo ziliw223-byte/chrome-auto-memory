@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openAutoFollow, planAutoFollow } from './l8-auto-follow.mjs';
+import { followBookStatus, followTargetResult, followTargetStatus } from './panel/l8-material-title.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'l8-auto-follow-'));
 try {
@@ -39,6 +40,21 @@ try {
   assert.throws(()=>queue.start(plan),/已有/);
   await queue.tick();
   assert.deepEqual(queue.view().tasks[0].targets.map(target=>target.status),['failed','accepted']);
+  // 计划书 3 状态词契约：总表＝排队中/生成参数中/提交中/已跟投/部分成功/跳过/失败/待核对；单档结果行例句原词
+  assert.equal(followBookStatus(queue.view().tasks[0]),'部分成功');
+  assert.equal(followTargetResult({tier:'bid-1',status:'accepted',taskId:'3662727'}),'bid-1 · 创量已受理 · 任务 3662727');
+  assert.equal(followTargetResult({tier:'bid-2',status:'failed',stage:'materials',reason:'创意云未找到本书的跟投素材'}),
+    'bid-2 · 素材核验失败 · 创意云未找到本书的跟投素材');
+  assert.equal(followTargetStatus({status:'running',stage:'l1'}),'生成参数中');
+  assert.equal(followTargetStatus({status:'running',stage:'submit'}),'提交中');
+  const book = targets => followBookStatus({targets});
+  assert.equal(book([{status:'accepted'},{status:'accepted'}]),'已跟投');
+  assert.equal(book([{status:'skipped'},{status:'failed',stage:'materials'}]),'跳过');   // 两档都无可用素材 → 跳过这本
+  assert.equal(book([{status:'failed',stage:'materials'},{status:'failed',stage:'materials'}]),'跳过');
+  assert.equal(book([{status:'queued'},{status:'skipped'}]),'排队中');
+  assert.equal(book([{status:'review'}]),'待核对');
+  assert.equal(book([{status:'failed',stage:'l1'}]),'失败');
+  assert.equal(book([{status:'running',stage:'submit'}]),'提交中');
   const nextAt=queue.view().nextAt;
   assert.equal(nextAt,122000);
   now=nextAt-1;
@@ -67,5 +83,5 @@ try {
   assert.equal(calls.length,4);
   recovered.start(plan);
   assert.equal(recovered.view().reviewHolds.length,1);
-  console.log('L8 自动跟投模拟通过（选书、按档去重、部分失败、120 秒、暂停和重启防重）');
+  console.log('L8 自动跟投模拟通过（选书、按档去重、部分失败、120 秒、暂停、重启防重、总表状态词）');
 } finally { fs.rmSync(root,{recursive:true,force:true}); }

@@ -280,6 +280,9 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 
 <style>
 .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:12px}
+#autoRows .af-book{cursor:pointer}
+#autoRows .af-detail td{background:var(--card-deep)}
+.af-targets{display:grid;gap:2px;padding:4px 6px;font-size:11.5px;color:var(--muted);font-family:var(--font-mono)}
 .stat{background:var(--card-deep);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center}
 .stat b{display:block;font:500 22px/1.2 var(--font-display);color:var(--text)}
 .stat span{font-size:11px;color:var(--muted)}
@@ -336,8 +339,9 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
     <button type="button" id="autoStop" hidden>结束本轮</button>
     <p id="autoStatus" role="status">等待预览</p>
     <div id="autoRows" style="max-height:380px;overflow:auto" hidden>
-      <table><thead><tr><th>书名</th><th>平台</th><th>账户档</th><th>状态</th><th>结果</th></tr></thead><tbody></tbody></table>
+      <table><thead><tr><th>书名</th><th>平台</th><th>投放子任务</th><th>状态</th><th>结果</th></tr></thead><tbody></tbody></table>
     </div>
+    <p id="autoReview" class="hint" role="status" hidden></p>
     <form id="autoConfirm" hidden>
       <p>使用 L8 起量素材，排除掌阅。创量受理后，至少等两分钟再启动下一本。</p>
       <label><input type="checkbox" required id="autoAck"> 确认生成推广参数并真实提交广告</label>
@@ -403,7 +407,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
 </dialog>
 
 <script type="module">
-import { materialBookTitle, followPlatforms, followPlatform } from "./l8-material-title.mjs";
+import { materialBookTitle, followPlatforms, followPlatform, seriesPlatform, followBookStatus, followTargetResult } from "./l8-material-title.mjs";
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cell = v => esc(v === null || v === undefined || v === '' ? '—' : v);
@@ -419,21 +423,24 @@ let followedByBook = new Map();
 let materialChecksByBook = new Map();
 let autoState = null, autoPlan = null, autoError = '';
 let autoPosting = false;
-const autoLabels = { running:'运行中',paused:'已暂停',stopping:'正在收尾',stopped:'本轮已结束',finished:'本轮已完成',
-  queued:'排队中',skipped:'跳过',accepted:'已跟投',failed:'失败',review:'待核对',
-  materials:'核验素材',l1:'生成推广参数',submit:'提交广告' };
+const autoLabels = { running:'运行中',paused:'已暂停',stopping:'正在收尾',stopped:'本轮已结束',finished:'本轮已完成' };
 const autoBusy = () => ['running','paused','stopping'].includes(autoState?.status);
+const autoKey = task => task.book + '|' + task.platformName;
+const autoExpanded = new Set();   // 计划书 3：每本书点开可看 bid-1、bid-2 各自的结果
 function renderAutoFollow() {
   const status=autoState?.status;
   const busy=autoBusy();
   const tasks=(autoPlan || autoState)?.tasks || [];
   const queued=tasks.filter(task=>task.targets.some(target=>target.status==='queued'));
   const active=tasks.find(task=>task.targets.some(target=>target.status==='running'));
+  const activeTarget=active?.targets.find(target=>target.status==='running');
   const seconds=Math.max(0,Math.ceil(((autoState?.nextAt || 0)-Date.now())/1000));
+  const submits=tasks.flatMap(task=>task.targets).filter(target=>target.status==='queued');
   $('#autoStatus').textContent=autoError || (autoPlan
-    ? `预计 ${queued.length} 本书，最多 ${queued.flatMap(task=>task.targets).filter(target=>target.status==='queued').length} 次提交`
+    ? `本轮 ${tasks.length} 本书 · ${submits.length} 个投放子任务 · 预计提交 ${submits.length} 次`
     : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本` +
-      (active ? ` · 当前《${active.book}》` : status==='running' && seconds && queued.length ? ` · 下本 ${seconds} 秒` : '')
+      (active ? ` · 当前《${active.book}》· ${activeTarget?.tier || ''}` : '') +
+      (status==='running' && seconds && queued.length ? ` · 下本 ${seconds} 秒` : '')
       : '等待预览');
   $('#autoPause').hidden=status!=='running';
   $('#autoContinue').hidden=status!=='paused';
@@ -443,12 +450,35 @@ function renderAutoFollow() {
   $('#autoConfirm').hidden=!autoPlan || busy || !queued.length;
   $('#autoConfirm button').disabled=autoPosting;
   $('#autoRows').hidden=!tasks.length;
-  const rows=tasks.flatMap(task=>task.targets.map(target=>
-    '<tr>'+[task.book,task.platformName,target.tier,autoLabels[target.status==='running'?target.stage:target.status],
-      target.taskId?'任务 '+target.taskId:target.reason].map(value=>'<td>'+esc(value || '')+'</td>').join('')+'</tr>')).join('');
+  const rows=tasks.map(task=>{
+    const key=autoKey(task);
+    const open=autoExpanded.has(key);
+    const summary=task.targets.map(target=>
+      target.status==='accepted' && target.taskId ? `${target.tier} 任务 ${target.taskId}` : target.reason ? `${target.tier} ${target.reason}` : ''
+    ).filter(Boolean).join('；');
+    const main='<tr class="af-book" data-af-key="'+esc(key)+'" title="点击展开或收起各档结果">'
+      +[task.book,task.platformName,task.targets.map(target=>target.tier).join('、'),followBookStatus(task),summary]
+      .map(value=>'<td>'+esc(value || '—')+'</td>').join('')+'</tr>';
+    const detail='<tr class="af-detail" data-af-detail="'+esc(key)+'"'+(open?'':' hidden')+'><td colspan="5"><div class="af-targets">'
+      +task.targets.map(target=>'<span>'+esc(followTargetResult(target))+'</span>').join('')+'</div></td></tr>';
+    return main+detail;
+  }).join('');
   const body=$('#autoRows tbody');
   if (body.innerHTML!==rows) body.innerHTML=rows;
+  // 计划书 3：需要人工验证的档单独提示（不自动重提）
+  const reviews=tasks.flatMap(task=>task.targets.filter(target=>target.status==='review')
+    .map(target=>`《${task.book}》· ${task.platformName} · ${followTargetResult(target)}`));
+  const reviewEl=$('#autoReview');
+  reviewEl.hidden=!reviews.length;
+  reviewEl.textContent=reviews.length?'需人工核对（本条不自动重提）：'+reviews.join('；'):'';
 }
+$('#autoRows').addEventListener('click',event=>{
+  const row=event.target.closest('tr.af-book');
+  if (!row?.dataset.afKey) return;
+  const key=row.dataset.afKey;
+  if (autoExpanded.has(key)) autoExpanded.delete(key); else autoExpanded.add(key);
+  renderAutoFollow();
+});
 async function autoRequest(body) {
   const options=body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {};
   const data=await fetch('/api/l8/auto-follow',options).then(response=>response.json());
@@ -530,8 +560,8 @@ function materialBookCell(row, isHit = false) {
   const availability = missing ? ' <span class="tag">有素材疑似已删除</span>' : '';
   const task=autoState?.tasks.find(item=>item.book===title && item.platformName===followPlatform(row.剧集));
   const issues=task?.targets.filter(target=>['failed','review'].includes(target.status)) || [];
-  const autoBadge=issues.length ? ' <span class="tag" title="'+esc(issues.map(target=>target.tier+' '+target.reason).join('；'))+'">'+
-    (task.targets.some(target=>target.status==='accepted')?'部分成功':issues.some(target=>target.status==='review')?'跟投待核对':'自动跟投失败')+'</span>' : '';
+  const autoBadge=issues.length ? ' <span class="tag" title="'+esc(task.targets.map(target=>followTargetResult(target)).join('；'))+'">'+
+    followBookStatus(task)+'</span>' : '';
 
   return '<td><div class="l8-book-cell"><span>' + cell(title) + '</span>' + badges + availability + autoBadge + button + '</div></td>';
 }

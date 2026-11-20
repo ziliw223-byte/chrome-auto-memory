@@ -15,9 +15,43 @@ export function materialBookTitle(name) {
 }
 
 export const followPlatforms = { 九州:'jz', 点众:'dz', 七猫:'qm', 知乎:'zh', 番茄:'fq', 边锋:'sw', 掌阅:'ga', 凤凰网:'fh', 宜阅:'yy' };
-const seriesPlatform = series => String(series ?? '').trim().split(/[-－]/u).at(-2)?.trim();
+export const seriesPlatform = series => String(series ?? '').trim().split(/[-－]/u).at(-2)?.trim();
 export function followPlatform(series) {
   const name = seriesPlatform(series);
   return Object.hasOwn(followPlatforms, name) ? name : '';
+}
+
+/* ── 自动跟投状态词（计划书 3）：总表＝排队中/生成参数中/提交中/已跟投/部分成功/跳过/失败/待核对；
+   单档结果行＝「bid-1 · 创量已受理 · 任务 3662727」「bid-2 · 素材核验失败 · …」（例句原词）。
+   纯函数：l8.html 总表与 l8-auto-follow-selftest.mjs 共用，禁带 IO。 ── */
+export function followTargetStatus(target = {}) {
+  if (target.status === 'running') return target.stage === 'submit' ? '提交中' : '生成参数中';
+  if (target.status === 'accepted') return '创量已受理';
+  if (target.status === 'review') return '待核对';
+  if (target.status === 'skipped') return '跳过';
+  if (target.status === 'failed') {
+    return target.stage === 'materials' ? '素材核验失败' : target.stage === 'l1' ? '生成参数失败' : '提交失败';
+  }
+  return '排队中';
+}
+export function followTargetResult(target = {}) {
+  const parts = [target.tier, followTargetStatus(target)];
+  if (target.status === 'accepted' && target.taskId) parts.push('任务 ' + target.taskId);
+  else if (target.reason) parts.push(target.reason);
+  return parts.join(' · ');
+}
+export function followBookStatus(task = {}) {
+  const targets = Array.isArray(task.targets) ? task.targets : [];
+  const running = targets.find(target => target.status === 'running');
+  if (running) return running.stage === 'submit' ? '提交中' : '生成参数中';
+  if (targets.some(target => target.status === 'accepted')) {
+    return targets.every(target => target.status === 'accepted') ? '已跟投' : '部分成功';
+  }
+  if (targets.some(target => target.status === 'queued')) return '排队中';
+  if (targets.some(target => target.status === 'review')) return '待核对';
+  // 计划书 2-1：两档都没有可用素材（素材核验失败/缺配置跳过）→ 跳过这本并标明原因
+  const effective = targets.filter(target => target.status !== 'skipped');
+  if (!effective.length || effective.every(target => target.status === 'failed' && target.stage === 'materials')) return '跳过';
+  return '失败';
 }
 

@@ -26,7 +26,7 @@ let _cache; let _loaded = false;
 function doc() {
   if (!_loaded) {
     _loaded = true;
-    try { _cache = JSON.parse(fs.readFileSync(L1_PARAMS_FILE, 'utf8')); }
+    try { _cache = JSON.parse(fs.readFileSync(L1_PARAMS_FILE, 'utf8').replace(/^\uFEFF/, '')); }
     catch { _cache = null; } // 缺失/坏 JSON → null（=全回落硬编码，零变化）
   }
   return _cache;

@@ -8,6 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-21 | 旧账户档案兼容 / 所有客户机升级 / 本机账户预检 | `runner/account-compat.mjs`、`GET /api/account-compat` | 本机只读检查账户档案与旧参数入口，返回状态和缺失字段路径。 |
 | 2026-11-21 | retop 前缀 / L8 素材书名 / 旧批次书名 | `runner/panel/l8-material-title.mjs`、`runner/panel/l8.html`、`runner/panel/panel.mjs` | 素材和旧批次的书名显示去掉新-retop 和新-数字-retop，自动跟投派发前复核书名。 |
 | 2026-11-21 | 只提交一个bid就刷新 / 两个bid都提交再刷新 | `runner/l8-auto-follow.mjs`、`runner/panel/l8.html` | 同一本书先处理完所有已选档，换书前才重新采集并筛选剩余书单。 |
 | 2026-11-21 | 投放账户页空白 / 正在确认本机服务账号 | `runner/panel/jz1.html`、`GET /api/accsets` | 投放账户页按本机账户档读取结果显示列表或错误。 |

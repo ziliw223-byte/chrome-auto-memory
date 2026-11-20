@@ -23,20 +23,28 @@ export const AP_KEYS = [
   'WXAPP_GH', 'BID_FIXED', 'BUDGET_FIXED',
 ];
 
-let _cache, _loaded = false;
+let _archive;
 const _missing = new Set();
+export function readAccountArchive(file = AP_FILE) {
+  let raw;
+  try { raw = fs.readFileSync(file, 'utf8'); }
+  catch (error) { return { status: error.code === 'ENOENT' ? 'missing' : 'unreadable' }; }
+  let data;
+  try { data = JSON.parse(raw.replace(/^\uFEFF/, '')); }
+  catch { return { status: 'invalid-json' }; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return { status: 'invalid-shape' };
+  const version = data.schemaVersion === undefined ? 1 : Number(data.schemaVersion);
+  if (!Number.isInteger(version) || version < 1) return { status: 'invalid-version' };
+  if (version > 1) return { status: 'unsupported-version' };
+  return { status: 'ok', data };
+}
+const archive = () => _archive ??= readAccountArchive();
+export const accountArchiveStatus = () => archive().status;
 function doc() {
-  if (!_loaded) {
-    _loaded = true;
-    try {
-      const j = JSON.parse(fs.readFileSync(AP_FILE, 'utf8'));
-      _cache = (j && typeof j === 'object' && !Array.isArray(j)) ? j : null;
-    } catch { _cache = null; } // 缺失/坏 JSON → 作者模式（零扰动）
-  }
-  return _cache;
+  return archive().data ?? null;
 }
 /** 测试/热读用：丢弃缓存重读盘 */
-export function apReload() { _loaded = false; _cache = undefined; _missing.clear(); return doc(); }
+export function apReload() { _archive = undefined; _missing.clear(); return doc(); }
 export const customerMode = () => !!doc();
 /** 顶层节点原样取（如 'l1'）；无 → undefined */
 export const apNode = (k) => { const d = doc(); return d && k in d ? d[k] : undefined; };
@@ -46,7 +54,10 @@ export const apMissing = () => [..._missing];
 /** 覆盖取值：作者模式=内置零扰动；客户模式=档案整棵替换，缺键停问（ACCT_STRICT=0 逃生） */
 export function apOr(key, builtin) {
   const d = doc();
-  if (!d) return builtin;
+  if (!d) {
+    if (accountArchiveStatus() === 'missing') return builtin;
+    throw new Error(`account.json: ${accountArchiveStatus()}`);
+  }
   if (key in d) {
     // 2026-11-09 数值归一（文海燕机首跑实证：部署期把 BID_FIXED=6/BUDGET_FIXED=9999999 写成字符串，
     //   cl-run4 `!==` 严格比较 6!=="6" 误杀全部常规链「面板值不符」）——内置值是数字而档案是数值字符串 → 转数字。
@@ -66,7 +77,10 @@ export function apOr(key, builtin) {
 /** 齐套体检（不抛）：返回缺键清单（AP_KEYS + l1 节点存在性） */
 export function apCheck() {
   const d = doc();
-  if (!d) return { customer: false, missing: [], note: '作者模式（无 account.json）' };
+  if (!d) {
+    const status = accountArchiveStatus();
+    return { customer: false, missing: [], status, note: status === 'missing' ? '无 account.json' : `account.json: ${status}` };
+  }
   const missing = AP_KEYS.filter(k => !(k in d));
   if (!d.l1 || typeof d.l1 !== 'object' || !d.l1.platforms) missing.push('l1.platforms');
   return { customer: true, missing, note: missing.length ? `缺 ${missing.length} 键` : '齐套' };
@@ -82,6 +96,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(0);
   }
   const r = apCheck();
+  if (r.status && r.status !== 'missing') { console.error(r.note); process.exit(1); }
   console.log(`模式：${r.customer ? '客户（account.json）' : '作者（内置缺省）'}`);
   if (r.customer && r.missing.length) {
     for (const k of r.missing) console.log(`⛔ 缺 ${k}`);

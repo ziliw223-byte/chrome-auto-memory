@@ -46,6 +46,7 @@ import { parseFolder } from '../tt-fold.mjs'; // 2026-11-10 项7 文件夹即画
 import { readQueue, writeQueue, enqueue, nextGroup, markStatus, settleRunning, gateOnFailure, gateReset, gateResume, summarize, HARD_PAUSE_CODES } from '../l5-queue.mjs'; // 2026-11-10 项8 队列化（P2，作者拍板四点）：追加入队/查重/自动接续/根因全停闸
 import { readFreeQueue, writeFreeQueue, enqueueFree, nextFreeGroup, nextFreeUnit, markFree, markSubmitted, freeHasWork, freeGateOn, freeGateClear, freeGateResume, freeFailReason, reconcileFreeQueue, summarizeFree, freeSig } from '../l5-free-queue.mjs'; // 2026-11-12 free 批量书单队列（spec docs/superpowers/specs/2026-11-12-L5-free批量书单队列-design.md）；两段式提速（spec 2026-11-12-L5-free两段式提交提速）
 import { loadMachine, resolveAccounts, resolveAsset, resolveL4Ports, resolveRole } from '../machine.mjs'; // 2026-01-08 PACKAGE-DESIGN T2：机器档案供数（缺档案=原行为）；2026-11-10 作者令 1+2：resolveRole=机器性质（customer/executor）供 AI 认机
+import { checkLocalAccountArchives } from '../account-compat.mjs';
 import { customerMode, apNode, AP_FILE, AP_KEYS, apReload } from '../account-params.mjs'; // 2026-11-09 客户机 L4 接线（作者拍板「走推荐」）：客户 NB 走智擎 cl-run4、模板名走 clTplOf（禁用作者写死值）；apNode=账号名称/小程序名客户化（2026-11-09）；AP_FILE/AP_KEYS/apReload=2026-11-13 客户机配置自服务写路径
 import { l1DeployValidate, l1DeployEffective, l1Reload } from '../l1-params.mjs'; // 2026-11-13 L1 配置自服务：deploy 段校验（与 --selftest 同源 DEPLOY_SCHEMA）+ effective（页面 placeholder 真源）；l1Reload=panel 直写文件后弃缓存防 stale
 import { bSetsList, bSetOf, accSetsSave, platformLoginConfigured, systemLoginConfigured, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, credDraftRead, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision, accSetReservations } from '../acc-sets.mjs'; // 账户档与退休身份元数据
@@ -647,7 +648,7 @@ function l1ParamsRead() {
     }
     return { ok: true, exists: false, source: 'account.json', params: null, note: '客户参数未配置（account.json 缺 l1.platforms）——setup-params 配好后此处显示客户小程序名', ..._ident };
   }
-  try { l1Reload(); return { ok: true, exists: true, params: JSON.parse(fs.readFileSync(L1_PARAMS_FILE, 'utf8')), ..._ident, effective: l1DeployEffective() }; }
+  try { l1Reload(); return { ok: true, exists: true, params: JSON.parse(fs.readFileSync(L1_PARAMS_FILE, 'utf8').replace(/^\uFEFF/, '')), ..._ident, effective: l1DeployEffective() }; }
   catch { return { ok: true, exists: false, params: null, note: 'l1-params.json 缺失（跑手回落硬编码缺省，行为零变化）', ..._ident, effective: l1DeployEffective() }; }
 }
 function l1ParamsValidate(p, needMeta = true) {
@@ -741,9 +742,9 @@ function l1ApWrite(body) {
   // ① 读盘最新（禁用缓存，写前重读纪律）
   let raw0;
   try { raw0 = fs.readFileSync(AP_FILE, 'utf8'); } catch (e) { return { error: 'account-unreadable', detail: 'account.json 读不到（未建档？先跑 setup-params）：' + String(e.message) }; }
-  let before; try { before = JSON.parse(raw0); } catch (e) { return { error: 'account-json-corrupt', detail: String(e.message) }; }
+  let before; try { before = JSON.parse(raw0.replace(/^\uFEFF/, '')); } catch { return { error: 'account-json-corrupt' }; }
   if (!before || typeof before !== 'object' || Array.isArray(before)) return { error: 'account-json-corrupt', detail: '根不是对象' };
-  const merged = JSON.parse(raw0);
+  const merged = structuredClone(before);
   // ② 合并（只碰两处）：l1.platforms 整替 + ap 顶层键覆盖。HOLDER/EDAN_DEFAULT 子键合并（页面只带本机服务集账号，防丢其它账号键）；表整替；标量覆盖
   merged.l1 = (merged.l1 && typeof merged.l1 === 'object') ? merged.l1 : {};
   merged.l1.platforms = p.platforms;
@@ -1900,7 +1901,7 @@ function accLabels() {
 //   缺档案 = 与旧硬编码逐字段一致（三机零扰动）；客户机以 machine.json 配自己的账号/口池/资产。
 const MACH = loadMachine();
 const CUSTOMER_PANEL = resolveRole({ machine: MACH.machine }) === 'customer';
-if (MACH.error) console.error('[machine] ' + MACH.error + '（回退内置缺省）');
+const accountArchiveReport = (inspectRegistry = true) => checkLocalAccountArchives({ machine: MACH, requireMachine: CUSTOMER_PANEL, inspectRegistry });
 const L4_ACCS = resolveAccounts({ machine: MACH.machine }); // 本机服务的 L4 账号集（A/B/C）
 const L4_ACC = () => (L4_ACCS.length ? L4_ACCS : ['A']);
 const L4_CFG = {
@@ -4953,6 +4954,14 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/ping') {
     return send(res, 200, JSON.stringify({ ok: true, port: PORT, build: PANEL_BUILD, buildScope: PANEL_BUILD_INFO.buildScope, buildFiles: PANEL_BUILD_INFO.buildFiles, busy: { l1: live.size, l4: l4Busy.size, accsets: accsetOperations, l8Auto: Number(L8_AUTO.inFlight()) } }), MIME['.json']);
+  }
+  if (req.method === 'GET' && url.pathname === '/api/account-compat') {
+    return send(res, 200, JSON.stringify(accountArchiveReport()), MIME['.json']);
+  }
+  if ((req.method === 'POST' && ['/api/run', '/api/jz1', '/api/l1out', '/api/l4', '/api/l4/recover', '/api/l4/reset-axis', '/api/l1params', '/api/accsets'].includes(url.pathname)) ||
+      (req.method === 'GET' && url.pathname === '/api/l1params')) {
+    const { issues } = accountArchiveReport(false);
+    if (issues.length) return send(res, 409, JSON.stringify({ ok: false, error: 'account-archives-not-ready', issues }), MIME['.json']);
   }
   if (l5l6Route(req, res, url)) return;   // 2026-11-09 L5/L6 素材流水线路由（单入口安全包装）
   if (req.method === 'POST' && url.pathname === '/api/run') return handleRun(req, res);

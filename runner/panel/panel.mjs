@@ -5276,7 +5276,7 @@ const server = http.createServer((req, res) => {
         }
         return send(res, 200, JSON.stringify({ ok: true, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: credDraftRead(account) }), MIME['.json']);
       } catch (e) {
-        console.error('[accsets] operation-failed requestId=' + diagnostic.requestId);
+        console.error('[accsets] operation-failed requestId=' + diagnostic.requestId + ' reason=' + String((e && e.message) || e).slice(0, 200));
         return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-rejected', note: String((e && e.message) || e) }), MIME['.json']);
       } finally {
         try { await drainWorkReleases(); } catch { console.error('[accsets] session-release-failed requestId=' + diagnostic.requestId); }
@@ -6214,6 +6214,8 @@ server.listen(PORT, HOST, () => {
   } catch (e) { console.error('[panel] 单实例锁写入失败：' + String((e && e.message) || e)); }
   setInterval(() => L8_AUTO.tick().catch(error=>console.error('[l8-auto] '+error.message)), 1000);
   console.log(`跑书工作台 → http://${HOST}:${PORT}${HOST === '127.0.0.1' ? '（仅本机）' : '（全网绑定）'}`);
+  // 2026-11-20 RCA：启动对账——外部脚本全杀全拉 Chrome 后 registry 的 chromePid 永久 stale（session-worker-owner-changed）→ 按 profile+port 精确命中采纳回写
+  ACCOUNT_SESSIONS.reconcileWorkerOwners().catch(e => console.error('[sess-reconcile] 失败 ' + e.message));
   // 2026-11-11 假跑根治①·启动即对账：panel 重启前若批在跑（子进程句柄丢失/锁已死），队列会永久卡 running=假跑 → 起动 5s 后清一次
   setTimeout(() => { try { if (l5ReconcileOrphans()) console.log('[l5-queue] 启动对账：无主 running 条目已收尾（成功认领入册/假跑清账）'); } catch (e) { console.error('[l5-queue] 启动对账失败：' + String((e && e.message) || e)); } }, 5000);
   // 2026-11-12 free 批量：启动对账补 free 分支（panel 重启把 free 条目卡 running → 退排队断点续跑；接续由 l5TryKickAfterReconcile 的 l5KickAny 放行）

@@ -1158,11 +1158,14 @@ function afAccountFailureMessage(result, fallback = '未过', platform = ''){
     'login-auth-timeout': '等待平台认证超时，尚不能判断账号或密码错误；请检查平台登录状态',
     'session-stale': '登录验证代码已更新，请在原账户行重新测试登录，填写内容已保留',
     'session-worker-busy': '该平台共享执行位正在使用，请待当前操作结束后重试',
-    'session-worker-port-busy': '该平台共享端口正在使用，请待当前操作结束后重试'
+    'session-worker-port-busy': '该平台共享端口正在使用，请待当前操作结束后重试',
+    'session-worker-owner-changed': '会话执行浏览器已被外部重启替换，已自动重新接管；请重新测试登录',
+    'session-worker-registry-changed': '会话登记表并发写入已合并，请重新测试登录'
   };
   const value = result || {};
   if (platform === '九州' && [value.error, value.test && value.test.error].some(code => ['timeout', 'operation-timeout'].includes(code))) return '未在等待时间内收到有效扫码确认，原九州窗口已保留；请完成扫码后重新测试登录';
-  const code = [value.error, value.test && value.test.error].find(item => Object.prototype.hasOwnProperty.call(messages, item));
+  // note 也参与查表：面板 accset 兜底只回 {error:'acc-set-rejected', note:<闭合码>}，不查 note 就只能原样回显闭合码（2026-11-20 RCA）
+  const code = [value.error, value.test && value.test.error, value.note].find(item => Object.prototype.hasOwnProperty.call(messages, item));
   if (code) return messages[code];
   return String((value.test && (value.test.detail || value.test.error)) || value.note || value.error || fallback);
 }

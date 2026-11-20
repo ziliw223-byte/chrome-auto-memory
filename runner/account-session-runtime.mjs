@@ -8,14 +8,61 @@ import { createAccountSessionManager } from './account-session-manager.mjs';
 import { captureBrowserState, restoreBrowserState, connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from './browser-session-state.mjs';
 import { findOwnedSessionProcess } from './login-session-process.mjs';
 import { acquireLease, releaseLease } from './operation-lease.mjs';
-export function createSessionRuntime({root,chrome,records,version,verify,spawn}) {
+export function createSessionRuntime({root,chrome,records,version,verify,spawn,spawnProcess}) {
   const registry=path.join(root,'runner/tmp/account-session-workers-v1.json');
   let workers=[];try{workers=JSON.parse(fs.readFileSync(registry,'utf8')).workers;if(!Array.isArray(workers))throw Error('invalid-workers')}catch(e){if(e.code!=='ENOENT')throw Error('session-worker-registry-invalid')}
   const workerRecords=new Map(workers.map(w=>{if(!/^accworker-[\p{L}\p{N}_-]+$/u.test(w.profile)||!Number.isInteger(w.port)||w.port<1024||w.port>65535||!Number.isInteger(w.chromePid))throw Error('session-worker-record-invalid');return[w.profile,w]}));
   let previous;try{previous=fs.readFileSync(registry,'utf8')}catch(e){if(e.code!=='ENOENT')throw e;previous=null}
-  const set=workerRecords.set.bind(workerRecords);workerRecords.set=(key,value)=>{let current;try{current=fs.readFileSync(registry,'utf8')}catch(e){if(e.code!=='ENOENT')throw e;current=null}if(current!==previous)throw Error('session-worker-registry-changed');set(key,value);const bytes=JSON.stringify({version:1,workers:[...workerRecords.values()].map(({profile,port,chromePid,platform,account})=>({profile,port,chromePid,platform,account}))});fs.mkdirSync(path.dirname(registry),{recursive:true,mode:0o700});const temp=registry+'.write-'+randomUUID();try{fs.writeFileSync(temp,bytes,{flag:'wx',mode:0o600});fs.renameSync(temp,registry);previous=bytes}finally{fs.rmSync(temp,{force:true})}return workerRecords};
-  const processId=w=>findOwnedSessionProcess({profilePath:chrome.profilePath(w.profile),port:w.port});
-  const owns=async w=>Number.isInteger(w.chromePid)&&await processId(w)===w.chromePid;
+  // 2026-11-20 RCA（session-worker-registry-changed）：写前重读 + 按 key upsert 合并写。
+  // 原「current!==previous → throw session-worker-registry-changed」已废 → 降级一行日志；双写者互不丢条目。
+  const nativeSet=Map.prototype.set.bind(workerRecords);
+  const serialize=()=>JSON.stringify({version:1,workers:[...workerRecords.values()].map(({profile,port,chromePid,platform,account})=>({profile,port,chromePid,platform,account}))});
+  const set=(key,value)=>{
+    let current;try{current=fs.readFileSync(registry,'utf8')}catch(e){if(e.code!=='ENOENT')throw e;current=null}
+    if(current!==previous)console.error('[sess-registry] 并发写已合并 key='+key);
+    let disk=[];
+    if(current!==null){try{const parsed=JSON.parse(current);disk=Array.isArray(parsed&&parsed.workers)?parsed.workers:[]}catch{console.error('[sess-registry] 盘上内容不可解析，按内存表回写 key='+key)}}
+    const merged=new Map();
+    // 内存为基：本进程的有意改动（adopt/reconcile 批量回写）必须落盘；盘上「本进程没有的 key」（别的写者新增）同步进来 → 谁都不丢
+    for(const [k,v] of workerRecords)merged.set(k,v);
+    for(const w of disk)if(w&&typeof w.profile==='string'&&!merged.has(w.profile))merged.set(w.profile,w);
+    merged.set(key,value);
+    workerRecords.clear();for(const [k,v] of merged)nativeSet(k,v);
+    const bytes=serialize();
+    fs.mkdirSync(path.dirname(registry),{recursive:true,mode:0o700});
+    const temp=registry+'.write-'+randomUUID();
+    try{fs.writeFileSync(temp,bytes,{flag:'wx',mode:0o600});fs.renameSync(temp,registry);previous=bytes}finally{fs.rmSync(temp,{force:true})}
+    return workerRecords;
+  };
+  workerRecords.set=set;
+  const processId=w=>findOwnedSessionProcess({profilePath:chrome.profilePath(w.profile),port:w.port},spawnProcess?{spawnProcess}:undefined);
+  // 2026-11-20 RCA（session-worker-owner-changed）：外部脚本全杀全拉 Chrome 后记录 PID 永久 stale。
+  // 按 profile+port 精确命中（规范化全等，非前缀）拿到的非记录 PID → 采纳回写；扫不到/多命中/不符 → 照旧 false 硬失败，零放宽。
+  const owns=async w=>{
+    const pid=await processId(w);
+    if(Number.isInteger(pid)&&pid===w.chromePid)return true;
+    if(!Number.isInteger(pid))return false;
+    const old=w.chromePid;
+    w.chromePid=pid;
+    try{workerRecords.set(w.profile,w)}catch(e){console.error('[sess-adopt] 持久化失败 '+w.profile+' port='+w.port+' pid '+old+'→'+pid+'：'+e.message);}
+    console.error('[sess-adopt] '+w.profile+' port='+w.port+' pid '+old+'→'+pid+'（外部重拉，按 profile+port 精确命中采纳）');
+    return true;
+  };
+  // 2026-11-20 启动对账：端口活 && processId 命中 && ≠ 记录 → 回写内存并落盘一次；端口死 → 不动、不删记录。
+  const reconcileWorkerOwners=async()=>{
+    const changed=[];
+    for(const w of [...workerRecords.values()]){
+      try{
+        if(!(await alive(w.port)))continue;
+        const pid=await processId(w);
+        if(!Number.isInteger(pid)||pid===w.chromePid)continue;
+        const old=w.chromePid;w.chromePid=pid;changed.push(w);
+        console.error('[sess-reconcile] '+w.profile+' port='+w.port+' pid '+old+'→'+pid+'（启动对账，按 profile+port 精确命中采纳）');
+      }catch(e){console.error('[sess-reconcile] '+w.profile+' 处理失败 '+e.message);}
+    }
+    if(changed.length){try{set(changed[0].profile,changed[0])}catch(e){console.error('[sess-reconcile] 落盘失败 '+e.message);}}
+    return changed.length;
+  };
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const alive=port=>chrome.probePort(port,1200);
   const launch=async ({profile,platform,account,port})=>{
@@ -47,5 +94,5 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn})
   };
   const manager=createAccountSessionManager({records,version,acquire:key=>acquireLease(key,{purpose:'account-session'}),release:releaseLease,alive,owns,launch,stop:w=>chrome.killPort(w.port),capture,restore,read:key=>readBrowserSnapshot(root,key),write:(key,value)=>writeBrowserSnapshot(root,key,value),verify,authenticate,workerRecords});
   for(const worker of workerRecords.values())manager.arm(worker);
-  return {...manager,authenticate,capture,workerRecords};
+  return {...manager,authenticate,capture,workerRecords,reconcileWorkerOwners,owns};
 }

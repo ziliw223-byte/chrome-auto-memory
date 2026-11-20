@@ -967,7 +967,31 @@ function updateMatEmptyActions(){
   $mat('matEmptyActions').hidden = !show;
   if (show) $mat('matDiscardBook').textContent = `清除同书待发（${matchingMaterialRows(row).length + 1} 行）`;
 }
+function matchesMaterialName(name, text, keywords){
+  const title = String(name || '').toLowerCase();
+  return title.includes(text.trim().toLowerCase()) && keywords.every(word =>
+    word === 'top-' ? /(?:^|[-_\s])top-/.test(title) : title.includes(word));
+}
+function renderMatCandidates(){
+  if (!MAT?.candidates) return;
+  const c = MAT.candidates;
+  const text = $mat('matFilter').value;
+  const keywords = [...$mat('matKeywords').querySelectorAll('input:checked')].map(input => input.value);
+  const visible = c.filter(row => matchesMaterialName(row.material_name, text, keywords));
+  $mat('matFilterCount').textContent = text.trim() || keywords.length ? `显示 ${visible.length} / ${c.length} 条候选` : '';
+  $mat('matCands').innerHTML = visible.map(x => {
+    const on = MAT.sel.has(Number(x.material_id)) ? ' checked' : '';
+    return `<label style="display:flex;gap:8px;align-items:center;padding:4px 2px;border-bottom:1px solid var(--line)">
+      <input type="checkbox" class="mat-pick" data-mid="${x.material_id}" data-name="${esc(x.material_name)}"${on}>
+      <span style="flex:1">${esc(x.material_name)}</span>
+      <span class="dim">${esc(x.video_duration || '')} · ${esc(x.create_time || '')} · id ${x.material_id}</span></label>`;
+  }).join('') || (c.length ? '<div class="dim">没有符合筛选条件的素材</div>' : '<div class="dim">无候选</div>');
+  renderMatSel();
+  $mat('matCands').scrollTop = 0;
+}
 function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → 须 DOMContentLoaded 后注册（直接注册=null 炸全场）
+  $mat('matFilter').addEventListener('input', renderMatCandidates);
+  $mat('matKeywords').addEventListener('change', renderMatCandidates);
   $mat('matKw').addEventListener('input', () => {
     if (!MAT) return;
     MAT.search = null;
@@ -1015,14 +1039,8 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
       selection.emptySearch = !c.length && (j.total ?? c.length) === 0;
       updateMatEmptyActions();
       $mat('matMsg').textContent = `命中 ${j.total ?? c.length} 条（展示前 ${Math.min(c.length, 50)}）`;
-      $mat('matCands').innerHTML = c.slice(0, 50).map(x => {
-        const on = MAT.sel.has(Number(x.material_id)) ? ' checked' : '';
-        return `<label style="display:flex;gap:8px;align-items:center;padding:4px 2px;border-bottom:1px solid var(--line)">
-          <input type="checkbox" class="mat-pick" data-mid="${x.material_id}" data-name="${esc(x.material_name)}"${on}>
-          <span style="flex:1">${esc(x.material_name)}</span>
-          <span class="dim">${esc(x.video_duration || '')} · ${esc(x.create_time || '')} · id ${x.material_id}</span></label>`;
-      }).join('') || '<div class="dim">无候选</div>';
-      renderMatSel();
+      selection.candidates = c.slice(0, 50);
+      renderMatCandidates();
     } catch (e) { if (MAT === selection && selection.search === search) $mat('matMsg').textContent = '检索异常：' + String(e); }
   });
   $mat('matAll').addEventListener('change', e => {
@@ -1128,6 +1146,9 @@ function openMatDlg(i){
   $mat('matKw').value = String(row.book || '').trim();
   updateMatEmptyActions();
   $mat('matManual').value = '';
+  $mat('matFilter').value = '';
+  $mat('matFilterCount').textContent = '';
+  for (const input of $mat('matKeywords').querySelectorAll('input')) input.checked = false;
   $mat('matCands').innerHTML = '<div class="dim">输关键词点「检索」，或在下方手给精确素材名。</div>';
   renderMatSel();
   $mat('matDlg').showModal();
@@ -1525,7 +1546,15 @@ setInterval(pollL4Progress, 2000);
     <input id="matKw" placeholder="检索关键词（缺省=书名）" style="flex:1">
     <button type="button" class="mini" id="matSearchBtn">检索</button>
   </div>
-  <label><input type="checkbox" id="matAll" disabled> 全选当前结果（每行最多 20 个）</label>
+  <input id="matFilter" aria-label="筛选当前素材候选" placeholder="筛选当前候选：输入书名前几个字或素材前缀" style="width:100%;margin-bottom:8px">
+  <div id="matKeywords" class="bar" role="group" aria-label="素材快捷关键词">
+    <label><input type="checkbox" value="top-"> top-</label>
+    <label><input type="checkbox" value="retop-"> retop-</label>
+    <label><input type="checkbox" value="解压"> 解压</label>
+    <label><input type="checkbox" value="衍生"> 衍生</label>
+    <span id="matFilterCount" class="dim" role="status"></span>
+  </div>
+  <label><input type="checkbox" id="matAll" disabled> 全选可见候选（每行最多 20 个）</label>
   <div id="matCands" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px"></div>
   <div style="display:flex;gap:8px;align-items:center;margin:12px 0 8px">
     <input id="matManual" placeholder="或手给精确素材名（如 徐丹妮03-…-261117-解压）" style="flex:1">

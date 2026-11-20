@@ -65,7 +65,6 @@ try {
   await recovered.tick();
   assert.equal(recovered.view().tasks[1].targets[0].status,'review');
   assert.equal(calls.length,4);
-  recovered.control('stop');
   recovered.start(plan);
   assert.equal(recovered.view().reviewHolds.length,1);
   console.log('L8 自动跟投模拟通过（选书、按档去重、部分失败、120 秒、暂停和重启防重）');

@@ -1299,6 +1299,24 @@ function ensureExclusive(fn) {
 // 宜阅旧跑手共享浏览器会话；跨页面请求也按平台串行，失败不会自动补跑。
 let yyL1Chain = Promise.resolve();
 let dzL1Chain = Promise.resolve();
+const dzRunLanes = [Promise.resolve(), Promise.resolve()];
+let dzNextLane = 0;
+function queueDzRun(run) {
+  const lane = dzNextLane++ % dzRunLanes.length;
+  const next = dzRunLanes[lane].then(() => {
+    let release;
+    const browserDone = new Promise(resolve => { release = resolve; });
+    let result;
+    const reservation = queueDzL1(() => {
+      result = run(release);
+      result.then(release, release);
+      return browserDone;
+    });
+    return reservation.then(() => result);
+  });
+  dzRunLanes[lane] = next.then(() => {}, () => {});
+  return next;
+}
 function queueDzL1(action) {
   const next = dzL1Chain.then(action, action);
   dzL1Chain = next.then(() => {}, () => {});
@@ -1307,14 +1325,14 @@ function queueDzL1(action) {
 let fhL1Chain = Promise.resolve();
 let fhL1Busy = false;
 function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected) {
-  const run = async () => {
+  const run = async (releaseDzBrowser) => {
     if (disconnected?.()) return { ok: false, error: 'request-cancelled' };
     const gate = acquireLease('accset:' + acc, { purpose: 'l1-start' });
     if (!gate) return { ok: false, error: 'accset-busy', note: '账户档正在保存，本次未启动建链' };
     let readLease;
     try { readLease = acquireLease('l1:' + acc + ':' + randomUUID(), { purpose: 'l1' }); } finally { releaseLease(gate); }
     if (!readLease) return { ok: false, error: 'l1-lease-failed' };
-    try { return await withAccountWork(acc, 'l1', () => runL1Once(platform, acc, books, confirmReal, chain, accSet)); } finally { releaseLease(readLease); }
+    try { return await withAccountWork(acc, 'l1', () => runL1Once(platform, acc, books, confirmReal, chain, accSet, releaseDzBrowser)); } finally { releaseLease(readLease); }
   };
   if (platform === 'fh') {
     const exclusive = async () => {
@@ -1324,13 +1342,13 @@ function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected) {
     };
     const next = fhL1Chain.then(exclusive,exclusive);fhL1Chain=next.then(()=>{},()=>{});return next;
   }
-  if (platform === 'dz') return queueDzL1(run);
+  if (platform === 'dz') return queueDzRun(run);
   if (platform !== 'yy') return run();
   const next = yyL1Chain.then(run, run);
   yyL1Chain = next.then(() => {}, () => {});
   return next;
 }
-async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
+async function runL1Once(platform, acc, books, confirmReal, chain, accSet, releaseDzBrowser) {
   const ch = chain === 'nb' ? 'nb' : 'std'; // 2026-11-03 作者令 NB 并入本页：nb → env 注入 L1_CHAIN=nb（跑手据此 E段/充值/回传走 NB 档；缺省 std 零变化）
   // 2026-11-14 作者令清理：C·常规 cid-1/cid-2 选池闸与注入整体移除（C 回退 cid-1 原配置缺省）；
   //   accSet 形参保留——B 档行级池只认 L1 行载荷（2026-11-14 作者令「L1 绑池、L4 只选路」），B 门见下
@@ -1385,11 +1403,12 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
   if (!spec.idEnv && books.some(b => String(b.id || '').trim())) return { ok: false, error: 'id-not-supported', platform, note: `${spec.name} 搜书仅支持书名（ID 直选未接线）——去掉书籍ID 或换平台后重发` };
   // 端口保活（ensure-port：探活+按需拉起；九州 pkey=null 跳过）——拉不起来=不带病跑跑手
   const selectedContext = l1Set ? makeRunContext(selectedEntry, { id: l1Set, acc, chain: ch, platform: spec.name }) : null;
-  let phoenixEnv = {}, selectedPorts = null;
+  let phoenixEnv = {}, selectedPorts = null, detachedDz = false;
   if (selectedContext) {
     const node = selectedContext.entry.plats[spec.name];
     if (platform === 'dz') {
       selectedPorts = [];
+      const slotCookies = {};
       for (const slot of ['A', 'B']) {
         const expected = String(node.slots?.[slot]?.idAnchor || node.idAnchor?.[slot] || '').trim();
         if (!/^\d+$/.test(expected)) return { ok: false, sessionBlocked: true, error: 'identity-anchor-required', note: `点众槽${slot}缺实读admin_id锚，请先测试登录并保存该槽配置` };
@@ -1398,6 +1417,24 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
         if (String(session.record.identity || '') !== expected) return { ok: false, sessionBlocked: true, error: 'account-mismatch', note: `点众槽${slot}验证会话与本行档身份不符，未启动跑手` };
         selectedPorts.push(session.port);
         Object.assign(phoenixEnv, { ['DZ_PORT_' + slot]: String(session.port), ['DZ_VERIFIED_SESSION_' + slot]: session.session, ['DZ_ID_ANCHOR_' + slot]: expected });
+      }
+      if (releaseDzBrowser && process.env.DZ_WRITE_UI !== '1' && process.env.DZ_SLOT_PROBE !== '1') {
+        try {
+          for (const [index, slot] of ['A', 'B'].entries()) {
+            const page = await connectSessionPage(selectedPorts[index], { host: 'admin.wqxsw.com' });
+            try {
+              const { cookies } = await page.send('Network.getCookies', { urls: [
+                'https://admin.wqxsw.com/admin/bookshort/book/channelindex',
+                'https://admin.wqxsw.com/admin/referral/referral/add',
+              ] });
+              const cookie = cookies.map(({ name, value }) => name + '=' + value).join('; ');
+              if (!cookie || /[^ -~]/.test(cookie)) throw new Error('dz-cookie-unavailable');
+              slotCookies[slot] = cookie;
+            } finally { page.close(); }
+          }
+          phoenixEnv.DZ_HTTP_SNAPSHOT = Buffer.from(JSON.stringify(slotCookies)).toString('base64');
+          detachedDz = true;
+        } catch { /* The existing browser path retains its reservation. */ }
       }
     } else if (platform === 'jz') {
       if (CUSTOMER_PANEL && node.sessionKey !== jzSessionKey(acc, l1Set)) return { ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录并保存' };
@@ -1450,6 +1487,12 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
     return null;
     });
     if (er) return er;
+  }
+  if (detachedDz) {
+    const scope = ACCOUNT_WORK.getStore();
+    for (const release of scope.releases.splice(0).reverse()) await release();
+    scope.ports.clear();
+    releaseDzBrowser();
   }
   const results = [];
   for (const book of books) {

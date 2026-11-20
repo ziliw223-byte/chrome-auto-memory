@@ -37,6 +37,8 @@ import { cfgName, dzCfgName, chanName, holder, edan, l1NbTplOf, isB, isC, isT1, 
 import { l1Callback, l1Recharge, l1Deploy } from './l1-params.mjs'; // 2026-11-02 三参数真源（点众 L1 无小程序字段）
 import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗
 import { bSetLoginCred, bSetActive } from './acc-sets.mjs'; // 档账号密码与点众收费配置
+import { createHash } from 'node:crypto';
+import { acquireLease } from './operation-lease.mjs';
 import { acquirePageLock, releasePageLock } from './page-lock.mjs'; // 2026-11-09 多路并行·回落锁（页内通道互斥）
 import { lookup as dnsLookup } from 'node:dns/promises'; // 2026-11-10 RCA B1-1：网络级失败诊断取 DNS 解析（只读，3s 上限，禁写盘禁落凭据）
 import net from 'node:net'; // 2026-11-10 RCA B1-5（第 2 轮）：网络可达性快探=纯 TCP connect 443（零 HTTP、零凭据）
@@ -48,6 +50,8 @@ import { readRunContext } from './acc-set-context.mjs';
 import { probeRenderer, hardRestartPort, machineSnapshot, diagCdp } from './cdp-heal.mjs'; // 2026-11-10 RCA B2：开跑前就绪闸 + 超时判因（照 cl-run4.mjs:72 同款接法：只读探针/自愈，零平台分支）
 assertDNotRunning('dz-run1'); // D 档参数未回填 → exit 4（禁静默用 A 的 CB/TPL 参数跑 D）
 // 2026-11-09 纯ID行档（作者令「单行只输入id → 默认走id搜索」）：书名可空但必须给 DZ_BOOK_ID → 槽内按ID反查书名
+const httpSnapshot = process.env.DZ_HTTP_SNAPSHOT
+  ? JSON.parse(Buffer.from(process.env.DZ_HTTP_SNAPSHOT, 'base64').toString('utf8')) : null;
 let BOOK = process.argv[2] || '';
 // 2026-11-16 保存档预登录修：DZ_SLOT_PROBE=1 槽位探针档豁免书名（panel accSetPreLogin 传 ['',槽字母]+DZ_SLOT_PROBE=1，
 //   原闸不认该位 → 打印用法 exit1 → dz-prelogin-failed 拒存；探针零写入本就不需要书名）
@@ -282,6 +286,10 @@ async function ensureReadyPort(port) {      // #2/#4：导航/重连前先确保
 // ── CDP ──
 let ws, id = 0; const pend = new Map();
 async function connect(port) {
+  if (httpSnapshot) {
+    console.error('点众纯 HTTP 会话需要重新在线核对，未切换到共享浏览器');
+    process.exit(2);
+  }
   // 2026-11-19 作者令①：构造 URL 前端口硬校验——非法端口不再进 fetch（原报 ERR_INVALID_URL「端口 null…先跑 ensure-port null」）
   const cp = Number(port);
   if (!Number.isInteger(cp) || cp <= 0 || cp > 65535) envReadyFail(`connect 端口非法：${JSON.stringify(port)}（未 resolve 或配置缺失）——不导航、不重连`);
@@ -744,7 +752,7 @@ async function dzNetRetry(fn, label, retries = 2) {
   }
 }
 async function preflightNode(acct) {
-  if (VERIFIED_SLOTS) throw new Error('dz-verified-path-disallows-legacy-preflight');
+  if (VERIFIED_SLOTS && !httpSnapshot) throw new Error('dz-verified-path-disallows-legacy-preflight');
   if (!API_MODE || SINGLE_PORT || SLOT_PROBE) return false;
   const cookie = dzLoadAuth();
   if (!cookie) return false;
@@ -818,6 +826,7 @@ const dzAuthIdentity = () => {
 };
 const dzAuthFile = () => new URL(`./tmp/dz-auth-${dzAuthIdentity() || DZ_CUR_PORT || 'default'}.json`, import.meta.url); // 按端口分文件：混用会串账号
 function dzLoadAuth() {
+  if (httpSnapshot) return httpSnapshot[CUR_ACCT] || null;
   try {
     const c = JSON.parse(fs.readFileSync(dzAuthFile(), 'utf8'));
     const age = Date.now() - c.capturedAt;
@@ -833,6 +842,7 @@ function dzLoadAuth() {
   return null;
 }
 function dzSaveAuth(cookie, adminId) {
+  if (httpSnapshot) return;
   // adminId 可选：给了=落归属指纹（防错号会话续命/串口）；没给且 cookie 与现文件一致=续期保留旧指纹；
   //   cookie 变了=页内通道真态捕获，指纹清掉（下轮建链页权威读再落）
   try {
@@ -844,9 +854,11 @@ function dzSaveAuth(cookie, adminId) {
   } catch {}
 }
 function dzAuthMeta() {
+  if (httpSnapshot) return null;
   try { const j = JSON.parse(fs.readFileSync(dzAuthFile(), 'utf8')); return j && j.cookie && (!VERIFIED_SLOTS || j.identityKey === dzAuthIdentity()) ? j : null; } catch { return null; }
 }
 function dzInvalidateAuth() {
+  if (httpSnapshot) return;
   try { fs.unlinkSync(dzAuthFile()); console.error('[dz-node] 已作废该口缓存（错号会话禁带进业务写段）'); }
   catch (e) { if ((e && e.code) !== 'ENOENT') console.error('[dz-node] 作废缓存失败: ' + String(e && e.message || e)); }
 }
@@ -863,7 +875,7 @@ async function apiGet(pathq) {
       else {
         const t = await r.text();
         if (!DZ_NODE_LOGGED) { DZ_NODE_LOGGED = true; dzSaveAuth(cached); console.error('[dz-node] 纯 HTTP 直跑命中缓存 cookie（免浏览器）: ' + pathq.slice(0, 70)); } // 2026-10-27 验证续期制：200 即续期
-        try { return JSON.parse(t); } catch { console.error('[dz-node] API 响应非 JSON'); return null; }
+        try { return JSON.parse(t); } catch { if (httpSnapshot) await connect(DZ_CUR_PORT); console.error('[dz-node] API 响应非 JSON'); return null; }
       }
     } catch (e) { DZ_NODE_TRIED = true; console.error('[dz-node] node 直跑异常 → 回落页内通道: ' + String(e && e.message || e)); }
   }
@@ -873,6 +885,7 @@ async function apiGet(pathq) {
   //   ③两轮均网络级失败 = **显式 exit 2 停问**（禁静默 return null——会把网络故障降级成「该短语请求失败」
   //   跳过滑窗 → 假 exit5 无书）。HTTP 非 200 / 响应非 JSON 仍照旧 return null（平台语义零变化）。
   // 2026-11-09 多路并行·回落锁：页内通道只准一个进程占用该口页面（防并发 nav/evaluate 互踩；纯 HTTP 主路不受锁影响）
+  if (httpSnapshot) await connect(DZ_CUR_PORT);
   const _plk = `dz-${DZ_CUR_PORT}`;
   if (!(await acquirePageLock(_plk))) { console.error('[dz-page] 页内通道互斥锁等待超时 → 停下问作者（禁硬闯共用页）'); process.exit(2); }
   try {
@@ -1349,7 +1362,7 @@ async function submitPureApi(bookId, mark) {
   let curAdmin = '';
   let nodeCh = false;   // GET 走了 node 通道 → POST 同通道（防 cookie 与页内会话不是同一登录态）
   const UA537 = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-  const nzCookie = (VERIFIED_SLOTS || SINGLE_PORT || SLOT_PROBE) ? null : dzLoadAuth();   // 单口双号/探针档仍恒走页内（cookie 缓存按端口分、可能不是本槽登录态）
+  const nzCookie = httpSnapshot ? dzLoadAuth() : (VERIFIED_SLOTS || SINGLE_PORT || SLOT_PROBE) ? null : dzLoadAuth();   // 单口双号/探针档仍恒走页内（cookie 缓存按端口分、可能不是本槽登录态）
   if (nzCookie) {
     try {
       const r = await dzNetRetry(() => fetch(addUrl, { headers: { Cookie: nzCookie, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'User-Agent': UA537 }, redirect: 'manual', signal: AbortSignal.timeout(20000) }), '[纯API] 建链页 GET');
@@ -1397,12 +1410,19 @@ async function submitPureApi(bookId, mark) {
   // ③ POST（写）——2026-10-24 修：跟随 GET 同通道（nodeCh=node 直跑，cookie+XHR 头与页内提交逐字段一致；失败回落页内）
   let sub = null;
   if (nodeCh && nzCookie) {
+    if (httpSnapshot) fs.writeFileSync(pendingSubmission, JSON.stringify({ at: Date.now() }), { flag: 'wx', mode: 0o600 });
     try {
       const r = await fetch(addUrl, { method: 'POST', redirect: 'follow', headers: { Cookie: nzCookie, 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', 'User-Agent': UA537, Accept: '*/*' }, body, signal: AbortSignal.timeout(30000) });
       const t = await r.text();
       sub = { status: r.status, len: t.length, body: t };
       console.error(`[纯API] POST node 直跑 status=${r.status} len=${t.length}`);
-    } catch (e) { console.error('[纯API] node POST 异常 → 回落页内 fetch: ' + String(e && e.message || e)); sub = null; }
+    } catch (e) {
+      if (httpSnapshot) {
+        console.error('点众提交结果未知，将回查推广链接，不重复提交');
+        return { respId: '' };
+      }
+      console.error('[纯API] node POST 异常 → 回落页内 fetch: ' + String(e && e.message || e));
+    }
   }
   if (!sub) {
     try {
@@ -1427,6 +1447,7 @@ async function submitPureApi(bookId, mark) {
     console.error(`[纯API] POST status=${sub.status} len=${sub.len} head=${String(sub.body || '').slice(0, 160)}`);
     console.error(`STOP: 点众平台拒绝：${rmsg}（code=${respBody.code ?? '无'}, wait=${respBody.wait ?? '无'}）`);
     console.error('  处置：平台侧拒绝建链（回包 data 空且 msg 非空，非「响应非 JSON」）→ 停问作者；禁重试 POST、禁换路子硬救');
+    if (httpSnapshot) fs.unlinkSync(pendingSubmission);
     process.exit(10);
   } else if (respBody) {
     console.error(`[纯API] POST status=${sub.status} len=${sub.len} head=${String(sub.body || '').slice(0, 160)}（回包为 JSON 但 data 空且 msg 也空，取不到新链 id → 回名称回查）`);
@@ -1574,6 +1595,7 @@ const slotProbe = [];
 const cover = [];
 const results = [];                       // 2026-10-16 作者令双槽循环收集（已推翻）→ 2026-11-03 作者令出链即停：缺省单链·中短槽优先，见文首
 let oceanDone = false; // 二阶段按书跑一次（同库同书，重复入库无意义）；四阶段每槽各存一条策略（作者令「各建一条」）；三阶段 2026-10-19 已删（模板替代）
+let promotionLease, pendingSubmission;
 console.error('[stage] start');
 for (const acct of order) {
   const _tSlot = Date.now();
@@ -1590,7 +1612,11 @@ for (const acct of order) {
   //   UI 保底路 / DZ_WRITE_UI=1 / SINGLE_PORT / SLOT_PROBE 维持原样先 connect（零回归）。
   DZ_CUR_PORT = _port;
   let slot;
-  if (VERIFIED_SLOTS) {
+  if (httpSnapshot) {
+    if (!VERIFIED_SLOTS || !API_MODE || process.env.DZ_WRITE_UI === '1' || !httpSnapshot[acct]) process.exit(2);
+    if (!(await preflightNode(acct))) await connect(_port);
+    slot = { skip: 'verified-http-snapshot' };
+  } else if (VERIFIED_SLOTS) {
     await connect(_port);
     await readDzOwner(ev, { expectedId: slotOwner(acct) });
     slot = { skip: 'verified-session', adminId: slotOwner(acct) };
@@ -1672,6 +1698,22 @@ for (const acct of order) {
     }
     BOOK = rn; NAME = chanName(BOOK);
     console.error(`[ID反查] DZ_BOOK_ID=${process.env.DZ_BOOK_ID} → 《${BOOK}》（渠道名=${NAME}）`);
+  }
+  if (!promotionLease && process.env.DZ_FG_ONLY !== '1') {
+    // The same generated name can target either slot. Hold one lease across both.
+    const digest = createHash('sha256').update(NAME).digest('hex');
+    const key = 'dz-promotion:' + digest;
+    const deadline = Date.now() + 60000;
+    while (!(promotionLease = acquireLease(key, { purpose: 'dz-promotion' })) && Date.now() < deadline) await sleep(250);
+    if (!promotionLease) {
+      console.error('同名点众推广任务正在处理，本次未提交');
+      process.exit(2);
+    }
+    pendingSubmission = new URL(`./tmp/dz-pending-submit-${digest}.json`, import.meta.url);
+    if (fs.existsSync(pendingSubmission)) {
+      console.error('同名点众推广有未确认的提交，请先核对平台记录：' + fileURLToPath(pendingSubmission));
+      process.exit(2);
+    }
   }
   // 2026-10-17 作者裁决：回传/充值按**槽位**分档（B 两槽各一套；A 两槽共用微大口径）
   // 2026-10-21 一类档防呆闸（作者令「一类未就绪 → exit 4 停问，绝不静默回落二类」）：
@@ -1800,6 +1842,10 @@ for (const acct of order) {
   // 2026-10-20「筛极致」修①接线：把 POST 响应里的新链 id 交给 findFG 主键直取（无 id 则照旧名称回查）
   console.error('[stage] verify');
   const _tFg = Date.now(); const fg = await findFG(NAME, (sub && sub.respId) || ''); console.error(`[计时] 槽${acct} 建链后回查 ${((Date.now() - _tFg) / 1000).toFixed(1)}s`);
+  if (httpSnapshot && (!fg || fg.fg === pre?.fg || (sub?.respId && fg.fg !== sub.respId))) {
+    console.error('点众提交结果仍未知，保留待发，重跑前请先核对平台记录');
+    process.exit(2);
+  }
   if (!fg) { console.error('推广列表回查不到新链（id 主键 + 名称翻页双路均未命中），停下问用户'); process.exit(2); }
   // B 档两值（启动页面/启动参数=列表独立两列；A 列表无此两列，仅 B 校验——2026-10-16 作者令）
   if (isB() && (!fg.launchPage || !fg.launchParams)) { console.error('B 档列表未取到启动页面/启动参数两值，停下问用户: ' + JSON.stringify({ 启动页面: fg.launchPage, 启动参数: fg.launchParams })); process.exit(2); }
@@ -1812,6 +1858,7 @@ for (const acct of order) {
   // ── 交接产物（素材段人工用）──
   const hp = fileURLToPath(new URL(`./tmp/dz-handoff-${BOOK}${process.env.L1_CHAIN === 'nb' ? '-nb' : ''}${chanSfx()}.json`, import.meta.url)); // 2026-11-03 链分键：nb=-nb 后缀；2026-11-13 cid-2 分键：c2=-c2 尾标（防同书跨池回放错契约）
   fs.writeFileSync(hp, JSON.stringify({ 书名: BOOK, 推广ID: fg.fg, 推广链接: fg.link, 启动页面: fg.launchPage, 启动参数: fg.launchParams, 命名码: `【T${holder()}-B${ncBook(BOOK)}-P点众-PF中短-E${edan()}-FG${fg.fg}】`, 首个付费章: fp.firstPaid, 标号: mark, 渠道名称: NAME, 回传规则: ((l1Callback('点众', acc(), _ch, acct) || {}).name) || (isB() ? (isT1() ? '卡50%' : 'ROI') : 'ROI'), 充值模板: TPL_LABEL, 创建: fg.create }, null, 1));
+  if (httpSnapshot && fs.existsSync(pendingSubmission)) fs.unlinkSync(pendingSubmission);
   console.error('交接产物:', hp);
   // ── 下游段（2026-10-16 作者令「各建一条」）：二阶段按书跑一次；四阶段每槽用自己的链各存一条策略（三阶段 2026-10-19 已删） ──
   if (process.env.DZ_SKIP_OCEAN !== '1' && !oceanDone) {

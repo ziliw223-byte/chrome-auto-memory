@@ -3085,26 +3085,25 @@ $('#go').addEventListener('click', async () => {
     if (!dzGroups.has(key)) dzGroups.set(key, []);
     dzGroups.get(key).push(row);
   }
-  const dzQueue = [...dzGroups.values()].flat();
-  let qi = 0, dzi = 0;
+  let qi = 0;
   let yyRunning = 0; // 宜阅沿用旧跑手，单路串行，避免同会话并发建链
   let fhRunning = 0; // 凤凰网作用域是会话 cookie；同会话串行防跨池/小程序串参
   let fqRunning = 0;   // 番茄并发计数闸（2026-11-10 作者令「开 fetch 位 3」；原 fqBusy 独占闸作废）：同刻最多 FQ_MAX 本番茄（纯 fetch 档=3，DOM 逃生档=1）
-  const worker = async (isDz = false) => { let heldFq = false, heldYy = false, heldFh = false; while (true) {
+  const worker = async (nextDz = null) => { let heldFq = false, heldYy = false, heldFh = false; while (true) {
     if(heldFh){fhRunning--;heldFh=false;}
     if (heldYy) { yyRunning--; heldYy = false; }
     if (heldFq) { fqRunning--; heldFq = false; }   // 本 worker 上一单番茄已收尾 → 释放一个番茄位
     if (abort || stopFlag) return;
     while (paused && !abort && !stopFlag) await new Promise(res => setTimeout(res, 300));   // 暂停闸：等「继续」或「收工」
     if (abort || stopFlag) return;
-    const r = isDz ? dzQueue[dzi++] : queue[qi++];
+    const r = nextDz ? nextDz() : queue[qi++];
     if (!r) return;
     const book = String(r.book || '').trim();
     const bid = String(r.bid || '').trim();
     const label = book || `ID:${bid}`;   // 纯ID行展示名（成功后用契约书名替换）
     const P = r.plat || plat(), C = r.chain, accSet = r.accSet;
     const dzKey = C + ':' + (accSet || '');
-    if (isDz && blockedDz.has(dzKey)) continue;
+    if (nextDz && blockedDz.has(dzKey)) continue;
     if (bid && ['sw', 'ga', 'yy'].includes(P)){
       failN++;
       appendStore({ book: label, bid, plat: P, chain: C, accSet, status: 'fail', note: `${PLAT_NAMES[P]}不支持书籍ID直选（搜书仅书名）——清空本行书籍ID再跑` });
@@ -3157,7 +3156,7 @@ $('#go').addEventListener('click', async () => {
     const rowErr = status === 400 && j && ['bad-book','no-books','too-many','bad-book-id','book-id-needs-single-book'].includes(j.error);
     if (!j.ok && !j.results && !rowErr){
       failN++;
-      if (isDz && j.sessionBlocked) {
+      if (nextDz && j.sessionBlocked) {
         blockedDz.set(dzKey, j.note || j.error || '会话复查未通过');
         queueStatuses.set(dzKey + '/dz', { auth_status: 'EXPIRED', reason: j.error, note: j.note });
       }
@@ -3195,8 +3194,14 @@ $('#go').addEventListener('click', async () => {
       failLine(label, P);
     }
   } };
-  const workers = Array.from({ length: Math.min(queue.length, dzQueue.length ? 4 : 5) }, () => worker());
-  if (dzQueue.length) workers.push(worker(true));
+  const workers = Array.from({ length: Math.min(queue.length, dzGroups.size ? 3 : 5) }, () => worker());
+  if (dzGroups.size) workers.push((async () => {
+    for (const group of dzGroups.values()) {
+      let index = 0;
+      const next = () => group[index++];
+      await Promise.all([worker(next), worker(next)]);
+    }
+  })());
   await Promise.all(workers);
   // 收尾：成功行出表（已入仓，跑中已即时清），失败/未跑/空行留在待发表格供人工裁决
   const stopped = stopFlag && !hardStop;

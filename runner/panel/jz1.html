@@ -673,7 +673,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
   <div class="bar" style="margin-bottom:4px">
     <span class="acc-lab">待发表格</span>
     <span class="cnt" id="qCount">0</span>
-    <span class="hint" style="margin-left:auto">每格可清 · 每行可删</span>
+    <button type="button" id="btnClearQueue" class="mini" style="margin-left:auto" disabled>清空待发</button>
     <button id="go" class="primary" disabled>生成参数</button>
     <button id="btnPause" class="primary" hidden>暂停</button>
     <button id="btnStop" class="mini" hidden>收工</button>
@@ -1958,6 +1958,7 @@ let checkingRunSession = false;
 function refresh(){
   refreshState();   // 2026-11-13 池按钮显隐挂在状态刷新上：行增删/切链/切账号都会走 refresh → 显隐不漏更新（作者令：NB 时藏常规 cid 选项）
   const has = qrows.some(rowLive);
+  $('#btnClearQueue').disabled = running || checkingRunSession || !qrows.length;
   $('#go').disabled = running || checkingRunSession || !has || !ACCS_KNOWN || !tierPicked();   // 2026-11-17：账号状态未到禁发；2026-11-19：未选档位禁发（档位前置闸）
   $('#btnStage').disabled = running || !tierPicked() || !plat();   // 2026-11-19：未选档位不可备书（平台区整体灰禁）
   $('#btnStageMulti').disabled = running || !tierPicked();
@@ -2116,6 +2117,13 @@ function renderQueue(){
   }
   $('#qCount').textContent = String(qrows.filter(rowLive).length);
 }
+$('#btnClearQueue').addEventListener('click', () => {
+  if (running || checkingRunSession || !qrows.length) return;
+  if (!confirm(`清空待发表格中的 ${qrows.length} 行？草稿和结果仓库会保留。`)) return;
+  qrows = [];
+  renderQueue();
+  refresh();
+});
 $('#qrows').addEventListener('input', e => {
   const el = e.target.closest('.q-book,.q-bid'); if (!el) return;
   const f = el.classList.contains('q-bid') ? 'bid' : 'book';

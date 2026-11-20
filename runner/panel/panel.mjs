@@ -59,7 +59,52 @@ const CFG = require('./platforms.js');
 
 const PANEL_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(PANEL_DIR, '..', '..');
-let l8Running = false; // L8 手动采集单飞闸（2026-11-18）
+const L8_MANUAL_PORT = 9240;
+let l8Manual = { phase: 'idle', running: false, note: '' };
+
+async function runL8Manual(lease) {
+  const port = L8_MANUAL_PORT;
+  const set = (phase, note, running = true) => { l8Manual = { phase, running, note, port }; };
+  try {
+    const status = await portForm(port);
+    if (status.up && !(await findOwnedSessionProcess({ profilePath: chromeCtl.profilePath('.central-profile'), port }))) {
+      throw new Error('9240 已被其他进程占用，请先核对设备总控');
+    }
+    if (!status.up || status.form !== 'headed') {
+      const started = await portOp(port, 'headed', lease);
+      if (!started.ok) throw new Error(started.note || 'L8 专用浏览器无法启动');
+    }
+    set('checking', '正在检查小说后台登录状态…');
+    const exit = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [path.join(PROJECT_ROOT, 'runner', 'l8-fetch.mjs')], {
+        cwd: PROJECT_ROOT,
+        env: { ...process.env, CENTRAL_PORT: String(port), L8_MANUAL_LOGIN: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let buffer = '', timedOut = false;
+      child.stderr.resume();
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', chunk => {
+        const lines = (buffer + chunk).split('\n');
+        buffer = lines.pop();
+        for (const line of lines) {
+          if (line === '[l8-phase] waiting-login') set('waiting-login', '请在打开的小说后台窗口完成登录，成功后会自动抓取。');
+          if (line === '[l8-phase] collecting') set('collecting', '正在读取素材消耗统计…');
+        }
+      });
+      const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 15 * 60 * 1000);
+      child.once('error', error => { clearTimeout(timer); reject(error); });
+      child.once('close', code => { clearTimeout(timer); resolve({ code, timedOut }); });
+    });
+    if (exit.timedOut) throw new Error('采集超时，请检查小说后台后再试');
+    if (exit.code !== 0) throw new Error(exit.code === 3 ? '登录未就绪，请在专用窗口登录后再试' : `本轮未完成（退出码 ${exit.code ?? '未知'}），请查看采集提示`);
+    set('done', '本轮采集完成。', false);
+  } catch (error) {
+    set('failed', String(error.message || error).slice(0, 220), false);
+  } finally {
+    releaseLease(lease);
+  }
+}
 const PORT = +(process.argv[2] || 19223);
 const PANEL_BUILD_INFO = computePublicSourceBuild(PROJECT_ROOT); // immutable startup snapshot, never a live disk hash
 const PANEL_BUILD = PANEL_BUILD_INFO.build;
@@ -5974,17 +6019,22 @@ const server = http.createServer((req, res) => {
       const pid = +fs.readFileSync(pidFile, 'utf8').trim();
       if (pid) { try { process.kill(pid, 0); poller = { running: true, pid }; } catch { poller = { running: false, pid, dead: true }; } }
     } catch { /* 无 pid 文件 */ }
-    return send(res, 200, JSON.stringify({ ok: true, state, poller }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual }), MIME['.json']);
   }
   if (req.method === 'POST' && url.pathname === '/api/l8/run') {
-    if (l8Running) return send(res, 200, JSON.stringify({ ok: true, started: false, note: '已有采集在跑' }), MIME['.json']);
-    l8Running = true;
-    const child = spawn(process.execPath, [path.join(PROJECT_ROOT, 'runner', 'l8-fetch.mjs')], { cwd: PROJECT_ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
-    let err = '';
-    child.stdout.on('data', d => { err += d; });
-    child.stderr.on('data', d => { err += d; });
-    child.on('exit', code => { l8Running = false; console.log(`[l8] ${new Date().toISOString()} 手动采集 exit=${code} ${String(err).slice(-400)}`); });
-    return send(res, 200, JSON.stringify({ ok: true, started: true, note: '采集已触发（约 1-2 分钟），轮询 /api/l8 看结果' }), MIME['.json']);
+    if (l8Manual.running) return send(res, 200, JSON.stringify({ ok: true, started: false, manual: l8Manual }), MIME['.json']);
+    const pricePath = path.join(PROJECT_ROOT, 'runner', 'l8-price.json');
+    try {
+      const { price } = JSON.parse(fs.readFileSync(pricePath, 'utf8'));
+      if (!price || typeof price !== 'object' || Array.isArray(price) || !Object.keys(price).length) throw new Error('price-invalid');
+    } catch {
+      return send(res, 400, JSON.stringify({ ok: false, note: '请检查本机客单价表 runner/l8-price.json 是否存在且格式正确' }), MIME['.json']);
+    }
+    const lease = acquireLease('port:' + L8_MANUAL_PORT, { purpose: 'l8-manual' });
+    if (!lease) return send(res, 409, JSON.stringify({ ok: false, note: 'L8 浏览器正在使用，请等当前采集结束' }), MIME['.json']);
+    l8Manual = { phase: 'opening', running: true, port: L8_MANUAL_PORT, note: '正在准备 L8 专用浏览器…' };
+    void runL8Manual(lease);
+    return send(res, 200, JSON.stringify({ ok: true, started: true, manual: l8Manual }), MIME['.json']);
   }
   if (req.method === 'GET') {
     let name = url.pathname === '/' ? 'home.html' : url.pathname.replace(/^\/+/, '');

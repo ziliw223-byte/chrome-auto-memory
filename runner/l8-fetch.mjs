@@ -15,7 +15,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CFG = JSON.parse(fs.readFileSync(path.join(ROOT, 'runner', 'config-central.json'), 'utf8')); // 凭据：只在内存用，禁打印禁落盘
+const manualLogin = process.env.L8_MANUAL_LOGIN === '1';
+const CFG = manualLogin ? {} : JSON.parse(fs.readFileSync(path.join(ROOT, 'runner', 'config-central.json'), 'utf8')); // 凭据：只在内存用，禁打印禁落盘
 const PORT = +(process.env.CENTRAL_PORT || CFG.port || 9240);
 const TARGET = '/admin/DpAdvMaterialCostNew';
 const STATE = path.join(ROOT, 'runner', 'tmp', 'l8-state.json');
@@ -42,11 +43,24 @@ const num = v => { const n = parseFloat(String(v ?? '').replace(/[^\d.\-]/g, '')
 let ws, id = 0; const pend = new Map();
 
 async function connect() {
-  const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(x => x.type === 'page');
-  const t = pages.find(p => p.url.includes('central.server68.cn')) || pages.find(p => p.url.includes('server68.cn'));
-  if (!t) throw fail(1, `[${PORT}] 无 central 页面（先跑 runner/ensure-port.mjs ${PORT}）`);
-  ws = new WebSocket(t.webSocketDebuggerUrl);
-  await new Promise(r => { ws.onopen = r; });
+  let target;
+  const deadline = Date.now() + 15000;
+  do {
+    const response = await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(3000) });
+    const pages = await response.json();
+    target = pages.find(page => {
+      try { return page.type === 'page' && new URL(page.url).origin === 'https://central.server68.cn'; }
+      catch { return false; }
+    });
+    if (!target && manualLogin) await sleep(500);
+  } while (!target && manualLogin && Date.now() < deadline);
+  if (!target) throw fail(1, `端口 ${PORT} 没有小说后台页面，请检查专用 Chrome 窗口`);
+  ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { ws.close(); reject(fail(1, '连接小说后台页面超时')); }, 5000);
+    ws.onopen = () => { clearTimeout(timer); resolve(); };
+    ws.onerror = () => { clearTimeout(timer); reject(fail(1, '无法连接小说后台页面')); };
+  });
   ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } };
 }
 const send = (m, p = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method: m, params: p })); });
@@ -84,14 +98,15 @@ async function grabAll() {
     for (let p = 1; p <= ${MAX_PAGE}; p++) {
       const q = p === 1 ? '' : ('?page=' + p);
       const r = await fetch(${JSON.stringify(TARGET)} + q, { credentials: 'include' });
+      if (r.status === 401 || r.status === 403) return JSON.stringify({ error: 'login-required', pages });
       if (r.status !== 200) return JSON.stringify({ error: 'http ' + r.status, pages });
       const html = await r.text();
-      if (/input\\[name=["']password["']\\]/.test(html) || /\\/admin\\/login/.test(html)) return JSON.stringify({ error: 'login-required', pages });
       const d = new DOMParser().parseFromString(html, 'text/html');
+      if (new URL(r.url).pathname.includes('/login') || d.querySelector('input[type=password]')) return JSON.stringify({ error: 'login-required', pages });
       const th = [...d.querySelectorAll('table thead th')].map(x => (x.innerText || '').replace(/\\s+/g, ' ').trim()).filter(Boolean);
       if (!headers) headers = th;
       else if (th.join('|') !== headers.join('|')) return JSON.stringify({ error: 'header-mismatch', headers, th, pages });
-      const rows = [...d.querySelectorAll('table tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => (td.innerText || '').replace(/\\s+/g, ' ').trim()));
+      const rows = [...d.querySelectorAll('table tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => (td.textContent || '').replace(/\\s+/g, ' ').trim()));
       pages++;
       if (!rows.length) break;
       out.push(...rows);
@@ -111,8 +126,33 @@ async function grabAll() {
 
 export async function runOnce() {
   await connect();
-  const login = await ensureLogin();
-  const { headers, rows, pages } = await grabAll();
+  let data;
+  if (manualLogin) {
+    const loginPage = () => ev(`/login/i.test(location.pathname) || !!document.querySelector('input[type=password]')`);
+    if (!(await loginPage())) {
+      console.log('[l8-phase] collecting');
+      try { data = await grabAll(); }
+      catch (error) { if (error.code !== 3) throw error; }
+    }
+    if (!data) {
+      console.log('[l8-phase] waiting-login');
+      if (!(await loginPage())) {
+        await send('Page.navigate', { url: 'https://central.server68.cn' + TARGET });
+        await sleep(1500);
+      }
+      const deadline = Date.now() + 10 * 60 * 1000;
+      while (await loginPage()) {
+        if (Date.now() >= deadline) throw fail(3, '等待人工登录超时，请登录后重新抓取');
+        await sleep(1000);
+      }
+      console.log('[l8-phase] collecting');
+      data = await grabAll();
+    }
+  } else {
+    await ensureLogin();
+    data = await grabAll();
+  }
+  const { headers, rows, pages } = data;
   if (!rows.length) throw fail(5, '全量 0 行（列表空/筛选异常）');
   const idx = Object.fromEntries(headers.map((h, i) => [h, i]));
   const minConv = PRICE.minConv ?? 2;
@@ -153,6 +193,7 @@ export async function runOnce() {
     alert: null,
   };
   const tmp = STATE + '.tmp';
+  fs.mkdirSync(path.dirname(STATE), { recursive: true });
   fs.writeFileSync(tmp, JSON.stringify(state, null, 1));
   fs.renameSync(tmp, STATE);
   if (ws) try { ws.close(); } catch {}

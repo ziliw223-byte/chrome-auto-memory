@@ -324,7 +324,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
     <div class="row">
       <button class="btn btn-primary" id="go">立即抓取一轮</button>
       <button class="btn" id="reload">刷新</button>
-      <span class="hint" id="go-msg"></span>
+      <span class="hint" id="go-msg" role="status"></span>
     </div>
   </div>
 
@@ -374,11 +374,24 @@ function paintUnp(rows) {
     + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td><td>' + cell(h.素材名称) + '</td>'
     + '<td>' + cell(h.消耗) + '</td><td>' + cell(h.转化数) + '</td><td>' + cell(h.转化成本) + '</td></tr>').join('');
 }
+let starting = false;
+function paintManual(manual) {
+  $('#go').disabled = starting || manual?.running === true;
+  if (!starting && manual?.note) $('#go-msg').textContent = manual.note;
+}
 function paint(j) {
+  paintManual(j.manual);
   const s = j.state;
   const p = j.poller || {};
   $('#st-poll').textContent = p.running ? ('运行中 · pid ' + p.pid) : (p.dead ? ('已停（残留 pid ' + p.pid + '）') : '未运行');
-  if (!s) { $('#st-ts').textContent = '暂无数据（首轮未跑）'; return; }
+  if (!s) {
+    $('#st-ts').textContent = '暂无采集结果';
+    const message = j.manual?.running ? '采集结果将在本轮完成后显示。' : '点击「立即抓取一轮」开始采集。';
+    for (const [id, cols] of [['hits', 13], ['unp', 6]]) {
+      $(`#${id} tbody`).innerHTML = `<tr><td colspan="${cols}" class="empty">${message}</td></tr>`;
+    }
+    return;
+  }
   const d = new Date(s.ts);
   $('#st-ts').textContent = isNaN(d) ? String(s.ts) : d.toLocaleString('zh-CN', { hour12: false });
   $('#st-rows').textContent = s.totalRows == null ? '—' : s.totalRows;
@@ -396,18 +409,25 @@ async function load() {
   catch (e) { $('#st-alert').textContent = '读取失败: ' + e; }
 }
 $('#go').addEventListener('click', async () => {
-  const b = $('#go'); b.disabled = true; $('#go-msg').textContent = '触发中…';
+  starting = true;
+  $('#go').disabled = true;
+  $('#go-msg').textContent = '正在发起采集…';
   try {
     const r = await fetch('/api/l8/run', { method: 'POST' });
     const j = await r.json();
-    $('#go-msg').textContent = j.note || (j.started ? '已触发' : '');
-    if (j.started) setTimeout(load, 15000);
-  } catch (e) { $('#go-msg').textContent = '触发失败: ' + e; }
-  b.disabled = false;
+    if (!r.ok || !j.ok) throw new Error(j.note || '未能开始采集');
+    starting = false;
+    paintManual(j.manual);
+    void load();
+  } catch (e) {
+    starting = false;
+    $('#go').disabled = false;
+    $('#go-msg').textContent = e.message;
+  }
 });
 $('#reload').addEventListener('click', load);
 load();
-setInterval(load, 30000);
+setInterval(load, 3000);
 </script>
 <footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">链接抓文本 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>按页面说明准备输入与配置。</li><li>核对预览、确认项与目标，再执行页面提供的操作。</li><li>查看原有结果区与错误提示；需要时展开页面使用说明。</li></ol><p>具体选项、执行权限和失败处理以本页现有业务提示为准。</p></div></dialog>
 <script data-suite-controller>

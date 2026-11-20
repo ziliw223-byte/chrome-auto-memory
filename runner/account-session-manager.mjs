@@ -100,7 +100,7 @@ export function createAccountSessionManager({ records, version, acquire, release
       return worker;
     }catch(error){if(portLease)release(portLease);release(workerLease);throw error}
   }
-  async function load(key, credentials, scope, {lane='main', force=false, onAuthentication}={}) {
+  async function load(key, credentials, scope, {lane='main', force=false, restoreOnly=false, onAuthentication}={}) {
     const record=records.get(key);if(!record)throw Error('login-test-required');
     if(!automaticSession(record.plat))return record;
     if(!scope)throw Error('work-scope-required');
@@ -114,6 +114,7 @@ export function createAccountSessionManager({ records, version, acquire, release
     worker.loading=true;
     try {
     if(!force){try{const snapshot=read(key);if(snapshot.key!==key || snapshot.platform!==record.plat || snapshot.servedAccount!==record.servedAccount)throw Error('snapshot-owner-mismatch');await restore(worker,snapshot);const checked=await verify({...fresh,sessionVersion:version()});valid=checked.ok===true}catch{valid=false}}
+    if(!valid && restoreOnly) throw Error('login-test-required');
     if(!valid){const result=await authenticate(worker,record.plat,credentials,record.slot||'',onAuthentication);if(!result.ok)throw Object.assign(Error(result.error||'automatic-login-failed'),{stage:result.stage,exitCode:result.exitCode,signal:result.signal,timeout:result.timeout===true});Object.assign(fresh,result.receipt,{sessionVersion:version(),createdAt:Date.now()});if(record.identity && fresh.identity!==record.identity)throw Error('account-mismatch')}
     fresh.sessionVersion=version();fresh.createdAt=Date.now();
     worker.loadedKey=key;

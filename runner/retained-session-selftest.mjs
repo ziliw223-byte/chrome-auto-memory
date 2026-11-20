@@ -40,6 +40,55 @@ for(const [platform,url]of Object.entries(urls)){
 await assert.rejects(()=>bounded(()=>new Promise(()=>{}),5,'fixture'));checks++;
 // 跑手保留分支本体：9个平台保留失败一律ok=false/no port/清理；新4平台必须走统一复核。
 const cred=fs.readFileSync(new URL('./cred-login-test.mjs',import.meta.url),'utf8');
+const panel=fs.readFileSync(new URL('./panel/panel.mjs',import.meta.url),'utf8');
+const verifyStart=panel.indexOf('async function verifiedLoginTestSession(');
+const verifyEnd=panel.indexOf('const ACCOUNT_SESSIONS',verifyStart);
+for(const reason of ['ok','identity-mismatch','session-expired','timeout']){
+ const verify=vm.runInNewContext(panel.slice(verifyStart,verifyEnd)+';verifiedLoginTestSession',{
+  getCurrentSessionVersion:()=> 'fixture',sessionReusable:()=>true,PROJECT_ROOT:'/fixture',
+  path:{join:(...parts)=>parts.join('/')},probeSpawn:async (script,args,env)=>{
+   assert(script.endsWith('/cl-keepalive.mjs'));
+   assert.equal(args.join(' '),'--check');
+   assert.equal(env.CL_PORT,'64446');assert.equal(env.MOBGI_CHECK_ACCOUNT,'fixture-account');
+   assert.equal(env.MOBGI_PASS,undefined);
+   return {exitCode:reason==='ok'?0:3,timeout:reason==='timeout',stdout:JSON.stringify({
+    runner:'cl-keepalive',ok:reason==='ok',fresh:reason==='ok',error:reason,
+   })};
+  },
+ });
+ const result=await verify({plat:'创量',port:64446,servedAccount:'A',loginAccount:'fixture-account',authProof:'fixture-issuance-proof'});
+ check(result.ok===(reason==='ok')&&(result.ok||result.reason===(reason==='timeout'?'session-check-failed':reason)),'创量 readonly identity '+reason);
+}
+const captureStart=cred.indexOf('    let retainedSession = null;');
+const captureEnd=cred.indexOf('    // Preserve only this verified Phoenix',captureStart);
+const swUrl='https://nds.sweetystory.com/works';
+const swLogin=new URL('/login',swUrl).href;
+let swPolls=0, swCookies=0, swIdentity='fixture-account';
+const swContext={
+ swAuthorization:'fixture-token',
+ send:async(method,params)=>{
+  if(method==='Page.navigate') assert.equal(params.url,swUrl);
+  if(method==='Network.getCookies'){swCookies++;return{cookies:[]};}
+  return {};
+ },
+ ev:async expression=>{
+  if(expression.startsWith('({url:')){
+   const redirecting=swPolls++===0;
+   return{url:redirecting?swLogin:swUrl,ready:'complete',loginForm:redirecting};
+  }
+  if(expression.startsWith('({local:'))return{local:{},session:{}};
+  return swIdentity;
+ }
+};
+const captureSw=()=>vm.runInNewContext('(async()=>{'+cred.slice(captureStart,captureEnd)+'return retainedSession;})()',{
+ PLAT:'边锋',KEEP:true,MODE:'form',CREDS:{url:swUrl,user:'fixture-account'},r:{ok:true,land:swLogin},ctx:swContext,
+ captureRetainedSession:(ctx, options)=>captureRetainedSession(ctx,{...options,waitMs:250,pollMs:1})
+});
+const swSnapshot=await captureSw();
+check(swPolls===2&&swSnapshot.url===swUrl&&swSnapshot.fingerprint==='fixture-account'&&swCookies===1,'边锋 waits for business page despite stale login URL');
+swIdentity='other-account';
+await assert.rejects(captureSw,/边锋验证会话身份不一致/);checks++;
+check(swCookies===1,'边锋 identity mismatch blocks cookie capture');
 // 跑手启动参数及 testHeal 本体：五平台有头，其余无头；无头平台验证码不得升级有头。
 const policyStart=cred.indexOf('const HEADED_PLATFORMS ='),policyEnd=cred.indexOf('const CACHE_WARMUP_MS =');
 const launchStart=cred.indexOf('  if (START_HEADED && !process.env.DISPLAY)'),launchEnd=cred.indexOf('  if (!REUSE) await chromeCtl.launchChrome',launchStart);

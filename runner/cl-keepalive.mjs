@@ -32,7 +32,8 @@ function arm(ms = 75000) { clearTimeout(timer); timer = setTimeout(() => fail('s
 const owned = accountForPort(PORT);
 if (owned && process.env.ACCOUNT && owned !== process.env.ACCOUNT) fail('port-account-conflict', 6);
 let staticUser = '';
-if (!(process.env.MOBGI_USER && process.env.MOBGI_PASS)) {
+const checkAccount = CHECK_ONLY ? String(process.env.MOBGI_CHECK_ACCOUNT || '').trim().toLowerCase() : '';
+if (!checkAccount && !(process.env.MOBGI_USER && process.env.MOBGI_PASS)) {
   const previous = process.env.ACCOUNT;
   if (owned) process.env.ACCOUNT = owned;
   try { const file = mobgiCfgName(); staticUser = JSON.parse(fs.readFileSync(new URL('./' + file, import.meta.url), 'utf8')).username || ''; }
@@ -106,7 +107,8 @@ async function probe() {
   if (result.code === undefined) throw new Error('session-response-invalid');
   return result;
 }
-const matches = p => Number(p.code) === 0 && !!identity.expected && String(p.email || '').trim().toLowerCase() === identity.expected;
+const expectedAccount = checkAccount || identity.expected;
+const matches = p => Number(p.code) === 0 && !!expectedAccount && String(p.email || '').trim().toLowerCase() === expectedAccount;
 // ── E1 容错（2026-11-19 作者令）：新 Chrome 初始化期 CDP 约 200ms 瞬时断 → 重连重试 1 次 ──
 //   实锤（D 机 11:40，B1 取证）：arm 空闲关停 5 个创量 worker → 下批 L4 集中到来同时 launch →
 //   cl-keepalive 连上 probe 时 CDP 200ms 内被重置（evalGapMs=198~202、pageUrl ready=complete、wsRS=1）

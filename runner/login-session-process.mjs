@@ -25,7 +25,12 @@ export function matchOwnedSessionProcess(rows, { profilePath, port }, platform =
     const command = row.commandLine;
     const executable = command.match(/^\s*(?:"([^"]+)"|(\S+))/);
     const binary = platform === 'win32' ? String(row.name || '').toLowerCase() : path.posix.basename(executable?.[1] || executable?.[2] || '');
-    if (platform === 'win32' ? binary !== 'chrome.exe' : !/^(?:chrome|google-chrome(?:-stable)?|chromium(?:-browser)?)$/.test(binary)) continue;
+    // macOS ps prints the bundle executable with literal spaces and no quotes.
+    const macChrome = platform === 'darwin' && (
+      /^\/.*\/Google Chrome\.app\/Contents\/MacOS\/Google Chrome$/.test(command.trimStart().split(/\s+--/, 1)[0]) ||
+      /^\/.*\/Google Chrome\.app\/Contents\/MacOS\/Google Chrome$/.test(executable?.[1] || '')
+    );
+    if (platform === 'win32' ? binary !== 'chrome.exe' : !macChrome && !/^(?:chrome|google-chrome(?:-stable)?|chromium(?:-browser)?)$/.test(binary)) continue;
     if (/(?:^|\s)"?--type(?:=|\s|")/.test(command)) continue;
     const profiles = flagValues(command, 'user-data-dir');
     const ports = flagValues(command, 'remote-debugging-port');
@@ -47,7 +52,7 @@ function completeScan(platform, spawnProcess, timeoutMs) {
     try {
       child = platform === 'win32'
         ? spawnProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(WINDOWS_SCAN, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
-        : spawnProcess('ps', ['-eo', 'pid=,args='], { stdio: ['ignore', 'pipe', 'ignore'] });
+        : spawnProcess('ps', platform === 'darwin' ? ['-ww', '-eo', 'pid=,args='] : ['-eo', 'pid=,args='], { stdio: ['ignore', 'pipe', 'ignore'] });
       timer = setTimeout(() => finish(null, true), timeoutMs);
       child.stdout.setEncoding('utf8'); // Preserve Chinese profile names across byte chunks.
       child.stdout.on('data', chunk => {

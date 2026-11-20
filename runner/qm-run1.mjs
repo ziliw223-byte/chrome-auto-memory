@@ -199,6 +199,25 @@ let capturedAuth = '';
 const QM_SCOPE_KEYS = ['projectId', 'appId', 'accountId'];
 const qmScopeMatches = (actual, expected) => QM_SCOPE_KEYS.every(key =>
   Boolean(expected?.[key]) && String(actual?.[key] ?? '') === String(expected[key]));
+// CDP returnByValue can serialize the Vue proxy as {}, so copy its fields in the page.
+const QM_SCOPE_EXPRESSION = `(() => {
+  const scope = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$pinia?.state.value.user?.userSelectorValue;
+  return scope ? { projectId: scope.projectId, appId: scope.appId, accountId: scope.accountId } : null;
+})()`;
+
+// A matching URL does not prove the application's selectors have been applied.
+async function waitForQmScope(env) {
+  const deadline = Date.now() + 15000;
+  let scope;
+  while (Date.now() < deadline) {
+    scope = await ev(QM_SCOPE_EXPRESSION);
+    if (qmScopeMatches(scope, env)) return true;
+    await sleep(250);
+  }
+  const mismatches = QM_SCOPE_KEYS.filter(key => String(scope?.[key] ?? '') !== String(env?.[key] ?? ''));
+  console.error('[API] 七猫页面范围未就绪：' + (scope ? mismatches.join(', ') : '选择器状态缺失'));
+  return false;
+}
 
 async function apiInit(env) {
   // 2026-11-09 多路并行·回落锁：apiInit=导航级动作（nav 抓鉴权/qm-env 补跑），只准一个进程占用该口页面
@@ -244,22 +263,31 @@ async function apiInit(env) {
     if (r.status !== 0) { console.error('[API] qm-env 补跑退出码', r.status, '→ 停下问（登录态真死需人工重登）'); process.exit(r.status || 2); }
     await captureAuthOnce('reload');
   }
+  if (!capturedAuth) { console.error('[API] 补跑 qm-env 后仍未捕获 Authorization → 停下问（登录态或页面异常）'); process.exit(2); }
+  let scopeReady = await waitForQmScope(env);
+  const probeApp = String(process.env.QM_APP || '').trim();
+  if (!scopeReady && QM_VERIFIED && process.env.QM_LIST_TPL === '1' && probeApp) {
+    console.error('[API] 在当前已验证会话重新选择平台和目标小程序');
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL('./qm-env.mjs', import.meta.url))], {
+      stdio: 'inherit', timeout: 180000,
+      env: { ...process.env, QM_APP: probeApp, QM_RESET: '1', QM_LIST_APP: '0' },
+    });
+    if (r.status !== 0) throw new Error('qm-probe-scope-recovery-failed');
+    const selected = JSON.parse(fs.readFileSync(new URL('./tmp/' + qmEnvFile(), import.meta.url), 'utf8'));
+    if (selected.miniProgram !== probeApp || Number(selected.port) !== Number(PORT) ||
+        !QM_SCOPE_KEYS.every(key => selected[key])) throw new Error('qm-probe-scope-recovery-invalid');
+    env = selected;
+    ENVX = selected;
+    // Reloading here can discard the live selectors that qm-env just applied.
+    scopeReady = await waitForQmScope(env);
+  }
+  if (!scopeReady) {
+    console.error('[API] 七猫页面未选中当前任务的小程序范围，未继续执行');
+    process.exit(2);
+  }
   const envReal = await readQmBuildRuntime(ev);
   if (envReal.err) { console.error('[API] 构建常量提取失败:', envReal.err, '→ 停下问'); process.exit(2); }
   console.error(`[API] 构建常量 ${JSON.stringify(envReal)}`);
-  if (!capturedAuth) { console.error('[API] 补跑 qm-env 后仍未捕获 Authorization → 停下问（登录态或页面异常）'); process.exit(2); }
-  // 登录身份可先于页面选择器就绪，搜书需要已选中的项目、小程序和主体。
-  const scopeDeadline = Date.now() + 15000;
-  let scopeReady = false;
-  while (Date.now() < scopeDeadline) {
-    const scope = await ev(`document.querySelector('#app')?.__vue_app__?.config.globalProperties.$pinia?.state.value.user?.userSelectorValue || null`);
-    if (qmScopeMatches(scope, env)) { scopeReady = true; break; }
-    await sleep(250);
-  }
-  if (!scopeReady) {
-    console.error('[API] 七猫页面未选中当前任务的小程序范围，停止搜书');
-    process.exit(2);
-  }
   const me = await apiInPage('/api/account/user-info?env=&t=' + Date.now());
   if (me.code !== 200 || !me.data || !me.data.account_id) {
     console.error('登录态失效（user-info 无 account_id）→ exit 3');
@@ -382,11 +410,17 @@ const apiGet = async (p, extra = '') => {
   return pageLockRun(() => apiInPage(pathq)); // 2026-11-09 回落页内通道持锁独占
 };
 const apiPost = async (pathq, data) => {
-  if (QM_VERIFIED) await readQmIdentity({ ws, send, ev }, { expectedId: QM_EXPECTED_ANCHOR });
-  const n = await qmNodeCall('https://new-media-fx.qimao.com' + pathq + '?env=&t=' + Date.now(), 'POST', data); // node 直跑优先；null=回落页内
-  if (n) return n;
-  return pageLockRun(async () => { // 2026-11-09 回落页内通道持锁独占
-  if (await qmPageEnvEnsure() === 'no-index-js') throw new Error('qm-build-not-ready'); return JSON.parse(String(await ev(`(async () => {
+  if (!QM_VERIFIED) {
+    const n = await qmNodeCall('https://new-media-fx.qimao.com' + pathq + '?env=&t=' + Date.now(), 'POST', data);
+    if (n) return n;
+  }
+  return pageLockRun(async () => {
+  if (QM_VERIFIED) {
+    await readQmIdentity({ ws, send, ev }, { expectedId: QM_EXPECTED_ANCHOR });
+    if (!await waitForQmScope(ENVX)) throw new Error('qm-page-scope-not-ready-before-submit');
+  }
+  if (await qmPageEnvEnsure() === 'no-index-js') throw new Error('qm-build-not-ready');
+  return JSON.parse(String(await ev(`(async () => {
   const E = window.__qm_env || {};
   const el = document.querySelector('#app') || document.body;
   const st = el.__vue_app__.config.globalProperties.$pinia.state.value;

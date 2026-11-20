@@ -253,15 +253,14 @@ button.mini.q-del{font-size:12px;padding:2px 9px}
 #platBar[data-tier-on="0"]{opacity:.55}
 #platBar[data-tier-on="0"] :is(label,select,input,button,a){pointer-events:none}
 .plat-cell{display:inline-flex;flex-direction:column;align-items:center;gap:2px;vertical-align:top}
+.plat-cell[hidden]{display:none}
 .plat-cell.off>label{opacity:.55}
 .auth-lamp{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:32px;justify-content:flex-start}
 .dot{width:9px;height:9px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.28)}
 .dot.green{background:#6fd483;box-shadow:0 0 4px rgba(111,212,131,.85)}
 .dot.red{background:#ff7a6b;box-shadow:0 0 4px rgba(255,122,107,.75)}
 .dot.gray{background:#9aa4b2}
-.auth-login{font-size:11px;color:#7ab8ff;cursor:pointer;text-decoration:underline;line-height:1.1;user-select:none}
-.auth-login.disabled{color:#8b93a1;cursor:not-allowed;text-decoration:none}
-.auth-login.busy{color:#f0c453}
+.auth-lamp :is(span,a){font-size:12px;line-height:1.3}
 tr.res.fail td{background:rgba(240,59,42,.06)}
 tr.res.ok td{background:rgba(69,181,88,.045)}
 tr.res.skip td{background:rgba(232,182,76,.07)}
@@ -365,7 +364,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 .atelier .pane-work{padding:24px}.atelier .store-body{padding:0 24px 20px}.atelier :is(.bar,.run-row,.run-bar,.toolbar,.pick-row,.sets,.submit-row){gap:10px}.atelier .bar{margin:14px 0;flex-wrap:wrap}.atelier .run-bar{background:var(--card-deep);border-color:var(--line);padding:16px;margin:24px -24px 0}
 .atelier :is(.defaults,.store-bar,.shelf-head,.shelf-bar,.rail-head,.sec,.set-row,.mc-head,.stats,.body){border-color:var(--line)}.atelier :is(.defaults,.section-title){font-family:var(--font-ui)}
 .atelier :is(button,.btn,.mini-btn,.nav-link){font-family:var(--font-ui);border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text-2);font-size:12px;font-weight:450;line-height:1.45;letter-spacing:0;box-shadow:none;text-shadow:none;filter:none;min-height:36px;padding:8px 12px;cursor:pointer;transition:background-color 160ms ease,border-color 160ms ease,color 160ms ease,transform 160ms var(--suite-ease)}
-.atelier :is(button.primary,.btn-primary,.btn-go,#go,#btnRun,#btnStage,#save:not(:disabled)){background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:none;font-weight:500}
+.atelier :is(button.primary,.btn-primary,.btn-go,#go,#btnRun,#btnStage,#save):not(:disabled){background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:none;font-weight:500}
 .atelier :is(button.mini,.btn-sm,.mini-btn,.icon-btn){min-height:30px;padding:5px 9px;font-size:11px}.atelier .nav-link{min-height:30px;padding:5px 9px;text-decoration:none;display:inline-flex;align-items:center}
 .atelier :is(button:disabled,.btn:disabled){opacity:1;cursor:not-allowed;background:var(--card);color:#5f6a5c;border-color:var(--line);filter:none;transform:none}
 .atelier :is(.danger,.btn-stop,#btnHalt){color:var(--red);background:var(--red-soft);border-color:#dfb9ae}.atelier :is(button,.btn):active:not(:disabled){transform:scale(.98)}.atelier[data-keyboard] :is(button,.btn):active{transform:none}
@@ -554,6 +553,28 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
   </details></div>
 
   <label class="field-label" for="books">书单草稿</label><textarea id="books" placeholder=""></textarea>
+  <div id="draftPrev" class="draft-prev"></div>
+
+  <!-- ══ 2026-11-19 作者令「L1 界面重构」① 档位前置：档位 → 平台 的前置筛选；默认必须为空（只能下拉选） ══ -->
+  <div class="bar" id="tierBar">
+    <span class="acc-lab">档位</span>
+    <!-- 2026-11-17 作者令④（链默认改下拉）+ 2026-11-19 档位置顶：恒空占位「请选择档位」，不默认选中任何档 -->
+    <select id="chainSel" class="inp" style="min-width:240px" title="必须先选档位：选档后平台区才可用；切换只影响新备书的行"><option value="">请选择档位</option></select>
+    <a class="mini" id="btnAccMgr" href="jz1.html?view=accounts">管理当前档</a>
+  </div>
+  <!-- ══ ② 平台区：未选档位=整条灰禁且零状态请求；选档后按所选档加载/过滤；每平台下方红/绿指示灯 ══ -->
+  <div class="bar" id="platBar" data-tier-on="0">
+    <span class="acc-lab">平台默认</span>
+    <div class="plat-cell off" data-p="jz"><label class="ck acc"><input type="radio" name="plat" value="jz" checked> 九州</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="dz"><label class="ck acc"><input type="radio" name="plat" value="dz"> 点众</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="qm"><label class="ck acc"><input type="radio" name="plat" value="qm"> 七猫</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="zh"><label class="ck acc"><input type="radio" name="plat" value="zh"> 知乎</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="fq"><label class="ck acc"><input type="radio" name="plat" value="fq"> 番茄</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="sw"><label class="ck acc"><input type="radio" name="plat" value="sw"> 边锋</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="ga"><label class="ck acc"><input type="radio" name="plat" value="ga"> 掌阅</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="yy"><label class="ck acc" title="宜阅支持 A/B 常规链账户池；NB 尚未配置"><input type="radio" name="plat" value="yy"> 宜阅</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+    <div class="plat-cell off" data-p="fh"><label class="ck acc" title="凤凰网：使用本机账户池中填写并测试登录的账号"><input type="radio" name="plat" value="fh"> 凤凰网</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+  </div>
   <div class="bar">
     <button id="btnStage" class="primary">备书</button>
     <button id="btnStageMulti" type="button">多平台复用</button>
@@ -569,32 +590,6 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
         </div>
       </form>
     </dialog>
-  </div>
-  <div id="draftPrev" class="draft-prev"></div>
-
-  <!-- ══ 2026-11-19 作者令「L1 界面重构」① 档位前置：档位 → 平台 的前置筛选；默认必须为空（只能下拉选） ══ -->
-  <div class="bar" id="tierBar">
-    <span class="acc-lab">档位</span>
-    <!-- 2026-11-17 作者令④（链默认改下拉）+ 2026-11-19 档位置顶：恒空占位「请选择档位」，不默认选中任何档 -->
-    <select id="chainSel" class="inp" style="min-width:240px" title="必须先选档位：选档后平台区才可用；切换只影响新备书的行"><option value="">请选择档位</option></select>
-    <span id="accMgrWrap" hidden><button type="button" class="mini" id="btnAccMgr" title="新建/编辑 B 投放账户档（常规/NB · 探针选回传充值 · 创量模板绑定 · 商品库ID · 账户池）">档管理</button></span>
-    <button id="go" class="primary" disabled>生成参数</button>
-    <button id="btnPause" class="primary" hidden>暂停</button>
-    <button id="btnStop" class="mini" hidden>收工</button>
-    <button id="btnHalt" class="mini" hidden>急停</button>
-  </div>
-  <!-- ══ ② 平台区：未选档位=整条灰禁且零状态请求；选档后按所选档加载/过滤；每平台下方红/绿指示灯 ══ -->
-  <div class="bar" id="platBar" data-tier-on="0">
-    <span class="acc-lab">平台默认</span>
-    <div class="plat-cell off" data-p="jz"><label class="ck acc"><input type="radio" name="plat" value="jz" checked> 九州</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
-    <div class="plat-cell off" data-p="dz"><label class="ck acc"><input type="radio" name="plat" value="dz"> 点众</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
-    <div class="plat-cell off" data-p="qm"><label class="ck acc"><input type="radio" name="plat" value="qm"> 七猫</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
-    <div class="plat-cell off" data-p="zh"><label class="ck acc"><input type="radio" name="plat" value="zh"> 知乎</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
-    <div class="plat-cell off" data-p="fq"><label class="ck acc"><input type="radio" name="plat" value="fq"> 番茄</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
-    <div class="plat-cell off" data-p="sw"><label class="ck acc"><input type="radio" name="plat" value="sw"> 边锋</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
-    <div class="plat-cell off" data-p="ga"><label class="ck acc"><input type="radio" name="plat" value="ga"> 掌阅</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
-    <div class="plat-cell off" data-p="yy"><label class="ck acc" title="宜阅支持 A/B 常规链账户池；NB 尚未配置"><input type="radio" name="plat" value="yy"> 宜阅</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
-    <div class="plat-cell off" data-p="fh"><label class="ck acc" title="凤凰网：使用本机账户池中填写并测试登录的账号"><input type="radio" name="plat" value="fh"> 凤凰网</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
   </div>
   <!-- 2026-11-16 作者令①：L1 登录缓存条（2026-11-19 起灯色职责移交给上方②的灯位；本条=手动工具，L1C_FROZEN 冻结位不动） -->
   <div class="bar l1c-bar" hidden>
@@ -625,6 +620,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
           <datalist id="afEdanList"><option value="抖大"></option><option value="抖小"></option><option value="抖超超小"></option><option value="微大"></option><option value="微小"></option></datalist>
           <span class="acc-lab">档名</span><input class="inp" id="afName" style="width:160px" disabled>
           <span class="acc-lab">链名尾标</span><input class="inp" id="afSfx" style="width:64px" placeholder="-b2">
+          <span class="acc-lab">用途</span><label class="ck"><input type="checkbox" id="afL1Only"> 仅 L1（只生成推广参数）</label>
           <span class="acc-lab">入库</span>
           <label class="ck"><input type="radio" name="afLibIn" value="1" checked> 是</label>
           <label class="ck"><input type="radio" name="afLibIn" value="0"> 否</label>
@@ -678,6 +674,10 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <span class="acc-lab">待发表格</span>
     <span class="cnt" id="qCount">0</span>
     <span class="hint" style="margin-left:auto">每格可清 · 每行可删</span>
+    <button id="go" class="primary" disabled>生成参数</button>
+    <button id="btnPause" class="primary" hidden>暂停</button>
+    <button id="btnStop" class="mini" hidden>收工</button>
+    <button id="btnHalt" class="mini" hidden>急停</button>
   </div>
   <div class="tbl-wrap">
     <table class="grid qtbl">
@@ -731,6 +731,12 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 const CUSTOMER_PANEL = document.documentElement.hasAttribute('data-customer-panel');
+const accountWorkspace = new URLSearchParams(location.search).get('view') === 'accounts';
+const workspaceKey = 'l1.book-workspace.v1';
+let draftWorkspace = {};
+if (!accountWorkspace) {
+  try { draftWorkspace = JSON.parse(sessionStorage.getItem(workspaceKey) || '{}') || {}; } catch {}
+}
 const PLAT_NAMES = { jz:'九州', dz:'点众', qm:'七猫', zh:'知乎', fq:'番茄', sw:'边锋', ga:'掌阅', fh:'凤凰网', yy:'宜阅' };
 const CHAIN_NAMES = { std:'常规', nb:'NB' };
 const KEY_ORDER = ['命名码','推广链接','启动页面','启动参数'];   // 出参四键（六平台同）
@@ -749,7 +755,7 @@ function renderAccRadios(){ // 2026-11-17 作者令③「账号按钮删除」�
 /* C 账号 NB 链 2026-11-09 七平台值到齐全接线（点众/知乎/边锋 11-08 首批；七猫/番茄/九州 11-09；掌阅 2026-11-10 作者令「纳入」）
    → 不置灰，缺值平台由跑手缺值停问兜底（值禁编造） */
 function syncChainForAcc(){ /* 2026-11-17 作者令④（链默认改下拉）：原 NB 单选的禁用/置灰/提示随单选删除 → 退化空操作（保留调用点零改动） */ }
-function plat(){ return document.querySelector('input[name=plat]:checked:not(:disabled)')?.value || (CUSTOMER_PANEL ? '' : 'jz'); }   // 新行默认平台
+function plat(){ return document.querySelector('input[name=plat]:checked:not(:disabled)')?.value || ''; }   // 新行默认平台
 /* ══ 2026-11-17 作者令④「链默认按钮UI优化，常规和NB改为下拉出档模板」══════════════════
    原「常规/NB 两个单选 + cidWrap/cidWrapNb 两条档单选条」→ 合并成一个 <select id="chainSel">：
    · 常规分组=常规档（bid-1 内置 + bid-N 自建档）；NB 分组=NB 档（nbid-N）；某链无自建档 → 该链给「现行为」项（set=''）。
@@ -757,7 +763,7 @@ function plat(){ return document.querySelector('input[name=plat]:checked:not(:di
    · B·常规保持「必选无缺省」（服务端 runL1 acc-set-required 门不动）：B 的常规分组首项=占位「— 选档模板 —」（set=''）；
      A/C 不放占位（A 自动落 bid-1=旧行为；C 不随请求体发 accSet=旧行为）。
    · 行级「链」列不动（每行仍可自选 常规/NB）。 */
-let CHAIN_SEL = { std: '', nb: '' };   // 记忆位 {std:'bid-N', nb:'nbid-N'}；''=未选/该链无档
+let CHAIN_SEL = { std: '', nb: '', ...draftWorkspace.chains };   // 记忆位 {std:'bid-N', nb:'nbid-N'}；''=未选/该链无档
 const chainSelEl = () => document.getElementById('chainSel');
 function chain(){ const s = chainSelEl(); const o = s && s.selectedOptions && s.selectedOptions[0]; return o && o.dataset.chain === 'nb' ? 'nb' : 'std'; } // 新行默认链
 // 2026-11-13 C·常规 cid-2 双档（spec §4.1）：账户池取值——随下拉记忆位走（选择只在本次生成时生效并随行带到 L4）。
@@ -810,7 +816,7 @@ function renderChainSel(){
   // 2026-11-19 作者令「档位选择器默认必须为空、不允许默认选中任何档」：删掉旧「A 自动选 bid-1」缺省行为（A/B/C 一致）
   const stdTitle = x => x.builtin
     ? 'bid-1 = 原配置：充值/回传与账户池沿用本机原配置'
-    : esc(`${x.id}：面板=${x.edan} · 尾标=${x.chanSfx} · 商品库=${x.libId || '缺'} · 创量模板=档绑定(${(CUSTOMER_PANEL ? afConfiguredKeys(x.plats, x.chain) : afTplKeys()).length}平台) · 池${typeof x.poolCount === 'number' ? x.poolCount : ((x.pool || []).length)} 个（std 整池注入 L4）· 策略名=${x.name || ''}<平台><书名>`);
+    : esc(`${x.id}：面板=${x.edan} · 尾标=${x.chanSfx} · 商品库=${x.libId || '缺'} · 创量模板=档绑定(${afConfiguredKeys(x.plats, x.chain).length}平台) · 池${typeof x.poolCount === 'number' ? x.poolCount : ((x.pool || []).length)} 个（std 整池注入 L4）· 策略名=${x.name || ''}<平台><书名>`);
   const nbTitle = x => esc(`${x.id}：面板=${x.edan} · 尾标=${x.chanSfx} · 商品库=${x.libId || '缺'} · 池${typeof x.poolCount === 'number' ? x.poolCount : ((x.pool || []).length)} 个（nb 池用法=${x.nbMode === 'reuse' ? '复用·池内循环' : '轮换·一策略一账户'}）· 策略名=${x.name || ''}<平台><书名>`);
   const stdOpts = stdSets.length
     ? stdSets.map(x => `<option value="std:${esc(x.id)}" data-chain="std" data-set="${esc(x.id)}" title="${stdTitle(x)}">${esc(x.builtin ? '常规-原配置' : ((x.name || x.label || x.id) + `（${x.id}）`))}</option>`).join('')
@@ -820,32 +826,34 @@ function renderChainSel(){
     : `<option value="nb:" data-chain="nb" data-set="">NB（无自建档 · 现行为）</option>`;
   const ph = `<option value="" data-chain="std" data-set="">请选择档位</option>`;   // 2026-11-19：恒空默认（A/B/C 一致），未选档=平台全灰禁
   const wantChain = chain();   // 重建前的链（DOM 尚未替换）
-  const want = wantChain === 'nb'
+  const want = draftWorkspace.tier || (wantChain === 'nb'
     ? (CHAIN_SEL.nb ? `nb:${CHAIN_SEL.nb}` : '')
-    : (CHAIN_SEL.std ? `std:${CHAIN_SEL.std}` : '');
+    : (CHAIN_SEL.std ? `std:${CHAIN_SEL.std}` : ''));
+  if (B_SETS) delete draftWorkspace.tier;
   s.innerHTML = `<optgroup label="常规">${ph}${stdOpts}</optgroup><optgroup label="NB">${nbOpts}</optgroup>`;
   const hit = Array.from(s.options).find(o => o.value === want);
   if (hit) hit.selected = true; else if (s.options.length) s.options[0].selected = true;
   const selected = s.selectedOptions[0];
   if (selected && selected.dataset.chain) CHAIN_SEL[selected.dataset.chain] = selected.dataset.set || '';
 }
-function renderCidBar(){ refreshState(); renderQueue(); }        // 兼容别名：loadAccSets / saveSet / delSet 调用点零改动
+function renderCidBar(){ refresh(); renderQueue(); }
 function renderCidBarNb(){ /* NB 组已并入 chainSel 下拉（2026-11-17 作者令④） */ }
 function syncCidBar(){
   renderChainSel();
   const showMgr = accountSetsOn();
-  const mw = document.getElementById('accMgrWrap');
-  if (mw) mw.hidden = !showMgr;   // 「档管理」入口随本机服务账号显隐
-  // 2026-11-14 修（作者实测「档管理打不开」）：#accMgr <details> 自带 hidden → 随入口同步解/藏
-  const mgr = document.getElementById('accMgr');
-  if (mgr) mgr.hidden = !showMgr;
+  const manager = document.getElementById('accMgr');
+  if (manager) manager.hidden = !accountWorkspace || !showMgr;
+  const link = document.getElementById('btnAccMgr');
+  const bid = chainSelEl()?.selectedOptions[0]?.dataset.set;
+  link.href = 'jz1.html?view=accounts' + (bid ? '&bid=' + encodeURIComponent(bid) : '');
+  link.textContent = bid ? '管理当前档' : '投放账户';
   return showMgr;
 }
 function platformEnabled(code, selectedChain, setId) {
-  if (!CUSTOMER_PANEL) return true;
   const sets = selectedChain === 'nb' ? B_NB_SETS : B_SETS;
-  const config = sets?.find(set => set.id === setId)?.plats;
-  return Boolean(code && config && Object.hasOwn(config, PLAT_NAMES[code]));
+  const selected = sets?.find(set => set.id === setId);
+  if (!selected || selected.builtin) return !CUSTOMER_PANEL || Boolean(selected?.builtin);
+  return Boolean(code && Object.hasOwn(selected.plats || {}, PLAT_NAMES[code]));
 }
 function syncPlatformRadios() {
   // 2026-11-19 作者令「L1 界面重构」：档位→平台前置筛选——未选档=整条灰禁；选档后按所选档的 plats 过滤（主形态同样生效）
@@ -856,7 +864,7 @@ function syncPlatformRadios() {
     radio.disabled = !enabled;
     radio.closest('label')?.classList.toggle('platform-disabled', radio.disabled);
     const cell = radio.closest('.plat-cell');
-    if (cell) cell.classList.toggle('off', radio.disabled);
+    if (cell) { cell.classList.toggle('off', radio.disabled); cell.hidden = g.picked && !enabled; }
     const lab = radio.closest('label');
     if (lab) lab.title = !g.picked ? '请先选择档位' : radio.disabled ? '当前账户档未配置此平台'
       : (radio.value === 'yy' ? '宜阅支持 A/B 常规链账户池；NB 尚未配置'
@@ -892,7 +900,13 @@ async function loadAccSets(){
   try {
     const r = await fetch('/api/accsets'); const j = await r.json();
     if (j.ok) { ACC_SET_ACCOUNT = j.acc || ''; AF_RESERVED_IDS = j.reservedIds || []; AF_RESERVED_SUFFIXES = j.reservedSuffixes || []; if (Array.isArray(j.plats)) AF_PLATS.splice(0, AF_PLATS.length, ...j.plats); if (Array.isArray(j.templatePlats)) AF_TPL_PLATS.splice(0, AF_TPL_PLATS.length, ...j.templatePlats); B_SETS = j.sets; B_NB_SETS = j.nbSets || []; if (j.reservedIds) AF_RESERVED_IDS = j.reservedIds; if (j.reservedSuffixes) AF_RESERVED_SUFFIXES = j.reservedSuffixes; CRED_DRAFT = j.credDraft || {}; cidBarKey = ''; cidBarNbKey = ''; renderCidBar(); renderCidBarNb(); renderAccSetList(); afMemoryRender();
-      if (!AF_MEMORY_BOOTED) { AF_MEMORY_BOOTED = true; const latest = afMemoryRows()[0]; if (latest && new URLSearchParams(location.search).get('view') === 'accounts') await openSetForm(null, null, false, latest.id); }
+      if (!AF_MEMORY_BOOTED && accountWorkspace) {
+        AF_MEMORY_BOOTED = true;
+        const target = new URLSearchParams(location.search).get('bid');
+        const selected = [...B_SETS, ...B_NB_SETS].find(set => set.id === target);
+        if (selected) await openSetForm(selected.id);
+        else { const latest = afMemoryRows()[0]; if (latest) await openSetForm(null, null, false, latest.id); }
+      }
       return true;
     }
     return false;
@@ -979,7 +993,7 @@ const afNormNode = n => { // 叶节点规整：recharge 标号键式 {1,2} → �
 };
 const afOkNode = n => !!(n && n.callback && n.callback.name && n.callback.id && n.recharge && n.recharge.name && n.recharge.id);
 function afBasePlats(chain, preserve = false){
-  if (!preserve && CUSTOMER_PANEL) return {};
+  if (!preserve) return {};
    // 底稿：std→B.std；nb→B.nb（缺/不全平台回落 std——仅表单初值，运行期真源=档内值+探针选择）；v3 带小程序（nb 优先 nb_miniapp）
   // 2026-11-17 作者令⑫「新建档各平台的回传、充值输入里清空」：回传/充值不再从配置底稿带出 → 一律空（下拉落「无候选——点刷新候选」，逼探针选择）；
   //   小程序/资产(appType) 照旧从底稿带（只清回传充值两项）；编辑档走档内值不经本函数、零变化。
@@ -1033,7 +1047,7 @@ function afNodeRow(label, path, kind, node, cand){
   return h;
 }
 const afConfiguredKeys = (plats, selectedChain = afChain()) => afPlatKeys(selectedChain).filter(p => Object.hasOwn(plats || {}, p));
-const afEditorTplKeys = () => CUSTOMER_PANEL ? afConfiguredKeys(AF_DRAFT?.plats) : afTplKeys();
+const afEditorTplKeys = () => afConfiguredKeys(AF_DRAFT?.plats);
 function renderClTpls(){ // 九平台创量模板输入（常规/NB同口径；保存时探针验证已建）
   const box = document.getElementById('afClTpls'); if (!box || !AF_DRAFT) return;
   const chain = AF_DRAFT.chain, edan = document.getElementById('afEdan').value.trim();
@@ -1303,13 +1317,13 @@ function renderPlatEditors(){ // 8 平台块（2026-11-17 作者令⑨）：账�
     return `<button type="button" class="mini" data-probe="${esc(p)}"${dis}>刷新回传/充值</button><span class="hint" data-probemsg="${esc(p)}"></span>`;
   };
   const btnRow = p => `<div class="af-row af-probe-row">${btn(p)}</div>`;   // 令⑨：按钮从标题栏移到小程序行之后
-  if (CUSTOMER_PANEL) {
+  {
     const choices = document.getElementById('afEnabledPlats');
     choices.hidden = false;
     choices.innerHTML = '<span class="acc-lab">启用 L1 平台</span>' + afPlatKeys().map(p =>
       `<label class="ck"><input type="checkbox" data-enable-platform="${esc(p)}"${Object.hasOwn(plats, p) ? ' checked' : ''}> ${p}</label>`).join('');
   }
-  const platforms = CUSTOMER_PANEL ? afConfiguredKeys(plats) : afPlatKeys();
+  const platforms = afConfiguredKeys(plats);
   box.innerHTML = platforms.map(p => {
     if (p === '点众') return `<div class="af-plat"><div class="af-h">点众（双槽）</div>${afFeeRow(p)}${afSlotCredRow('A', '中短')}${afSlotCredRow('B', '超短')}${afMpRow(p)}${btnRow('点众')}
       <div class="af-slot"><div class="af-h">槽A · 中短</div>${afNodeRow('回传', '点众.slots.A.callback', 'callback', plats.点众.slots.A, (afCandOf('点众', 'A') || {}).callback)}${afNodeRow('充值(单值)', '点众.slots.A.recharge', 'recharge', plats.点众.slots.A, (afCandOf('点众', 'A') || {}).recharge)}</div>
@@ -1350,6 +1364,12 @@ function afNextId(chain){ // 下一个自建档号：std=bid-N（N≥2，bid-1 �
   const nums = [...list.map(x => x.id), ...AF_RESERVED_IDS.filter(id => id.startsWith(pfx + '-')), ...afMemoryRows().map(record => record.entry.id).filter(id => id.startsWith(pfx + '-'))].map(id => Number(String(id).slice(String(id).indexOf('-') + 1)) || 0);
   return `${pfx}-${nums.length ? Math.max(...nums) + 1 : start}`;
 }
+function afL1OnlySync(){
+  const only = document.getElementById('afL1Only').checked;
+  document.querySelectorAll('#afLib, input[name=afLibIn], [data-syscred], [data-systest], #afPool, input[name=afNbMode], #afClTpls input').forEach(el => { el.disabled = only; });
+  document.getElementById('btnSetSave').textContent = only ? '保存 L1 账户档' : '保存档（先双探针）';
+}
+document.getElementById('afL1Only').addEventListener('change', afL1OnlySync);
 function afLibInSync(){ // 2026-11-17 作者令⑦「是否入库都必填商品库ID」：入库开关不再置灰/清空库ID（libIn 只切 L2 分支）
   const lib = document.getElementById('afLib');
   if (lib) { lib.disabled = false; }
@@ -1454,6 +1474,8 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
   updatePoolCnt();
   document.getElementById('btnSetDel').hidden = !editing;
   const form = document.getElementById('accSetForm');
+  document.getElementById('afL1Only').checked = AF_DRAFT.l1Only === true;
+  afL1OnlySync();
   form.hidden = false;
   form.scrollIntoView({ block: 'nearest' });
   if (remembered) afMsg('已恢复未完成配置，可接着填写。登录测试状态需重新核验；正式保存仍执行原校验。');
@@ -1473,6 +1495,8 @@ function afCollectIntoDraft(){ // 表单 → AF_DRAFT（探针/重渲/保存前�
   e.name = `${AF_CHAIN_LAB[e.chain]}-${e.edan}`; // 档名=链-面板（作者裁决1；禁手改）
   // 2026-11-17 作者令⑥「标签删掉」：标签输入已删 → 不再收集（服务端 label 改可选，老档带 label 零影响）
   e.chanSfx = document.getElementById('afSfx').value.trim();
+  if (document.getElementById('afL1Only').checked) e.l1Only = true;
+  else delete e.l1Only;
   { // 2026-11-14 NB 池用法收集（轮换/复用两选项）：仅 nb 落 nbMode（缺省 rotate）；std 删键禁带
     if (e.chain === 'nb') e.nbMode = (document.querySelector('input[name=afNbMode]:checked') || { value: 'rotate' }).value;
     else delete e.nbMode;
@@ -1551,13 +1575,15 @@ function afCollectIntoDraft(){ // 表单 → AF_DRAFT（探针/重渲/保存前�
 function collectSet(){
   const e = afCollectIntoDraft();
   if (!e) return null;
-  if (CUSTOMER_PANEL && !afEditorTplKeys().length) { afMsg('请至少启用一个 L1 平台'); return null; }
+  if (!afEditorTplKeys().length) { afMsg('请至少启用一个 L1 平台'); return null; }
   e.acc = ACC_SET_ACCOUNT || acc(); // 档保存归属当前本机账号，不写死 B
+  const { inactivePlats, ...payload } = e;
+  if (e.l1Only === true) return { ...payload, libIn: false, libId: '', clTpl: {}, pool: [], sysCred: undefined };
   for (const p of afEditorTplKeys()) if (!e.clTpl[p]) e.clTpl[p] = afAutoTpl(e.chain, p, e.edan); // 空=按命名规则补（防手滑；保存前仍可改）
   const pr = parsePool(document.getElementById('afPool').value);
   if (pr.err) { afMsg('✗ ' + pr.err); return null; }
   e.pool = pr.rows;
-  return e;
+  return { ...payload, pool: e.pool };
 }
 function afInvalidateSession(plat, reply){
   if (!['login-test-required', 'session-stale', 'session-process-changed', 'session-port-down', 'login-required', 'account-mismatch', 'session-check-failed'].includes(reply?.error)) return;
@@ -1651,7 +1677,7 @@ async function saveSet(){
   AF_SAVING = true;
   document.getElementById('accSetForm').inert = true;
   btn.disabled = true;
-  afMsg('保存中…（登录核验 → 账户、模板和商品库校验 → 保存 → 回收本次空闲测试会话）');
+  afMsg(e.l1Only ? '正在保存 L1 账户档…' : '保存中…（登录核验 → 账户、模板和商品库校验 → 保存 → 回收本次空闲测试会话）');
   try {
     const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, op: 'save', entry: e }) });
     const j = await r.json();
@@ -1669,7 +1695,7 @@ async function saveSet(){
     document.getElementById('accSetForm').hidden = true;
     afMemoryFinish();
     afMemoryStatus('✓ 配置已正式保存。新建或编辑时自动暂存。');
-    afMsg(`✓ 已保存 ${e.id}（${e.name}；账户、模板和商品库校验通过）${(j.cleanup?.complete === false || j.commitCleanupPending) ? '；部分清理尚未完成，配置已保存' : `；已回收 ${j.cleanup?.closed || 0} 个本次空闲测试会话`}`);
+    afMsg(`✓ 已保存 ${e.id}（${e.name}；${e.l1Only ? '仅 L1' : '账户、模板和商品库校验通过'}）${(j.cleanup?.complete === false || j.commitCleanupPending) ? '；部分清理尚未完成，配置已保存' : `；已回收 ${j.cleanup?.closed || 0} 个本次空闲测试会话`}`);
   } catch (err) { afMsg('✗ 保存失败：' + err); }
   finally { AF_SAVING = false; document.getElementById('accSetForm').inert = false; btn.disabled = false; }
 }
@@ -1697,7 +1723,6 @@ async function delSet(id){
     afMsg(`✓ 已删除 ${id}`);
   } catch (err) { afMsg('✗ 删除失败：' + err); }
 }
-document.getElementById('btnAccMgr').addEventListener('click', () => { const m = document.getElementById('accMgr'); m.hidden = false; m.open = !m.open; if (m.open) loadAccSets(); });
 document.getElementById('btnSetNew').addEventListener('click', () => openSetForm(null));
 document.getElementById('btnSetSave').addEventListener('click', saveSet);
 document.getElementById('btnSetLatest').addEventListener('click', async event => {
@@ -1726,9 +1751,13 @@ document.getElementById('afEnabledPlats').addEventListener('change', event => {
   const platform = event.target.dataset.enablePlatform;
   if (!AF_DRAFT || !afPlatKeys().includes(platform)) return;
   afCollectIntoDraft();
+  const inactive = AF_DRAFT.inactivePlats ||= {};
   if (event.target.checked) {
-    AF_DRAFT.plats[platform] = platform === '点众' ? { slots: { A: {}, B: {} } } : {};
+    AF_DRAFT.plats[platform] = inactive[platform]?.config || (platform === '点众' ? { slots: { A: {}, B: {} } } : {});
+    if (inactive[platform]?.template) AF_DRAFT.clTpl[platform] = inactive[platform].template;
+    delete inactive[platform];
   } else {
+    inactive[platform] = { config: AF_DRAFT.plats[platform], template: AF_DRAFT.clTpl[platform] };
     delete AF_DRAFT.plats[platform];
     delete AF_DRAFT.clTpl[platform];
     delete AF_CAND[platform];
@@ -1739,6 +1768,8 @@ document.getElementById('afEnabledPlats').addEventListener('change', event => {
   }
   renderClTpls();
   renderPlatEditors();
+  afL1OnlySync();
+  afMemoryRemember();
 });
 document.getElementById('accSetList').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.edit) openSetForm(b.dataset.edit); else if (b.dataset.del) delSet(b.dataset.del); else if (b.dataset.copy) openSetForm(b.dataset.copy, null, true); });
 document.getElementById('accSetForm').addEventListener('click', e => {   // 2026-11-17 令⑧：监听上提到 #accSetForm（巨量/创量账密+登录测试已移出 #afPlats，绑 afPlats 会失灵）
@@ -1923,12 +1954,13 @@ let hardStop = false;  // 急停闸（2026-11-09）：true=已杀在途（/api/s
 let FQ_MAX = 3;        // 番茄并发闸（2026-11-10 作者令「开 fetch 位 3」）：3=panel 番茄在 fq-api3 纯 fetch 档（零口可并行）；
                        //   1=panel 在 FQ_RUNNER=fq-create1 DOM 逃生档（独占浏览器口）——由 /api/l4/state 的 fqMode 联动覆盖
 const inflight = new Set();   // 急停兜底：在途请求 AbortController 集（急停统一 abort）
+let checkingRunSession = false;
 function refresh(){
   refreshState();   // 2026-11-13 池按钮显隐挂在状态刷新上：行增删/切链/切账号都会走 refresh → 显隐不漏更新（作者令：NB 时藏常规 cid 选项）
   const has = qrows.some(rowLive);
-  $('#go').disabled = running || !has || !ACCS_KNOWN || !tierPicked();   // 2026-11-17：账号状态未到禁发；2026-11-19：未选档位禁发（档位前置闸）
-  $('#btnStage').disabled = running || !tierPicked() || (CUSTOMER_PANEL && !plat());   // 2026-11-19：未选档位不可备书（平台区整体灰禁）
-  $('#btnStageMulti').disabled = running;
+  $('#go').disabled = running || checkingRunSession || !has || !ACCS_KNOWN || !tierPicked();   // 2026-11-17：账号状态未到禁发；2026-11-19：未选档位禁发（档位前置闸）
+  $('#btnStage').disabled = running || !tierPicked() || !plat();   // 2026-11-19：未选档位不可备书（平台区整体灰禁）
+  $('#btnStageMulti').disabled = running || !tierPicked();
   $('#btnPause').hidden = !running;
   $('#btnPause').textContent = paused ? '继续' : '暂停';
   $('#btnStop').hidden = !running || !paused;
@@ -1976,7 +2008,10 @@ function stageBooks(platforms, selectedChain, selectedSet, multi = false) {
     $('#msg').textContent = !B_SETS ? '账户档正在载入，请稍后备书。' : '请先选择常规账户档，再备书。';
     return;
   }
-  if (platforms.some(code => !platformEnabled(code, selectedChain, selectedSet))) return;
+  if (platforms.some(code => !code || !platformEnabled(code, selectedChain, selectedSet))) {
+    $('#msg').textContent = '请选择当前账户档已启用的平台，再点「备书」。';
+    return;
+  }
   for (const p of push) {
     for (const code of platforms) qrows.push({ book: p.book || '', bid: p.bid || '', plat: code, chain: selectedChain, accSet: selectedSet });
   }
@@ -1988,7 +2023,10 @@ function stageBooks(platforms, selectedChain, selectedSet, multi = false) {
   authGateMsg(platforms.filter(Boolean));   // 2026-11-19：备书只提示认证状态（红灯不拦备书）；真建链硬闸在「生成参数」#go
   l1cGate(platforms.filter(Boolean));
 }
-$('#btnStage').addEventListener('click', () => stageBooks([plat()], chain(), CHAIN_SEL[chain()]));
+$('#btnStage').addEventListener('click', () => {
+  const { chain, setId } = tierGateNow();
+  stageBooks([plat()], chain, setId);
+});
 
 function reusePlatforms(selectedChain, setId) {
   const sets = selectedChain === 'nb' ? B_NB_SETS : B_SETS;
@@ -2036,7 +2074,7 @@ stageMultiDialog.addEventListener('close', () => {
 });
 
 /* ── 待发表格：书名(input) / 书籍ID(input) / 平台(select) / 链(select) / 行删 + 每格清 ── */
-let qrows = [];   // {book, bid, plat, chain, accSet}；bid 是书籍 ID，accSet 是投放账户档
+let qrows = Array.isArray(draftWorkspace.rows) ? draftWorkspace.rows : [];   // {book, bid, plat, chain, accSet}；bid 是书籍 ID，accSet 是投放账户档
 const rowLive = r => !!(String(r.book || '').trim() || String(r.bid || '').trim());   // 有效行=书名或ID任一有值
 function platOpts(row){
   const allowed = code => platformEnabled(code || plat(), row.chain, row.accSet);
@@ -2352,14 +2390,8 @@ fetch('/api/l4/state').then(r => r.json()).then(j => {
   if (j.fqMode) FQ_MAX = j.fqMode === 'dom' ? 1 : 3;   // 番茄并发闸联动 panel 档位（2026-11-10）：DOM 逃生档=1、纯 fetch 档=3
   l1cBoot();   // 2026-11-16 作者令②：打开 jz1 即对本机服务集全部平台当日检一次（首开自动，已检过=零动作）
 }).catch(() => { l1cBoot().catch(() => {}); });
-/* ══ 2026-11-19 作者令「L1 界面重构 + 登录缓存状态判定」前端段 ═══════════════════════
-   真源：GET /api/l1/auth/status（后端固定 8 步判定；Redis 异常/只读=503）+ l1-auth-ui.js（判绿唯一真源）
-   纪律：① 绿 = auth_status==='VALID' && can_run===true（后端双条件，禁 EXISTS/本地缓存推绿）；
-        ② 红 → 红点下方出「登录」入口；reason=redis_error → 登录显示但禁用（提示「认证服务异常」）；
-        ③ 未选档位 → 平台全灰禁 + **零状态请求**；④ 跑书前必须过 authGate 硬闸。
-   Token 载体=Authorization: Bearer（按平台各存一份，localStorage['l1.tokens']）。 */
-var AUTH = {}, AUTH_TIMER = null, TOKENS = {};
-try { TOKENS = JSON.parse(localStorage.getItem('l1.tokens') || '{}') || {}; } catch { TOKENS = {}; }
+/* 书单页按账户档和平台读取会话状态。 */
+var AUTH = {}, AUTH_TIMER = null, AUTH_REQUEST = 0;
 const AUTH_ACC = () => acc();
 function tierGateNow(){ return window.L1AuthUI ? window.L1AuthUI.tierGate(chainSelEl() ? chainSelEl().value : '') : { picked: false, chain: '', setId: '' }; }
 function tierPicked(){ return tierGateNow().picked; }
@@ -2372,161 +2404,94 @@ function platEnabledForTier(code, g) {
   return Object.hasOwn(set.plats || {}, PLAT_NAMES[code]);
 }
 function authCell(p){ return document.querySelector('.plat-cell[data-p="' + p + '"]'); }
-function authSaveTokens(){ try { localStorage.setItem('l1.tokens', JSON.stringify(TOKENS)); } catch { /* 隐私模式：忽略，仍用内存 token */ } }
-async function authStatus(p) {
+async function authStatus(p, tier) {
   try {
-    // 2026-11-19 作者令「换挡必须重检平台账号」：status 带当前档 → 后端比对『档配置的平台账号 vs 登录时档』；
-    //   不带 Bearer（服务端当前票 auth:cur 走完整 8 步）→ 账号没变无需重新登录即回绿
-    const tierVal = chainSelEl() ? chainSelEl().value : '';
-    const tierQ = tierVal ? '&tier=' + encodeURIComponent(tierVal) : '';
-    const r = await fetch('/api/l1/auth/status?platform=' + encodeURIComponent(p) + '&account_id=' + encodeURIComponent(AUTH_ACC()) + tierQ);
-    const j = await r.json().catch(() => null);
-    if (!j || typeof j !== 'object') return { auth_status: 'REDIS_ERROR', reason: 'redis_error', login_mode: 'auto' };
-    if (r.status === 400) {   // 档位/凭据配置问题（tier-*、cred-incomplete）→ 红且给正确 tooltip；修档后自动恢复
-      const tierErr = ['tier-required', 'tier-invalid', 'tier-not-found', 'tier-resolve-failed', 'cred-incomplete'].includes(j.error);
-      return { auth_status: 'EXPIRED', reason: tierErr ? 'tier-changed' : 'bad-param', can_run: false, need_login: true, login_mode: j.login_mode || 'auto' };
-    }
-    return j;                                                          // 200/401/503 的 body 都带 auth_status/can_run/reason/login_mode
-  } catch { return { auth_status: 'REDIS_ERROR', reason: 'redis_error', login_mode: 'auto' }; }  // 网络异常=红（fail-closed）
+    const query = new URLSearchParams({ platform: p, account_id: AUTH_ACC(), tier });
+    const response = await fetch('/api/l1/auth/status?' + query);
+    const status = await response.json();
+    if (!status || typeof status !== 'object') throw new Error('invalid-session-status');
+    if (response.status === 400) return { auth_status: 'EXPIRED', reason: status.error, note: status.note };
+    return status;
+  } catch { return { auth_status: 'CHECK_ERROR', reason: 'session-check-failed' }; }
 }
 function authPaint(p) {
-  const cell = authCell(p); if (!cell) return;
-  const dot = cell.querySelector('.dot'), lamp = cell.querySelector('.auth-lamp');
-  if (!dot || !lamp) return;
-  const resp = AUTH[p];
-  const old = lamp.querySelector('.auth-login');
-  if (!resp) { dot.className = 'dot gray'; dot.title = '请选择档位'; if (old) old.remove(); return; }
-  const l = window.L1AuthUI.lampOf(resp);
-  dot.className = 'dot ' + l.color;
-  dot.title = l.tip || PLAT_NAMES[p] || p;
-  if (l.showLogin) {
-    let link = old;
-    if (!link) {
-      link = document.createElement('a');
-      link.className = 'auth-login'; link.href = 'javascript:void(0)'; link.textContent = '登录';
-      link.addEventListener('click', e => { e.preventDefault(); onLogin(p); });
-      lamp.appendChild(link);
-    }
-    link.classList.toggle('disabled', !!l.loginDisabled);
-    if (l.loginDisabled) link.setAttribute('aria-disabled', 'true'); else link.removeAttribute('aria-disabled');
-  } else if (old) old.remove();                                        // 绿 → 隐藏登录入口
+  const lamp = authCell(p)?.querySelector('.auth-lamp');
+  if (!lamp) return;
+  const status = AUTH[p];
+  const dot = document.createElement('i');
+  const saved = status?.auth_status === 'SAVED', valid = status?.auth_status === 'VALID' && status.can_run;
+  const error = ['CHECK_ERROR', 'REDIS_ERROR'].includes(status?.auth_status);
+  dot.className = 'dot ' + (valid ? 'green' : saved || !status || error ? 'gray' : 'red');
+  const label = valid ? '已验证' : saved ? '会话已保存，执行时验证' : error ? '检查失败' : status ? '需重新验证' : '检查中…';
+  const hint = [authStatusNote(status, ''), status?.ports?.length ? '调试端口 ' + status.ports.join('/') : ''].filter(Boolean).join(' · ');
+  dot.title = hint || label;
+  const state = document.createElement('span');
+  state.textContent = label;
+  state.title = dot.title;
+  lamp.replaceChildren(dot, state);
+  if (status && !valid && !saved && !error) {
+    const link = document.createElement('a');
+    link.href = document.getElementById('btnAccMgr').href;
+    link.textContent = '前往投放账户';
+    lamp.appendChild(link);
+  }
 }
-async function authRefreshOne(p) { const j = await authStatus(p); AUTH[p] = j; authPaint(p); return j; }
 async function authRefreshAll() {
-  if (!tierPicked()) return;                                           // 未选档：不请求
-  const ps = [...document.querySelectorAll('.plat-cell[data-p]')].map(c => c.dataset.p);
-  const rs = await Promise.all(ps.map(async p => [p, await authStatus(p)]));
-  for (const [p, j] of rs) { AUTH[p] = j; authPaint(p); }
+  const tier = chainSelEl().value, g = tierGateNow();
+  if (!g.picked || accountWorkspace) return;
+  const request = ++AUTH_REQUEST;
+  const platforms = Object.keys(PLAT_NAMES).filter(p => platEnabledForTier(p, g));
+  const statuses = await Promise.all(platforms.map(async p => [p, await authStatus(p, tier)]));
+  if (request !== AUTH_REQUEST || tier !== chainSelEl().value) return;
+  for (const [p, status] of statuses) { AUTH[p] = status; authPaint(p); }
 }
-function authPoll(on) {
-  AUTH = AUTH || {}; TOKENS = TOKENS || {};
-  if (on) {
-    authRefreshAll();
-    if (!AUTH_TIMER) AUTH_TIMER = setInterval(() => { if (document.hidden) return; authRefreshAll(); }, 15000);
-  } else {
-    if (AUTH_TIMER) { clearInterval(AUTH_TIMER); AUTH_TIMER = null; }
-    AUTH = {};                                                          // 清档 → 停轮询、清状态、灯回灰（零请求）
-    document.querySelectorAll('.plat-cell[data-p]').forEach(c => authPaint(c.dataset.p));
-  }
-}
-var AUTH_TIER = null;   // 上次参与检测的档位值（var 提升：refreshState 可能早于本段执行）
+var AUTH_TIER = null;
 function applyTierGate() {
-  const g = tierGateNow();
-  const bar = document.getElementById('platBar');
-  if (bar) bar.dataset.tierOn = g.picked ? '1' : '0';
-  const val = g.picked ? (chainSelEl() ? chainSelEl().value : '') : '';
-  const changed = val !== AUTH_TIER;
-  AUTH_TIER = val;
-  if (changed) { authResetLamps(g); authPoll(g.picked); }   // ① 换档/清档 → 灯先置「检测中」再重检（可见的红→绿过程）
-  else if (g.picked && !AUTH_TIMER) authPoll(true);         // ② 兜底：已选档但轮询未起（首载/恢复）
-}
-function authResetLamps(g) {   // 清旧色：禁用格不残留上一档的红/绿（2026-11-19 作者令「换挡要重新检测」）
+  const g = tierGateNow(), tier = g.picked && !accountWorkspace ? chainSelEl().value : '';
+  document.getElementById('platBar').dataset.tierOn = tier ? '1' : '0';
+  if (tier === AUTH_TIER) return;
+  AUTH_TIER = tier;
+  AUTH_REQUEST++;
   AUTH = {};
-  document.querySelectorAll('.plat-cell').forEach(cell => {
-    const p = cell.dataset.p, dot = cell.querySelector('.dot'), radio = cell.querySelector('input[name=plat]');
-    const link = cell.querySelector('.auth-login'); if (link) link.remove();
-    if (!dot) return;
-    dot.className = 'dot gray';
-    dot.title = !g.picked ? '请选择档位' : (radio && radio.disabled ? '当前档位未配置该平台' : '检测中…');
+  if (AUTH_TIMER) clearInterval(AUTH_TIMER);
+  AUTH_TIMER = null;
+  if (!tier) return;
+  for (const p of Object.keys(PLAT_NAMES)) if (platEnabledForTier(p, g)) authPaint(p);
+  authRefreshAll();
+  AUTH_TIMER = setInterval(() => { if (!document.hidden && !running) authRefreshAll(); }, 15000);
+}
+function authGateMsg(plats) {
+  const pending = plats.filter(p => AUTH[p]?.can_run !== true);
+  if (pending.length) $('#msg').textContent = '已备书。生成参数时将检查所选账户档的会话。';
+}
+function authStatusNote(status, fallback = '会话未就绪') {
+  return status?.note || ({
+    'login-test-required': '没有可用的测试登录记录，请在投放账户验证',
+    'account-mismatch': '会话身份与所选账户档不一致',
+    'session-stale': '会话已过期',
+    'session-process-changed': '会话窗口已关闭或端口已被重新使用',
+    'platform-set-not-configured': '当前账户档未启用该平台',
+    'jz-ticket-invalid': '九州会话已失效',
+    'session-check-failed': '无法完成会话检查',
+    redis_error: '原配置认证服务不可用',
+  }[status?.reason] || status?.reason || fallback);
+}
+async function authGate(rows) {
+  const scopes = new Map();
+  rows.forEach((row, index) => {
+    if (!rowLive(row)) return;
+    const p = row.plat || plat(), tier = row.chain + ':' + (row.accSet || '');
+    const key = tier + '/' + p;
+    if (!scopes.has(key)) scopes.set(key, { p, tier, rows: [] });
+    scopes.get(key).rows.push(index + 1);
   });
-}
-function authMsg(text) { const el = $('#msg'); if (el) el.textContent = text; }   // 走页面既有消息位（class 不改，沿用原样式）
-function authGateMsg(plats) {   // 备书软提示：红/未知只提示不拦（备书不写平台）
-  const red = plats.filter(p => !AUTH[p] || window.L1AuthUI.lampOf(AUTH[p]).state !== 'GREEN');
-  if (red.length) authMsg(`已入待发表格；提示：${red.map(p => PLAT_NAMES[p] || p).join('/')} 登录态未就绪（红灯处点「登录」处置后再生成参数）`);
-}
-async function authGate(plats) {   // 跑书硬闸：全部绿才放行；认证服务异常=禁止跑书（fail-closed）
-  if (!tierPicked()) return { ok: false, why: '请先选择档位（未选档位时平台不可选）' };
-  const list = [...new Set(plats.filter(Boolean))];
-  if (!list.length) return { ok: false, why: '没有可跑平台' };
-  const rs = await Promise.all(list.map(async p => [p, await authStatus(p)]));
-  const bad = []; let down = false;
-  for (const [p, j] of rs) {
-    AUTH[p] = j; authPaint(p);
-    const l = window.L1AuthUI.lampOf(j);
-    if (l.state !== 'GREEN') { bad.push(p); if (l.loginDisabled) down = true; }
-  }
-  if (!bad.length) return { ok: true };
-  if (down) return { ok: false, why: '认证服务异常（认证状态存储不可用），禁止跑书——请稍后重试' };
-  return { ok: false, why: `登录态未就绪，禁止跑书：${bad.map(p => PLAT_NAMES[p] || p).join('/')}（红灯处点「登录」完成后再生成参数）` };
-}
-async function pollPending(p, sid, budgetMs) {   // manual 登录：轮询 pending 拿 token
-  const t0 = Date.now();
-  while (Date.now() - t0 < budgetMs) {
-    try {
-      const r = await fetch('/api/l1/auth/pending?session_id=' + encodeURIComponent(sid) + '&platform=' + encodeURIComponent(p) + '&account_id=' + encodeURIComponent(AUTH_ACC()));
-      const j = await r.json().catch(() => null);
-      if (j && j.done && j.token) { TOKENS[p] = j.token; authSaveTokens(); return true; }
-      if (j && j.timeout) return false;
-    } catch { /* 网络抖动：继续轮询 */ }
-    await new Promise(res => setTimeout(res, 1500));
-  }
-  return false;
-}
-async function pollUntilGreen(p, budgetMs) {
-  const t0 = Date.now();
-  for (;;) {
-    const j = await authRefreshOne(p);
-    if (window.L1AuthUI.lampOf(j).state === 'GREEN') return true;
-    if (Date.now() - t0 > budgetMs) return false;
-    await new Promise(res => setTimeout(res, 1000));
-  }
-}
-async function onLogin(p) {
-  const resp = AUTH[p] || {};
-  const l = window.L1AuthUI.lampOf(Object.keys(resp).length ? resp : { auth_status: 'EXPIRED', reason: 'expired' });
-  if (l.loginDisabled) { authMsg('认证服务异常，请稍后重试（登录暂不可用）'); return; }   // redis_error → 禁止误放行
-  const mode = resp.login_mode || 'auto';
-  const ep = window.L1AuthUI.loginEndpoint(mode);
-  if (!ep) { authMsg(`${PLAT_NAMES[p] || p} 登录方式未知`); return; }
-  const cell = authCell(p), link = cell && cell.querySelector('.auth-login');
-  if (link) link.classList.add('busy');
-  authMsg(`${PLAT_NAMES[p] || p} 登录中…（${mode === 'manual' ? '有头窗口手动完成' : '自动登录脚本'}）`);
-  try {
-    const tierVal = chainSelEl() ? chainSelEl().value : '';
-    const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ platform: p, account_id: AUTH_ACC(), tier: tierVal }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.ok === false) {
-      if (j.error !== 'manual-login-busy') {
-        const why = r.status === 503 || j.error === 'AUTH_BACKEND_UNAVAILABLE'
-          ? '认证服务异常：登录暂不可用（存储只读/不可达）'
-          : j.error === 'login-env-not-ready'
-            ? `认证环境未就绪（Chrome 调试端口未起），已自动重试 ${j.attempts || 1} 次仍失败——属环境问题、非账号/密码/缓存问题：${String(j.detail || '').slice(0, 140)}`
-            : (j.note || j.detail || j.error || String(r.status));
-        authMsg(`${PLAT_NAMES[p] || p} 登录失败：${why}`);
-        await authRefreshOne(p);
-        return;
-      }
-    }
-    if (mode === 'manual' && j.login_session_id) {
-      const got = await pollPending(p, j.login_session_id, 300000);
-      if (!got) { authMsg(`${PLAT_NAMES[p] || p} 手动登录超时（300s 内未完成），请重试`); await authRefreshOne(p); return; }
-    } else if (j.token) { TOKENS[p] = j.token; authSaveTokens(); }
-    const green = await pollUntilGreen(p, 60000);
-    authMsg(green ? `${PLAT_NAMES[p] || p} 登录成功（绿灯，可跑书）` : `${PLAT_NAMES[p] || p} 登录已提交，但状态未变绿，请重试`);
-    if (green) refresh();
-  } catch (e) { authMsg(`${PLAT_NAMES[p] || p} 登录请求异常：${(e && e.message) || e}`); }
-  finally { if (link) link.classList.remove('busy'); }
+  const bad = await Promise.all([...scopes.values()].map(async scope => {
+    const status = await authStatus(scope.p, scope.tier);
+    if (status.can_run === true) return '';
+    return `第 ${scope.rows.join('、')} 行 ${PLAT_NAMES[scope.p]}（${scope.tier.split(':')[1] || '原配置'}）：${authStatusNote(status)}`;
+  }));
+  const failures = bad.filter(Boolean);
+  return failures.length ? { ok: false, why: failures.join('；') + '。请前往投放账户核对会话。' } : { ok: true };
 }
 function l4Row(rec, one){
   one = one || {};
@@ -2538,6 +2503,7 @@ function l4Row(rec, one){
     startCh: String(one['首个付费章'] ?? ''), mark: String(one['标号'] ?? ''), gender: String(one['男女频'] || '') };
 }
 function l4Btn(rec, one, si){
+  if (rec.accSetContext?.l1Only) return '<span class="dim">仅 L1</span>';
   const a = rec.acc || 'A';
   if (!L4_ACCS.includes(a)) return `<span class="dim" title="本机 L4 不服务账号 ${a}（L4_ACCS=${L4_ACCS.join(',')}）——A 在电脑D、B 在机器1、C 在机器C，到对应机器的页面送">L4·${a}</span>`;
   const r = l4Row(rec, one);
@@ -2688,7 +2654,7 @@ async function sendToL4(rows, isRetry){
   } finally { window._sendingL4 = false; }
 }
 async function sendToL4Inner(rows){
-  const use = (rows || []).filter(r => r && String(r.book || '').trim() && r.nc && r.page && L4_ACCS.includes(['A','B','C'].includes(String(r.acc||'').toUpperCase()) ? String(r.acc).toUpperCase() : 'A'));
+  const use = (rows || []).filter(r => r && !r.accSetContext?.l1Only && String(r.book || '').trim() && r.nc && r.page && L4_ACCS.includes(['A','B','C'].includes(String(r.acc||'').toUpperCase()) ? String(r.acc).toUpperCase() : 'A'));
   if (!use.length){ $('#msg').textContent = `没有可送 L4 的出参行（须有命名码 + 启动页面，且账号 ∈ 本机 L4 服务集 ${L4_ACCS.join('/')}）`; return; }
   // 2026-11-09 两段式改版（docs/NB两段式-全量入库批回查-计划.md）：C·NB／客户机 NB 行改「全量入库 → 一起回查」——
   //   第一段逐本 POST /api/nb-ingest（SKIP_CHECK 档：复用档即时出行 ID、新建档行 ID 延后）；全部跑完后
@@ -2937,6 +2903,7 @@ $('#btnClear').addEventListener('click', () => {
    并发位=3（作者令）；失败语义=「全部继续跑完」（作者令 2026-11-09）：逐本独立呈报、绝不重试、
    同平台不再连坐跳过；仅全局闸（run-disabled/confirm-required）与 panel 连接失败整批止（继续只刷同因失败）。 ── */
 $('#go').addEventListener('click', async () => {
+  if (running || checkingRunSession) return;
   const rows = qrows.slice();
   const attempted = rows.filter(rowLive).length;
   if (!attempted){ $('#msg').textContent = '待发表格无有效书名/书籍ID'; return; }
@@ -2956,11 +2923,12 @@ $('#go').addEventListener('click', async () => {
     $('#msg').textContent = `请为待发表格第 ${unavailable.join('、')} 行选择账户档已配置的平台`;
     return;
   }
-  // 2026-11-19 作者令：跑书硬闸——全部平台 auth_status=VALID && can_run=true 才放行；
-  //   认证服务异常（存储只读/不可达）一律禁止跑书（fail-closed，绝不因"缓存存在"放行）
-  const gatePlats = [...new Set(rows.filter(rowLive).map(r => r.plat || plat()).filter(Boolean))];
-  const gate = await authGate(gatePlats);
-  if (!gate.ok) { $('#msg').textContent = gate.why; return; }
+  checkingRunSession = true;
+  refresh();
+  let gate;
+  try { gate = await authGate(rows); }
+  finally { checkingRunSession = false; }
+  if (!gate.ok) { $('#msg').textContent = gate.why; refresh(); return; }
   running = true; paused = false; stopFlag = false; hardStop = false; renderQueue(); refresh(); startProgPoll();
   const A = acc();
   runAcc = A;   // 仓库行按本次账号记账（小程序名称列查表用）
@@ -3095,6 +3063,18 @@ document.addEventListener('change', e => {   // 2026-11-17：账号单选栏删�
   refresh();
 });   // 2026-11-08：改事件委托（账号单选按服务集动态重渲后原 forEach 绑定失效）
 
+if (!accountWorkspace) {
+  $('#books').value = typeof draftWorkspace.books === 'string' ? draftWorkspace.books : '';
+  const savedPlatform = [...document.querySelectorAll('input[name=plat]')].find(r => r.value === draftWorkspace.platform);
+  if (savedPlatform) savedPlatform.checked = true;
+  window.addEventListener('pagehide', () => {
+    try {
+      const rows = qrows.filter(rowLive).map(({ book, bid, plat, chain, accSet }) => ({ book, bid, plat, chain, accSet }));
+      sessionStorage.setItem(workspaceKey, JSON.stringify({ books: $('#books').value, rows, chains: CHAIN_SEL, tier: chainSelEl().value, platform: plat() }));
+    } catch {}
+  });
+  window.addEventListener('pageshow', event => { if (event.persisted) loadAccSets().then(authRefreshAll); });
+}
 renderAccRadios();   // 账号单选按本机服务集渲染（ACCS_KNOWN=false 时回退 A+B 显示）
 loadAccSets();       // 2026-11-14 B·投放账户档：注册表拉取（bid-1..bid-N 单选条 + 档管理列表；失败=列表留「载入中」，生成时由服务端白名单兜底）
 refreshState();
@@ -3102,7 +3082,7 @@ renderDraftPrev();
 renderQueue();
 refresh();
 </script>
-<footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">书单出参 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>输入书名或平台支持的书籍 ID，点击备书。</li><li>核对每行的平台、链和账户档，点击「生成参数」后即开始真实建链。</li><li>查看结果仓，成功项目可送往 L4。失败行保留供核对。</li></ol><p>具体选项、执行权限和失败处理以本页现有业务提示为准。</p></div></dialog>
+<footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">书单出参 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>输入书名或书籍 ID，选择档位和平台，再点「备书」。</li><li>核对每行的平台、链和账户档，点击「生成参数」后即开始真实建链。</li><li>查看结果仓，成功项目可送往 L4。失败行保留供核对。</li></ol><p>具体选项、执行权限和失败处理以本页现有业务提示为准。</p></div></dialog>
 <script data-suite-controller>
 /* Presentation only: no business requests, account state, or persistent storage. */
 (() => {
@@ -3136,7 +3116,7 @@ refresh();
  // Account workspace: present the existing editor without duplicating business logic.
  const accountView=body.classList.contains('page-jz1')&&new URLSearchParams(location.search).get('view')==='accounts';
  const accountIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v2"/></svg>';
- if(body.classList.contains('page-jz1')||body.classList.contains('page-l1params')){
+ if(body.classList.contains('page-l1params')){
   if(!accountView){const quick=document.createElement('div');quick.className='suite-account-shortcut';quick.innerHTML='<a href="jz1.html?view=accounts">'+accountIcon+'投放账户 →</a><span>管理常规 / NB 账户档、平台配置与账户池</span>';app.querySelector('.suite-heading').after(quick)}
  }
  const manager=document.getElementById('accMgr');
@@ -3202,6 +3182,5 @@ refresh();
 
 
 </script>
-<script src="atelier/assets/showcase-trigger.js" data-suite-showcase-loader defer></script>
 </body>
 </html>

@@ -40,5 +40,61 @@ await assert.rejects(() => readQmBuildRuntime(async () => { throw new Error('acc
 const stalled = await readQmBuildRuntime(() => new Promise(() => {}), { timeoutMs: 10 });
 check('a stalled page evaluation also has a bounded failure', () => assert.equal(stalled.err, 'build-read-timeout'));
 const runner = fs.readFileSync(new URL('./qm-run1.mjs', import.meta.url), 'utf8');
+check('scope check copies page fields that CDP cannot serialize from the reactive object', () => {
+  const expected = { projectId: 'fixture-project', appId: 'fixture-app', accountId: 'fixture-account' };
+  const user = { userSelectorValue: Object.defineProperties({}, Object.fromEntries(
+    Object.entries(expected).map(([key, value]) => [key, { get: () => value }])
+  )) };
+  const app = { __vue_app__: { config: { globalProperties: { $pinia: { state: { value: { user } } } } } } };
+  const start = runner.indexOf('const QM_SCOPE_KEYS');
+  const end = runner.indexOf('async function apiInit', start);
+  const { read, matches } = vm.runInNewContext(runner.slice(start, end) +
+    ';({ read: () => eval(QM_SCOPE_EXPRESSION), matches: qmScopeMatches })', { document: { querySelector: () => app } });
+  assert.equal(JSON.stringify(user.userSelectorValue), '{}');
+  assert(matches(JSON.parse(JSON.stringify(read())), expected));
+  assert(!matches(read(), { ...expected, appId: 'other-app' }));
+  user.userSelectorValue = undefined;
+  assert.equal(read(), null);
+});
 check('initial capture and page material restoration use the same production reader', () => { assert.equal((runner.match(/await readQmBuildRuntime\(ev\)/g) || []).length, 2); assert(!runner.includes("const u = performance.getEntriesByType('resource')")); });
-console.log(`qm-build-runtime: ${checks}/${checks} passed; production page expression and bounded reader, synthetic GET only`);
+for (const outcome of ['delayed', 'wrong-scope', 'wrong-account']) {
+  const expected = { projectId: 'fixture-project', appId: 'fixture-app', accountId: 'fixture-account' };
+  const scopeStart = runner.indexOf('const QM_SCOPE_KEYS');
+  const scopeEnd = runner.indexOf('async function apiInit', scopeStart);
+  const postStart = runner.indexOf('const apiPost =');
+  const postEnd = runner.indexOf('// API 搜书', postStart);
+  let now = 0, reads = 0, submits = 0, locked = false;
+  const context = {
+    QM_VERIFIED: true, QM_EXPECTED_ANCHOR: expected.accountId, ENVX: expected, capturedAuth: '',
+    ws: {}, send() {}, console: { error() {} }, Date: { now: () => now },
+    sleep: async ms => { now += ms; },
+    pageLockRun: async fn => { locked = true; try { return await fn(); } finally { locked = false; } },
+    readQmIdentity: async (_, options) => {
+      assert(locked);
+      assert.equal(options.expectedId, expected.accountId);
+      if (outcome === 'wrong-account') throw new Error('qm-account-mismatch');
+    },
+    qmPageEnvEnsure: async () => 'ok',
+    qmNodeCall: () => assert.fail('verified submission must use the locked browser'),
+    ev: async expression => {
+      assert(locked);
+      if (expression.includes('?.userSelectorValue')) {
+        reads++;
+        return outcome === 'delayed' && reads > 2 ? expected : { ...expected, appId: 'other-app' };
+      }
+      assert(expression.includes('qm-page-scope-mismatch'));
+      submits++;
+      return '{"code":200}';
+    },
+  };
+  const submit = vm.runInNewContext(runner.slice(scopeStart, scopeEnd) + runner.slice(postStart, postEnd) + '\napiPost', context);
+  if (outcome === 'delayed') assert.equal((await submit('/fixture', {})).code, 200);
+  else await assert.rejects(() => submit('/fixture', {}), outcome === 'wrong-account' ? /qm-account-mismatch/ : /qm-page-scope-not-ready-before-submit/);
+  check('verified submit ' + outcome, () => {
+    assert.equal(submits, outcome === 'delayed' ? 1 : 0);
+    assert.equal(locked, false);
+    if (outcome === 'delayed') assert.equal(reads, 3);
+    if (outcome === 'wrong-scope') assert.equal(now, 15000);
+  });
+}
+console.log(`qm-build-runtime: ${checks}/${checks} passed; production page checks and mocked browser calls, zero platform requests`);

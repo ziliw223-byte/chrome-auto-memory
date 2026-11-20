@@ -24,18 +24,20 @@ check('legacy empty naming list uses actual final namingRule',()=>{const c=confi
 const pre=(params='tag=y&ad_id=a%2Bb&tag=x&episode=6',path='pages/fixture-1')=>({preview_area:{projectsByAccount:[{projects:[{microStartPath:path,microStartParams:params}]}]}});
 check('encoded duplicate query keys accepted only when all values match',()=>{assertPreviewLaunch(pre(),'pages/fixture-1',config(1).microLink.autoParams);});
 for(const [name,p] of [['lost-duplicate',pre('episode=6&ad_id=a%2Bb&tag=x')],['wrong-encoding',pre('episode=6&ad_id=a+b&tag=x&tag=y')],['wrong-path',pre(undefined,'pages/other')],['missing-projects',{}]])check(name+' rejected',()=>assert.throws(()=>assertPreviewLaunch(p,'pages/fixture-1',config(1).microLink.autoParams),/preview-launch-mismatch/));
-async function run({cfg=config(1),dry=true,legacy=false,corrupt='',preFail=false,uniqueFail=false,go=false,submitMode='',taskMode='ok',keepJournal=false}={}) {
+async function run({cfg=config(1),dry=true,legacy=false,corrupt='',preFail=false,uniqueFail=false,uniqueConflict=false,duplicatePreview=false,go=false,submitMode='',taskMode='ok',keepJournal=false}={}) {
  if(!keepJournal)fixtureJournalFact=null;
  const calls=[],sent=[],stored=[],snap=structuredClone(cfg);let diskReads=0,closed=0;
  const box={console:{log(){},error(){}},process:{env:{CL_SUBMIT_GO:go?'1':'0'}},setTimeout:fn=>{fn();return 1;},path:{join:(...x)=>x.join('/')},TMP:'/fixture',TPL_FILE:'/fixture/default',
-  fs:{existsSync:()=>true,readFileSync:()=>{diskReads++;return JSON.stringify(buildRuntimeFixture(config(1),{strategyId:'123'}));}},
+  fs:{existsSync:()=>true,readFileSync:()=>{diskReads++;return JSON.stringify(buildRuntimeFixture(config(1),{strategyId:'123'}));},
+   writeFileSync:file=>assert.equal(file,'/fixture/submit-clock')},
+  SUBMIT_CLOCK:'/fixture/submit-clock',waitForSubmitSlot:async()=>({}),releaseLease:()=>{},
   buildRuntimeFixture,assertPreviewLaunch,applyBookVars,envelope,buildDedupe,buildSubmitBody,repairProductIdPrecision,buildMaterialEntry,
   submitJournal:fixtureJournal,safeParse:JSON.parse,
   EP:{preview:'preview',checkUnique:'unique',submit:'submit',taskList:'tasks'},ledgerCheck:()=>{stored.push('check');return null;},ledgerAppend:()=>stored.push('write'),
   connectPage:async()=>({ws:{close(){closed++;}},ev:()=>{}}),
   inPagePost:async(ev,route,body)=>{calls.push(route);if(route==='submit'){fixtureSubmitCalls++;if(!go)throw Error('forbidden-submit');if(submitMode==='network')throw Error('fixture-secret');if(submitMode==='invalid-json')return 'fixture-secret';return JSON.stringify({code:submitMode==='bad-code'?1:0,data:{task_id:123456}});}if(route.endsWith('/Material/Manage/detail')){calls.pop();return JSON.stringify({code:0,data:{material_id:123,material_name:'fixture-material'}});}
-   if(route==='preview'){const payload=JSON.parse(zlib.gunzipSync(Buffer.from(JSON.parse(body).data,'base64')).toString());sent.push(payload);if(preFail)return JSON.stringify({code:1});const rows=payload.account_ids.map((id,i)=>({id:String(i),accountId:id,projectName:payload.naming_rule.account_data[Object.keys(payload.naming_rule.account_data)[0]].project_name,materials:[{material_id:123}],doc:{},productId:payload.selectedProducts[0].product_id,douyinId:payload.awemes[0].aweme_id,microStartPath:corrupt==='path'?'pages/wrong':payload.micro_link_config.auto_path,microStartParams:corrupt==='params'?'wrong=1':payload.micro_link_config.auto_params}));return JSON.stringify({code:0,data:{total_projects:rows.length,account_count:rows.length,preview_area:{projectsByAccount:[{projects:rows}]}}});}
-   if(route==='unique')return JSON.stringify({code:uniqueFail?1:0,data:{has_conflict:false}});
+   if(route==='preview'){const payload=JSON.parse(zlib.gunzipSync(Buffer.from(JSON.parse(body).data,'base64')).toString());sent.push(payload);if(preFail)return JSON.stringify({code:1});const rows=payload.account_ids.map((id,i)=>({id:String(i),accountId:id,projectName:payload.naming_rule.account_data[Object.keys(payload.naming_rule.account_data)[0]].project_name,materials:[{material_id:123}],doc:{},productId:payload.selectedProducts[0].product_id,douyinId:payload.awemes[0].aweme_id,microStartPath:corrupt==='path'?'pages/wrong':payload.micro_link_config.auto_path,microStartParams:corrupt==='params'?'wrong=1':payload.micro_link_config.auto_params}));if(duplicatePreview)rows.push({...rows[0],id:'fixture-duplicate'});return JSON.stringify({code:0,data:{total_projects:rows.length,account_count:rows.length,preview_area:{projectsByAccount:[{projects:rows}]}}});}
+   if(route==='unique')return JSON.stringify({code:uniqueFail?1:0,data:{has_conflict:uniqueConflict,conflicts:uniqueConflict?[{advertiser_id:101,preview_project_id:'fixture-preview',project_name:'fixture-conflict-name',unique_key:'fixture-private',conflict_project_ids:duplicatePreview?[]:['7709499256360615946'],self_collision:duplicatePreview}]:[]}});
    if(route==='tasks'){if(taskMode==='network')throw Error('fixture-secret');return JSON.stringify({code:0,data:{list:taskMode==='missing'?[]:[{id:123456,task_name:'fixture-name-1',status:1,task_status:taskMode==='status-unknown'?'processing':'finish',success_count:taskMode==='status-unknown'?0:taskMode==='partial'?49:50,fail_count:taskMode==='partial'?1:0,project_total:50,status_name:taskMode==='status-unknown'?'未知':'完全成功'}]}});}
    if(route.endsWith('/OcTask/detail'))return JSON.stringify({code:0,data:{project_name:'fixture-name-1',product_id:taskMode==='mismatch'?'999':snap.selectedProducts[0].product_id,aweme_id:snap.selectedAwemes[0].aweme_id}});
    throw Error('unexpected-route');}
@@ -48,6 +50,18 @@ for(const n of [1,2]){const r=await run({cfg:config(n)});check('actual dry chain
 const legacy=await run({legacy:true});check('legacy fixture CLI path remains available',()=>{assert.ifError(legacy.error);assert.equal(legacy.diskReads,1);assert.equal(legacy.result.dry,true);});
 for(const corrupt of ['path','params']){const r=await run({corrupt});check('actual dry preview '+corrupt+' mismatch refuses unique/submit',()=>{assert.match(r.error.message,/preview-launch-mismatch/);assert.deepEqual(r.calls,['preview']);assert.deepEqual(r.stored,[]);});}
 for(const flag of ['preFail','uniqueFail']){const r=await run({[flag]:true});check('actual '+flag+' fails with zero writes',()=>{assert(r.error);assert(!r.calls.includes('submit'));assert.deepEqual(r.stored,[]);});}
+for(const duplicatePreview of [false,true]){
+ const r=await run({dry:false,go:true,uniqueConflict:true,duplicatePreview});
+ check('unique conflict distinguishes preview duplicates '+duplicatePreview,()=>{
+  assert.match(r.error.message,duplicatePreview?/2 项，本批内存在/:/1 项，本批内未见/);
+  assert.match(r.error.message,/账户 101，项目「fixture-conflict-name」/);
+  assert.match(r.error.message,duplicatePreview?/创量标记为本批冲突/:/已有冲突项目ID 7709499256360615946/);
+  assert(!r.error.message.includes('fixture-private'));
+  assert.equal(submitFailure(r.error).reason,'unique-rejected');
+  assert.deepEqual(r.calls,['preview','unique']);
+  assert.deepEqual(r.stored,[]);
+ });
+}
 const gated=await run({dry:false});check('true path retains explicit go gate',()=>{assert.match(gated.error.message,/CL_SUBMIT_GO/);assert.deepEqual(gated.calls,['preview','unique']);assert.deepEqual(gated.stored,[]);});
 for(const submitMode of ['network','invalid-json','bad-code']){const r=await run({dry:false,go:true,submitMode});check('actual submit response '+submitMode+' remains unknown',()=>{assert.equal(r.error.submitAttempted,true);assert.equal(r.error.exit,6);assert.equal(r.closed,1);assert(!r.calls.includes('tasks'));assert.equal(submitFailure(r.error).status,'unknown');});}
 for(const taskMode of ['missing','mismatch','network']){const r=await run({dry:false,go:true,taskMode});check('actual verification '+taskMode+' retains task ID',()=>{assert.equal(r.error.submitAttempted,true);assert.equal(r.error.taskId,123456);assert.equal(r.closed,1);assert.equal(submitFailure(r.error).status,'unknown');});}

@@ -13,7 +13,7 @@ import { cleanupOwnedSessions } from '../owned-session-cleanup.mjs';
 import { openSessionStore } from '../verified-session-store.mjs';
 import { automaticSession, sessionReferences } from '../account-session-policy.mjs';
 import { createSessionRuntime } from '../account-session-runtime.mjs';
-import { connectSessionPage, writeBrowserSnapshot } from '../browser-session-state.mjs';
+import { connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
 import {testJzSession,jzSessionKey,jzSessionFile,jzSessionReady} from '../jz-session.mjs';
 import { beginAccsetDiagnostic, diagnosticStage } from '../accset-diagnostics.mjs';
 import { sendResponseOnce } from '../http-response-once.mjs';
@@ -130,7 +130,9 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
   const key = await resolveLoginTestKey(platform, slot, user, password, account, bid);
   let record = LOGIN_TEST_SESSIONS.get(key);
   const selectedScope = scopeOverride || ACCOUNT_WORK.getStore();
-  if(record && automaticSession(platform)){const old=record;const lane=selectedScope?.kind==='l4' ? String(selectedScope.l4Lane||'main') : 'main';try{record=await ACCOUNT_SESSIONS.load(key,{account:user,password},selectedScope,{lane,onAuthentication});retireLegacyAutomatic(key,old,selectedScope);}catch(e){console.error(`[accsets] selectedSession 拒绝 plat=${platform} acc=${account} lane=${lane} error=${e.message} stage=${e.stage||''} exit=${Number.isInteger(e.exitCode)?e.exitCode:''} signal=${e.signal||''} timeout=${e.timeout===true}`);return {ok:false,error:e.message,note:'自动会话未就绪，未执行任务或切换在途账号'};}}
+  const materialSession = platform === '创量' && selectedScope?.kind === 'l4-material';
+  const useLiveMaterialSession = materialSession && record && await loginTestAlive(record.port);
+  if(record && automaticSession(platform) && !useLiveMaterialSession){const old=record;const lane=selectedScope?.kind==='l4' ? String(selectedScope.l4Lane||'main') : 'main';try{record=await ACCOUNT_SESSIONS.load(key,{account:user,password},selectedScope,{lane,restoreOnly:selectedScope?.kind==='l1'||materialSession,onAuthentication});retireLegacyAutomatic(key,old,selectedScope);}catch(e){console.error(`[accsets] selectedSession 拒绝 plat=${platform} acc=${account} lane=${lane} error=${e.message} stage=${e.stage||''} exit=${Number.isInteger(e.exitCode)?e.exitCode:''} signal=${e.signal||''} timeout=${e.timeout===true}`);return {ok:false,error:e.message,note:selectedScope?.kind==='l1'?'本档会话无法恢复，请到投放账户重新验证后再生成参数':'自动会话未就绪，未执行任务或切换在途账号'};}}
   if (record) record.loginAccount = user; // Credential-derived key binds the receipt; plaintext login names are not persisted.
   if (!record || record.servedAccount !== account || record.closing) return { ok: false, error: 'login-test-required', note: platform + '缺本账号已验证独立会话，未回落生产口' };
   // Reserve before the first await so cleanup cannot remove a session being verified.
@@ -151,10 +153,6 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
     if (!(await ownsLoginTestProcess(record))) return { ok: false, error: 'session-process-changed', needHuman: !automaticSession(platform), note: '登录窗口已关闭或会话进程已更换，请重新测试登录' };
     const verified = await verifiedLoginTestSession(record);
     if (!verified.ok) return { ok: false, error: verified.reason, port:record.port, needHuman:!automaticSession(platform), note: '请在原有头窗口完成登录后重新测试；原窗口已保留，未更换端口' };
-    if (platform === '创量') {
-      const check = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'cl-keepalive.mjs'), ['--check'], { ACCOUNT: account, CL_PORT: String(record.port), MOBGI_USER: user, MOBGI_PASS: password }, 60000);
-      if (check.exitCode !== 0) return { ok:false, error:'system-identity-mismatch', exitCode:check.exitCode, note:'创量独立测试会话实际身份核验未过，未转登录或换口' };
-    }
     let fqCookie;
     if (detachedFq) {
       try {
@@ -219,6 +217,18 @@ async function verifiedLoginTestSession(session) {
   const version = getCurrentSessionVersion();
   const candidate=session?.mode==='human'?{...session,sessionVersion:version,createdAt:Date.now()}:session;
   if (!sessionReusable(candidate, version)) return { ok: false, reason: 'session-stale' };
+  if (candidate.plat === '创量') {
+    if (!candidate.authProof || !String(candidate.loginAccount || '').trim()) return { ok: false, reason: 'session-auth-proof-missing' };
+    const result = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'cl-keepalive.mjs'), ['--check'], {
+      ACCOUNT: candidate.servedAccount, CL_PORT: String(candidate.port),
+      MOBGI_CHECK_ACCOUNT: String(candidate.loginAccount).trim(),
+    }, 60000);
+    let receipt;
+    try { receipt = JSON.parse(String(result.stdout || '').trim().split('\n').at(-1)); } catch {}
+    if (result.exitCode === 0 && !result.timeout && receipt?.runner === 'cl-keepalive' && receipt.ok === true && receipt.fresh === true) return { ok: true };
+    const reason = receipt?.error;
+    return { ok: false, reason: ['identity-mismatch','session-expired','business-page-missing','port-unavailable'].includes(reason) ? reason : 'session-check-failed' };
+  }
   const { checkVerifiedSession } = await import('../probe-session-guard.mjs');
   return checkVerifiedSession(candidate, version);
 }
@@ -1005,6 +1015,7 @@ async function accSetProbePlat(plat, miniapp, account = 'B', opts = {}) {
   }
   const extra = { ACCOUNT: account, ...mpEnv, ...(fallbackSession ? { L1_PROBE_SESSION: fallbackSession } : {}), ...(lg0.sessions ? { L1_PROBE_SESSION: lg0.sessions[0], L1_LOGIN_ACCOUNT: loginAccount, L1_LOGIN_PASSWORD: String(opts.loginPassword || '') } : {}) };
   if (PORT_ENV_BY_PLAT[plat] && ports && ports[0]) extra[PORT_ENV_BY_PLAT[plat]] = String(ports[0]);
+  if (plat === '七猫') extra.QM_ID_ANCHOR = String(lg0.identities?.[0] || '');
   if (plat === '宜阅') extra.YY_ID_ANCHOR = String(lg0.identities?.[0] || idAnchor || '');
   if(plat==='九州'){try{const selected=await selectedJzTicket(account,opts.sessionKey);extra.JZ_SESSION_FILE=selected.file;extra.JZ_APP_NAME=mp;}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}}
   // v3 硬闸（指令③）：候选按应用分域的四平台，未选小程序禁刷回传/充值（客户端门控的服务端兜底）
@@ -1035,6 +1046,7 @@ async function accSetProbeMiniapp(plat, account = 'B', opts = {}) {
   ports = lg1.ports;
   const extra = { ACCOUNT: account, ...(plat === '边锋' ? { L1_PROBE_SESSION: createHash('sha256').update(`${plat}|${account}|${loginAccount}`).digest('hex').slice(0, 16) } : {}), ...(lg1.sessions ? { L1_PROBE_SESSION: lg1.sessions[0], L1_LOGIN_ACCOUNT: loginAccount, L1_LOGIN_PASSWORD: String(opts.loginPassword || '') } : {}) };
   if (PORT_ENV_BY_PLAT[plat] && ports && ports[0]) extra[PORT_ENV_BY_PLAT[plat]] = String(ports[0]);
+  if (plat === '七猫') extra.QM_ID_ANCHOR = String(lg1.identities?.[0] || '');
   if (plat === '宜阅') extra.YY_ID_ANCHOR = String(lg1.identities?.[0] || idAnchor || '');
   if(plat==='九州'){try{const selected=await selectedJzTicket(account,opts.sessionKey);extra.JZ_SESSION_FILE=selected.file;}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}}
   try {
@@ -1152,7 +1164,7 @@ function l4LedgerFailure(error) {
 }
 // End L4 ledger scope helpers.
 function accSetStrategyPlatforms(entry) {
-  return CUSTOMER_PANEL ? accSetConfiguredPlatforms(entry.plats, entry.acc, entry.chain) : accSetTemplatePlatforms();
+  return accSetConfiguredPlatforms(entry.plats, entry.acc, entry.chain);
 }
 async function accSetSaveProbes(e, leases = new Map(), tested = null) { // 保存前门（2026-11-16 v3 三步：①预登录在调用方 ②双探针+池解析 ③档分商品表）——不过不落盘
   const selected = tested?.sessions?.cl || await selectedSession('创量', e.acc, e.sysCred?.cl, '', leases._scope);
@@ -1346,7 +1358,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
   if (L1C.plats.has(platform)) return { ok: false, error: 'login-refresh-running', note: `平台「${L1_PLATS[platform] ? L1_PLATS[platform].name : platform}」正在登录缓存刷新，等它完成再跑 L1` };
   if (!confirmReal) return { ok: false, error: 'confirm-required', note: '真建链是写操作，需勾选「我确认真建链」后重发' };
   const selectedEntry = l1Set ? bSetOf(l1Set, acc, ch) : null;
-  if (CUSTOMER_PANEL && L1_PLATS[platform] &&
+  if (selectedEntry && !selectedEntry.builtin && L1_PLATS[platform] &&
       !accSetConfiguredPlatforms(selectedEntry?.plats, acc, ch).includes(L1_PLATS[platform].name)) {
     return { ok: false, error: 'platform-set-not-configured', note: `账户档 ${l1Set} 未配置 ${L1_PLATS[platform].name}` };
   }
@@ -2186,6 +2198,7 @@ async function l4Run(v, opt) {
     const rel = cb ? combo.release(cb.key, { ledger: cf.ledger, saveState: 'not-sent' }) : null;
     const action = autoSubmit ? '提交' : '保存';
     note = submitState.reason === 'duplicate-blocked' ? '本平台本 BID 同书同链已有提交，本行已拦截'
+      : submitState.reason === 'unique-rejected' ? '创量提交前查重未通过，本行未发送广告提交请求，请在详情查看冲突项目'
       : `跑手未发出${action}请求（exit ${r.exitCode}）${cb ? (rel?.rewound ? '；组合已退回' : '；组合保守占用') : ''}`;
   } else {
     ledgerState = 'quarantined'; if(cb)combo.commit(cb.key, 'fail', { ledger: cf.ledger, saveState, strategyId, stage: receipt.stage });
@@ -4806,33 +4819,35 @@ const server = http.createServer((req, res) => {
           // ① 域校验先行（纯函数秒级——坏形状不值得花分钟探针）
           const all = bSetsList(account, 'std').concat(bSetsList(account, 'nb')).filter(x => !x.builtin);
           const others = all.filter(x => x.id !== e.id).map(x => x.id);
-          const ve = validateBSet(e, others) || validateUnique(e, all) || validatePlats(e.plats, account, e.chain, CUSTOMER_PANEL) || validateClTpl(e.clTpl, account, e.chain, e.plats, CUSTOMER_PANEL) || validatePoolDraft(e.pool) || validateSysCred(e.sysCred); // 2026-11-16 池三形态：此处草稿形态闸，完整两值由探针解析正名后严校验（accSetSaveProbes 内）
+          const ve = validateBSet(e, others) || validateUnique(e, all) ||
+            validatePlats(e.plats, account, e.chain, true) ||
+            (e.l1Only !== true && (validateClTpl(e.clTpl, account, e.chain, e.plats, true) || validatePoolDraft(e.pool) || validateSysCred(e.sysCred)));
           if (ve) return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-rejected', note: ve }), MIME['.json']);
           // ①.5 2026-11-16 作者令「在保存档前输入巨量和创量账户密码」：所给凭据先登录（创量 9265 / 巨量 9287）——没填=零动作
           diagnostic.stage('auth');
           if (CUSTOMER_PANEL && e.plats?.九州?.sessionKey && e.plats.九州.sessionKey !== jzSessionKey(account, e.id)) {
             return send(res, 400, JSON.stringify({ ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录' }), MIME['.json']);
           }
-          const lg = await accSetPreLogin(e, portLeases);
+          const lg = e.l1Only === true ? { ok: true, skipped: true } : await accSetPreLogin(e, portLeases);
           if (!lg.ok) {
             console.error('[accsets] prelogin 拒存 ' + JSON.stringify({ id: e.id, error: lg.error, stage: lg.stage || '', exitCode: lg.exitCode, note: String(lg.note || '').slice(0, 400) }));
             return send(res, 200, JSON.stringify({ ok: false, prelogin: true, ...lg }), MIME['.json']);
           }
           // ② 2026-11-14 作者令8：保存前双探针（巨量池账户存在 + 创量九平台策略模板已建）——不过不落盘；失败原文呈报禁换路
           diagnostic.stage('candidate');
-          const pr = await accSetSaveProbes(e, portLeases, lg);
+          const pr = e.l1Only === true ? { ok: true } : await accSetSaveProbes(e, portLeases, lg);
           if (!pr.ok) {
             console.error('[accsets] probe 拒存 ' + JSON.stringify({ id: e.id, error: pr.error, prelogin: lg.skipped ? 'skip' : lg.note, missing: pr.missing || [], note: String(pr.note || '').slice(0, 400) }));
             return send(res, 200, JSON.stringify({ ok: false, probe: true, prelogin: lg.skipped ? null : lg.note, ...pr }), MIME['.json']);
           }
-          e.templateBindings = Object.fromEntries(accSetStrategyPlatforms(e).map(p => [p, (pr.tpls.bindings || []).find(b => b.requestedName === e.clTpl[p])]));
+          if (pr.tpls) e.templateBindings = Object.fromEntries(accSetStrategyPlatforms(e).map(p => [p, (pr.tpls.bindings || []).find(b => b.requestedName === e.clTpl[p])]));
           diagnostic.stage('save');
-          const commitResult = accSetsSave(e, { expectedRevision: e.revision, products: pr.lib.rows, libFile: accSetLibFile(e.acc, e.id), ledgerFile: accSetLedgerFile(e.acc, e.id) });
+          const commitResult = accSetsSave(e, { expectedRevision: e.revision, products: pr.lib?.rows, libFile: accSetLibFile(e.acc, e.id), ledgerFile: accSetLedgerFile(e.acc, e.id) });
           refreshSessionReferences(account);
           let cleanup;
           try { cleanup = await cleanupOwnedSessions({ owner: body.ownerDraft, candidates: cleanupCandidates, sessions: LOGIN_TEST_SESSIONS, active: LOGIN_TEST_ACTIVE, busyPlatforms: ACC_PROBE_BUSY, inUse: LOGIN_TEST_USES, verify: ownsLoginTestProcess, close: port => chromeCtl.killPort(port), alive: loginTestAlive, remove: removeLoginTestProfile }); }
           catch { cleanup = { closed: 0, skipped: cleanupCandidates.length, failed: 1, complete: false }; }
-          console.log(`[accsets] save id=${e.id} name=${e.name} pool=${Array.isArray(e.pool) ? e.pool.length : 0} prelogin=${lg.skipped ? 'skip' : lg.note} probe=accounts ${pr.accounts.found}/${pr.accounts.total}+tpls ${accSetTemplatePlatforms().length}/${accSetTemplatePlatforms().length}`);
+          console.log(`[accsets] save id=${e.id} name=${e.name} pool=${Array.isArray(e.pool) ? e.pool.length : 0} prelogin=${lg.skipped ? 'skip' : lg.note} probe=${lg.skipped ? '仅 L1' : '账户池、模板和商品库已验证'}`);
           return send(res, 200, JSON.stringify({ ok: true, saved: true, commitCleanupPending: !!commitResult.commitCleanupPending, cleanup, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: credDraftRead(account), prelogin: lg.skipped ? null : lg.note }), MIME['.json']); // 2026-11-16：回包带登录段结果（jz1 展示；其余键同旧回包零破坏）
         } else if (op === 'delete') {
           const id = String(body.id || '').trim();
@@ -5189,6 +5204,54 @@ const server = http.createServer((req, res) => {
     } catch { return []; }        // 回执读取异常 → 第二层不判（第一层 + Redis 8 步照旧，fail-closed 不放松）
   };
 
+  async function l1SavedSessionStatus(entry, platform, name) {
+    const node = entry.plats?.[name];
+    const invalid = reason => ({ auth_status: 'EXPIRED', can_run: false, reason });
+    const ready = (auth_status, ports = []) => ({ auth_status, can_run: true, ports });
+    if (!node) return invalid('platform-set-not-configured');
+    if (platform === 'jz') {
+      const key = node.sessionKey;
+      const record = key && LOGIN_TEST_SESSIONS.get(key);
+      if (!node.idAnchor || (CUSTOMER_PANEL && key !== jzSessionKey(entry.acc, entry.id)) ||
+          !record || record.closing || record.servedAccount !== entry.acc) return invalid('jz-login-test-required');
+      const lease = acquireLease('port:' + record.port, { purpose: 'l1-session-status' });
+      if (!lease) return ready('SAVED');
+      try { return await jzSessionReady({ ...record, key }, PROJECT_ROOT, chromeCtl) ? ready('VALID', [record.port]) : invalid('jz-ticket-invalid'); }
+      finally { releaseLease(lease); }
+    }
+    const ports = [];
+    let pending = false;
+    for (const slot of platform === 'dz' ? ['A', 'B'] : ['']) {
+      const credentials = slot ? node.slots?.[slot] : node;
+      if (!credentials?.account || !credentials.password) return invalid('login-test-required');
+      const key = await resolveLoginTestKey(name, slot, credentials.account, credentials.password, entry.acc, entry.id);
+      const record = LOGIN_TEST_SESSIONS.get(key);
+      if (!record || record.closing || record.servedAccount !== entry.acc || record.plat !== name) return invalid('login-test-required');
+      const anchor = slot ? credentials.idAnchor || node.idAnchor?.[slot] : node.idAnchor;
+      if ((slot || ['qm', 'ga', 'zh', 'yy'].includes(platform)) && (!anchor || String(anchor) !== String(record.identity))) return invalid('account-mismatch');
+      if (record.mode === 'automatic') {
+        try {
+          const snapshot = readBrowserSnapshot(PROJECT_ROOT, key);
+          if (snapshot.platform !== name || snapshot.servedAccount !== entry.acc || snapshot.identity !== record.identity) return invalid('account-mismatch');
+        } catch { return invalid('login-test-required'); }
+        const worker = ACCOUNT_SESSIONS.workerRecords.get(record.profile);
+        if (!worker || worker.loadedKey !== key || worker.loading || worker.port !== record.port) { pending = true; continue; }
+      }
+      const lease = acquireLease('port:' + record.port, { purpose: 'l1-session-status' });
+      if (!lease) { pending = true; continue; }
+      try {
+        if (!(await ownsLoginTestProcess(record)) || !(await loginTestAlive(record.port))) {
+          if (record.mode === 'automatic') { pending = true; continue; }
+          return invalid('session-process-changed');
+        }
+        const auth = await verifiedLoginTestSession({ ...record, loginAccount: credentials.account });
+        if (!auth.ok) return invalid(auth.reason);
+        ports.push(record.port);
+      } finally { releaseLease(lease); }
+    }
+    return ready(pending ? 'SAVED' : 'VALID', ports);
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/l1/auth/status') {
     const platform = l1AuthPlat(url.searchParams.get('platform'));
     const account_id = l1AuthAcc(url.searchParams.get('account_id'));
@@ -5196,7 +5259,16 @@ const server = http.createServer((req, res) => {
     if (!account_id) return l1AuthBad('account-required', 'account_id 只认 A/B/C');
     const tier = String(url.searchParams.get('tier') || '');   // 2026-11-19：带档查（换档重检；不带=只判 Redis 8 步+回执层）
     const tr = tier ? l1TierResolve(account_id, tier, platform) : { ok: true, accounts: [], fp: '' };
-    if (tier && !tr.ok) return l1AuthBad(tr.error, tr.note);                    // 400 → 前端映射红（tier-changed 口径）
+    if (tier && !tr.ok) return l1AuthBad(tr.error, tr.note);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!L4_ACC().includes(account_id)) return l1AuthBad('account-not-served', '本机不服务该账号');
+    const entry = tr.setId ? bSetOf(tr.setId, account_id, tr.chain) : null;
+    if (entry && !entry.builtin) {
+      return l1SavedSessionStatus(entry, platform, L1_PLATS[platform]?.name)
+        .then(status => send(res, 200, JSON.stringify(status), MIME['.json']))
+        .catch(() => send(res, 503, JSON.stringify({ auth_status: 'CHECK_ERROR', can_run: false, reason: 'session-check-failed' }), MIME['.json']));
+    }
+                    // 400 → 前端映射红（tier-changed 口径）
     if (tier && tr.incomplete) return l1AuthBad('cred-incomplete', '该平台账号/密码半配（只填一个），无法建立比对基准——请在档管理补齐或清空');
     checkAuth({ platform, account_id, token: l1AuthBearer(req), expectAccounts: tr.accounts, expectFp: tr.fp, receiptAccounts: l1ReceiptAccounts(platform, account_id) })
       .then(async r => {
@@ -5601,54 +5673,67 @@ const server = http.createServer((req, res) => {
     req.on('data', c => { raw += c; if (raw.length > 2e4) req.destroy(); });
     req.on('end', async () => {
       let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ ok: false, error: 'bad json' }), MIME['.json']); }
-      const accM = ['A', 'B', 'C'].includes(body.acc) ? body.acc : (L4_ACC()[0] || 'A');
-      const port = Number((L4_PORTS[accM] || L4_PORTS.A || [9225])[0]) || 9225;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return send(res, 400, JSON.stringify({ ok: false, error: 'bad-json' }), MIME['.json']);
+      const accM = body.acc == null ? L4_ACC()[0] : body.acc;
       const isSearch = url.pathname.endsWith('mat-search');
       const mode = isSearch ? 'search' : (body.material_id != null ? 'entry' : 'check');
-      const kw = String(isSearch ? body.keyword : (mode === 'entry' ? String(body.material_id) : body.name || '')).trim();
-      if (!kw || (mode === 'entry' && !/^\d+$/.test(kw))) return send(res, 400, JSON.stringify({ ok: false, error: 'bad-keyword', note: isSearch ? '缺 keyword' : '缺 name（精确名）或 material_id（数字）' }), MIME['.json']);
-      // 2026-11-18 缺件守卫（作者令「自动提交不推」分发口径）：cl-matsearch.mjs 未下发 → 明报不炸，禁 spawn ENOENT 当故障。
-      if (!fs.existsSync(path.join(PROJECT_ROOT, 'runner', 'cl-matsearch.mjs'))) {
-        return send(res, 200, JSON.stringify({ ok: false, error: 'matsearch-not-shipped', note: '本机未下发选素材/自动提交件（runner/cl-matsearch.mjs）——选素材与自动提交不在本机可用' }), MIME['.json']);
-      }
-      if (!L4_ACC().includes(accM)) {
-        return send(res, 400, JSON.stringify({ ok: false, error: 'account-not-served', note: '本机不服务此 L4 账号' }), MIME['.json']);
-      }
-      const lease = acquireLease('port:' + port, { purpose: 'l4-material' });
-      if (!lease) return send(res, 200, JSON.stringify({ ok: false, error: 'port-busy', note: '创量端口正在使用，请等当前操作完成' }), MIME['.json']);
+      const kw = String(isSearch ? body.keyword || '' : (mode === 'entry' ? body.material_id : body.name || '')).trim();
+      const fail = (error, note) => ({ ok: false, error, note });
+      const reply = (result, status = 200) => send(res, status, JSON.stringify(result), MIME['.json']);
+      if (!kw || (mode === 'entry' && !/^\d+$/.test(kw))) return reply(fail('bad-keyword', isSearch ? '缺 keyword' : '缺 name（精确名）或 material_id（数字）'), 400);
+      if (!L4_ACC().includes(accM)) return reply(fail('account-not-served', '本机不服务此 L4 账号'), 400);
+      const script = path.join(PROJECT_ROOT, 'runner', 'cl-matsearch.mjs');
+      if (!fs.existsSync(script)) return reply(fail('matsearch-not-shipped', '本机未下发选素材/自动提交件（runner/cl-matsearch.mjs）'));
       try {
-        // 端口租约覆盖冷启动、会话恢复和素材读取，避免在检索中途被空闲回收。
-        if (!(await portUp(port))) {
-          const startup = await portSpawn(path.join(PROJECT_ROOT, 'runner', 'ensure-port.mjs'), [String(port)], { ENSURE_FORM: 'headless' }, 75000);
-          if (startup.timeout || startup.exitCode !== 0 || !(await portUp(port))) {
-            console.error(`[l4-material] port=${port} startup failed exit=${startup.exitCode} timeout=${startup.timeout}`);
-            return send(res, 200, JSON.stringify({
-              ok: false, error: 'material-port-unavailable',
-              note: `创意云端口 ${port} ${startup.timeout ? '启动超时' : '启动失败'}，本次未检索素材`,
-            }), MIME['.json']);
+        const result = await withAccountWork(accM, 'l4-material', async () => {
+          const accSet = String(body.accSet || '').trim();
+          const chain = String(body.chain || '');
+          const platform = L1_PLATS[body.platform]?.name || '';
+          const entry = accSet ? bSetOf(accSet, accM, chain || null) : null;
+          if (accSet && !entry) return fail('acc-set-stale', '待发行的账户档已失效，请回 L1 核对后重新送出');
+          try {
+            assertExecutionContext(entry, body.accSetContext || null, { id: accSet, acc: accM, chain, platform }, { requireIngest: false });
+          } catch (error) { return fail('acc-set-context-invalid', error.message); }
+          let port;
+          if (entry && !entry.builtin) {
+            const session = await selectedSession('创量', accM, entry.sysCred?.cl, '', null, entry.id);
+            if (!session.ok) {
+              if (/busy|in-use/.test(session.error || '')) return fail('port-busy', '创量会话正在使用，请等当前操作完成');
+              return fail('material-session-unavailable', `请在投放账户重新验证 ${entry.id} 的创量登录（${session.error || '会话不可用'}）`);
+            }
+            port = session.port;
+          } else {
+            port = Number((L4_PORTS[accM] || L4_PORTS.A || [9225])[0]) || 9225;
+            holdWorkPort(port);
+            if (!(await portUp(port))) {
+              const startup = await portSpawn(path.join(PROJECT_ROOT, 'runner', 'ensure-port.mjs'), [String(port)], { ENSURE_FORM: 'headless' }, 75000);
+              if (startup.timeout || startup.exitCode !== 0 || !(await portUp(port))) {
+                const profile = String(startup.stderr || '').match(/profile 缺失且无 A 源可克隆: ([.\w-]+)/)?.[1];
+                return fail('material-port-unavailable', profile
+                  ? `创意云端口 ${port} 缺少浏览器配置目录 ${profile}，本次未检索素材`
+                  : `创意云端口 ${port} ${startup.timeout ? '启动超时' : '启动失败'}，本次未检索素材`);
+              }
+            }
+            if (((accM === 'A' && port === 9225) || (accM === 'B' && port === 9265)) && !customerMode()) {
+              const session = await portSpawn(path.join(PROJECT_ROOT, 'runner', 'cl-keepalive.mjs'), [], {
+                ACCOUNT: accM, CL_PORT: String(port), MOBGI_USER: '', MOBGI_PASS: '',
+              }, 215000);
+              if (session.exitCode !== 0) return fail('material-session-unavailable', `创意云端口 ${port} 会话校验失败，本次未检索素材`);
+            }
           }
-        }
-        // A/B 素材库使用对应执行机的本机创量身份。
-        if (((accM === 'A' && port === 9225) || (accM === 'B' && port === 9265)) && !customerMode()) {
-          const session = await portSpawn(path.join(PROJECT_ROOT, 'runner', 'cl-keepalive.mjs'), [], {
-            ACCOUNT: accM, CL_PORT: String(port), MOBGI_USER: '', MOBGI_PASS: '',
-          }, 215000);
-          if (session.exitCode !== 0) {
-            console.error('[l4-material] session preflight failed port=' + port + ' exit=' + session.exitCode + ' timeout=' + session.timeout);
-            return send(res, 200, JSON.stringify({ ok: false, error: 'material-session-unavailable', note: `创意云端口 ${port} 自动登录或会话校验失败，本次未检索素材` }), MIME['.json']);
-          }
-        }
-        const r = await portSpawn(path.join(PROJECT_ROOT, 'runner', 'cl-matsearch.mjs'), [String(port), mode, kw], {}, 90000);
-        if (r.exitCode === 3) {
-          return send(res, 200, JSON.stringify({ ok: false, error: 'material-login-required', note: `创意云要求登录（exit=3，端口 ${port}），本次未取得素材结果` }), MIME['.json']);
-        }
-        const line = String(r.stdout || '').trim().split('\n').filter(Boolean).pop() || '';
-        let j = null; try { j = JSON.parse(line); } catch {}
-        if (r.exitCode !== 0 || !j) return send(res, 200, JSON.stringify({ ok: false, error: 'matsearch-failed', note: `exit=${r.exitCode} ` + String(r.stderr || '').trim().slice(-200) }), MIME['.json']);
-        return send(res, 200, JSON.stringify(j), MIME['.json']);
-      } catch (e) {
-        return send(res, 200, JSON.stringify({ ok: false, error: 'matsearch-crash', note: String((e && e.message) || e) }), MIME['.json']);
-      } finally { releaseLease(lease); }
+          const r = await portSpawn(script, [String(port), mode, kw], {}, 90000);
+          if (r.exitCode === 3) return fail('material-login-required', entry && !entry.builtin
+            ? `创意云会话已失效，请在投放账户重新验证 ${entry.id} 的创量登录`
+            : `创意云要求登录（端口 ${port}），本次未取得素材结果`);
+          const line = String(r.stdout || '').trim().split('\n').filter(Boolean).pop() || '';
+          let j = null; try { j = JSON.parse(line); } catch {}
+          return r.exitCode === 0 && j ? j : fail('matsearch-failed', `exit=${r.exitCode} ${String(r.stderr || '').trim().slice(-200)}`);
+        });
+        return reply(result);
+      } catch (error) {
+        if (String(error.message).startsWith('port-busy')) return reply(fail('port-busy', '创量端口正在使用，请等当前操作完成'));
+        return reply(fail('matsearch-crash', String(error.message || error)));
+      }
     });
     return;
   }

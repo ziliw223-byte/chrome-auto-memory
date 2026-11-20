@@ -945,18 +945,22 @@ const $mat = id => document.getElementById(id);
 let MAT = null;   // { row, sel: Map<material_id, {name, entry}> }
 function matchingMaterialRows(row){
   return qrows.filter(candidate => candidate !== row && candidate._queueState === 'pending'
-    && (candidate.acc || 'A') === (row.acc || 'A') && candidate.plat === row.plat && candidate.book === row.book);
+    && (candidate.acc || 'A') === (row.acc || 'A') && candidate.plat === row.plat && candidate.book === row.book
+    && candidate.chain === row.chain && (candidate.accSet || '') === (row.accSet || '')
+    && candidate.accSetContext?.executionDigest === row.accSetContext?.executionDigest);
 }
 function updateMatBookButton(){
   $mat('matBookBtn').disabled = $mat('matOkBtn').disabled || !MAT?.sel.size || !matchingMaterialRows(MAT.row).length;
 }
 function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → 须 DOMContentLoaded 后注册（直接注册=null 炸全场）
   $mat('matSearchBtn').addEventListener('click', async () => {
+    const selection = MAT;
     const kw = String($mat('matKw').value || '').trim();
     if (!kw) { $mat('matMsg').textContent = '先填关键词（默认=书名）'; return; }
     $mat('matMsg').textContent = '检索中…';
     try {
-      const j = await matApi('/api/l4/mat-search', { keyword: kw });
+      const j = await matApi('/api/l4/mat-search', { keyword: kw }, selection.scope);
+      if (MAT !== selection) return;
       if (!j.ok) { $mat('matMsg').textContent = '检索失败：' + (j.note || j.error || ''); return; }
       const c = j.candidates || [];
       $mat('matMsg').textContent = `命中 ${j.total ?? c.length} 条（展示前 ${Math.min(c.length, 50)}）`;
@@ -967,7 +971,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
           <span style="flex:1">${esc(x.material_name)}</span>
           <span class="dim">${esc(x.video_duration || '')} · ${esc(x.create_time || '')} · id ${x.material_id}</span></label>`;
       }).join('') || '<div class="dim">无候选</div>';
-    } catch (e) { $mat('matMsg').textContent = '检索异常：' + String(e); }
+    } catch (e) { if (MAT === selection) $mat('matMsg').textContent = '检索异常：' + String(e); }
   });
   $mat('matCands').addEventListener('change', e => {
     const ck = e.target.closest('.mat-pick'); if (!ck) return;
@@ -982,22 +986,27 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     document.querySelectorAll(`.mat-pick[data-mid="${b.dataset.mid}"]`).forEach(x => { x.checked = false; });
   });
   $mat('matAddBtn').addEventListener('click', async () => {   // 双路②：手给精确名 → 存在性核验 → 入队
+    const selection = MAT;
     const name = String($mat('matManual').value || '').trim();
     if (!name) { $mat('matMsg').textContent = '先填精确素材名'; return; }
     $mat('matMsg').textContent = '核验中…';
     try {
-      const j = await matApi('/api/l4/mat-check', { name });
-      if (j.ok && j.found) {
+      const j = await matApi('/api/l4/mat-check', { name }, selection.scope);
+      if (MAT !== selection) return;
+      if (!j.ok) { $mat('matMsg').textContent = '核验失败：' + (j.note || j.error || ''); return; }
+      if (j.found) {
         MAT.sel.set(Number(j.entry.material_id), { name: j.entry.material_name, entry: j.entry });
         renderMatSel();
         $mat('matMsg').textContent = `已入队：${j.entry.material_name}（id ${j.entry.material_id}）`;
       } else {
         $mat('matMsg').textContent = `素材库无「${name}」精确命中标（近似候选见检索）——存在性核验不过禁入队`;
       }
-    } catch (e) { $mat('matMsg').textContent = '核验异常：' + String(e); }
+    } catch (e) { if (MAT === selection) $mat('matMsg').textContent = '核验异常：' + String(e); }
   });
   const saveMaterials = async sameBook => {
-    const { row, sel } = MAT;
+    const current = MAT;
+    if (!current) return;
+    const { row, sel } = current;
     const rows = sameBook ? matchingMaterialRows(row) : [];
     if (sameBook && (!sel.size || !rows.length)) return;
     const buttons = [$mat('matOkBtn'), $mat('matBookBtn')];
@@ -1005,21 +1014,30 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     try {
       const selection = await L4Queue.updateMaterials(row, [...sel.keys()], [...sel.values()].map(m => m.name), rows);
       for (const target of [row, ...rows]) Object.assign(target, selection);
-      renderQueue(); refresh(); $mat('matDlg').close();
+      renderQueue(); refresh();
+      if (MAT === current) $mat('matDlg').close();
       if (sameBook) $('#msg').textContent = `已为《${row.book}》${rows.length + 1} 个待发项保存相同素材`;
-    } catch (error) { $mat('matMsg').textContent = '素材未保存，队列可能已变化，请刷新后检查：' + String(error); }
+    } catch (error) { if (MAT === current) $mat('matMsg').textContent = '素材未保存，队列可能已变化，请刷新后检查：' + String(error); }
     finally {
-      buttons[0].disabled = false;
-      updateMatBookButton();
+      if (MAT === current) {
+        buttons[0].disabled = false;
+        updateMatBookButton();
+      }
     }
   };
+  $mat('matDlg').addEventListener('close', () => { if (!$mat('matDlg').open) MAT = null; });
   $mat('matOkBtn').addEventListener('click', () => saveMaterials(false));
   $mat('matBookBtn').addEventListener('click', () => saveMaterials(true));
 }
 document.addEventListener('DOMContentLoaded', initMatDlg);
 function openMatDlg(i){
   const row = qrows[i]; if (!row) return;
-  MAT = { row, sel: new Map() };
+  MAT = { row, sel: new Map(), scope: {
+    acc: row.acc || acc(), chain: row.chain, platform: row.plat,
+    accSet: row.accSet || '', accSetContext: row.accSetContext || null,
+  } };
+  $mat('matOkBtn').disabled = false;
+  $mat('matMsg').textContent = '';
   (row.matIds || []).forEach((id, k) => MAT.sel.set(Number(id), { name: (row.matNames || [])[k] || String(id), entry: null }));
   $mat('matKw').value = String(row.book || '').trim();
   $mat('matManual').value = '';
@@ -1034,8 +1052,8 @@ function renderMatSel(){
   box.innerHTML = [...MAT.sel.entries()].map(([id, m]) =>
     `<span class="tag">${esc(m.name)} <button type="button" class="mini mat-unsel" data-mid="${id}" title="移除">✕</button></span>`).join(' ');
 }
-async function matApi(path, body){
-  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, acc: acc() }) });
+async function matApi(path, body, scope){
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, ...scope }) });
   return r.json();
 }
 

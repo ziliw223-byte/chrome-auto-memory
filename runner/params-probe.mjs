@@ -96,7 +96,7 @@ const ADAPTERS = {
 };
 // 小程序候选适配器（2026-11-14 v3「小程序先行令」）：点众/九州=L1 契约不绑小程序 → 不接线（档管理置灰固定）
 // 2026-11-16 账号优先探针：全部 parse 统一返回 {cands, whoami}（whoami=当前登录身份，供核验「在指定账号中探针」）；
-//   七猫小程序档=qm-env（纯 UI 无 API 通道）→ whoamiSpec 另起 qm-run1 QM_WHOAMI 身份单读档补取。
+//   七猫在 qm-env 枚举候选的同一浏览器会话中读取原生账号身份。
 const MINIAPP_ADAPTERS = {
   边锋: { file: 'sw-api.mjs', args: [], env: { SW_LIST_TPL: '1' }, parse: out => { const j = JSON.parse(extractJson(out)); return { cands: norm(j.小程序 || []), whoami: String(j.登录身份 || '') }; } },
   知乎: { file: 'zh-api.mjs', args: ['(枚举档)'], env: { ZH_LIST_OPT: '1', ZH_LIST_APP: '1' }, parse: out => { const j = JSON.parse(extractJson(out)); const mp = []; for (const g of j.资产分组 || []) for (const n of (g.产品 || [])) mp.push({ 名: String(n), id: '' }); return { cands: mp, whoami: String(j.登录身份 || '') }; } },
@@ -104,7 +104,7 @@ const MINIAPP_ADAPTERS = {
   凤凰: { file: 'fh-api.mjs', args: [], env: { FH_POOL_PROBE: '1' }, parse: out => { const j = JSON.parse(extractJson(out)); return { cands: j.miniapp || [], whoami: j.whoami || '' }; } },
   番茄: { file: 'fq-api.mjs', args: [], env: { FQ_LIST_TPL: '1', FQ_LIST_APP: '1' }, parse: out => { for (const v of allJsonValues(out)) { try { const o = JSON.parse(v); if (o && Array.isArray(o.应用清单)) return { cands: o.应用清单, whoami: '' }; } catch { /* 多段扫描，非目标段跳过 */ } } return { cands: [], whoami: '' }; } },
   掌阅: { file: 'gaia-run1.mjs', args: ['9223', 'gaia.zhangyue.com'], env: { GAIA_LIST_APP: '1', GAIA_PORT: '9223' }, parse: out => { const vals = allJsonValues(out).map(s => { try { return JSON.parse(s); } catch { return null; } }).filter(Boolean); let cands = [], whoami = ''; for (const o of vals) { if (o && Array.isArray(o.应用)) cands = o.应用.map(x => ({ 名: String(x.名 || x.name || ''), id: String(x.id || x.uniq_id || '') })); if (o && o.登录身份) whoami = String(o.登录身份.agent_id || ''); } return { cands, whoami }; } },
-  七猫: { file: 'qm-env.mjs', args: [], env: { QM_LIST_APP: '1' }, whoamiSpec: { file: 'qm-run1.mjs', args: [], env: { QM_WHOAMI: '1', QM_API: '1' }, parse: out => { const j = JSON.parse(extractJson(out)); return String((j.登录身份 && j.登录身份.账号) || ''); } }, parse: out => { for (const v of allJsonValues(out)) { try { const o = JSON.parse(v); if (o && Array.isArray(o.小程序)) return { cands: o.小程序.filter(x => String((x && x.名) || '').trim() !== '全部'), whoami: '' }; } catch { /* 多段扫描 */ } } return { cands: [], whoami: '' }; } },
+  七猫: { file: 'qm-env.mjs', args: [], env: { QM_LIST_APP: '1' }, parse: out => { for (const v of allJsonValues(out)) { try { const o = JSON.parse(v); if (o && Array.isArray(o.小程序)) return { cands: o.小程序.filter(x => String((x && x.名) || '').trim() !== '全部'), whoami: String(o.登录身份?.账号 || '') }; } catch { /* 多段扫描 */ } } return { cands: [], whoami: '' }; } },
   // 2026-11-14 作者令「九州取消固定小程序，改探针选择」：纯 API 书城清单（jz-api JZ_LIST_APP 档，票据失效回落缓存）
   九州: { file: 'jz-api.mjs', args: [], env: { JZ_LIST_APP: '1' }, parse: out => { for (const v of allJsonValues(out)) { try { const o = JSON.parse(v); if (o && Array.isArray(o.小程序)) { if (o.缓存) throw new Error('九州实时清单失败，旧缓存不能作为新账号候选，请重新扫码登录'); return { cands: o.小程序, whoami: String(o.whoami || '') }; } } catch (e) { if (String(e.message).includes('九州实时清单失败')) throw e; } } return { cands: [], whoami: '' }; } },
 };
@@ -175,7 +175,7 @@ export function probe(plat, extraEnv = {}) {
   return runSpec(ad, extraEnv);
 }
 /** 小程序候选探针（2026-11-14 v3；零写入）。点众/九州=L1 不绑小程序 → 显式拒（档管理置灰固定）
- *  2026-11-16 账号优先探针：返回 {cands, whoami}（whoami=当前登录身份，供 panel 核验在指定账号中）；whoamiSpec 平台另起身份单读档。 */
+ *  2026-11-16 账号优先探针：返回 {cands, whoami}（whoami=当前登录身份，供 panel 核验在指定账号中）。 */
 export async function probeMiniapp(plat, extraEnv = {}) {
   const key = ALIAS[String(plat || '').trim()] || String(plat || '').trim();
   const ad = MINIAPP_ADAPTERS[key];
@@ -184,10 +184,7 @@ export async function probeMiniapp(plat, extraEnv = {}) {
     return Promise.reject(new Error(`小程序枚举未接线: ${plat}（已接：${Object.keys(MINIAPP_ADAPTERS).join('/')}）`));
   }
   const r = await runSpec(ad, extraEnv);
-  const out = Array.isArray(r) ? { cands: r, whoami: '' } : r; // 兼容旧数组形
-  // 七猫身份单读也需选应用：只用刚在本登录会话中发现的候选，禁止落回作者旧小程序。
-  if (ad.whoamiSpec && out.cands.length) out.whoami = String(await runSpec(ad.whoamiSpec, { ...extraEnv, QM_APP: String(out.cands[0].名) }) || '');
-  return out;
+  return Array.isArray(r) ? { cands: r, whoami: '' } : r;
 }
 /** 账号绑定枚举探针（2026-11-14 点众令；零写入 authswitch 列表）→ [{账号,昵称,小程序}] */
 export function probeAcct(plat, extraEnv = {}) {

@@ -616,12 +616,34 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
 
     // ③ checkUnique（只读）
     console.log('[api] POST checkUnique …');
-    const cuRaw = await inPagePost(ev, EP.checkUnique, envelope(buildDedupe(thinTpl, preResp)), { envelopeFamily: true });
+    const dedupe = buildDedupe(thinTpl, preResp);
+    const cuRaw = await inPagePost(ev, EP.checkUnique, envelope(dedupe), { envelopeFamily: true });
     const cu = JSON.parse(cuRaw);
     if (cu.__err || cu.code !== 0) throw fail('checkUnique 失败：' + cuRaw.slice(0, 300), 5);
     const conflict = (cu.data || {}).has_conflict;
     console.log(`[api] checkUnique ok：has_conflict=${conflict}`);
-    if (conflict) throw fail('⚠ 项目名冲突（conflicts=' + JSON.stringify((cu.data || {}).conflicts).slice(0, 200) + '）→ 停问作者', 5);
+    if (conflict) {
+      const seen = new Set();
+      const duplicated = dedupe.dedupe_projects.some(row => {
+        const key = JSON.stringify([row.advertiser_id, row.project_name]);
+        if (seen.has(key)) return true;
+        seen.add(key);
+        return false;
+      });
+      const rows = Array.isArray(cu.data.conflicts) ? cu.data.conflicts : [];
+      const examples = rows.slice(0, 3).map(row => ({
+        account: String(row?.advertiser_id ?? '').slice(0, 32),
+        project: String(row?.project_name ?? '').slice(0, 160),
+        previewId: String(row?.preview_project_id ?? '').slice(0, 96),
+        projectIds: (Array.isArray(row?.conflict_project_ids) ? row.conflict_project_ids : [])
+          .map(String).filter(id => /^\d{1,32}$/.test(id)).slice(0, 3),
+        selfCollision: row?.self_collision === true,
+      }));
+      const detail = examples.map(row => `账户 ${row.account || '未返回'}，项目「${row.project || '未返回'}」，预览ID ${row.previewId || '未返回'}`
+        + (row.projectIds.length ? `，已有冲突项目ID ${row.projectIds.join('/')}` : '')
+        + (row.selfCollision ? '，创量标记为本批冲突' : '')).join('；');
+      throw fail(`项目名冲突：本次预览 ${dedupe.dedupe_projects.length} 项，${duplicated ? '本批内存在同账户同名项目' : '本批内未见同账户同名项目'}。创量返回 ${rows.length} 条冲突${detail ? '。' + detail : ''}。未发送广告提交请求`, 5);
+    }
 
     if (!go) { console.log('[api] DRY 收口（未发 submit，天然零写入）'); return { ok: true, dry: true }; }
 

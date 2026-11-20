@@ -477,11 +477,12 @@ export function validateBSet(e, existingIds = []) {
   if (name !== setName(chain, edan)) return `name 须=「链-面板」（作者裁决1）：应为 ${setName(chain, edan)}，实为「${name}」`;
   const sfx = String(e.chanSfx || '').trim();
   if (!B_SFX_RE.test(sfx)) return `chanSfx 须形如 -b2（防同书跨档 12h 撞名 + handoff 分键）：「${sfx}」`;
+  if (e.l1Only !== undefined && typeof e.l1Only !== 'boolean') return 'l1Only 必须为布尔值';
   const lib = String(e.libId || '').trim();
   // 2026-11-17 作者令⑦「是否入库都必填商品库ID」（推翻 2026-11-14「libIn=false → libId 须留空」）：
   //   libIn 只决定 L2 分支（是=送L4前走巨量入库两段式；否=跳过入库、L4 商品×抖音号轮换），两档都必须给库 ID；
   //   保存前由 accSetSaveProbes 恒跑 products 探针核该库在创量存在（0 行/不存在 → 拒存提示）。
-  if (!LIB_ID_RE.test(lib)) return `libId（商品库ID）必填（入库=是/否都要）须为 6~24 位数字：「${lib.slice(0, 24)}」`;
+  if (e.l1Only !== true && !LIB_ID_RE.test(lib)) return `libId（商品库ID）必填（入库=是/否都要）须为 6~24 位数字：「${lib.slice(0, 24)}」`;
   // 2026-11-14 作者令「NB链弄两个选项，一个轮换，一个复用（单账户可建多个策略）」：池用法随档 nbMode（仅 NB）
   //   rotate=现行为（一策略一账户、台账发放、用尽停问）／reuse=池内表序循环、用完绕回 #1、永不报池用尽。
   //   缺省（字段缺/空）=rotate → 老档逐字节零变化；std=整池注入无轮换语义，带此字段即拒。
@@ -533,11 +534,13 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const others = all.filter(x => x.id !== e.id).map(x => x.id);
     const ve = validateBSet(e, others); if (ve) throw new Error(ve);
     const vu = validateUnique(e, all); if (vu) throw new Error(vu);
-    const partial = resolveRole(loadMachine()) === 'customer';
-    const vp = validatePlats(e.plats, acc, e.chain, partial); if (vp) throw new Error(vp);
-    const vc = validateClTpl(e.clTpl, acc, e.chain, e.plats, partial); if (vc) throw new Error(vc);
-    const vpool = validatePool(e.pool); if (vpool) throw new Error(vpool);
-    const vsys = validateSysCred(e.sysCred); if (vsys) throw new Error(vsys);
+    const vp = validatePlats(e.plats, acc, e.chain, true); if (vp) throw new Error(vp);
+    if (e.l1Only !== true) {
+      const routingError = validateClTpl(e.clTpl, acc, e.chain, e.plats, true) || validatePool(e.pool) || validateSysCred(e.sysCred);
+      if (routingError) throw new Error(routingError);
+    } else {
+      e = { ...e, libIn: false, libId: '', clTpl: {}, templateBindings: {}, pool: [], sysCred: undefined };
+    }
     if (e.acc !== acc) throw new Error('Account registry scope mismatch');
     // 2026-11-16 作者令「保存档前输入巨量和创量账户密码」：sysCred 归一——账号 trim、全空键删、整空删字段（存盘只留真值）
     if (e.sysCred && typeof e.sysCred === 'object') {

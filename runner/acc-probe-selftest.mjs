@@ -77,11 +77,12 @@ check((await api.accSetProbeMiniapp('凤凰网','B',opts)).error==='account-mism
 const pp = read('params-probe.mjs');
 const ppContext = vm.createContext({ console });
 vm.runInContext(block(pp, 'const ADAPTERS =', 'function runSpec(') + block(pp, 'export async function probeMiniapp(', '/** 账号绑定枚举').replace('export ', '') + `
-const seen = []; async function runSpec(ad, env) { seen.push({ ad, env }); return ad.whoamiSpec ? { cands: [{ 名: 'fixture-only-new-app' }], whoami: '' } : 'fixture-identity'; }
+const seen = []; async function runSpec(ad, env) { seen.push({ ad, env }); return ad.parse(JSON.stringify({ 小程序: [{ 名: '全部' }, { 名: 'fixture-only-new-app' }], 登录身份: { 账号: 'fixture-identity' } })); }
 globalThis.result = { MINIAPP_ADAPTERS, ADAPTERS, seen, probeMiniapp };`, ppContext);
 const parsers = ppContext.result;
-await parsers.probeMiniapp('七猫', { L1_PROBE_SESSION: 'fixture-session' });
-check(parsers.seen[1].env.QM_APP === 'fixture-only-new-app', '七猫身份读取使用新账号自己的应用');
+const qm = await parsers.probeMiniapp('七猫', { L1_PROBE_SESSION: 'fixture-session' });
+check(parsers.seen.length === 1 && parsers.seen[0].ad.file === 'qm-env.mjs' && !parsers.seen[0].env.QM_APP, '七猫枚举无需选择首个候选');
+check(qm.whoami === 'fixture-identity' && qm.cands.length === 1 && qm.cands[0].名 === 'fixture-only-new-app', '七猫身份与候选由同一跑手返回');
 check(parsers.MINIAPP_ADAPTERS.掌阅.env.GAIA_LIST_APP === '1', '掌阅小程序使用独立枚举档');
 check(parsers.MINIAPP_ADAPTERS.知乎.env.ZH_LIST_APP === '1', '知乎小程序使用独立枚举档');
 check(parsers.MINIAPP_ADAPTERS.番茄.env.FQ_LIST_APP === '1', '番茄小程序使用独立枚举档');

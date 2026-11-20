@@ -76,7 +76,7 @@ const esc = async () => { await send('Input.dispatchKeyEvent', { type: 'rawKeyDo
 
 // ── 登录（凭据自读 config 不打印）──
 async function ensureLogin() {
-  if (QM_VERIFIED) { await readQmIdentity({ ws, send, ev }, { expectedId: QM_EXPECTED_ANCHOR }); return; }
+  if (QM_VERIFIED) return readQmIdentity({ ws, send, ev }, { expectedId: QM_EXPECTED_ANCHOR });
   await nav(CFG.startUrl);
   // 2026-10-31 RCA 根治（A批 t09-std + B批 t05/t09 path-fetch 共 5 任务「自动登录→登录框未找到」exit2 实锤）：
   //   原实现 nav 后 **5s 单次快照**判 /login——批启动端口齐拉 / 整机内存抖动下 SPA 重定向未完成时 href 仍停在
@@ -273,11 +273,12 @@ if (!rendererHealth.ok) {
   console.error(`[heal] 实例已自愈: ${hr.msg}`);
 }
 await connect(PORT);
-await ensureLogin();
+const verifiedIdentity = await ensureLogin();
 // ── 2026-11-14 v3（小程序先行令）：QM_LIST_APP=1 零写入枚举档 ─────────────────────
 //   干净态重导航 → 选平台（UI 过滤，零业务写）→ 开小程序下拉滚到底收全 → stdout 单行 JSON
 //   {小程序:[{名,id:''}]}（params-probe 七猫 miniapp 适配器契约）→ exit 0；不选小程序、不写 env。
 if (QM_LIST_APP) {
+  const identity = verifiedIdentity || await readQmIdentity({ ws, send, ev }, { expectedId: QM_EXPECTED_ANCHOR });
   {
     const u = String(await ev('location.href'));
     const nav = await send('Page.navigate', { url: u });
@@ -296,7 +297,7 @@ if (QM_LIST_APP) {
   if (!await pick(0, WANT_PLATFORM)) { console.error(`[LIST_APP] 平台选择失败「${WANT_PLATFORM}」`); process.exit(4); }
   const names = await listAll(1);
   if (!names.length) { console.error('[LIST_APP] 小程序候选为空 → 停问（下拉未渲染/列表空）'); process.exit(4); }
-  console.log(JSON.stringify({ 小程序: names.map(n => ({ 名: n, id: '' })) }));
+  console.log(JSON.stringify({ 小程序: names.map(n => ({ 名: n, id: '' })), 登录身份: { 账号: identity.accountId } }));
   process.exit(0);
 }
 // ── 2026-11-13 H1 主路·零点击直航（雷霆机 qm-h1/qm-h1b 两发零写入探针实证）──────────────

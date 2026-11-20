@@ -520,7 +520,8 @@ try {
     // 2026-11-17 作者令「其他平台也改」：仅捕获本次验证会话；禁止继承生产口/旧账号缓存。
     let retainedSession = null;
     if (r.ok && KEEP && MODE !== 'dry' && ['点众', '掌阅', '知乎', '番茄', '边锋'].includes(PLAT)) {
-      const target = HEAL[PLAT] ? ADAPTERS[HEAL[PLAT]].afterUrl : (r.land || await href(ctx));
+      // Edge login can verify the account before the redirect leaves the login page.
+      const target = PLAT === '边锋' ? CREDS.url : HEAL[PLAT] ? ADAPTERS[HEAL[PLAT]].afterUrl : (r.land || await href(ctx));
       retainedSession = await captureRetainedSession(ctx, { platform: PLAT, url: target, expectedAccount: CREDS.user });
     }
     // Preserve only this verified Phoenix session's cookies in memory across the headed-to-headless restart.

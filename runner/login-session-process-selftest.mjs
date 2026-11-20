@@ -30,6 +30,15 @@ const posix = { profilePath: '/home/fixture/宜阅 session', port: 36012 };
 const linuxRow = { pid: 203, commandLine: '/opt/google/chrome/chrome --user-data-dir="' + posix.profilePath + '" --remote-debugging-port=36012' };
 check(matchOwnedSessionProcess([linuxRow], posix, 'linux'), 203, 'POSIX exact path');
 check(matchOwnedSessionProcess([{ ...linuxRow, commandLine: linuxRow.commandLine.replace('/home/fixture/', '/home/Fixture/') }], posix, 'linux'), null, 'POSIX path remains case sensitive');
+const mac = { profilePath: '/Users/fixture/credtest-巨量', port: 60777 };
+const macBinary = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const macFlags = ' --user-data-dir=' + mac.profilePath + ' --remote-debugging-port=' + mac.port;
+const macRow = { pid: 204, commandLine: macBinary + macFlags };
+check(matchOwnedSessionProcess([macRow], mac, 'darwin'), 204, 'macOS unquoted bundle executable');
+check(matchOwnedSessionProcess([{ ...macRow, commandLine: '"' + macBinary + '"' + macFlags }], mac, 'darwin'), 204, 'macOS quoted bundle executable');
+check(matchOwnedSessionProcess([{ ...macRow, commandLine: macBinary + ' Helper' + macFlags }], mac, 'darwin'), null, 'macOS helper executable rejected');
+check(matchOwnedSessionProcess([macRow], { ...mac, port: 60778 }, 'darwin'), null, 'macOS wrong port rejected');
+check(matchOwnedSessionProcess([macRow], { ...mac, profilePath: mac.profilePath + '-other' }, 'darwin'), null, 'macOS wrong profile rejected');
 
 function fixture(payload, { code = 0, signal = null, hang = false, error = false, byteChunks = false } = {}) {
   const state = { calls: 0, killed: 0, command: null, args: null };

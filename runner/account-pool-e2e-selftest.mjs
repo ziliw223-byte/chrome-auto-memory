@@ -6,10 +6,20 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { writeBrowserSnapshot } from './browser-session-state.mjs';
 import { computePublicSourceBuild } from './public-source-build.mjs';
+import { assertExecutionContext, makeRunContext } from './acc-set-context.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 assert(root.startsWith(path.join(os.tmpdir(), 'account-pool-')), 'source-only fixture directory required');
 assert(!fs.readdirSync(path.join(root, 'runner')).some(name => /^config.*\.json$/.test(name) && !name.endsWith('.example.json') || /^(?:account|machine|acc-sets|l1-params)\.json$/.test(name)), 'real private files are forbidden in HTTP fixture');
+const qmKey = createHash('sha256').update(['A', '七猫', '', 'fixture', 'fixture-password'].join('\0')).digest('hex');
+const qmReceipt = { servedAccount: 'A', plat: '七猫', mode: 'automatic', port: 55439, profile: 'accworker-fixture',
+  chromePid: process.pid, identity: '42', authProof: 'fixture-proof', sessionVersion: 'fixture-version', createdAt: Date.now() };
+const receiptFile = path.join(root, 'runner/tmp/accset-session-receipts-v1.json');
+fs.mkdirSync(path.dirname(receiptFile), { recursive: true });
+fs.writeFileSync(receiptFile, JSON.stringify({ version: 1, records: [[qmKey, qmReceipt]] }), { mode: 0o600 });
+writeBrowserSnapshot(root, qmKey, { key: qmKey, servedAccount: 'A', platform: '七猫', identity: '42' });
 const probe = net.createServer(); await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
 const port = probe.address().port; await new Promise(resolve => probe.close(resolve));
 const child = spawn(process.execPath, [path.join(root, 'runner/panel/panel.mjs'), String(port)], { cwd: root,
@@ -60,6 +70,35 @@ try {
   }
   const validEmpty = await request('/api/accsets', {});
   assert.equal(validEmpty.response.status, 400); assert.equal(JSON.parse(validEmpty.text).error, 'bad-op'); checks++;
+  const l1Entry = { acc: 'A', id: 'bid-2', chain: 'std', revision: 'new', edan: '抖小', name: '常规-抖小', chanSfx: '-b2', l1Only: true,
+    plats: { 七猫: { account: 'fixture', password: 'fixture-password', miniapp: 'fixture-app', idAnchor: '42',
+      callback: { name: 'fixture-callback', id: '1' }, recharge: { name: 'fixture-recharge', id: '2' } } } };
+  const saveL1 = async entry => JSON.parse((await request('/api/accsets', { op: 'save', acc: 'A', entry })).text);
+  const incomplete = await saveL1({ ...l1Entry, plats: {} });
+  assert.match(incomplete.note, /至少启用一个/); checks++;
+  const savedL1 = await saveL1(l1Entry);
+  assert.equal(savedL1.ok, true, JSON.stringify(savedL1)); checks++;
+  const reloadedL1 = JSON.parse((await request('/api/accsets')).text).sets.find(entry => entry.id === l1Entry.id);
+  assert.deepEqual(Object.keys(reloadedL1.plats), ['七猫']);
+  assert.equal(reloadedL1.l1Only, true);
+  assert.equal(reloadedL1.libIn, false);
+  assert.deepEqual(reloadedL1.pool, []); checks++;
+  const authStatus = async platform => JSON.parse((await request('/api/l1/auth/status?account_id=A&tier=std:bid-2&platform=' + platform)).text);
+  assert.deepEqual(await authStatus('qm'), { auth_status: 'SAVED', can_run: true, ports: [] }); checks++;
+  assert.equal((await authStatus('dz')).reason, 'platform-set-not-configured'); checks++;
+  assert.equal((await authStatus('qm')).auth_status, 'SAVED', 'status does not start Chrome or assign a new port'); checks++;
+  const l1Match = { id: l1Entry.id, acc: 'A', chain: 'std', platform: '七猫' };
+  const l1Context = makeRunContext(reloadedL1, l1Match);
+  assert.equal(l1Context.public.l1Only, true);
+  assert.throws(() => makeRunContext(reloadedL1, { ...l1Match, platform: '点众' }), /缺 点众 配置/);
+  assert.throws(() => assertExecutionContext(reloadedL1, l1Context.public, l1Match), /仅启用 L1/);
+  assert.throws(() => assertExecutionContext(reloadedL1, l1Context.public, l1Match, { requireIngest: false }), /仅启用 L1/); checks++;
+  const materials = { keyword: 'fixture', acc: 'A', chain: 'std', platform: 'qm', accSet: l1Entry.id, accSetContext: l1Context.public };
+  const l1Material = JSON.parse((await request('/api/l4/mat-search', materials)).text);
+  assert.equal(l1Material.error, 'acc-set-context-invalid');
+  assert.match(l1Material.note, /仅启用 L1/); checks++;
+  const staleMaterial = JSON.parse((await request('/api/l4/mat-search', { ...materials, accSet: 'bid-999' })).text);
+  assert.equal(staleMaterial.error, 'acc-set-stale'); checks++;
   const diagnosticFile = path.join(root, 'runner/tmp/accset-diagnostics-v1.jsonl');
   const diagnosticText = fs.readFileSync(diagnosticFile, 'utf8'); assert(!diagnosticText.includes(secret));
   const diagnostics = diagnosticText.trim().split('\n').map(JSON.parse); assert(diagnostics.some(row => row.requestId === rejectedLogin.requestId && row.reason === 'bad-plat')); checks++;

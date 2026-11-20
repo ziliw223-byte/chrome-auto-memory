@@ -31,6 +31,15 @@ try {
   assert.equal(l4ContractFields(contract,'jz').slot,'');
   assert.match(followContract(response([contract,{...contract,槽位键:'A'}]),query).reason,/无法唯一/);
   assert.match(followContract(response(contract),{...query,book:'测试'}).reason,/书籍身份待核对/);
+  const titled = name => ({ ...contract, 书名:name });
+  for (const name of ['《我的努力都没有白费_20261114》','我的努力都没有白费20261114','我的努力都没有白费－２０２６１１１４']) {
+    assert.equal(followContract(response(titled(name)),{...query,book:'我的努力都没有白费'}).fields.slot,'B');
+  }
+  assert.match(followContract(response(titled('我的努力都没有白费_20261114番外')),{...query,book:'我的努力都没有白费'}).reason,/书籍身份待核对/);
+  assert.match(followContract(response(titled('别的书_20261114')),{...query,book:'我的努力都没有白费'}).reason,/书籍身份待核对/);
+  assert.match(followContract(response({...titled('我的努力都没有白费_20261114'),书籍id:'456'}),
+    {...query,book:'我的努力都没有白费',bookId:'123'}).reason,/书籍身份待核对/);
+
   assert.match(followContract(response({...contract,启动页面:''}),query).reason,/缺启动/);
   assert.match(followContract(response(contract),{...query,contextDigest:'other'}).reason,/配置与预检不一致/);
   assert.equal(followContract(response({...contract,书籍id:'123'}),{...query,book:'不同书名',bookId:'123'}).fields.slot,'B');

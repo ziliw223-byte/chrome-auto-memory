@@ -28,7 +28,10 @@ export function followContract(response, { book, bookId, platform, account, cont
     if (!contract || (contract.账号 && contract.账号 !== account)) return false;
     const id = String(contract.书籍id ?? contract.书籍ID ?? contract.bookId ?? '');
     const returnedTitle = normalizedFollowTitle(contract.书名 ?? contract.bookName);
-    return bookId && id ? id === String(bookId) : returnedTitle === title;
+    if (bookId && id) return id === String(bookId);
+    if (!title) return false;
+    if (returnedTitle === title) return true;
+    return returnedTitle.startsWith(title) && /^[\s_－-]*[0-9]+$/u.test(returnedTitle.slice(title.length));
   });
   if (!matches.length) {
     const returned = contracts.map(contract => contract?.书名 ?? contract?.bookName).filter(Boolean).join('、');

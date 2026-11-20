@@ -163,7 +163,10 @@ const runProgress = new Map();
 const L1C = { active: false, plats: new Set() };
 const L1_MANUAL = new Set();   // 2026-11-19 manual 登录单飞（平台维）：同平台同时只允许一个 manual 登录 watcher
 // 账户档登录测试会话：同一平台/槽的同一组账密复用已验证的 scratch 端口；更换账号时关闭旧会话。
-const LOGIN_TEST_SESSIONS = openSessionStore(path.join(PROJECT_ROOT, 'runner/tmp/accset-session-receipts-v1.json'), { legacyFile: path.join(PROJECT_ROOT, 'runner/tmp/verified-login-sessions.json') });
+const LOGIN_TEST_SESSIONS = openSessionStore(path.join(PROJECT_ROOT, 'runner/tmp/accset-session-receipts-v1.json'), {
+  legacyFile: path.join(PROJECT_ROOT, 'runner/tmp/verified-login-sessions.json'),
+  onRejected: count => console.warn(`[panel] 已保留 ${count} 条无法恢复的会话回执，相关账户需重新测试登录`),
+});
 const LOGIN_TEST_ACTIVE = new Set();
 const LOGIN_TEST_USES = new Map();
 // All start/mutation entry points share a short account gate and persistent active-work lease.

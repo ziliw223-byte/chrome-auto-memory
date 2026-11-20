@@ -264,6 +264,10 @@ button.mini.q-del{font-size:12px;padding:2px 9px}
 .dot.green{background:#6fd483;box-shadow:0 0 4px rgba(111,212,131,.85)}
 .dot.red{background:#ff7a6b;box-shadow:0 0 4px rgba(255,122,107,.75)}
 .dot.gray{background:#9aa4b2}
+#queueSessions{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0;color:var(--muted);font-size:12px}
+#queueSessions[hidden]{display:none}
+#queueSessions span{display:inline-flex;align-items:center;gap:6px}
+#queueSessions .dot{flex:none}
 .auth-lamp :is(span,a){font-size:12px;line-height:1.3}
 tr.res.fail td{background:rgba(240,59,42,.06)}
 tr.res.ok td{background:rgba(69,181,88,.045)}
@@ -685,6 +689,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <button id="btnStop" class="mini" hidden>收工</button>
     <button id="btnHalt" class="mini" hidden>急停</button>
   </div>
+  <div id="queueSessions" role="status" aria-label="待发会话" hidden></div>
   <div class="tbl-wrap">
     <table class="grid qtbl">
       <thead><tr><th>#</th><th>书名</th><th>书籍ID(可选)</th><th>平台</th><th>链</th><th>账户档</th><th>操作</th></tr></thead>
@@ -1962,6 +1967,9 @@ let FQ_MAX = 3;        // 番茄并发闸（2026-11-10 作者令「开 fetch 位
 const inflight = new Set();   // 急停兜底：在途请求 AbortController 集（急停统一 abort）
 let checkingRunSession = false;
 let verifiedQueue = '';
+let queueStatusKey = '';
+let queueStatusRequest = 0;
+const queueStatuses = new Map();
 const queueSessionKey = () => JSON.stringify([AUTH_ACC(), qrows.filter(rowLive)
   .map(row => [row.chain, row.accSet || '', row.plat || plat()])]);
 function refresh(){
@@ -1970,6 +1978,7 @@ function refresh(){
   $('#btnClearQueue').disabled = running || checkingRunSession || !qrows.length;
   const canCheck = !running && !checkingRunSession && has && ACCS_KNOWN && tierPicked();
   $('#verifyQueueSessions').disabled = !canCheck;
+  refreshQueueSessions();
   if (verifiedQueue && verifiedQueue !== queueSessionKey()) verifiedQueue = '';
   $('#go').disabled = !canCheck || !verifiedQueue;   // 2026-11-17：账号状态未到禁发；2026-11-19：未选档位禁发（档位前置闸）
   $('#btnStage').disabled = running || !tierPicked() || !plat();   // 2026-11-19：未选档位不可备书（平台区整体灰禁）
@@ -2471,6 +2480,7 @@ function authPaint(p) {
 async function authRefreshAll() {
   const tier = chainSelEl().value, g = tierGateNow();
   if (!g.picked || accountWorkspace) return;
+  refreshQueueSessions(true);
   const request = ++AUTH_REQUEST;
   const platforms = Object.keys(PLAT_NAMES).filter(p => platEnabledForTier(p, g));
   const statuses = await Promise.all(platforms.map(async p => [p, await authStatus(p, tier)]));
@@ -2508,7 +2518,7 @@ function authStatusNote(status, fallback = '会话未就绪') {
     redis_error: '原配置认证服务不可用',
   }[status?.reason] || status?.reason || fallback);
 }
-async function authGate(rows) {
+function queueSessionScopes(rows) {
   const scopes = new Map();
   rows.forEach((row, index) => {
     if (!rowLive(row)) return;
@@ -2517,9 +2527,56 @@ async function authGate(rows) {
     if (!scopes.has(key)) scopes.set(key, { p, tier, rows: [] });
     scopes.get(key).rows.push(index + 1);
   });
+  return scopes;
+}
+function paintQueueSessions(scopes) {
+  const list = $('#queueSessions');
+  list.hidden = !scopes.size;
+  list.replaceChildren(...Array.from(scopes, ([key, scope]) => {
+    const status = queueStatuses.get(key);
+    const valid = status?.auth_status === 'VALID' && status.can_run === true;
+    const [chain, bid] = scope.tier.split(':');
+    const label = valid ? '已验证' : !status ? '待检查' : status.auth_status === 'SAVED' ? '需在线验证' :
+      ['CHECK_ERROR', 'REDIS_ERROR'].includes(status.auth_status) ? '检查失败' : '需重新验证';
+    const item = document.createElement('span');
+    const dot = document.createElement('i');
+    dot.className = 'dot ' + (valid ? 'green' : label === '需重新验证' ? 'red' : 'gray');
+    dot.setAttribute('aria-hidden', 'true');
+    item.append(dot, `${PLAT_NAMES[scope.p] || scope.p} · ${chain === 'nb' ? 'NB' : '常规'} · ${bid || '原配置'} · ${label}`);
+    item.title = `第 ${scope.rows.join('、')} 行${status ? ' · ' + authStatusNote(status, label) : ''}`;
+    return item;
+  }));
+}
+async function refreshQueueSessions(force = false) {
+  const scopes = queueSessionScopes(qrows);
+  const key = JSON.stringify([AUTH_ACC(), [...scopes.keys()]]);
+  if (queueStatusKey !== key) {
+    queueStatusKey = key;
+    queueStatuses.clear();
+    queueStatusRequest++;
+  } else if (!force) {
+    paintQueueSessions(scopes);
+    return;
+  }
+  paintQueueSessions(scopes);
+  if (!scopes.size || !ACCS_KNOWN || !AUTH_ACC() || checkingRunSession || running) return;
+  const request = ++queueStatusRequest;
+  const statuses = await Promise.all(Array.from(scopes, async ([id, scope]) => [id, await authStatus(scope.p, scope.tier)]));
+  if (request !== queueStatusRequest) return;
+  for (const [id, status] of statuses) queueStatuses.set(id, status);
+  paintQueueSessions(queueSessionScopes(qrows));
+}
+async function authGate(rows) {
+  queueStatusRequest++;
+  const account = AUTH_ACC();
   const failures = [];
-  for (const scope of scopes.values()){
+  for (const [id, scope] of queueSessionScopes(rows)){
     const status = await authStatus(scope.p, scope.tier, true);
+    if (account === AUTH_ACC()) {
+      const currentScopes = queueSessionScopes(qrows);
+      if (currentScopes.has(id)) queueStatuses.set(id, status);
+      paintQueueSessions(currentScopes);
+    }
     if (scope.tier === chainSelEl().value){ AUTH[scope.p] = status; authPaint(scope.p); }
     if (status.auth_status === 'VALID' && status.can_run === true) continue;
     failures.push(`第 ${scope.rows.join('、')} 行 ${PLAT_NAMES[scope.p]}（${scope.tier.split(':')[1] || '原配置'}）：${authStatusNote(status, '尚未完成在线验证')}`);

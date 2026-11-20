@@ -1196,15 +1196,15 @@ async function afLoginTest(btn){ // 独立 scratch 会话真登录测；2026-11-
     let m = q(); if (m) m.textContent = ' 正在九州有头窗口确认登录，请扫码；成功后停留5s加载缓存…';
     btn.disabled = true;
     try {
-      const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'testlogin', plat: '九州', sessionKey: AF_DRAFT?.plats?.九州?.sessionKey || '' }) }).then(x => x.json());
+      const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'testlogin', plat: '九州' }) }).then(x => x.json());
       m = q();
       if (!r.ok) { if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '未确认登录', p).slice(0, 160); return; }
       afCollectIntoDraft();AF_DRAFT.plats.九州.sessionKey=r.sessionKey;AF_LOGIN_STATE['九州']=true;
-      if (m) m.textContent = ' ✓ 九州独立有头会话已保留；正在同步回传/充值候选…';
+      if (m) m.textContent = ' ✓ 九州共享有头窗口已登录；正在同步回传/充值候选…';
       renderPlatEditors();const mpButton=document.querySelector('button[data-mpprobe="九州"]');if(mpButton)await afProbeMp('九州',mpButton);
       const probeBtn = document.querySelector('button[data-probe="九州"]');
       if (probeBtn) await afProbe('九州', probeBtn);
-      m = q(); if (m) m.textContent = ' ✓ 九州登录已确认 · ' + AF_DRAFT.id + ' 端口 ' + r.test?.port + '，可最小化；关闭后需重新测试登录';
+      m = q(); if (m) m.textContent = ' ✓ 九州共享窗口已登录 · 端口 ' + r.test?.port + '，各档共用，可最小化';
     } catch (e) { m = q(); if (m) m.textContent = ' ✗ 测失败: ' + String(e).slice(0, 100); }
     finally { btn.disabled = false; }
     return;
@@ -3112,10 +3112,12 @@ $('#go').addEventListener('click', async () => {
     dzGroups.get(key).push(row);
   }
   let qi = 0;
+  let jzRunning = false;
   let yyRunning = 0; // 宜阅沿用旧跑手，单路串行，避免同会话并发建链
   let fhRunning = 0; // 凤凰网作用域是会话 cookie；同会话串行防跨池/小程序串参
   let fqRunning = 0;   // 番茄并发计数闸（2026-11-10 作者令「开 fetch 位 3」；原 fqBusy 独占闸作废）：同刻最多 FQ_MAX 本番茄（纯 fetch 档=3，DOM 逃生档=1）
-  const worker = async (nextDz = null) => { let heldFq = false, heldYy = false, heldFh = false; while (true) {
+  const worker = async (nextDz = null) => { let heldFq = false, heldYy = false, heldFh = false, heldJz = false; while (true) {
+    if (heldJz) { jzRunning = false; heldJz = false; }
     if(heldFh){fhRunning--;heldFh=false;}
     if (heldYy) { yyRunning--; heldYy = false; }
     if (heldFq) { fqRunning--; heldFq = false; }   // 本 worker 上一单番茄已收尾 → 释放一个番茄位
@@ -3135,6 +3137,11 @@ $('#go').addEventListener('click', async () => {
       appendStore({ book: label, bid, plat: P, chain: C, accSet, status: 'fail', note: `${PLAT_NAMES[P]}不支持书籍ID直选（搜书仅书名）——清空本行书籍ID再跑` });
       failLine(label, P);
       continue;
+    }
+    if (P === 'jz') {
+      while ((jzRunning || paused) && !abort && !stopFlag) await new Promise(res => setTimeout(res, 300));
+      if (abort || stopFlag) return;
+      jzRunning = true; heldJz = true;
     }
     if(P==='fh'){
       while((fhRunning>=1||paused)&&!abort&&!stopFlag)await new Promise(res=>setTimeout(res,300));

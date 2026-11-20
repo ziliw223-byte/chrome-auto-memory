@@ -14,7 +14,7 @@ import { openSessionStore } from '../verified-session-store.mjs';
 import { automaticSession, sessionReferences } from '../account-session-policy.mjs';
 import { createSessionRuntime } from '../account-session-runtime.mjs';
 import { connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
-import {testJzSession,jzSessionKey,jzSessionFile,jzSessionReady} from '../jz-session.mjs';
+import {testJzSession,jzSessionKey,jzSessionFile,jzSessionReady,JZ_SHARED_PORT} from '../jz-session.mjs';
 import { beginAccsetDiagnostic, diagnosticStage } from '../accset-diagnostics.mjs';
 import { sendResponseOnce } from '../http-response-once.mjs';
 import path from 'node:path';
@@ -381,7 +381,7 @@ function keepaliveLoginAccount(record) {
   return cands.size === 1 ? [...cands][0] : '';
 }
 async function keepaliveOne(key, record) {
-  if (record.mode !== 'human' || record.closing) return;
+  if (record.mode !== 'human' || record.closing || (record.plat === '九州' && record.port !== JZ_SHARED_PORT)) return;
   if ((LOGIN_TEST_USES.get(key) || 0) > 0 || LOGIN_TEST_ACTIVE.has(record.profile)) return; // 在用中绝不重拉
   if (await loginTestAlive(record.port)) { ka.seenAlive.add(key); ka.miss.delete(key); return; } // UP=零动作+清冷却
   if (record.createdAt < ka.bootAt && !ka.seenAlive.has(key)) { // panel 重启前已死的回执：不盲复活（cookie 落盘不可控）
@@ -401,7 +401,7 @@ async function keepaliveOne(key, record) {
     let port = record.port;
     // 同端口优先；被占（EADDRINUSE 等）→ 随机新口回写（spec §3.1 B 步骤4：占口禁判为重拉失败）
     try { const s = net.createServer(); await new Promise((res, rej) => { s.once('error', rej); s.listen(port, '127.0.0.1', res); }); await new Promise(r => s.close(r)); }
-    catch { const s = net.createServer(); await new Promise((res, rej) => { s.once('error', rej); s.listen(0, '127.0.0.1', res); }); port = s.address().port; await new Promise(r => s.close(r)); }
+    catch { if (record.plat === '九州') return; const s = net.createServer(); await new Promise((res, rej) => { s.once('error', rej); s.listen(0, '127.0.0.1', res); }); port = s.address().port; await new Promise(r => s.close(r)); }
     if (!process.env.DISPLAY) process.env.DISPLAY = ':0'; // 有头必带（WSLg）
     await chromeCtl.ensureProfileDir(record.profile);
     const url = kaHomeUrl(record);
@@ -960,29 +960,24 @@ async function closeHeaded(ports, leases = new Map()) { // 关有头：涉事口
   }
   return out.join(' · ');
 }
-async function selectedJzTicket(account,key,scope=ACCOUNT_WORK.getStore()) {
-  const record=LOGIN_TEST_SESSIONS.get(String(key||''));
-  if(!record || record.servedAccount!==account || record.plat!=='九州')throw Error('jz-login-test-required');
-  holdWorkPort(record.port,null,scope);
-  if(!(await jzSessionReady({...record,key},PROJECT_ROOT,chromeCtl)))throw Object.assign(Error('jz-ticket-invalid'),{needHuman:true,port:record.port});
+async function selectedJzTicket(account,reference,scope=ACCOUNT_WORK.getStore(),anchor='') {
+  const key=jzSessionKey(account);
+  const record=LOGIN_TEST_SESSIONS.get(key);
+  if(!reference || !record || record.servedAccount!==account || record.plat!=='九州')throw Error('jz-login-test-required');
+  holdWorkPort(JZ_SHARED_PORT,null,scope);
+  if(!(await jzSessionReady({...record,key},PROJECT_ROOT,chromeCtl,anchor)))throw Object.assign(Error('jz-ticket-invalid'),{needHuman:true,port:JZ_SHARED_PORT});
   return {record,file:jzSessionFile(PROJECT_ROOT,key)};
 }
-// Cache status is derived only from saved account-set references, never arbitrary drafts.
 async function l1cSavedJz(account) {
-  const keys=new Set();
-  for(const entry of bSetsList(account,'std').concat(bSetsList(account,'nb'))){
-    if(entry.acc!==account)continue;
-    const key=String(entry.plats?.九州?.sessionKey||'');if(key)keys.add(key);
-  }
-  if(!keys.size)return {ok:true,alive:false,needHuman:true,error:'jz-login-test-required',detail:'九州需先在账户档测试登录并保存；缓存检查不会另开扫码窗口'};
-  if(keys.size!==1)return {ok:true,alive:false,needHuman:true,error:'session-selection-required',detail:'多个已保存九州会话，需在账户档明确选择；缓存检查不会猜选最近会话'};
+  const entries=bSetsList(account,'std').concat(bSetsList(account,'nb'));
+  const node=entries.filter(entry=>entry.acc===account).map(entry=>entry.plats?.九州).find(node=>node?.sessionKey);
   const scope={account,kind:'cache-refresh',ports:new Map(),releases:[]};
   try{
     return await ACCOUNT_WORK.run(scope,async()=>{
-      const selected=await selectedJzTicket(account,[...keys][0],scope);
-      return {ok:true,alive:true,needHuman:false,ports:[selected.record.port],detail:'九州已保存账户档的原业务会话身份有效（只读核验，未重新扫码）'};
+      await selectedJzTicket(account,node?.sessionKey,scope);
+      return {ok:true,alive:true,needHuman:false,ports:[JZ_SHARED_PORT],detail:'九州共享会话有效'};
     });
-  }catch(error){return {ok:true,alive:false,needHuman:true,error:['jz-login-test-required','jz-ticket-invalid','port-busy'].includes(error.message)?error.message:'jz-ticket-invalid',detail:'九州已保存会话身份未通过，请在账户档的原窗口测试登录；未新建窗口或改用9250'};}
+  }catch(error){return {ok:true,alive:false,needHuman:true,error:error.message.split('：')[0],detail:'请在账户档测试九州共享窗口的登录'};}
   finally{for(const release of scope.releases.reverse())await release();}
 }
 async function accSetProbeLogin(plat, account, creds, ports) {
@@ -1392,6 +1387,7 @@ function queueDzL1(action) {
   return next;
 }
 let fhL1Chain = Promise.resolve();
+let jzL1Chain = Promise.resolve();
 let fhL1Busy = false;
 function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected, request) {
   const run = async (releaseDzBrowser) => {
@@ -1413,6 +1409,11 @@ function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected, r
     const next = fhL1Chain.then(exclusive,exclusive);fhL1Chain=next.then(()=>{},()=>{});return next;
   }
   if (platform === 'dz') return queueDzRun(run, request);
+  if (platform === 'jz') {
+    const next = jzL1Chain.then(run, run);
+    jzL1Chain = next.then(() => {}, () => {});
+    return next;
+  }
   if (platform !== 'yy') return run();
   const next = yyL1Chain.then(run, run);
   yyL1Chain = next.then(() => {}, () => {});
@@ -1473,6 +1474,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, relea
   if (!spec.idEnv && books.some(b => String(b.id || '').trim())) return { ok: false, error: 'id-not-supported', platform, note: `${spec.name} 搜书仅支持书名（ID 直选未接线）——去掉书籍ID 或换平台后重发` };
   // 端口保活（ensure-port：探活+按需拉起；九州 pkey=null 跳过）——拉不起来=不带病跑跑手
   const selectedContext = l1Set ? makeRunContext(selectedEntry, { id: l1Set, acc, chain: ch, platform: spec.name }) : null;
+  if (platform === 'jz' && !selectedContext) return { ok:false,error:'jz-login-test-required',note:'请选择已配置九州的账户档' };
   let phoenixEnv = {}, selectedPorts = null, detachedDz = false;
   if (selectedContext) {
     const node = selectedContext.entry.plats[spec.name];
@@ -1507,9 +1509,8 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, relea
         } catch { /* The existing browser path retains its reservation. */ }
       }
     } else if (platform === 'jz') {
-      if (CUSTOMER_PANEL && node.sessionKey !== jzSessionKey(acc, l1Set)) return { ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录并保存' };
       if (!node.idAnchor) return { ok: false, error: 'identity-anchor-required', note: '九州账户档缺已核验的身份锚，未启动建链' };
-      let selected;try{selected=await selectedJzTicket(acc,node.sessionKey);}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}
+      let selected;try{selected=await selectedJzTicket(acc,node.sessionKey,undefined,node.idAnchor);}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}
       phoenixEnv={JZ_SESSION_FILE:selected.file,JZ_APP_NAME:node.miniapp||''};
     } else {
       const detachedFq = platform === 'fq' && !FQ_DOM;
@@ -2728,6 +2729,7 @@ async function portForm(port) { // {port, up, form}——形态=主浏览器进�
   return { port, up: true, form: line ? (line.includes('--headless=new') ? 'headless' : 'headed') : 'unknown' };
 }
 async function portOp(port, op, existingLease = null) {
+  if (port === JZ_SHARED_PORT && op === 'headless') return { ok: false, error: 'headed-required', port, note: '九州共享窗口必须保持有头' };
   if (portOpBusy.has(port)) return { ok: false, error: 'port-busy', port, note: '该口正在执行拉起/关闭，稍后重试' };
   if (live.size || current) return { ok: false, error: 'panel-running', port, note: '面板有跑手在跑（/api/run、jz1 或 L4 任务），等它完成再操作端口' };
   if (l4Busy.has(port)) return { ok: false, error: 'l4-busy', port, note: '该口有 L4 跑批在跑，禁关/禁重启（等跑完）' };
@@ -5009,8 +5011,14 @@ const server = http.createServer((req, res) => {
           if (ve) return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-rejected', note: ve }), MIME['.json']);
           // ①.5 2026-11-16 作者令「在保存档前输入巨量和创量账户密码」：所给凭据先登录（创量 9265 / 巨量 9287）——没填=零动作
           diagnostic.stage('auth');
-          if (CUSTOMER_PANEL && e.plats?.九州?.sessionKey && e.plats.九州.sessionKey !== jzSessionKey(account, e.id)) {
-            return send(res, 400, JSON.stringify({ ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录' }), MIME['.json']);
+          const jz = e.plats?.九州;
+          const priorJz = bSetOf(e.id, account)?.plats?.九州;
+          if (jz?.sessionKey && (jz.sessionKey !== priorJz?.sessionKey || jz.idAnchor !== priorJz?.idAnchor || jz.miniapp !== priorJz?.miniapp)) {
+            if (jz.sessionKey !== jzSessionKey(account) || !jz.idAnchor) {
+              return send(res,400,JSON.stringify({ok:false,error:'jz-login-test-required',note:'请先验证九州共享窗口并获取小程序'}),MIME['.json']);
+            }
+            try { await selectedJzTicket(account,jz.sessionKey,requestWork,jz.idAnchor); }
+            catch(error) { return send(res,200,JSON.stringify({ok:false,error:error.message,port:JZ_SHARED_PORT}),MIME['.json']); }
           }
           const lg = e.l1Only === true ? { ok: true, skipped: true } : await accSetPreLogin(e, portLeases);
           if (!lg.ok) {
@@ -5079,11 +5087,9 @@ const server = http.createServer((req, res) => {
             return send(res, 200, JSON.stringify({ ok: true, cleared: true, plat }), MIME['.json']);
           }
           if (plat === '九州') {
-            const key = CUSTOMER_PANEL ? jzSessionKey(account,bid) : String(body.sessionKey||'') || jzSessionKey(account,String(body.ownerDraft||''));
-            if(!body.ownerDraft || !/^[a-f0-9]{64}$/.test(key))return send(res,200,JSON.stringify({ok:false,error:'session-owner-required'}),MIME['.json']);
-            const old=LOGIN_TEST_SESSIONS.get(key);if(old&&old.servedAccount!==account)return send(res,400,JSON.stringify({ok:false,error:'account-mismatch'}),MIME['.json']);
-            if(old)holdWorkPort(old.port,null,requestWork);
-            const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:CUSTOMER_PANEL});
+            try { holdWorkPort(JZ_SHARED_PORT,null,requestWork); }
+            catch { return send(res,200,JSON.stringify({ok:false,error:'port-busy',port:JZ_SHARED_PORT}),MIME['.json']); }
+            const result=await testJzSession({root:PROJECT_ROOT,account,records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),isHeaded:async port=>(await portForm(port)).form==='headed'});
             if (result.ok) refreshSessionReferences(account);
             return send(res,200,JSON.stringify(result),MIME['.json']);
           }
@@ -5394,13 +5400,12 @@ const server = http.createServer((req, res) => {
     const ready = (auth_status, ports = []) => ({ auth_status, can_run: true, ports });
     if (!node) return invalid('platform-set-not-configured');
     if (platform === 'jz') {
-      const key = node.sessionKey;
-      const record = key && LOGIN_TEST_SESSIONS.get(key);
-      if (!node.idAnchor || (CUSTOMER_PANEL && key !== jzSessionKey(entry.acc, entry.id)) ||
-          !record || record.closing || record.servedAccount !== entry.acc) return invalid('jz-login-test-required');
-      const lease = acquireLease('port:' + record.port, { purpose: 'l1-session-status' });
+      const key = jzSessionKey(entry.acc);
+      const record = LOGIN_TEST_SESSIONS.get(key);
+      if (!node.idAnchor || !node.sessionKey || !record || record.closing || record.servedAccount !== entry.acc) return invalid('jz-login-test-required');
+      const lease = acquireLease('port:' + JZ_SHARED_PORT, { purpose: 'l1-session-status' });
       if (!lease) return ready('SAVED');
-      try { return await jzSessionReady({ ...record, key }, PROJECT_ROOT, chromeCtl) ? ready('VALID', [record.port]) : invalid('jz-ticket-invalid'); }
+      try { return await jzSessionReady({ ...record, key }, PROJECT_ROOT, chromeCtl, node.idAnchor) ? ready('VALID', [JZ_SHARED_PORT]) : invalid('jz-ticket-invalid'); }
       finally { releaseLease(lease); }
     }
     const ports = [];

@@ -345,7 +345,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
 
 <div class="footer-note">L8 · 起量素材数据抓取 · 只读抓包（素材消耗统计）· 独立监控，不碰跑书链路</div>
 
-<dialog id="materialGroup" class="suite-dialog" aria-labelledby="materialGroupTitle">
+<dialog id="materialGroup" class="suite-dialog" style="position:fixed;inset:0;margin:auto" aria-labelledby="materialGroupTitle">
   <div class="suite-dialog-head">
     <h2 id="materialGroupTitle">素材归类</h2>
     <button type="button" id="closeMaterialGroup" autofocus>关闭</button>
@@ -356,6 +356,14 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
       <thead><tr><th>起量素材名</th><th>消耗</th><th>转化数</th><th>转化成本</th></tr></thead>
       <tbody id="materialGroupRows"></tbody>
     </table></div>
+    <div style="margin-top:16px">
+      <button type="button" id="followMaterial" class="primary">一键跟投</button>
+      <form id="followMaterialForm" hidden>
+        <fieldset id="followMaterialTiers" style="display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0"></fieldset>
+        <button type="submit" id="sendFollowMaterial" disabled>加入 L1 待发表格</button>
+      </form>
+      <div id="followMaterialStatus" role="status"></div>
+    </div>
   </div>
 </dialog>
 
@@ -385,6 +393,13 @@ function materialBookTitle(name) {
 }
 
 let materialsByBook = new Map();
+let followSelection = null;
+const followPlatforms = { 九州:'jz', 点众:'dz', 七猫:'qm', 知乎:'zh', 番茄:'fq', 边锋:'sw', 掌阅:'ga', 凤凰网:'fh', 宜阅:'yy' };
+function followPlatform(series) {
+  const parts = String(series ?? '').trim().split(/[-－]/u);
+  const name = parts.at(-2)?.trim();
+  return Object.hasOwn(followPlatforms, name) ? name : '';
+}
 
 function groupMaterials(rows) {
   const groups = new Map();
@@ -404,12 +419,12 @@ function groupMaterials(rows) {
 function materialBookCell(row) {
   const title = materialBookTitle(row.素材名称);
   const button = title && materialsByBook.has(title)
-    ? ` <button type="button" class="mini" data-material-book="${esc(title)}" aria-haspopup="dialog">素材归类</button>`
+    ? ` <button type="button" class="mini" data-material-book="${esc(title)}" data-follow-platform="${esc(followPlatform(row.剧集))}" aria-haspopup="dialog">素材归类</button>`
     : '';
   return '<td>' + cell(title) + button + '</td>';
 }
 
-function showMaterialGroup(title) {
+function showMaterialGroup(title, platform) {
   const materials = materialsByBook.get(title);
   if (!materials) return;
   const rows = [...materials.values()].sort((a, b) => (numv(b.消耗) ?? 0) - (numv(a.消耗) ?? 0));
@@ -418,6 +433,10 @@ function showMaterialGroup(title) {
   $('#materialGroupRows').innerHTML = rows.map(row => '<tr>'
     + '<td>' + cell(row.素材名称) + '</td><td>' + cell(row.消耗) + '</td>'
     + '<td>' + cell(row.转化数) + '</td><td>' + cell(row.转化成本) + '</td></tr>').join('');
+  followSelection = { title, platform, account: '', tiers: [] };
+  $('#followMaterial').disabled = !platform;
+  $('#followMaterialForm').hidden = true;
+  $('#followMaterialStatus').textContent = platform ? `跟投平台：${platform}` : '无法从这条投放剧集识别 L1 平台。';
   $('#materialGroup').showModal();
 }
 
@@ -496,9 +515,55 @@ $('#go').addEventListener('click', async () => {
 for (const id of ['hits', 'unp']) {
   $('#' + id).addEventListener('click', event => {
     const button = event.target.closest('button[data-material-book]');
-    if (button) showMaterialGroup(button.dataset.materialBook);
+    if (button) showMaterialGroup(button.dataset.materialBook, button.dataset.followPlatform);
   });
 }
+$('#followMaterial').addEventListener('click', async () => {
+  const selection = followSelection;
+  if (!selection?.platform) return;
+  const button = $('#followMaterial');
+  const status = $('#followMaterialStatus');
+  button.disabled = true;
+  status.textContent = '正在读取 L1 账户档…';
+  try {
+    const response = await fetch('/api/accsets');
+    const data = await response.json();
+    if (selection !== followSelection) return;
+    if (!response.ok || !data.ok || !data.acc) throw new Error('无法读取本机 L1 账户档');
+    selection.account = data.acc;
+    selection.tiers = [['std', data.sets], ['nb', data.nbSets]].flatMap(([chain, sets]) =>
+      (sets || []).filter(set => set.builtin || Object.hasOwn(set.plats || {}, selection.platform))
+        .map(({ id, name }) => ({ id, name, chain })));
+    if (!selection.tiers.length) throw new Error(`没有配置${selection.platform}的 L1 档位`);
+    $('#followMaterialTiers').innerHTML = '<legend>选择账户档（可多选）</legend>' + selection.tiers.map((tier, i) =>
+      `<label><input type="checkbox" name="followTier" value="${i}"> ${tier.chain === 'nb' ? 'NB' : '常规'} · ${esc(tier.name || tier.id)}${tier.name ? '（' + esc(tier.id) + '）' : ''}</label>`).join('');
+    $('#sendFollowMaterial').disabled = true;
+    $('#followMaterialForm').hidden = false;
+    status.textContent = `跟投平台：${selection.platform}`;
+  } catch (error) {
+    if (selection === followSelection) status.textContent = error.message;
+  } finally {
+    if (selection === followSelection) button.disabled = false;
+  }
+});
+$('#followMaterialForm').addEventListener('change', event => {
+  $('#sendFollowMaterial').disabled = !event.currentTarget.querySelector('input:checked');
+});
+$('#followMaterialForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const selection = followSelection;
+  const rows = [...new FormData(event.currentTarget).getAll('followTier')].flatMap(index => {
+    const tier = selection?.tiers[index];
+    return tier ? [{ book: selection.title, bid: '', plat: followPlatforms[selection.platform], chain: tier.chain, accSet: tier.id }] : [];
+  });
+  if (!rows.length) return;
+  try {
+    sessionStorage.setItem('l1.l8-follow-inbox.v1', JSON.stringify({ account: selection.account, rows }));
+    location.assign('/jz1.html');
+  } catch {
+    $('#followMaterialStatus').textContent = '无法写入 L1 待发交接，请检查浏览器存储权限。';
+  }
+});
 $('#closeMaterialGroup').addEventListener('click', () => $('#materialGroup').close());
 $('#reload').addEventListener('click', load);
 load();

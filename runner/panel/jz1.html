@@ -911,6 +911,7 @@ async function loadAccSets(){
   try {
     const r = await fetch('/api/accsets'); const j = await r.json();
     if (j.ok) { ACC_SET_ACCOUNT = j.acc || ''; AF_RESERVED_IDS = j.reservedIds || []; AF_RESERVED_SUFFIXES = j.reservedSuffixes || []; if (Array.isArray(j.plats)) AF_PLATS.splice(0, AF_PLATS.length, ...j.plats); if (Array.isArray(j.templatePlats)) AF_TPL_PLATS.splice(0, AF_TPL_PLATS.length, ...j.templatePlats); B_SETS = j.sets; B_NB_SETS = j.nbSets || []; if (j.reservedIds) AF_RESERVED_IDS = j.reservedIds; if (j.reservedSuffixes) AF_RESERVED_SUFFIXES = j.reservedSuffixes; CRED_DRAFT = j.credDraft || {}; cidBarKey = ''; cidBarNbKey = ''; renderCidBar(); renderCidBarNb(); renderAccSetList(); afMemoryRender();
+      if (!accountWorkspace) importL8FollowRows(j.acc);
       if (!AF_MEMORY_BOOTED && accountWorkspace) {
         AF_MEMORY_BOOTED = true;
         const target = new URLSearchParams(location.search).get('bid');
@@ -3247,15 +3248,49 @@ document.addEventListener('change', e => {   // 2026-11-17：账号单选栏删�
   refresh();
 });   // 2026-11-08：改事件委托（账号单选按服务集动态重渲后原 forEach 绑定失效）
 
+function saveL1Workspace(queue = qrows) {
+  const rows = queue.filter(rowLive).map(({ book, bid, plat, chain, accSet }) => ({ book, bid, plat, chain, accSet }));
+  sessionStorage.setItem(workspaceKey, JSON.stringify({ books: $('#books').value, rows, chains: CHAIN_SEL, tier: chainSelEl().value, platform: plat() }));
+}
+
+function importL8FollowRows(account) {
+  const key = 'l1.l8-follow-inbox.v1';
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return;
+    const inbox = JSON.parse(raw);
+    if (!account || inbox.account !== account || !Array.isArray(inbox.rows) || !inbox.rows.length ||
+        inbox.rows.some(row => !row || typeof row.book !== 'string' || !row.book.trim() ||
+          !Object.hasOwn(PLAT_NAMES, row.plat) || !Object.hasOwn(CHAIN_NAMES, row.chain) ||
+          !(row.chain === 'nb' ? B_NB_SETS : B_SETS)?.some(set => set.id === row.accSet) ||
+          !platformEnabled(row.plat, row.chain, row.accSet))) {
+      $('#msg').textContent = 'L8 跟投未加入：账户档或平台配置已变更，请回 L8 重新选择。';
+      return;
+    }
+    const queue = qrows.slice();
+    for (const { book, plat: platform, chain, accSet } of inbox.rows) {
+      const title = book.trim();
+      if (queue.some(row => String(row.book || '').trim() === title && (row.plat || plat()) === platform && row.chain === chain && row.accSet === accSet)) continue;
+      queue.push({ book: title, bid: '', plat: platform, chain, accSet });
+    }
+    saveL1Workspace(queue);
+    sessionStorage.removeItem(key);
+    const added = queue.length - qrows.length;
+    qrows = queue;
+    renderQueue();
+    refresh();
+    $('#msg').textContent = added ? `已加入 ${added} 条 L8 跟投任务，请核对后生成参数。` : '同书、同平台、同档位的任务已在待发表格。';
+  } catch {
+    $('#msg').textContent = '无法读取或保存 L8 跟投任务，请检查浏览器存储。';
+  }
+}
+
 if (!accountWorkspace) {
   $('#books').value = typeof draftWorkspace.books === 'string' ? draftWorkspace.books : '';
   const savedPlatform = [...document.querySelectorAll('input[name=plat]')].find(r => r.value === draftWorkspace.platform);
   if (savedPlatform) savedPlatform.checked = true;
   window.addEventListener('pagehide', () => {
-    try {
-      const rows = qrows.filter(rowLive).map(({ book, bid, plat, chain, accSet }) => ({ book, bid, plat, chain, accSet }));
-      sessionStorage.setItem(workspaceKey, JSON.stringify({ books: $('#books').value, rows, chains: CHAIN_SEL, tier: chainSelEl().value, platform: plat() }));
-    } catch {}
+    try { saveL1Workspace(); } catch {}
   });
   window.addEventListener('pageshow', event => { if (event.persisted) loadAccSets().then(authRefreshAll); });
 }

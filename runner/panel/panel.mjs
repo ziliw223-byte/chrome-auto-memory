@@ -6125,7 +6125,19 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/api/l8/auto-follow') {
     const reply=(result,status=200)=>send(res,status,JSON.stringify(result),MIME['.json']);
-    if (req.method==='GET') return reply({ok:true,enabled:l8AutoEnabled(),state:L8_AUTO.view()});
+    if (req.method==='GET') {
+      const result={ok:true,enabled:l8AutoEnabled(),state:L8_AUTO.view()};
+      if (result.enabled && url.searchParams.get('tiers')==='1') {
+        try {
+          result.tiers=bSetsList('A','std')
+            .filter(entry=>!entry.builtin && entry.libIn===false && !entry.l1Only && /^bid-[1-9][0-9]*$/.test(entry.id))
+            .map(({id,name})=>({id,name}));
+        } catch {
+          result.tierError='无法读取 A 账号常规档，正在重试…';
+        }
+      }
+      return reply(result);
+    }
     if (req.method!=='POST') return reply({ok:false,error:'请求方法不支持'},405);
     if (!l8AutoEnabled()) return reply({ok:false,error:'本机未开放自动跟投'},403);
     const origin=req.headers.origin;

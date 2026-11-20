@@ -8,6 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-21 | 自动跟投常规档 / 常规档多选 / 默认不选 | `runner/panel/l8.html`、`runner/panel/panel.mjs` | L8 从 A 账号读取常规档，默认全部未选，改选后重新预览。 |
 | 2026-11-21 | Panel 启动失败 / 会话回执恢复 / verified-session-receipt-invalid | `runner/verified-session-store.mjs`、`runner/panel/panel.mjs` | 启动时跳过无法验证的旧回执，保留有效回执和原始数据。 |
 | 2026-11-20 | 投放账户保存账密 / 书单出参按档登录 / 七猫平台参数弹窗 | `runner/panel/jz1.html`、`runner/panel/panel.mjs`、`runner/acc-sets.mjs` | 同一个档先保存各平台及巨量、创量账密；书单页顶部配置面板、入库和商品库，按需登录；广告账户 ID 在后续投放设置内；档删除前核对本机待发引用。书单平台登录成功后配置收费、小程序、回传及充值。 |
 | 2026-11-20 | 点众测试登录失败 / session-worker-owner-changed / 登录测试未通过 / operation-failed 无原因 / Chrome 被外部重启 / 会话工人 PID stale | `runner/account-session-runtime.mjs`（`owns` 采纳 + `reconcileWorkerOwners` 启动对账 + `persistWorker` 在跨进程锁内更新单条记录）→ `runner/panel/panel.mjs`（启动对账 + `operation-failed reason=`）→ `runner/accset-diagnostics.mjs` / `runner/panel/jz1.html`（两码入闭合词表 + 中文文案）→ `docs/RCA-OWNER-CHANGED-20261120.md` | 会话管理器之外的脚本全杀全拉 Chrome → registry `chromePid` 永久 stale → `owns()` 只认记录 PID 抛该码；现按 profile+port 规范化全等**精确命中**自动采纳并启动对账回正，扫不到/多命中照旧硬失败 |

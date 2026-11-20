@@ -40,6 +40,10 @@ function save(ticket) {
   } catch {if(tmp)try{fs.rmSync(tmp,{force:true})}catch{};out({ok:false,error:'session-write-failed'});process.exit(4)}
 }
 let tabs=await listTabs();
+for (let attempt = 0; tabs?.length === 0 && attempt < 3; attempt++) {
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  tabs = await listTabs();
+}
 if(!tabs){out({ok:false,error:'port-down'});process.exit(4)}
 // Capture before any navigation, including --renew. Valid business windows are never reset.
 try { const ticket=await captureBusiness(tabs);if(ticket){if(!OPEN_ONLY){await new Promise(r=>setTimeout(r,5000));const final=await captureBusiness(await listTabs()||[]);if(!final||final.proof!==ticket.proof||final.token!==ticket.token)throw Error('jz-ticket-invalid');save(final)}out({ok:true,opened:true});process.exit(0)} }
@@ -54,8 +58,11 @@ if(!businessPage(tabs) && !findLogin(tabs)) {
 }
 if(OPEN_ONLY){out({ok:true,opened:true,detail:'九州原窗口已保留，请在窗口完成登录'});process.exit(0)}
 console.error('[jz-login-qr] 请在原九州窗口完成扫码及小程序选择，等待业务页认证确认');
+let emptyPolls = 0;
 for(let waited=0;waited<=TIMEOUT_S;waited+=3){
   await new Promise(r=>setTimeout(r,3000));tabs=await listTabs();if(!tabs){out({ok:false,error:'port-down'});process.exit(4)}
+  emptyPolls = tabs.length ? 0 : emptyPolls + 1;
+  if (emptyPolls >= 3) { out({ok:false,error:'no-tab',needHuman:true,port:PORT}); process.exit(4); }
   try {const ticket=await captureBusiness(tabs);if(ticket){await new Promise(r=>setTimeout(r,5000));const final=await captureBusiness(await listTabs()||[]);if(!final||final.proof!==ticket.proof||final.token!==ticket.token)throw Error('jz-ticket-invalid');save(final)}}
   catch {out({ok:false,error:'jz-ticket-invalid',needHuman:true,port:PORT,retained:true,form:'headed'});process.exit(3)}
 }

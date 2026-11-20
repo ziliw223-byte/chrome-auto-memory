@@ -1,7 +1,7 @@
 // Actual production QR/API/controller consumers with synthetic browser/network only.
 import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {createHash,randomUUID} from 'node:crypto';
 import {verifyJzTicket,JZ_BUSINESS_SCHEMA} from './jz-ticket.mjs';import {makeRunContext} from './acc-set-context.mjs';import {whoamiGate} from './acc-sets.mjs';
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');assert(root.startsWith('/tmp/account-pool-jz-'),'isolated source root required');
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');assert(/^\/(?:private\/)?tmp\/account-pool-jz-/.test(root),'isolated source root required');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'jz-business-fixture-'));const token='fixture-private-business-token';const data={id:123,app_id:79,wechat_app_id:'fixture-wx',name:'抖音-夹具书城'};
 const preload=path.join(dir,'preload.mjs');let checks=0,serial=0;const eq=(a,b)=>{assert.deepEqual(a,b);checks++};
 const preSource=[
@@ -9,7 +9,7 @@ const preSource=[
 "const cfg=JSON.parse(process.env.JZ_BUSINESS_FIXTURE),audit={native:0,navigation:0,list:0,generate:0,template:0,cdp:0};let tabs=cfg.initial||'business',reads=0,local=0;",
 "const save=()=>fs.writeFileSync(cfg.audit,JSON.stringify(audit));const timer=globalThis.setTimeout;globalThis.setTimeout=(f,ms,...args)=>timer(f,ms>=10000?1000:0,...args);",
 "if(cfg.atomicFail){const original=fs.renameSync;fs.renameSync=(a,b)=>{if(String(b)===process.env.JZ_SESSION_FILE)throw Error('fixture-atomic');return original(a,b)}}",
-"globalThis.fetch=async(input,options={})=>{const u=new URL(input);if(u.hostname==='127.0.0.1'){local++;if(cfg.afterPoll&&local>2)tabs='business';save();return{json:async()=>[{type:'page',url:tabs==='business'?'https://vuebookshopadmin.hudonggz.cn/':tabs==='wrong'?'https://vuebookshopadmin.hudonggz.cn.evil.invalid/':'https://open.duanju.com/admind/login.html?open_id=fixture-consumed&undid=fixture-consumed',webSocketDebuggerUrl:'ws://fixture-page'}]}};",
+"globalThis.fetch=async(input,options={})=>{const u=new URL(input);if(u.hostname==='127.0.0.1'){local++;if(cfg.afterPoll&&local>2)tabs='business';save();return{json:async()=>tabs==='empty'||(cfg.closesAfterPoll&&local>1)?[]:[{type:'page',url:tabs==='business'?'https://vuebookshopadmin.hudonggz.cn/':tabs==='wrong'?'https://vuebookshopadmin.hudonggz.cn.evil.invalid/':'https://open.duanju.com/admind/login.html?open_id=fixture-consumed&undid=fixture-consumed',webSocketDebuggerUrl:'ws://fixture-page'}]}};",
 "if(u.origin!=='https://open.duanju.com')throw Error('unexpected-network');",
 "if(u.pathname.includes('/agent.platform/list')){audit.list++;save();throw Error('one-use-list-forbidden')};if(u.pathname.includes('/generate/token')){audit.generate++;save();throw Error('generate-forbidden')};",
 "if(u.pathname==='/v1/user/detail'){audit.native++;save();if(cfg.networkFail)throw Error('fixture-network');return{status:cfg.status||200,url:u.href,json:async()=>({code:'ok',data:cfg.identity||"+JSON.stringify(data)+"})}};",
@@ -20,6 +20,11 @@ function run(file,options={}){const audit=path.join(dir,'audit-'+(++serial)+'.js
 try{
 const ready=run('jz-login-qr.mjs');eq(ready.child.status,0);eq(ready.evidence.navigation,0);const ticket=JSON.parse(fs.readFileSync(ready.target,'utf8'));eq(ticket.kind,JZ_BUSINESS_SCHEMA);eq(ticket.version,2);eq(fs.statSync(ready.target).mode&0o777,0o600);
 const waited=run('jz-login-qr.mjs',{initial:'callback',afterPoll:true});eq(waited.child.status,0);eq(waited.evidence.navigation,0);
+const delayed=run('jz-login-qr.mjs',{initial:'empty',afterPoll:true});eq(delayed.child.status,0);
+for (const options of [{initial:'empty'}, {initial:'callback',closesAfterPoll:true}]) {
+  const result=run('jz-login-qr.mjs',options);
+  eq(result.child.status,4);eq(JSON.parse(result.child.stdout).error,'no-tab');eq(fs.existsSync(result.target),false);
+}
 for(const options of [{status:401},{networkFail:true},{tokenSwitch:true},{identity:{...data,wechat_app_id:''}},{env:{JZ_EXPECTED_BUSINESS_PROOF:'wrong'}},{atomicFail:true}]){const target=path.join(root,'runner/tmp/account-session-v1','old-'+serial+'.jz.json');fs.writeFileSync(target,'preserve-old');const r=run('jz-login-qr.mjs',{...options,target});eq(r.child.status,options.atomicFail?4:3);eq(fs.readFileSync(target,'utf8'),'preserve-old');eq(r.evidence.navigation,0);}
 for(const options of [{noToken:true},{initial:'callback'},{initial:'wrong'}]){const r=run('jz-login-qr.mjs',options);eq(r.child.status,3);eq(fs.existsSync(r.target),false);}
 const app=run('jz-api.mjs',{target:ready.target,env:{JZ_LIST_APP:'1'}});eq(app.child.status,0);eq(JSON.parse(app.child.stdout).小程序,[{名:'夹具书城'}]);eq(app.evidence.template,0);

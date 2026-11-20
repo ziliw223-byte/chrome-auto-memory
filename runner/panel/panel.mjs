@@ -4941,11 +4941,13 @@ const server = http.createServer((req, res) => {
             return send(res, 200, JSON.stringify({ ok: true, cleared: true, plat }), MIME['.json']);
           }
           if (plat === '九州') {
-            const key = CUSTOMER_PANEL ? jzSessionKey(account,bid) : String(body.sessionKey||'') || jzSessionKey(account,String(body.ownerDraft||''));
+            const owner = String(body.ownerDraft || '');
+            const scope = /^(?:bid|nbid)-[1-9]\d*$/.test(bid) ? bid : owner;
+            const key = CUSTOMER_PANEL ? jzSessionKey(account, bid) : String(body.sessionKey || '') || jzSessionKey(account, scope);
             if(!body.ownerDraft || !/^[a-f0-9]{64}$/.test(key))return send(res,200,JSON.stringify({ok:false,error:'session-owner-required'}),MIME['.json']);
             const old=LOGIN_TEST_SESSIONS.get(key);if(old&&old.servedAccount!==account)return send(res,400,JSON.stringify({ok:false,error:'account-mismatch'}),MIME['.json']);
             if(old)holdWorkPort(old.port,null,requestWork);
-            const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:CUSTOMER_PANEL});
+            const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:true});
             if (result.ok) refreshSessionReferences(account);
             return send(res,200,JSON.stringify(result),MIME['.json']);
           }

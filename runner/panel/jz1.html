@@ -1151,6 +1151,7 @@ function afAccountFailureMessage(result, fallback = '未过', platform = ''){
     'human-verification-required': '平台要求验证码或人工验证，请先完成平台验证后重新测试',
     'login-rejected': '平台拒绝本次登录，原因尚不能确定；请检查平台登录提示后重新测试',
     'jz-ticket-invalid': '九州登录票据已失效，请在原九州有头窗口重新扫码，再测试登录并刷新候选',
+    'no-tab': '九州 Chrome 实例没有打开网页标签，请重新点击登录打开窗口',
     'jz-login-test-required': '请先在原九州有头窗口完成扫码并测试登录，再刷新候选',
     'login-auth-timeout': '等待平台认证超时，尚不能判断账号或密码错误；请检查平台登录状态',
     'session-stale': '登录验证代码已更新，请在原账户行重新测试登录，填写内容已保留',
@@ -1184,10 +1185,6 @@ async function afLoginTest(btn){ // 独立 scratch 会话真登录测；2026-11-
       m = q();
       if (!r.ok) { if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '未确认登录', p).slice(0, 160); return; }
       afCollectIntoDraft();AF_DRAFT.plats.九州.sessionKey=r.sessionKey;AF_LOGIN_STATE['九州']=true;
-      if (m) m.textContent = ' ✓ 九州独立有头会话已保留；正在同步回传/充值候选…';
-      renderPlatEditors();const mpButton=document.querySelector('button[data-mpprobe="九州"]');if(mpButton)await afProbeMp('九州',mpButton);
-      const probeBtn = document.querySelector('button[data-probe="九州"]');
-      if (probeBtn) await afProbe('九州', probeBtn);
       m = q(); if (m) m.textContent = ' ✓ 九州登录已确认 · ' + AF_DRAFT.id + ' 端口 ' + r.test?.port + '，可最小化；关闭后需重新测试登录';
     } catch (e) { m = q(); if (m) m.textContent = ' ✗ 测失败: ' + String(e).slice(0, 100); }
     finally { btn.disabled = false; }
@@ -1672,6 +1669,7 @@ async function afBindAcct(btn){ // 点众 A/B 槽分别探针：一次只接管�
 }
 async function afProbe(plat, btn){ // 单平台回传/充值候选探针（作者令1；零写入 *_LIST_TPL；v3 带所选小程序分域；2026-11-16 账号优先：带 loginAccount+idAnchor 核验）
   if (!AF_DRAFT) return;
+  const editVersion = AF_EDIT_VERSION;
   afCollectIntoDraft();
   const ndP = (AF_DRAFT.plats || {})[plat] || {};
   const loginAccount = String(ndP.account || '').trim();
@@ -1684,6 +1682,7 @@ async function afProbe(plat, btn){ // 单平台回传/充值候选探针（作�
   if (btn) btn.disabled = true;
   try {
     const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', plat, kind: 'tpl', miniapp: mp, fhScope: ndP.fhScope, sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || ''), ...(plat === '点众' ? { loginAccounts: { A: String((ndP.slots || {}).A?.account || '').trim(), B: String((ndP.slots || {}).B?.account || '').trim() }, loginPasswords: { A: String((ndP.slots || {}).A?.password || ''), B: String((ndP.slots || {}).B?.password || '') } } : {}) }) }).then(x => x.json());
+    if (editVersion !== AF_EDIT_VERSION) return;
     if (!r.ok) { afInvalidateSession(plat, r); m = q(); if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '探针失败', plat).slice(0, 200); return; }
     AF_CAND[plat] = r.shape === 'slots' ? { slots: r.slots } : { recharge: r.recharge || [], callback: r.callback || [] };
     if (r.anchor != null && AF_DRAFT.plats && AF_DRAFT.plats[plat]) AF_DRAFT.plats[plat].idAnchor = r.anchor; // 首验锚回存草稿（随「保存」落档；其后探针比锚）
@@ -1698,6 +1697,7 @@ async function afProbe(plat, btn){ // 单平台回传/充值候选探针（作�
 }
 async function afProbeMp(plat, btn){ // v3 小程序候选探针（指令③；零写入；点众/九州无此按钮=固定；2026-11-16 账号优先：带 loginAccount+idAnchor 核验）
   if (!AF_DRAFT) return;
+  const editVersion = AF_EDIT_VERSION;
   afCollectIntoDraft();
   const ndP = (AF_DRAFT.plats || {})[plat] || {};
   const loginAccount = String(ndP.account || '').trim();
@@ -1708,6 +1708,7 @@ async function afProbeMp(plat, btn){ // v3 小程序候选探针（指令③；�
   if (btn) btn.disabled = true;
   try {
     const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', plat, kind: 'miniapp', sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || '') }) }).then(x => x.json());
+    if (editVersion !== AF_EDIT_VERSION) return;
     if (!r.ok) { afInvalidateSession(plat, r); m = q(); if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '探针失败', plat).slice(0, 200); return; }
     AF_MP_CAND[plat] = r.miniapp || [];
     if (r.anchor != null && AF_DRAFT.plats && AF_DRAFT.plats[plat]) AF_DRAFT.plats[plat].idAnchor = r.anchor; // 首验锚回存草稿（随「保存」落档）
@@ -2534,7 +2535,7 @@ async function initializeL1Platform(code, entry, alreadyVerified, button, state)
   if (L1_INITIALIZING || deliveryAction || running) return;
   const platform = PLAT_NAMES[code];
   L1_INITIALIZING = platform;
-  state.textContent = alreadyVerified ? '正在打开参数' : '正在登录…';
+  state.textContent = alreadyVerified ? '正在打开参数' : platform === '九州' ? '正在确认九州登录；窗口打开后请扫码并按提示选择小程序' : '正在登录…';
   button.disabled = true;
   try {
     await openSetForm(entry.id, entry.chain, false, '', true);
@@ -2566,6 +2567,13 @@ async function initializeL1Platform(code, entry, alreadyVerified, button, state)
     renderPlatEditors();
     showTierDialog('platform', platform + ' · 平台参数');
     state.textContent = '已登录，请确认平台参数';
+    if (platform === '九州' && !alreadyVerified) {
+      const mpButton = document.querySelector('button[data-mpprobe="九州"]');
+      if (mpButton) await afProbeMp('九州', mpButton);
+      if (!$('#l1PlatformSetup').open || L1_INITIALIZING !== platform) return;
+      const probeButton = document.querySelector('button[data-probe="九州"]');
+      if (probeButton) await afProbe('九州', probeButton);
+    }
   } catch (error) {
     L1_INITIALIZING = '';
     document.getElementById('accMgr').hidden = true;

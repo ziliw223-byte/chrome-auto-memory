@@ -213,6 +213,11 @@ async function loginTestProcess(record) {
 const ownsLoginTestProcess = async record => Number.isInteger(record.chromePid) && await loginTestProcess(record) === record.chromePid;
 // 2026-11-17 RCA：会话版本=跑手源码 hash，**每次调用现读**（补丁变化即失效；禁缓存）
 const getCurrentSessionVersion = () => probeSessionVersion(PROJECT_ROOT);
+function matchesPlatformSessionAnchor(anchor, record) {
+  // Zhihu's manual login receipt stores its native user_info identity in authFingerprint.
+  const identity = record.plat === '知乎' ? record.authFingerprint : record.identity;
+  return Boolean(anchor && identity && String(anchor) === String(identity));
+}
 async function verifiedLoginTestSession(session) {
   const version = getCurrentSessionVersion();
   const candidate=session?.mode==='human'?{...session,sessionVersion:version,createdAt:Date.now()}:session;
@@ -1402,7 +1407,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
       const select = () => selectedSession(spec.name, acc, node, '', null, l1Set);
       const session = detachedFq ? await ensureExclusive(select) : await select();
       if (!session.ok) return session;
-      if (['qm', 'ga', 'zh', 'yy'].includes(platform) && (!node.idAnchor || String(node.idAnchor) !== String(session.record.identity || ''))) return { ok: false, error: 'account-mismatch', note: '所选档的实际身份锚与验证会话不符，请重新测试并保存；未启动建链' };
+      if (['qm', 'ga', 'zh', 'yy'].includes(platform) && !matchesPlatformSessionAnchor(node.idAnchor, session.record)) return { ok: false, error: 'account-mismatch', note: '所选档的实际身份锚与验证会话不符，请重新测试并保存；未启动建链' };
       if (platform === 'sw' && String(node.account || '').toLowerCase() !== String(session.record.identity || '').toLowerCase()) return { ok: false, error: 'account-mismatch', note: '边锋实际身份与所填账号不符，未启动建链' };
       selectedPorts = detachedFq ? [] : [session.port];
       const portKey = { qm:'QM_PORT', ga:'GAIA_PORT', zh:'ZH_PORT', fq:'FQ_PORT', sw:'SW_PORT', fh:'FH_PORT', yy:'YY_PORT' }[platform];
@@ -5276,7 +5281,7 @@ const server = http.createServer((req, res) => {
       const record = LOGIN_TEST_SESSIONS.get(key);
       if (!record || record.closing || record.servedAccount !== entry.acc || record.plat !== name) return invalid('login-test-required');
       const anchor = slot ? credentials.idAnchor || node.idAnchor?.[slot] : node.idAnchor;
-      if ((slot || ['qm', 'ga', 'zh', 'yy'].includes(platform)) && (!anchor || String(anchor) !== String(record.identity))) return invalid('account-mismatch');
+      if ((slot || ['qm', 'ga', 'zh', 'yy'].includes(platform)) && !matchesPlatformSessionAnchor(anchor, record)) return invalid('account-mismatch');
       if (record.mode === 'automatic') {
         try {
           const snapshot = readBrowserSnapshot(PROJECT_ROOT, key);

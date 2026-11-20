@@ -16,6 +16,7 @@ try {
   ];
   const plan = planAutoFollow({hits,account:'A',tiers:['bid-1','bid-2'],
     eligible:()=>({contextDigest:'fixture'}),accepted:new Map()});
+  const initialPlan=structuredClone(plan);
   assert.equal(plan.tasks.length,2);
   assert.equal(plan.tasks[0].targets[0].names.length,1);
   assert.equal(planAutoFollow({hits,account:'A',tiers:['bid-1'],
@@ -95,7 +96,7 @@ try {
   assert.equal(calls.length,4);
   recovered.start(plan);
   assert.equal(recovered.view().reviewHolds.length,1);
-  const freshPlan=structuredClone(plan);
+  const freshPlan=structuredClone(initialPlan);
   freshPlan.tasks[1].targets[0].names.push('新出现的素材');
   freshPlan.tasks[1].targets[1].names=['新出现的素材'];
   let collectFails=true;
@@ -110,7 +111,7 @@ try {
     },
   };
   const refreshed=openAutoFollow(freshFile,refreshing);
-  refreshed.start(structuredClone(plan));
+  refreshed.start(initialPlan);
   const before=calls.length;
   await refreshed.tick();
   assert.equal(calls.length,before+2);
@@ -123,7 +124,7 @@ try {
   afterRestart.control('continue');
   await afterRestart.tick();
   assert.equal(refreshCalls,2);
-  assert.deepEqual(afterRestart.view().tasks[1].targets[0].names,plan.tasks[1].targets[0].names);
+  assert.deepEqual(afterRestart.view().tasks[1].targets[0].names,initialPlan.tasks[1].targets[0].names);
   assert.equal(afterRestart.view().tasks[1].targets[1].status,'skipped');
   await afterRestart.tick();
   assert.equal(calls.length,before+2);

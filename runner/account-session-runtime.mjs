@@ -8,16 +8,93 @@ import { createAccountSessionManager } from './account-session-manager.mjs';
 import { captureBrowserState, restoreBrowserState, connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from './browser-session-state.mjs';
 import { findOwnedSessionProcess } from './login-session-process.mjs';
 import { acquireLease, releaseLease } from './operation-lease.mjs';
-export function createSessionRuntime({root,chrome,records,version,verify,spawn}) {
-  const registry=path.join(root,'runner/tmp/account-session-workers-v1.json');
-  let workers=[];try{workers=JSON.parse(fs.readFileSync(registry,'utf8')).workers;if(!Array.isArray(workers))throw Error('invalid-workers')}catch(e){if(e.code!=='ENOENT')throw Error('session-worker-registry-invalid')}
-  const workerRecords=new Map(workers.map(w=>{if(!/^accworker-[\p{L}\p{N}_-]+$/u.test(w.profile)||!Number.isInteger(w.port)||w.port<1024||w.port>65535||!Number.isInteger(w.chromePid))throw Error('session-worker-record-invalid');return[w.profile,w]}));
-  let previous;try{previous=fs.readFileSync(registry,'utf8')}catch(e){if(e.code!=='ENOENT')throw e;previous=null}
-  const set=workerRecords.set.bind(workerRecords);workerRecords.set=(key,value)=>{let current;try{current=fs.readFileSync(registry,'utf8')}catch(e){if(e.code!=='ENOENT')throw e;current=null}if(current!==previous)throw Error('session-worker-registry-changed');set(key,value);const bytes=JSON.stringify({version:1,workers:[...workerRecords.values()].map(({profile,port,chromePid,platform,account})=>({profile,port,chromePid,platform,account}))});fs.mkdirSync(path.dirname(registry),{recursive:true,mode:0o700});const temp=registry+'.write-'+randomUUID();try{fs.writeFileSync(temp,bytes,{flag:'wx',mode:0o600});fs.renameSync(temp,registry);previous=bytes}finally{fs.rmSync(temp,{force:true})}return workerRecords};
-  const processId=w=>findOwnedSessionProcess({profilePath:chrome.profilePath(w.profile),port:w.port});
-  const owns=async w=>Number.isInteger(w.chromePid)&&await processId(w)===w.chromePid;
-  const wait=ms=>new Promise(r=>setTimeout(r,ms));
-  const alive=port=>chrome.probePort(port,1200);
+export function createSessionRuntime({root,chrome,records,version,verify,spawn,spawnProcess}) {
+  const registry = path.join(root, 'runner/tmp/account-session-workers-v1.json');
+  const leaseDir = path.join(root, 'runner/tmp/operation-leases');
+  const acquire = key => acquireLease(key, { dir: leaseDir, purpose: 'account-session' });
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const alive = port => chrome.probePort(port, 1200);
+  const processId = w => findOwnedSessionProcess({ profilePath: chrome.profilePath(w.profile), port: w.port },
+    spawnProcess ? { spawnProcess } : undefined);
+
+  function readRegistry() {
+    let bytes;
+    try { bytes = fs.readFileSync(registry, 'utf8'); }
+    catch (error) { if (error.code === 'ENOENT') return new Map(); throw error; }
+    let data;
+    try { data = JSON.parse(bytes); } catch { throw Error('session-worker-registry-invalid'); }
+    if (!Array.isArray(data?.workers) || data.version !== 1) throw Error('session-worker-registry-invalid');
+    const rows = new Map();
+    for (const w of data.workers) {
+      if (!w || !/^accworker-[\p{L}\p{N}_-]+$/u.test(w.profile) || !Number.isInteger(w.port) ||
+          w.port < 1024 || w.port > 65535 || !Number.isInteger(w.chromePid) || rows.has(w.profile)) {
+        throw Error('session-worker-record-invalid');
+      }
+      rows.set(w.profile, w);
+    }
+    return rows;
+  }
+
+  const workerRecords = readRegistry();
+  async function persistWorker(worker, pid, { adoption = false } = {}) {
+    let lease;
+    for (let attempt = 0; attempt < 80 && !lease; attempt++) {
+      if (attempt) await wait(50);
+      lease = acquire('session-worker-registry');
+    }
+    if (!lease) throw Error('session-worker-registry-busy');
+    try {
+      const rows = readRegistry();
+      const current = rows.get(worker.profile);
+      if (current && (current.port !== worker.port || current.chromePid !== worker.chromePid)) {
+        // A concurrent update needs fresh ownership evidence before changing the same profile.
+        if (current.port !== worker.port || await processId(worker) !== pid) {
+          throw Error('session-worker-owner-changed');
+        }
+      }
+      const { profile, port, platform, account } = worker;
+      rows.set(profile, { profile, port, chromePid: pid, platform, account });
+      const temp = registry + '.write-' + randomUUID();
+      try {
+        fs.writeFileSync(temp, JSON.stringify({ version: 1, workers: [...rows.values()] }), { flag: 'wx', mode: 0o600 });
+        fs.renameSync(temp, registry);
+      } catch {
+        throw Error('session-worker-registry-write-failed');
+      } finally {
+        try { fs.unlinkSync(temp); } catch { /* No temporary file after successful rename. */ }
+      }
+      if (adoption) worker.loadedKey = '';
+      worker.chromePid = pid;
+      workerRecords.set(profile, worker);
+      for (const [key, value] of rows) if (!workerRecords.has(key)) workerRecords.set(key, value);
+    } finally { releaseLease(lease); }
+  }
+
+  async function owns(worker, { adopt = true } = {}) {
+    const pid = await processId(worker);
+    if (!Number.isInteger(pid)) return false;
+    if (pid === worker.chromePid) return true;
+    if (!adopt) return false;
+    const previous = worker.chromePid;
+    await persistWorker(worker, pid, { adoption: true });
+    console.error(`[sess-adopt] ${worker.profile} port=${worker.port} pid ${previous}→${pid}`);
+    return true;
+  }
+
+  async function reconcileWorkerOwners() {
+    let changed = 0;
+    for (const worker of [...workerRecords.values()]) {
+      const lease = acquire('port:' + worker.port);
+      if (!lease) continue;
+      try {
+        const previous = worker.chromePid;
+        if (await alive(worker.port) && await owns(worker) && worker.chromePid !== previous) changed++;
+      } catch (error) {
+        console.error('[sess-reconcile] reason=' + diagnosticReason({ error: error.code || error.message }));
+      } finally { releaseLease(lease); }
+    }
+    return changed;
+  }
   const launch=async ({profile,platform,account,port})=>{
     if(!port){const server=net.createServer();await new Promise((res,rej)=>{server.on('error',rej);server.listen(0,'127.0.0.1',res)});port=server.address().port;await new Promise(res=>server.close(res))}
     await chrome.ensureProfileDir(profile);
@@ -45,7 +122,7 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn})
     if(!sessionResultReady(parsed,currentVersion)||parsed.port!==w.port||!/^[a-f0-9]{64}$/.test(parsed.authProof||'')||!validHost||(nativeIdentity&&(typeof parsed.whoami!=='string'||!parsed.whoami))||(fingerprintRequired&&(typeof parsed.authFingerprint!=='string'||!parsed.authFingerprint)))return publish(false,'session-publish-failed','publish');
     return{...publish(true,'','retain'),parsed,receipt:{identity:String(parsed.whoami||''),authProof:String(parsed.authProof||''),authFingerprint:String(parsed.authFingerprint||''),verifiedHost:String(parsed.verifiedHost||''),form:'headless'}};
   };
-  const manager=createAccountSessionManager({records,version,acquire:key=>acquireLease(key,{purpose:'account-session'}),release:releaseLease,alive,owns,launch,stop:w=>chrome.killPort(w.port),capture,restore,read:key=>readBrowserSnapshot(root,key),write:(key,value)=>writeBrowserSnapshot(root,key,value),verify,authenticate,workerRecords});
+  const manager=createAccountSessionManager({records,version,acquire,release:releaseLease,alive,owns,launch,stop:w=>chrome.killPort(w.port),capture,restore,read:key=>readBrowserSnapshot(root,key),write:(key,value)=>writeBrowserSnapshot(root,key,value),verify,authenticate,workerRecords,registerWorker:worker=>persistWorker(worker,worker.chromePid)});
   for(const worker of workerRecords.values())manager.arm(worker);
-  return {...manager,authenticate,capture,workerRecords};
+  return {...manager,authenticate,capture,workerRecords,reconcileWorkerOwners,owns,registerWorker:worker=>persistWorker(worker,worker.chromePid)};
 }

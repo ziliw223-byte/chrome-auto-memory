@@ -47,7 +47,9 @@ try{
   check('candidate scan releases the port once',()=>assert.equal(leasesReleased,1));
  }
  let createCalls=0;const local=openRecoveryStore(path.join(tmp,'controller'));const box={openRecoveryStore:()=>local,recoveryAction,console,Set,L4_ACC:()=>['A'],l4Validate:v=>({ok:true,v}),l4RunGated:async(v,opt)=>{createCalls++;return {ok:false,saveState:'not-sent',autoSubmit:false,exitCode:2};}};
- vm.createContext(box);vm.runInContext(panel.slice(start,end)+';globalThis.first=durableL4Run;globalThis.recover=recoverL4;',box);
+ const autoStart=panel.indexOf('const l8AutoEnabled',start),autoEnd=panel.indexOf('function recoveryOptions(',autoStart);
+ assert(autoStart>start&&autoEnd>autoStart&&autoEnd<end);
+ vm.createContext(box);vm.runInContext(panel.slice(start,autoStart)+panel.slice(autoEnd,end)+';globalThis.first=durableL4Run;globalThis.recover=recoverL4;',box);
  const first=await box.first({book:'fixture'},{acc:'A',confirmReal:true,autoSubmit:false},{clientRunId:'client-1'});check('first save failure retryable',()=>assert.equal(first.recovery.action,'create-retry'));
  await box.first({book:'evil'},{acc:'A'},{clientRunId:'client-1'});check('client id never replays',()=>assert.equal(createCalls,1));
  const denied=await box.recover({recoveryId:first.recovery.id,action:'submit-resume',confirmReal:true,saveState:'not-sent'});check('client cannot forge action',()=>assert.equal(denied.error,'recovery-action-changed'));

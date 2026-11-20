@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { openAutoFollow, planAutoFollow } from './l8-auto-follow.mjs';
 import { followBookStatus, followTargetResult, followTargetStatus } from './panel/l8-material-title.mjs';
 
@@ -92,5 +93,63 @@ try {
   assert.equal(calls.length,4);
   recovered.start(plan);
   assert.equal(recovered.view().reviewHolds.length,1);
+  // Exercise the production Panel handoff and the existing L4 candidate loop with inert endpoints.
+  const panel = fs.readFileSync(new URL('./panel/panel.mjs', import.meta.url), 'utf8');
+  const section = (start, end) => {
+    const first = panel.indexOf(start), last = panel.indexOf(end, first);
+    assert(first >= 0 && last > first);
+    return panel.slice(first, last);
+  };
+  const context = { executionDigest:'fixture', digest:'l1-fixture', libIn:false };
+  const entry = { libIn:false, sysCred:{ cl:{ account:'fixture', password:'fixture' } }, clTpl:{ 七猫:'fixture' } };
+  const conflict = { ledger:'conflict', exitCode:6, saveState:'not-sent', saveStage:'direct-submit', submitState:{ reason:'unique-rejected' } };
+  const accepted = { submitState:{ status:'accepted', taskId:'123' } };
+  const exhausted = { error:'combo-exit4', note:'冲突占用项目 ID：456、789' };
+  const uncertain = { timeout:true, submitState:{ status:'unknown' } };
+  const routes = [];
+  let attempts = 0, outcomes = [], returnedContext = context;
+  const fixture = {
+    bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫'], makeRunContext:()=>({ public:context }),
+    l4Run:async(_row,opt)=>opt.preflightOnly?{ok:true}:outcomes[attempts++],
+    l4TakePort:async()=>1234, l4Busy:new Set(), l4PortLeases:new Map(), releaseLease:()=>{}, l4ArmIdle:()=>{},
+    l8FollowPost:async (route, body) => {
+      routes.push(route);
+      if (route === '/api/l4/mat-check') return { ok:true, found:true, entry:{ material_id:42, material_name:body.name } };
+      if (route === '/api/jz1') return { results:[{ ok:true, accSetContext:returnedContext,
+        contract:{ 书名:'夹具书', 命名码:'fixture', 启动页面:'pages/fixture', 启动参数:'book=42' } }] };
+      assert.equal(route, '/api/l4');
+      assert.equal(body.autoSubmit, true);
+      assert.equal(body.clientRunId, 'l8-l4-fixture');
+      return fixture.runL4(body.row, body);
+    },
+  };
+  vm.createContext(fixture);
+  vm.runInContext([
+    section('async function l4RunGatedOnce(', '// Recovery permissions'),
+    section('function l8FollowContext(', 'function l8FollowPlan('),
+    section('function l8FollowResult(', 'const L8_AUTO ='),
+    'globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext;',
+  ].join('\n'), fixture);
+  const runFollow = () => fixture.runFollow('A', {book:'夹具书',platform:'qm',platformName:'七猫'},
+    {tier:'bid-2',contextDigest:'fixture',names:['夹具素材'],runId:'fixture'}, ()=>{});
+  for (const libIn of [true, undefined]) {
+    entry.libIn=libIn;
+    assert.match(fixture.checkTier('A','bid-2','七猫').reason,/需要入库/);
+    assert.equal((await runFollow()).status,'failed');
+    assert.equal(routes.length,0);
+  }
+  entry.libIn=false;
+  returnedContext={...context,libIn:true};
+  assert.equal((await runFollow()).status,'failed');
+  assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1']);
+  returnedContext=context;
+  for (const [results,status] of [[[conflict,accepted],'accepted'],[[conflict,exhausted],'failed'],[[conflict,uncertain],'review']]) {
+    attempts=0;outcomes=results;
+    const result=await runFollow();
+    assert.equal(result.status,status);
+    assert.equal(attempts,results.length);
+    assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
+    if (status==='failed') assert.match(result.reason,/456、789/);
+  }
   console.log('L8 自动跟投模拟通过（选书、按档去重、部分失败、120 秒、暂停、重启防重、总表状态词）');
 } finally { fs.rmSync(root,{recursive:true,force:true}); }

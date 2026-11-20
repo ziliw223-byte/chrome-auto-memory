@@ -547,7 +547,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 <div class="pane-heading"><div><h2>准备任务</h2><p>从书单开始，逐本生成参数</p></div><details class="guide">
     <summary>使用说明</summary>
     <div class="legend" id="helpBox">
-      <ol><li>选择档位和平台，把书名一行一本贴到草稿，再点「备书」。支持按书籍 ID 查找的平台也可以填 ID。宜阅、掌阅和边锋请用书名。</li><li>在待发表格核对每行的平台、常规或 NB、账户档。点「验证待发会话」，全部通过后再点「生成参数」。这一步会在平台创建推广链接。</li><li>到结果仓查看详情。成功行可点「送L4」，失败行可展开查看原因。待发表格也可以逐行删除或一次清空。</li><li>「暂停」会让正在处理的任务跑完。「继续」恢复派发，「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，重跑前先到平台核对是否已建链。</li></ol>
+      <ol><li>选择档位和平台，把书名一行一本贴到草稿，再点「备书」。支持按书籍 ID 查找的平台也可以填 ID。宜阅、掌阅和边锋请用书名。</li><li>在待发表格核对每行的平台、常规或 NB、账户档。待发会话灯全绿后，点「生成参数」。有未通过的会话时，可点「验证待发会话」查看原因。这一步会在平台创建推广链接。</li><li>到结果仓查看详情。成功行可点「送L4」，失败行可展开查看原因。待发表格也可以逐行删除或一次清空。</li><li>「暂停」会让正在处理的任务跑完。「继续」恢复派发，「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，重跑前先到平台核对是否已建链。</li></ol>
     </div>
   </details></div>
 
@@ -1966,7 +1966,6 @@ let FQ_MAX = 3;        // 番茄并发闸（2026-11-10 作者令「开 fetch 位
                        //   1=panel 在 FQ_RUNNER=fq-create1 DOM 逃生档（独占浏览器口）——由 /api/l4/state 的 fqMode 联动覆盖
 const inflight = new Set();   // 急停兜底：在途请求 AbortController 集（急停统一 abort）
 let checkingRunSession = false;
-let verifiedQueue = '';
 let queueStatusKey = '';
 let queueStatusRequest = 0;
 const queueStatuses = new Map();
@@ -1979,8 +1978,6 @@ function refresh(){
   const canCheck = !running && !checkingRunSession && has && ACCS_KNOWN && tierPicked();
   $('#verifyQueueSessions').disabled = !canCheck;
   refreshQueueSessions();
-  if (verifiedQueue && verifiedQueue !== queueSessionKey()) verifiedQueue = '';
-  $('#go').disabled = !canCheck || !verifiedQueue;   // 2026-11-17：账号状态未到禁发；2026-11-19：未选档位禁发（档位前置闸）
   $('#btnStage').disabled = running || !tierPicked() || !plat();   // 2026-11-19：未选档位不可备书（平台区整体灰禁）
   $('#btnStageMulti').disabled = running || !tierPicked();
   $('#btnPause').hidden = !running;
@@ -2529,12 +2526,17 @@ function queueSessionScopes(rows) {
   });
   return scopes;
 }
+function queueSessionValid(status) {
+  return status?.auth_status === 'VALID' && status.can_run === true;
+}
 function paintQueueSessions(scopes) {
+  const ready = scopes.size > 0 && [...scopes.keys()].every(key => queueSessionValid(queueStatuses.get(key)));
+  $('#go').disabled = !ready || running || checkingRunSession || !ACCS_KNOWN || !tierPicked();
   const list = $('#queueSessions');
   list.hidden = !scopes.size;
   list.replaceChildren(...Array.from(scopes, ([key, scope]) => {
     const status = queueStatuses.get(key);
-    const valid = status?.auth_status === 'VALID' && status.can_run === true;
+    const valid = queueSessionValid(status);
     const [chain, bid] = scope.tier.split(':');
     const label = valid ? '已验证' : !status ? '待检查' : status.auth_status === 'SAVED' ? '需在线验证' :
       ['CHECK_ERROR', 'REDIS_ERROR'].includes(status.auth_status) ? '检查失败' : '需重新验证';
@@ -2578,7 +2580,7 @@ async function authGate(rows) {
       paintQueueSessions(currentScopes);
     }
     if (scope.tier === chainSelEl().value){ AUTH[scope.p] = status; authPaint(scope.p); }
-    if (status.auth_status === 'VALID' && status.can_run === true) continue;
+    if (queueSessionValid(status)) continue;
     failures.push(`第 ${scope.rows.join('、')} 行 ${PLAT_NAMES[scope.p]}（${scope.tier.split(':')[1] || '原配置'}）：${authStatusNote(status, '尚未完成在线验证')}`);
   }
   return failures.length ? { ok: false, why: failures.join('；') + '。请前往投放账户核对会话。' } : { ok: true };
@@ -3018,7 +3020,6 @@ $('#btnClear').addEventListener('click', () => {
 $('#verifyQueueSessions').addEventListener('click', async () => {
   if ($('#verifyQueueSessions').disabled) return;
   const key = queueSessionKey();
-  verifiedQueue = '';
   checkingRunSession = true;
   AUTH_REQUEST++;
   refresh();
@@ -3029,7 +3030,6 @@ $('#verifyQueueSessions').addEventListener('click', async () => {
   if (key !== queueSessionKey()) {
     $('#msg').textContent = '待发平台或账户档已变更，请重新验证';
   } else if (gate.ok) {
-    verifiedQueue = key;
     $('#msg').textContent = '待发会话全部通过，可以生成参数';
   } else {
     $('#msg').textContent = gate.why;
@@ -3037,8 +3037,8 @@ $('#verifyQueueSessions').addEventListener('click', async () => {
   refresh();
 });
 $('#go').addEventListener('click', async () => {
-  if ($('#go').disabled || !verifiedQueue || verifiedQueue !== queueSessionKey()) return;
-  const checkedQueue = verifiedQueue;
+  if ($('#go').disabled) return;
+  const checkedQueue = queueSessionKey();
   const rows = qrows.slice();
   const attempted = rows.filter(rowLive).length;
   if (!attempted){ $('#msg').textContent = '待发表格无有效书名/书籍ID'; return; }
@@ -3064,12 +3064,10 @@ $('#go').addEventListener('click', async () => {
   try { gate = await authGate(rows); }
   finally { checkingRunSession = false; }
   if (!gate.ok || checkedQueue !== queueSessionKey()){
-    verifiedQueue = '';
     $('#msg').textContent = gate.ok ? '待发平台或账户档已变更，请重新验证' : gate.why;
     refresh();
     return;
   }
-  verifiedQueue = '';
   running = true; paused = false; stopFlag = false; hardStop = false; renderQueue(); refresh(); startProgPoll();
   const A = acc();
   runAcc = A;   // 仓库行按本次账号记账（小程序名称列查表用）
@@ -3223,7 +3221,7 @@ renderDraftPrev();
 renderQueue();
 refresh();
 </script>
-<footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">书单出参 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>选择档位和平台，把书名一行一本贴到草稿，再点「备书」。支持按书籍 ID 查找的平台也可以填 ID。宜阅、掌阅和边锋请用书名。</li><li>在待发表格核对每行的平台、常规或 NB、账户档。点「验证待发会话」，全部通过后再点「生成参数」。这一步会在平台创建推广链接。</li><li>到结果仓查看详情。成功行可点「送L4」，失败行可展开查看原因。待发表格也可以逐行删除或一次清空。</li><li>「暂停」会让正在处理的任务跑完。「继续」恢复派发，「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，重跑前先到平台核对是否已建链。</li></ol></div></dialog>
+<footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">书单出参 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>选择档位和平台，把书名一行一本贴到草稿，再点「备书」。支持按书籍 ID 查找的平台也可以填 ID。宜阅、掌阅和边锋请用书名。</li><li>在待发表格核对每行的平台、常规或 NB、账户档。待发会话灯全绿后，点「生成参数」。有未通过的会话时，可点「验证待发会话」查看原因。这一步会在平台创建推广链接。</li><li>到结果仓查看详情。成功行可点「送L4」，失败行可展开查看原因。待发表格也可以逐行删除或一次清空。</li><li>「暂停」会让正在处理的任务跑完。「继续」恢复派发，「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，重跑前先到平台核对是否已建链。</li></ol></div></dialog>
 <script data-suite-controller>
 /* Presentation only: no business requests, account state, or persistent storage. */
 (() => {

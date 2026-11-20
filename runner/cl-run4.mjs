@@ -368,7 +368,7 @@ const J = v => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch
 // ── L4 自动提交广告（2026-11-17 作者令；CL_SUBMIT=1；全账号 A/B/C〔同日作者令「BC也放开权限」，原裁决 9 仅 A 取消〕；CL_SUBMIT_DRY=1 preview+checkUnique 零写入即停）──
 // 设计真源 docs/superpowers/specs/2026-11-17-L4自动提交广告-design.md；链段=runner/cl-submit-api.mjs（全 API 直传，UI 退役）。
 // 失败退出码恒 6（策略已保存 → 2/3/4/9 会被池当「保存前失败」重试/格子退回=重复建策略风险，7 会被当成功，5 会触发 panel/pool「保存前 CDP 自愈重跑」=重复建策略，均禁用）。
-const runSubmitChain = async ({ strategyId, products, autoPath, autoParams, awemes, config, direct = false } = {}) => {
+const runSubmitChain = async ({ strategyId, products, autoPath, autoParams, awemes, config, direct = false, onFailure } = {}) => {
   const emit = fact => {
     if(process.env.CL_RECOVERY_ID){const store=openRecoveryStore(),record=store.read(process.env.CL_RECOVERY_ID);record.result={...record.result,submitState:fact,taskId:fact.taskId||'',autoSubmit:record.input.opt.autoSubmit};store.write(record);}
     console.log('[submit-state] ' + JSON.stringify(fact));
@@ -412,6 +412,7 @@ const runSubmitChain = async ({ strategyId, products, autoPath, autoParams, awem
     return sub;
   } catch (e) {
     emit(submitFailure(e));
+    onFailure?.();
     console.error('[submit] 提交链失败，保留提交事实：' + String((e && e.message) || e));
     ws.close();
     // 失败退出码恒 6（2026-11-17 批级勾选接线时修正）：提交链在策略保存**之后**跑，任何失败都不能报 5——
@@ -1233,7 +1234,12 @@ if (process.env.CL_UI !== '1') {
     // 2026-11-06 L2 提速（零写入探针 runner/tmp/ies-refresh-probe.mjs 实测：50 账户 refresh_cache:1=27384ms、:0=12858ms，
     //   两档 aweme_name 集合逐字节一致、5/5 目标号全命中）→ 先走缓存档(:0)，目标抖音号不齐才回源补刷(:1)：
     //   命中省 ~14.5s；不齐=照旧付全价回源，停问判据（目标号必须齐）逐字不变，正确性零放宽。
-    const iesQ = rc => clFetch('/Toutiao/Tools/getIesAccountSearch', { advertiser_ids: accIds, refresh_cache: rc, search_field: 'aweme_name', search_keyword: '', search_type: 'like' }, { timeoutMs: 90000 });
+    const iesQ = async rc => {
+      const started = Date.now();
+      TM.iesRequests = (TM.iesRequests || 0) + 1;
+      try { return await clFetch('/Toutiao/Tools/getIesAccountSearch', { advertiser_ids: accIds, refresh_cache: rc, search_field: 'aweme_name', search_keyword: '', search_type: 'like' }, { timeoutMs: 90000 }); }
+      finally { TM.iesQueryMs = (TM.iesQueryMs || 0) + Date.now() - started; }
+    };
     const rowsOf = x => (Array.isArray(x) ? x : ((x && x.list) || (x && x.data) || []));
     let dyRows = rowsOf(await iesQ(0));
     if (dyRows.filter(r => DOUYIN.includes(r.aweme_name)).length !== DOUYIN.length) {
@@ -1375,7 +1381,7 @@ if (process.env.CL_UI !== '1') {
     if (process.env.CL_SUBMIT === '1') {
       reportSaveState('not-sent', '', 'direct-submit');
       mark('payload');
-      const submitted = await runSubmitChain({ ...submitBookVars, direct: true });
+      const submitted = await runSubmitChain({ ...submitBookVars, direct: true, onFailure: () => dumpTiming({ exit: 6, total: Date.now() - T0 }) });
       if (submitted) {
         dumpTiming({ exit: 0, total: Date.now() - T0 });
         ws.close();

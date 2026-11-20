@@ -618,7 +618,10 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     // ③ checkUnique（只读）
     console.log('[api] POST checkUnique …');
     const dedupe = buildDedupe(thinTpl, preResp);
-    const cuRaw = await inPagePost(ev, EP.checkUnique, envelope(dedupe), { envelopeFamily: true });
+    const uniqueStarted = Date.now();
+    let cuRaw;
+    try { cuRaw = await inPagePost(ev, EP.checkUnique, envelope(dedupe), { envelopeFamily: true }); }
+    finally { console.log('[l4-phase] checkUniqueMs ' + (Date.now() - uniqueStarted)); }
     const cu = safeParse(cuRaw);
     if (cu.__err || cu.code !== 0) throw fail('checkUnique 失败：' + cuRaw.slice(0, 300), 5);
     const conflict = (cu.data || {}).has_conflict;

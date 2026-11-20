@@ -2034,26 +2034,6 @@ async function l4Run(v, opt) {
   const cfg = L4_CFG[acc];
   let port = Number(opt.port) || cfg.port;   // 2026-11-06 L1 并行：闸分的口；单发请求=缺省口（零扰动）
 
-  const customSet=bsetStd||bsetNb;
-  let selectedCl=null;
-  if(customSet&&!customSet.builtin){
-    const scope=ACCOUNT_WORK.getStore();scope.l4Lane=String(opt.port||'main');
-    // 2026-11-19 观测补强（方案A）：L4 路径原本不传 onAuthentication → 会话拒绝的 exitCode/stage/signal 不落诊断 jsonl、panel.log 亦零行
-    //   （D 机 0adf7b98 实证：只能看到 automatic-login-failed 结果，看不到 cred-login-test 那 16 秒为何失败）。
-    //   op 不在 accset-diagnostics 封闭词表 OPS 内 → 落 'unknown'（该兜底为既有设计），不改 OPS 以免扩大改动面。
-    const accDiag=beginAccsetDiagnostic(PROJECT_ROOT,{account:acc,op:'l4-session',plat:'创量'});
-    const observeAuthentication=safe=>{accDiag.stage(safe.stage);accDiag.child(safe,{ok:safe.ok,error:safe.reason,stage:safe.stage,retained:safe.retained});};
-    selectedCl=await selectedSession('创量',acc,customSet.sysCred?.cl,'',null,'',observeAuthentication);
-    if(!selectedCl.ok){accDiag.finish({ok:false,error:selectedCl.error,stage:selectedCl.stage});return selectedCl;}
-    port=selectedCl.port;
-  }
-  // 1) 端口保活（拉不起来=不带病跑；同样在分配前）
-  const ep = path.join(PROJECT_ROOT, 'runner', 'ensure-port.mjs');
-  if (!selectedCl && fs.existsSync(ep)) {
-    const e = await l1Spawn(ep, [String(port)], { ENSURE_FORM: 'headless' }, 150000);
-    if (e.exitCode !== 0) return { ok: false, error: 'ensure-port-failed', ports: [port], exitCode: e.exitCode, stderrTail: String(e.stderr || '').slice(-800) };
-  }
-
   // 2) 组合分配（分配即扣；账本/商品表/号轴按账号×链分流；2026-11-16 预演档删除 → 恒真分配）
   //    ✅ 2026-11-08 作者令「同 A/B 商品×号格位」：C 也走组合账——商品表=assets/manju-lib-c.tsv（博建短剧/漫剧
   //    1288498409686803，~~31 行快照~~ **2026-11-12 作者令重导 118 行**（老 31 行保序 1..31 + 新 87 行追加
@@ -2087,15 +2067,52 @@ async function l4Run(v, opt) {
     ])).digest('hex'),
     conflictProductId: (acc === 'C' || v.chain === 'nb') ? v.productId : '',
   } : {};
-  let cb = recoveringSaved ? recoveryRecord.resource?.combo||null : null;
-  if(!recoveringSaved) {
-    try {
-      cb = combo.alloc(v.book, v.chain, {
-        ...cf, ...conflictOptions, ...(useSetLib ? { noProductTable: ing1to1 } : {}),
-        ...((cf.noProductTable || ing1to1) ? { noProductTable: true, productId: v.productId || '', productName: v.productName || v.book } : {}),
-      });
-    }
-    catch (err) { return { ok: false, error: `combo-exit${err.exitCode || 4}`, note: String(err.message || err) }; }
+  const allocOptions = {
+    ...cf, ...conflictOptions, ...(useSetLib ? { noProductTable: ing1to1 } : {}),
+    ...((cf.noProductTable || ing1to1) ? { noProductTable: true, productId: v.productId || '', productName: v.productName || v.book } : {}),
+  };
+  const phases = opt.phases || {};
+  let cb = recoveringSaved ? recoveryRecord.resource?.combo || null : null;
+  const allocate = dry => {
+    const started = Date.now();
+    try { return combo.alloc(v.book, v.chain, { ...allocOptions, dry }); }
+    finally { phases[dry ? 'candidateCheckMs' : 'allocationMs'] = Date.now() - started; }
+  };
+  const allocationError = err => ({ ok: false, error: `combo-exit${err.exitCode || 4}`, note: String(err.message || err) });
+  if (!recoveringSaved) {
+    try { allocate(true); }
+    catch (err) { return allocationError(err); }
+  }
+
+  const customSet=bsetStd||bsetNb;
+  let selectedCl=null;
+  if(customSet&&!customSet.builtin){
+    const scope=ACCOUNT_WORK.getStore();scope.l4Lane=String(opt.port||'main');
+    // 2026-11-19 观测补强（方案A）：L4 路径原本不传 onAuthentication → 会话拒绝的 exitCode/stage/signal 不落诊断 jsonl、panel.log 亦零行
+    //   （D 机 0adf7b98 实证：只能看到 automatic-login-failed 结果，看不到 cred-login-test 那 16 秒为何失败）。
+    //   op 不在 accset-diagnostics 封闭词表 OPS 内 → 落 'unknown'（该兜底为既有设计），不改 OPS 以免扩大改动面。
+    const accDiag=beginAccsetDiagnostic(PROJECT_ROOT,{account:acc,op:'l4-session',plat:'创量'});
+    const sessionStarted = Date.now();
+    scope.sessionLoadMode = 'unknown';
+    const observeAuthentication=safe=>{accDiag.stage(safe.stage);accDiag.child(safe,{ok:safe.ok,error:safe.reason,stage:safe.stage,retained:safe.retained});};
+    selectedCl=await selectedSession('创量',acc,customSet.sysCred?.cl,'',null,'',observeAuthentication);
+    phases.sessionMs = Date.now() - sessionStarted;
+    phases.sessionMode = scope.sessionLoadMode;
+    if(!selectedCl.ok){accDiag.finish({ok:false,error:selectedCl.error,stage:selectedCl.stage});return selectedCl;}
+    port=selectedCl.port;
+  }
+  // 1) 端口保活（拉不起来=不带病跑；同样在分配前）
+  const ep = path.join(PROJECT_ROOT, 'runner', 'ensure-port.mjs');
+  if (!selectedCl && fs.existsSync(ep)) {
+    const started = Date.now();
+    const e = await l1Spawn(ep, [String(port)], { ENSURE_FORM: 'headless' }, 150000);
+    phases.portReadyMs = Date.now() - started;
+    if (e.exitCode !== 0) return { ok: false, error: 'ensure-port-failed', ports: [port], exitCode: e.exitCode, stderrTail: String(e.stderr || '').slice(-800) };
+  }
+
+  if (!recoveringSaved) {
+    try { cb = allocate(false); }
+    catch (err) { return allocationError(err); }
   }
 
   if(opt.recoveryId&&!recoveringSaved) openRecoveryStore().resource(opt.recoveryId,{ledger:cf.ledger,combo:cb});
@@ -2270,7 +2287,11 @@ async function l4Run(v, opt) {
       : `保存事实=${saveState}，策略ID=${strategyId || '待核'}；资源保留占用，禁止自动重发或退款（exit ${r.exitCode}）`;
   }
   // L0 落盘：每本一行 JSONL（含分段耗时）→ runner/tmp/l4-timing.jsonl（tmp 在禁同步清单内）
-  const tRec = { at: new Date().toISOString(), acc, chain: v.chain, platform: v.platform, platCN: v.platCN, book: v.book, autoSubmit, materialCount, submitState, taskId: submitState.taskId, exit: r.exitCode, timeout: !!r.timeout, ms, port, ledger: ledgerState, note, timing, ...diagnostic };
+  phases.runnerMs = ms;
+  if (opt.receivedAt) phases.elapsedMs = Date.now() - opt.receivedAt;
+  const uniqueMs = out.match(/^\[l4-phase\] checkUniqueMs (\d+)$/m);
+  if (uniqueMs) phases.checkUniqueMs = Number(uniqueMs[1]);
+  const tRec = { at: new Date().toISOString(), phases, acc, chain: v.chain, platform: v.platform, platCN: v.platCN, book: v.book, autoSubmit, materialCount, submitState, taskId: submitState.taskId, exit: r.exitCode, timeout: !!r.timeout, ms, port, ledger: ledgerState, note, timing, ...diagnostic };
   try { fs.appendFileSync(path.join(PROJECT_ROOT, 'runner', 'tmp', 'l4-timing.jsonl'), JSON.stringify(tRec) + '\n'); }
   catch (e) { console.error('[l4t] 落盘失败:', String((e && e.message) || e)); }
   console.log(`[l4t] ${acc} 口=${port} ${chainTag} ${v.platCN} 《${v.book}》 exit=${r.exitCode}${r.timeout ? '(超时)' : ''} ms=${ms} ledger=${ledgerState} ${timing ? JSON.stringify(timing) : '(跑手未吐[timing])'}`);
@@ -2436,14 +2457,18 @@ async function l4RunGatedOnce(v, opt) {
   const checked = await l4Run(v, { ...opt, preflightOnly: true });
   if (!checked.ok) return checked; // 失效档/不支持路先拒，避免选口阶段自愈启动Chrome。
   const entry=opt.accSet ? bSetOf(opt.accSet,opt.acc) : null;
+  const portWaitStarted = Date.now();
   const port = await l4TakePort(opt.acc,!!entry&&!entry.builtin);
+  const portWaitMs = Date.now() - portWaitStarted;
   if (!port) {
     console.log(`[l4] ${opt.acc} 无可用口（探活失败且自愈失败）→ no-healthy-port 停问`);
     return { ok: false, error: 'no-healthy-port', note: 'L4 口池没有可用端口（探活失败且自愈失败）——停问作者，禁硬抢口带病跑' };
   }
   try {
-    for (;;) {
-      const result = await l4Run(v, { ...opt, port });
+    for (let attempt = 1; ; attempt++) {
+      const phases = { queueMs: opt.queueMs, portWaitMs, attempt, elapsedMs: opt.receivedAt ? Date.now() - opt.receivedAt : undefined };
+      const result = await l4Run(v, { ...opt, port, phases });
+      if (phases.runnerMs === undefined) console.log('[l4-phases] ' + JSON.stringify({ phases, error: result.error || '' }));
       // Only a persisted checkUnique conflict proves this candidate was rejected before any write.
       // The allocator advances past that reservation and reports the occupying IDs on exhaustion.
       if (result.ledger !== 'conflict' || result.exitCode !== 6 || result.timeout ||
@@ -2462,7 +2487,7 @@ function recoveryOptions(body,acc) {
   const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','digest','executionDigest','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
   return {acc,confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
 }
-async function durableL4Run(v,opt,{clientRunId='',record=null,action=''}={}) {
+async function durableL4Run(v,opt,{clientRunId='',record=null,action='',receivedAt=0,queueMs}={}) {
   let row=record;
   try {
     if(!row&&clientRunId)row=L4_RECOVERY.findClient(clientRunId);
@@ -2472,7 +2497,7 @@ async function durableL4Run(v,opt,{clientRunId='',record=null,action=''}={}) {
     try {
       L4_RECOVERY.start(row);
       let result;
-      try { result=await l4RunGated(v,{...opt,recoveryId:row.id,clientRunId:row.clientRunId,...(action?{recoveryAction:action}:{})}); }
+      try { result=await l4RunGated(v,{...opt,recoveryId:row.id,clientRunId:row.clientRunId,receivedAt,queueMs,...(action?{recoveryAction:action}:{})}); }
       catch(error) {const persisted=L4_RECOVERY.read(row.id);result={...persisted.result,ok:false,error:'l4-crash',note:'执行异常，保存事实待核对',saveState:persisted.result?.saveState||'unknown',strategyId:persisted.result?.strategyId||'',autoSubmit:opt.autoSubmit};}
       if(!result.saveState&&!action)result={...result,saveState:'not-sent',autoSubmit:opt.autoSubmit};
       if(action&&!result.saveState)result={...L4_RECOVERY.read(row.id).result,...result,ok:false,autoSubmit:opt.autoSubmit};
@@ -5823,6 +5848,7 @@ const server = http.createServer((req, res) => {
       l4Gate(()=>recoverL4(body)).then(result=>send(res,200,JSON.stringify(result),MIME['.json'])).catch(()=>send(res,200,JSON.stringify({ok:false,error:'recovery-failed',note:'恢复未通过，原记录保留'}),MIME['.json']));});return;
   }
   if (req.method === 'POST' && url.pathname === '/api/l4') {
+    const receivedAt = Date.now();
     let raw = '';
     req.on('data', c => { raw += c; if (raw.length > 1e5) req.destroy(); });
     req.on('end', () => {
@@ -5844,7 +5870,7 @@ const server = http.createServer((req, res) => {
       if (track) l4Requests.set(clientRunId, request);
       l4Gate(() => {
         request.state = 'preparing';
-        return durableL4Run(chk.v, recoveryOptions(body,acc), { clientRunId });
+        return durableL4Run(chk.v, recoveryOptions(body,acc), { clientRunId, receivedAt, queueMs: Date.now() - receivedAt });
       }).finally(() => { if (track) l4Requests.delete(clientRunId); })
         .then(r => send(res, 200, JSON.stringify(r), MIME['.json']))
         .catch(e => send(res, 200, JSON.stringify({ ok: false, error: 'l4-crash', note: String((e && e.message) || e) }), MIME['.json']));

@@ -238,14 +238,23 @@ export function alloc(book, chain = 'std', opts = {}) {
   let slot;
   let cursor = led.next;   // 取格游标（剔除跳格时前进；不剔=led.next，行为逐字节同旧）
   if (noTbl) {
+    const productId = String(opts.productId || '');
+    const inFlight = new Set(Object.values(led.books)
+      .filter(row => row.state === 'run' && String(row.productId || '') === productId)
+      .map(row => row.douyin));
+    let skippedInFlight = false;
     for (let checked = 0; checked < m; checked++) {
       const { p, d } = cursor;
       const douyin = axis[d - 1];
       if (!douyin) throw new ComboError(`号轴越界：d=${d} 轴长 ${m}`, 4);
       const candidate = { p, d, douyin, productId: String(opts.productId || ''), productName: String(opts.productName || '') };
-      if (!excl.has(douyin) && !skipConflict(candidate)) { slot = candidate; break; }
+      if (!excl.has(douyin) && !skipConflict(candidate)) {
+        if (!inFlight.has(douyin)) { slot = candidate; break; }
+        skippedInFlight = true;
+      }
       cursor = advance(cursor, m);
     }
+    if (!slot && skippedInFlight) throw new ComboError('该商品剩余组合正在执行，请等待在途任务结束', 4);
     if (!slot && conflictIds.size) throw exhausted();
     if (!slot) throw new ComboError(`号轴全剔光：${m} 号全在剔除名单（${[...excl].join('、')}）——停问作者，禁瞎跑`, 4);
   } else {
@@ -505,7 +514,7 @@ function selftest() {
   //   台账起点 next=SEED(1,2)，axis4=[甲,乙,丙,丁] 剔乙 → 实发轨迹 丙(1,3)→丁(1,4)→甲(2,1)→丙(2,3)
   const nbLed = path.join(dir, 'nb-ledger.json');
   const axis4 = ['甲号', '乙号', '丙号', '丁号'];
-  const mkNb = (book, extra = {}) => alloc(book, 'nb', { noProductTable: true, axis: axis4, exclude: ['乙号'], ledger: nbLed, productId: 'p', productName: book, ...extra });
+  const mkNb = (book, extra = {}) => alloc(book, 'nb', { noProductTable: true, axis: axis4, exclude: ['乙号'], ledger: nbLed, productId: book, productName: book, ...extra });
   const n1 = mkNb('书1');
   eq('剔除跳格：起点 (1,2) 命中乙号被跳过 → 丙号', n1.douyin, '丙号');
   const n2 = mkNb('书2');
@@ -551,6 +560,15 @@ function selftest() {
   try { reserve(); } catch (error) { exhausted = error.message; }
   eq('冲突组合用尽提示全部占用项目', exhausted, '组合池已无可分配候选；冲突占用项目 ID：10001、10002');
   eq('用尽时不推进游标或写台账', fs.readFileSync(conflictLedger, 'utf8'), beforeFull);
+
+  const busyOpts = { ...conflictOpts, ledger: path.join(dir, 'axis-in-flight.json') };
+  const busy = alloc('并发一', 'nb', busyOpts);
+  const next = alloc('并发二', 'nb', busyOpts);
+  eq('同商品两条在途任务使用不同号', busy.douyin !== next.douyin, true);
+  let busyError = '';
+  try { alloc('号轴回绕', 'nb', busyOpts); } catch (error) { busyError = error.message; }
+  eq('号轴回绕仍保护在途组合', busyError, '该商品剩余组合正在执行，请等待在途任务结束');
+  eq('不同商品仍可复用同一号', alloc('不同商品', 'nb', { ...busyOpts, productId: 'other', dry: true }).douyin, busy.douyin);
 
   const tableOpts = { ...conflictOpts, ledger: path.join(dir, 'table-conflict.json'), libFile: lib, noProductTable: false };
   const tableLedger = emptyLedger();

@@ -2332,7 +2332,11 @@ async function l4Run(v, opt) {
   const finished = accepted || (r.exitCode === 0 && receipt.saveState === 'verified' && (!autoSubmit || submitState.status === 'verified'));
   if (accepted) diagnostic.reason = 'ok';
   else if (submitState.reason === 'duplicate-blocked') diagnostic.reason = 'duplicate-blocked';
-  if (autoSubmit && receipt.saveState === 'verified' && submitState.status !== 'verified') diagnostic.reason = submitState.reason === 'receipt-missing' ? 'submit-receipt-missing' : 'submit-unverified';
+  else if (submitState.reason === 'material-detail-failed') {
+    diagnostic.reason = 'material-detail-failed';
+    diagnostic.stage = 'material-detail';
+  }
+  if (autoSubmit && receipt.saveState === 'verified' && submitState.status !== 'verified' && submitState.reason !== 'material-detail-failed') diagnostic.reason = submitState.reason === 'receipt-missing' ? 'submit-receipt-missing' : 'submit-unverified';
   const sidM = out.match(/策略id=(\d+)/);
   const strategyId = receipt.strategyId || (sidM ? sidM[1] : '');
   // 2026-11-10 C·NB 账户轮换「媒体账户」列：跑手 stdout 吐 [rotacc] 精准账户名|ID（cl-run4 ROTATE 档，含预演档）→ 取名入回执
@@ -2346,6 +2350,9 @@ async function l4Run(v, opt) {
   // 5) 组合记账（账本路径=分配时同一本，按账号分流；2026-11-16 预演档删除 → 恒真记账）
   let ledgerState = '', note = '';
   const saveState = receipt.saveState;
+  const materialFailure = submitState.reason === 'material-detail-failed'
+    ? (String(r.stderr || '').match(/^\[submit\] 提交链失败，保留提交事实：(\[素材详情\] \d+\/\d+ [^\r\n]+)$/m)?.[1] || '素材详情核验失败') + '；广告提交未发出'
+    : '';
   if (cb && !r.timeout && !recoveringSaved && receipt.canRelease && receipt.stage === 'direct-submit' && submitState.projectConflicts?.length) {
     combo.recordProjectConflicts(cb.key, submitState.projectConflicts, { ledger: cf.ledger, ...conflictOptions });
     ledgerState = 'conflict';
@@ -2361,12 +2368,13 @@ async function l4Run(v, opt) {
     const action = autoSubmit ? '提交' : '保存';
     note = submitState.reason === 'duplicate-blocked' ? '本平台本 BID 同书同链已有提交，本行已拦截'
       : submitState.reason === 'unique-rejected' ? '创量提交前查重未通过，本行未发送广告提交请求，请在详情查看冲突项目'
+      : materialFailure ? materialFailure + (cb ? (rel?.rewound ? '；组合已退回' : '；组合保守占用') : '')
       : `跑手未发出${action}请求（exit ${r.exitCode}）${cb ? (rel?.rewound ? '；组合已退回' : '；组合保守占用') : ''}`;
   } else {
     ledgerState = 'quarantined'; if(cb)combo.commit(cb.key, 'fail', { ledger: cf.ledger, saveState, strategyId, stage: receipt.stage });
-    note = receipt.stage === 'direct-submit' || recoveryRecord?.prepared?.direct
+    note = materialFailure || (receipt.stage === 'direct-submit' || recoveryRecord?.prepared?.direct
       ? `提交待核对${submitState.taskId ? '，任务ID=' + submitState.taskId : ''}；资源保留占用（exit ${r.exitCode}）`
-      : `保存事实=${saveState}，策略ID=${strategyId || '待核'}；资源保留占用，禁止自动重发或退款（exit ${r.exitCode}）`;
+      : `保存事实=${saveState}，策略ID=${strategyId || '待核'}；资源保留占用，禁止自动重发或退款（exit ${r.exitCode}）`);
   }
   // L0 落盘：每本一行 JSONL（含分段耗时）→ runner/tmp/l4-timing.jsonl（tmp 在禁同步清单内）
   phases.runnerMs = ms;

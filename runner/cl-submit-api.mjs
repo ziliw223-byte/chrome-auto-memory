@@ -428,21 +428,30 @@ async function connectPage(PORT) {
   let id = 0; const pend = new Map();
   await new Promise(r => { ws.onopen = r; });
   ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } };
-  const send = (m, p = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method: m, params: p })); });
-  const ev = async (e, ms = 30000) => {
-    const r = await Promise.race([
-      send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }),
-      new Promise(r2 => setTimeout(() => r2({ timeout: true }), ms)),
-    ]);
-    if (r && r.timeout) throw Object.assign(new Error('ev 超时'), { exit: 3 });
-    return r.result?.result?.value;
+  const ev = async (expression, ms = 30000) => {
+    const callId = ++id;
+    let timer;
+    try {
+      const response = await new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error('ev 超时'), { exit: 3, code: 'CDP_EVAL_TIMEOUT' })), ms);
+        pend.set(callId, resolve);
+        ws.send(JSON.stringify({ id: callId, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+      });
+      return response.result?.result?.value;
+    } finally {
+      clearTimeout(timer);
+      pend.delete(callId);
+    }
   };
-  return { ws, send, ev };
+  return { ws, ev };
 }
 
 /** 页内 fetch：envelope 家族带 Content-Encoding: gzip 假头（§8 配方）；plain 端点（OcTask/list）用普通头 */
-function inPagePost(ev, url, bodyStr, { envelopeFamily, ms }) {
+function inPagePost(ev, url, bodyStr, { envelopeFamily, ms, boundedRead = false }) {
+  // The page aborts an outstanding read even if Node has stopped waiting for the CDP reply.
+  const deadline = boundedRead ? Date.now() + ms - 250 : 0;
   return ev(`(async()=>{
+    ${boundedRead ? 'let fetching=false;' : ''}
     try{
       const t0=Date.now();
       const ls=JSON.parse(localStorage.getItem("login_user")||"{}");
@@ -450,13 +459,29 @@ function inPagePost(ev, url, bodyStr, { envelopeFamily, ms }) {
       const h={"client-user":String(ls.user_id||""),"main-user-id":String(ls.main_user_id||""),"ff-request-id":rid,"Content-Type":"application/json","Accept":"application/json, text/plain, */*"};
       ${envelopeFamily ? 'h["Content-Encoding"]="gzip";' : ''}
       const tok=localStorage.getItem("qf_token"); if(tok) h["Qf-Access-Token"]=tok;
-      const r=await fetch(${JSON.stringify(url)},{method:"POST",headers:h,credentials:"include",body:${JSON.stringify(bodyStr)}});
+      const options={method:"POST",headers:h,credentials:"include",body:${JSON.stringify(bodyStr)}};
+      ${boundedRead ? `
+        const remaining=${deadline}-Date.now();
+        if(remaining<=0) return JSON.stringify({__readError:"timeout"});
+        options.signal=AbortSignal.timeout(remaining);
+      ` : ''}
+      ${boundedRead ? 'fetching=true;' : ''}
+      const r=await fetch(${JSON.stringify(url)},options);
+      ${boundedRead ? 'if(!r.ok) return JSON.stringify({__http:r.status});' : ''}
       const t=await r.text();
       return JSON.stringify({__ms:Date.now()-t0,__len:t.length,__raw:t});
-    }catch(e){ return JSON.stringify({__err:String(e).slice(0,200)}); }
+    }catch(e){
+      ${boundedRead ? 'if(e.name==="TimeoutError") return JSON.stringify({__readError:"timeout"}); if(fetching && e.name==="TypeError") return JSON.stringify({__readError:"network"});' : ''}
+      return JSON.stringify({__err:String(e).slice(0,200)});
+    }
   })()`, ms || 120000).then(s => {
     const j = JSON.parse(s || '{}');
     if (j.__ms !== undefined) console.log(`[api] ${url.split('mobgi.com')[1]} ${j.__ms}ms len=${j.__len}`);
+    if (boundedRead && (j.__readError || j.__http)) {
+      const kind = j.__readError || `HTTP ${j.__http}`;
+      const transient = ['timeout', 'network', 'HTTP 502', 'HTTP 503', 'HTTP 504'].includes(kind);
+      throw Object.assign(new Error(kind), { transient });
+    }
     return j.__raw !== undefined ? j.__raw : s;
   });
 }
@@ -574,12 +599,47 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     let mats = materials || null;
     if (!mats && Array.isArray(matIds) && matIds.length) {
       mats = [];
-      for (const mid of matIds) {
-        const raw = await inPagePost(ev, 'https://cli1.mobgi.com/Material/Manage/detail', JSON.stringify({ material_id: Number(mid) }), { envelopeFamily: false, ms: 30000 });
-        const j = JSON.parse(raw);
-        const row = j && j.data && (j.data.material_id ? j.data : ((j.data.list || [])[0] || null));
-        if (!row) throw fail(`素材 ${mid} detail 无行（存在性核验不过）→ 禁提交`, 4);
-        mats.push(buildMaterialEntry(row));
+      let retriesRemaining = 1;
+      for (const [index, mid] of matIds.entries()) {
+        const label = `[素材详情] ${index + 1}/${matIds.length}`;
+        const body = JSON.stringify({ material_id: Number(mid) });
+        for (let attempt = 1; ; attempt++) {
+          const started = Date.now();
+          let raw;
+          try {
+            raw = await inPagePost(ev, 'https://cli1.mobgi.com/Material/Manage/detail', body, { envelopeFamily: false, ms: 30000, boundedRead: true });
+          } catch (error) {
+            const timeout = error.code === 'CDP_EVAL_TIMEOUT' || error.message === 'timeout';
+            const reason = timeout ? '超时' : error.message === 'network' ? '网络错误'
+              : error.message === 'HTTP 401' ? '失败：登录已失效' : error.message === 'HTTP 403' ? '失败：无权限'
+              : /^HTTP \d{3}$/.test(error.message) ? error.message : '查询失败';
+            console.error(`${label} 第 ${attempt} 次 ${Date.now() - started}ms · ${reason}`);
+            if ((timeout || error.transient) && retriesRemaining > 0) {
+              retriesRemaining--;
+              await new Promise(resolve => setTimeout(resolve, 1000));
+              continue;
+            }
+            const retried = attempt > 1 ? '，已重试 1 次' : '';
+            throw Object.assign(fail(`${label} 素材详情查询${reason}${retried}`, 4), { materialDetailFailure: true });
+          }
+          let response;
+          try { response = JSON.parse(raw); }
+          catch {
+            console.error(`${label} 第 ${attempt} 次 ${Date.now() - started}ms · 返回无效响应`);
+            throw Object.assign(fail(`${label} 素材详情返回无效响应`, 4), { materialDetailFailure: true });
+          }
+          const row = response?.data?.material_id ? response.data : response?.data?.list?.[0];
+          const code = response?.code;
+          if (!row || (code != null && code !== 0 && code !== 200)) {
+            const reason = code === -10002 ? '登录已失效' : code != null && code !== 0 && code !== 200
+              ? '素材详情未通过核验' : '素材不存在或不可访问';
+            console.error(`${label} 第 ${attempt} 次 ${Date.now() - started}ms · ${reason}`);
+            throw Object.assign(fail(`${label} ${reason}`, 4), { materialDetailFailure: true });
+          }
+          console.log(`${label} 第 ${attempt} 次 ${Date.now() - started}ms · 成功`);
+          mats.push(buildMaterialEntry(row));
+          break;
+        }
       }
       console.log(`[api] 素材条目 ${mats.length} 条已构造（detail→33 字段）`);
     }

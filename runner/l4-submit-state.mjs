@@ -1,6 +1,6 @@
 // Closed submission facts only; never persist raw output or config values.
 const STATUSES = new Set(['not-requested', 'pending', 'dry', 'accepted', 'verified', 'failed', 'unknown']);
-const REASONS = new Set(['not-requested', 'awaiting-submit', 'dry-verified', 'accepted', 'verified', 'materials-required', 'dependency-missing', 'preview-rejected', 'unique-rejected', 'duplicate-blocked', 'config-invalid', 'submit-response-unknown', 'verification-failed', 'submit-failed', 'receipt-missing', 'receipt-invalid']);
+const REASONS = new Set(['not-requested', 'awaiting-submit', 'dry-verified', 'accepted', 'verified', 'materials-required', 'material-detail-failed', 'dependency-missing', 'preview-rejected', 'unique-rejected', 'duplicate-blocked', 'config-invalid', 'submit-response-unknown', 'verification-failed', 'submit-failed', 'receipt-missing', 'receipt-invalid']);
 export function submitState(status, { requested = true, taskId = '', reason = '', projectConflicts } = {}) {
   const id = /^[1-9][0-9]{0,31}$/.test(String(taskId)) ? String(taskId) : '';
   const valid = STATUSES.has(status) ? status : 'unknown';
@@ -21,6 +21,7 @@ export function submitFailure(error = {}) {
   const raw = String(error?.message || error || '');
   let reason = 'submit-failed';
   if (/缺素材|CL_MAT_IDS|materials-required/.test(raw)) reason = 'materials-required';
+  else if (error.materialDetailFailure === true) reason = 'material-detail-failed';
   else if (/ERR_MODULE_NOT_FOUND|Cannot find module/.test(raw)) reason = 'dependency-missing';
   else if (/12h 内同书同链|submit-duplicate-blocked/.test(raw)) reason = 'duplicate-blocked';
   else if (/项目名冲突/.test(raw)) reason = 'unique-rejected';

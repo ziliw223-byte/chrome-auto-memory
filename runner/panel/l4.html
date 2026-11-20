@@ -1220,6 +1220,8 @@ function storeResultSteps(rec){
     if (taskId) steps.push('提交任务 ID：' + taskId);
   } else if (status === 'dry'){
     steps.push('提交前检查已通过，尚未提交广告。');
+  } else if (rec.submitState?.reason === 'material-detail-failed'){
+    steps.push('素材详情核验失败，广告提交未发出。');
   } else if (rec.autoSubmit || rec.submitState?.requested){
     steps.push('广告提交结果待确认。');
   } else if (rec.autoSubmit === false){
@@ -1235,7 +1237,7 @@ function storeResultSteps(rec){
   return `<ol>${steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>`;
 }
 function storeRowHTML(rec){
-  const submitLabel = rec.submitState?.status === 'accepted' ? '策略已提交 · 任务 ' + rec.submitState.taskId : rec.submitState?.status === 'verified' ? '已提交并核实 · 任务 ' + rec.submitState.taskId : rec.autoSubmit ? (rec.submitState?.status === 'dry' ? '提交预检通过 · 未提交' : '提交未完成 · 请核对') : rec.autoSubmit === false ? '仅存策略' : '已存策略 · 提交状态未记录';
+  const submitLabel = rec.submitState?.status === 'accepted' ? '策略已提交 · 任务 ' + rec.submitState.taskId : rec.submitState?.status === 'verified' ? '已提交并核实 · 任务 ' + rec.submitState.taskId : rec.autoSubmit ? (rec.submitState?.status === 'dry' ? '提交预检通过 · 未提交' : rec.submitState?.reason === 'material-detail-failed' ? '素材核验失败 · 未提交' : '提交未完成 · 请核对') : rec.autoSubmit === false ? '仅存策略' : '已存策略 · 提交状态未记录';
   const del = `<button class="mini" data-rid-del="${rec.rid}" title="清空本行">✕</button>`;
   const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'} · ${PLAT_NAMES[rec.platform] || rec.platform} · ${CHAIN_NAMES[rec.chain] || rec.chain}${rec.saveState ? ' · ' + rec.saveState : ''}`;
   if (rec.status === 'fail'){

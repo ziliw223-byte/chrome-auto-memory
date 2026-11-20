@@ -32,7 +32,7 @@ export function planAutoFollow({ hits, account, tiers, eligible, accepted }) {
   return { account, tasks, token: digest([account,tasks]) };
 }
 
-export function openAutoFollow(file, { execute, reconcile, now = Date.now, enabled = () => true }) {
+export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.now, enabled = () => true }) {
   let state = null;
   let active = false;
   let lastReviewCheck = -Infinity;
@@ -59,7 +59,7 @@ export function openAutoFollow(file, { execute, reconcile, now = Date.now, enabl
         reviewHolds.push({book:task.book,platform:task.platform,target});
       }
     }
-    save({id:randomUUID(),account:plan.account,status:'running',nextAt:Math.max(now(),state?.nextAt || 0),tasks:plan.tasks,reviewHolds});
+    save({id:randomUUID(),account:plan.account,status:'running',recheck:false,nextAt:Math.max(now(),state?.nextAt || 0),tasks:plan.tasks,reviewHolds});
     return view();
   }
   function control(action) {
@@ -79,6 +79,7 @@ export function openAutoFollow(file, { execute, reconcile, now = Date.now, enabl
         const result = reconcile(target);
         if (result.running) return;
         Object.assign(target,result);
+        if (refresh) state.recheck = true;
         const delay = result.status === 'accepted' || result.status === 'review' ? WAIT : SHORT_WAIT;
         state.nextAt = Math.max(state.nextAt,(result.at || now()) + delay);
         save(state);
@@ -99,8 +100,42 @@ export function openAutoFollow(file, { execute, reconcile, now = Date.now, enabl
     }
     if (state.status === 'stopping') { state.status='stopped';save(state);return; }
     if (!enabled() || state.status !== 'running') return;
-    const task=state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
-    if (!task) { state.status='finished';save(state);return; }
+    const queued = () => state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
+    if (!queued()) { state.status='finished';save(state);return; }
+    if (refresh && state.recheck !== false) {
+      active = true;
+      state.refresh = { status:'running', note:'正在更新起量素材并重新筛选剩余书单' };
+      save(state);
+      try {
+        const tiers = [...new Set(state.tasks.flatMap(task=>task.targets.map(target=>target.tier)))];
+        const plan = await refresh(tiers);
+        const fresh = new Map(plan.tasks.map(task=>[JSON.stringify([task.platform,task.book]),task]));
+        for (const task of state.tasks) {
+          const current = fresh.get(JSON.stringify([task.platform,task.book]));
+          for (const target of task.targets.filter(item=>item.status==='queued')) {
+            const candidate = current?.targets.find(item=>item.tier===target.tier);
+            const names = target.names.filter(name=>candidate?.names.includes(name));
+            if (candidate?.status === 'queued' && names.length && candidate.contextDigest === target.contextDigest) {
+              target.names = names;
+            } else {
+              Object.assign(target,{status:'skipped',reason:candidate?.reason ||
+                (candidate?.contextDigest && candidate.contextDigest !== target.contextDigest ? '账户档配置已变化，请重新预览' : '最新起量清单中已无符合条件的原预览素材')});
+            }
+          }
+        }
+        state.recheck = false;
+        state.refresh = {status:'done', note:'已按最新起量数据筛选剩余书单'};
+      } catch (error) {
+        if (state.status === 'running') state.status = 'paused';
+        state.refresh = {status:'failed', note:'起量数据未更新，已暂停派发。'+error.message};
+      } finally {
+        active = false;
+        if (state.status === 'stopping') state.status = 'stopped';
+        save(state);
+      }
+      return;
+    }
+    const task=queued();
     if (now()<state.nextAt) return;
     active=true;
     let nextAt=now()+SHORT_WAIT;
@@ -118,6 +153,7 @@ export function openAutoFollow(file, { execute, reconcile, now = Date.now, enabl
         try { result=await execute(state.account,task,target,stage); }
         catch { result={status:target.stage==='submit'?'review':'failed',reason:target.stage==='submit'?'提交结果待核对':'执行中断，请核对本档状态'}; }
         Object.assign(target,result);
+        if (refresh) state.recheck = true;
         if (result.sessionError) {
           const failures = state.tasks.filter(item => item.platform === task.platform)
             .flatMap(item => item.targets)

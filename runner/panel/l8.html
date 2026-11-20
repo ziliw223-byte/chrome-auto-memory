@@ -442,7 +442,8 @@ function renderAutoFollow() {
     ? `本轮 ${tasks.length} 本书 · ${submits.length} 个投放子任务 · 预计提交 ${submits.length} 次`
     : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本` +
       (active ? ` · 当前《${active.book}》· ${activeTarget?.tier || ''}` : '') +
-      (status==='running' && seconds && queued.length ? ` · 下本 ${seconds} 秒` : '')
+      (status==='running' && seconds && queued.length ? ` · 下本 ${seconds} 秒` : '') +
+      (['running','failed'].includes(autoState.refresh?.status) ? ` · ${autoState.refresh.note}` : '')
       : '等待预览');
   $('#autoPause').hidden=status!=='running';
   $('#autoContinue').hidden=status!=='paused';

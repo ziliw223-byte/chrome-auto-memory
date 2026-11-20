@@ -95,5 +95,40 @@ try {
   assert.equal(calls.length,4);
   recovered.start(plan);
   assert.equal(recovered.view().reviewHolds.length,1);
+  const freshPlan=structuredClone(plan);
+  freshPlan.tasks[1].targets[0].names.push('新出现的素材');
+  freshPlan.tasks[1].targets[1].names=['新出现的素材'];
+  let collectFails=true;
+  let refreshCalls=0;
+  const freshFile=path.join(root,'refresh.json');
+  const refreshing={
+    ...options,
+    refresh:async ()=>{
+      refreshCalls++;
+      if (collectFails) throw Error('采集失败');
+      return freshPlan;
+    },
+  };
+  const refreshed=openAutoFollow(freshFile,refreshing);
+  refreshed.start(structuredClone(plan));
+  const before=calls.length;
+  await refreshed.tick();
+  assert.equal(calls.length,before+2);
+  await refreshed.tick();
+  assert.equal(refreshed.view().status,'paused');
+  assert.equal(refreshed.view().tasks[1].targets[0].status,'queued');
+  assert.equal(calls.length,before+2);
+  collectFails=false;
+  const afterRestart=openAutoFollow(freshFile,refreshing);
+  afterRestart.control('continue');
+  await afterRestart.tick();
+  assert.equal(refreshCalls,2);
+  assert.deepEqual(afterRestart.view().tasks[1].targets[0].names,plan.tasks[1].targets[0].names);
+  assert.equal(afterRestart.view().tasks[1].targets[1].status,'skipped');
+  await afterRestart.tick();
+  assert.equal(calls.length,before+2);
+  now=afterRestart.view().nextAt;
+  await afterRestart.tick();
+  assert.equal(calls.length,before+3);
   console.log('L8 自动跟投模拟通过（选书、按档去重、部分失败、120 秒、暂停、重启防重、总表状态词）');
 } finally { fs.rmSync(root,{recursive:true,force:true}); }

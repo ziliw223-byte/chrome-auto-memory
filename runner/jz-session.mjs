@@ -35,8 +35,14 @@ export async function testJzSession({root,account,records,chrome,spawn,version,i
   const result=await spawn(path.join(root,'runner/jz-login-qr.mjs'),[String(port)],{ACCOUNT:account,JZ_SESSION_FILE:jzSessionFile(root,key),JZ_EXPECTED_BUSINESS_PROOF:existing?.authFingerprint?.startsWith('jz-business-token-v2:')?existing.authFingerprint.slice('jz-business-token-v2:'.length):'',DISPLAY:process.env.DISPLAY||':0'},210000);
   let parsed;for(const line of String(result.stdout||'').trim().split('\n').reverse()){try{parsed=JSON.parse(line);break}catch{}}
   if(result.exitCode===0&&parsed?.ok){
-    try{const proof=await verifyJzSessionTicket({...record,key,authFingerprint:record.authFingerprint?.startsWith('jz-business-token-v2:')?record.authFingerprint.slice('jz-business-token-v2:'.length):''},root);record.authFingerprint=proof.proofVersion+':'+proof.proof;record.identity=proof.identity.id;record.sessionVersion=version;records.set(key,record);return {ok:true,plat:'九州',sessionKey:key,test:{ok:true,retained:true,port:record.port,form:'headed',detail:'共享扫码会话与平台原生主体已确认'},exitCode:0}}
-    catch{return {ok:false,error:'jz-ticket-invalid',needHuman:true,port:record.port,exitCode:3,test:{ok:false,retained:true,port:record.port,form:'headed',detail:'九州未确认本窗口票据，原窗口已保留'}}}
+    let proof;
+    try { proof = await verifyJzSessionTicket(record, root); }
+    catch { return {ok:false,error:'jz-ticket-invalid',needHuman:true,port,exitCode:3,test:{ok:false,retained:true,port,form:'headed',detail:'请在 9250 共享窗口重新扫码'}}; }
+    record.authFingerprint = proof.proofVersion + ':' + proof.proof;
+    record.identity = proof.identity.id;
+    try { records.set(key, record); }
+    catch { return {ok:false,error:'jz-session-save-failed',port,note:'9250 登录已验证，但 Panel 无法保存会话记录'}; }
+    return {ok:true,plat:'九州',sessionKey:key,test:{ok:true,retained:true,port,form:'headed',detail:'共享扫码会话与平台原生主体已确认'},exitCode:0};
   }
   return {ok:false,error:parsed?.error||'jz-login-failed',needHuman:true,port:record.port,exitCode:result.exitCode,test:{ok:false,retained:!!record.chromePid,port:record.port,form:'headed',detail:'扫码未通过，原窗口已保留'}};
 }

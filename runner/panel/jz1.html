@@ -1166,15 +1166,15 @@ function afAccountFailureMessage(result, fallback = '未过', platform = ''){
     'credentials-rejected': '平台明确拒绝当前账号或密码，请核对本行填写后重新测试；尚不能判断哪一项有误',
     'human-verification-required': '平台要求验证码或人工验证，请先完成平台验证后重新测试',
     'login-rejected': '平台拒绝本次登录，原因尚不能确定；请检查平台登录提示后重新测试',
-    'jz-ticket-invalid': '九州登录票据已失效，请在原九州有头窗口重新扫码，再测试登录并刷新候选',
-    'jz-login-test-required': '请先在原九州有头窗口完成扫码并测试登录，再刷新候选',
+    'jz-ticket-invalid': '九州登录已失效，请在 9250 共享窗口重新扫码，再点测试登录',
+    'jz-login-test-required': '请先点测试登录，使用 9250 共享窗口扫码',
     'login-auth-timeout': '等待平台认证超时，尚不能判断账号或密码错误；请检查平台登录状态',
     'session-stale': '登录验证代码已更新，请在原账户行重新测试登录，填写内容已保留',
     'session-worker-busy': '该平台共享执行位正在使用，请待当前操作结束后重试',
     'session-worker-port-busy': '该平台共享端口正在使用，请待当前操作结束后重试'
   };
   const value = result || {};
-  if (platform === '九州' && [value.error, value.test && value.test.error].some(code => ['timeout', 'operation-timeout'].includes(code))) return '未在等待时间内收到有效扫码确认，原九州窗口已保留；请完成扫码后重新测试登录';
+  if (platform === '九州' && [value.error, value.test && value.test.error].some(code => ['timeout', 'operation-timeout'].includes(code))) return '等待扫码超时。请在 9250 共享窗口完成扫码，再点测试登录';
   const code = [value.error, value.test && value.test.error].find(item => Object.prototype.hasOwnProperty.call(messages, item));
   if (code) return messages[code];
   return String((value.test && (value.test.detail || value.test.error)) || value.note || value.error || fallback);
@@ -1193,7 +1193,7 @@ async function afLoginTest(btn){ // 独立 scratch 会话真登录测；2026-11-
   const mk = afLoginKey(p, slot);
   const q = () => document.querySelector(`[data-loginmsg="${CSS.escape(mk)}"]`);
   if (p === '九州') { // 九州无账户字段；仅拉有头登录窗口，用户自行完成登录。
-    let m = q(); if (m) m.textContent = ' 正在九州有头窗口确认登录，请扫码；成功后停留5s加载缓存…';
+    let m = q(); if (m) m.textContent = ' 正在检查九州 9250 共享窗口，请扫码；成功后停留5s加载缓存…';
     btn.disabled = true;
     try {
       const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'testlogin', plat: '九州' }) }).then(x => x.json());

@@ -4,15 +4,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
+import { JZ_SHARED_PORT, JZ_SHARED_PROFILE, jzSessionKey } from './jz-session.mjs';
+
 const fields = ['servedAccount', 'plat', 'slot', 'port', 'profile', 'chromePid', 'identity', 'authProof', 'authFingerprint', 'verifiedHost', 'ownerDraft', 'shared', 'sessionVersion', 'createdAt', 'mode', 'form', 'savedReferences'];
 function receipt(key, value) {
+  const profile = String(value?.profile || '');
+  const sharedJz = value?.plat === '九州' && value.mode === 'human' && value.form === 'headed' &&
+    value.shared === true && value.port === JZ_SHARED_PORT && profile === JZ_SHARED_PROFILE &&
+    key === jzSessionKey(value.servedAccount);
+  const testProfile = /^credtest-[\p{L}\p{N}_-]+$/u.test(profile) &&
+    profile.startsWith(`credtest-${value?.plat}-${key.slice(0, 12)}-`);
+  const workerProfile = value?.mode === 'automatic' && /^accworker-[\p{L}\p{N}_-]+$/u.test(profile);
+
   if (!/^[a-f0-9]{64}$/.test(key) || !value || !['A', 'B', 'C'].includes(value.servedAccount)
     || !Number.isInteger(value.port) || value.port < 1024 || value.port > 65535
     || !Number.isInteger(value.chromePid) || value.chromePid < 1
     || !Number.isFinite(value.createdAt) || value.createdAt <= 0
     || typeof value.plat !== 'string' || !/^[\p{L}]+$/u.test(value.plat)
-    || !(String(value.profile || '').startsWith(`credtest-${value.plat}-${key.slice(0, 12)}-`) || value.mode === 'automatic' && /^accworker-[\p{L}\p{N}_-]+$/u.test(value.profile))
-    || !/^(?:credtest|accworker)-[\p{L}\p{N}_-]+$/u.test(value.profile)
+    || !(sharedJz || testProfile || workerProfile)
     || !value.authProof || !value.sessionVersion) throw new Error('verified-session-receipt-invalid');
   return Object.fromEntries(fields.filter(field => value[field] !== undefined).map(field => [field, value[field]]));
 }

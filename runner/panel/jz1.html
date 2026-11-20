@@ -584,10 +584,6 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
       <button type="button" class="mini" data-systest="ocean">登录巨量</button><span class="hint" data-loginmsg="巨量" role="status"></span>
       <button type="button" class="mini" data-systest="cl">登录创量</button><span class="hint" data-loginmsg="创量" role="status"></span>
     </div>
-    <div class="bar">
-      <button type="button" class="mini" id="btnDeliverySettings" disabled>模板与投放账户池</button>
-      <span class="hint" id="l1DeliveryStatus" role="status">选自建档后可设置入库及商品库。</span>
-    </div>
   </section>
   <label class="field-label" for="books">书单草稿</label><textarea id="books" placeholder=""></textarea>
   <div id="draftPrev" class="draft-prev"></div>
@@ -604,6 +600,10 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <div class="plat-cell off" data-p="ga"><label class="ck acc"><input type="radio" name="plat" value="ga"> 掌阅</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
     <div class="plat-cell off" data-p="yy"><label class="ck acc" title="宜阅支持 A/B 常规链账户池；NB 尚未配置"><input type="radio" name="plat" value="yy"> 宜阅</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
     <div class="plat-cell off" data-p="fh"><label class="ck acc" title="凤凰网：使用本机账户池中填写并测试登录的账号"><input type="radio" name="plat" value="fh"> 凤凰网</label><div class="auth-lamp"><i class="dot gray" title="请选择档位"></i></div></div>
+  </div>
+  <div class="bar" id="l1DeliveryActions">
+    <button type="button" class="mini" id="btnDeliverySettings" disabled>模板与投放账户池</button>
+    <span class="hint" id="l1DeliveryStatus" role="status">选自建档后可设置入库及商品库。</span>
   </div>
   <div class="bar">
     <button id="btnStage" class="primary">备书</button>
@@ -748,7 +748,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 
 
 <dialog class="suite-dialog" id="l1PlatformSetup" aria-labelledby="l1PlatformSetupTitle">
-  <div class="suite-dialog-head"><h2 id="l1PlatformSetupTitle">平台参数</h2><button type="button" id="l1PlatformSetupClose">关闭</button></div>
+  <div class="suite-dialog-head"><h2 id="l1PlatformSetupTitle">平台参数</h2><button type="button" id="l1PlatformSetupClose" aria-label="关闭弹窗">×</button></div>
   <div class="suite-dialog-body" id="l1PlatformSetupBody"></div>
 </dialog>
 <script src="l4-queue.js"></script>
@@ -980,7 +980,9 @@ function afMemoryFinish(){
 function afMemoryClose(){
   if (AF_SAVING || !afMemoryRemember()) return;
   AF_EDIT_VERSION++; document.getElementById('accSetForm').hidden = true;
+  const memoryId = AF_MEMORY?.id;
   AF_DRAFT = null; AF_MEMORY = null; afMsg('已暂存，下次可继续填写。');
+  return memoryId;
 }
 document.addEventListener('input', event => { if (event.target.closest?.('#accSetForm') && event.target.name !== 'afChain' && !AF_SAVING) afMemoryRemember(); });
 document.addEventListener('change', event => { if (event.target.closest?.('#accSetForm') && event.target.name !== 'afChain' && !AF_SAVING) afMemoryRemember(); });
@@ -2581,7 +2583,9 @@ function updateDeliveryControls(tier) {
   $('#l1Only').disabled = !tier;
   $('#l1LibIn').disabled = !tier || only;
   $('#l1LibId').disabled = !tier || only;
-  $('#btnDeliverySettings').disabled = !tier;
+  const needsPlatform = tier && !afConfiguredKeys(tier.plats, tier.chain).length;
+  $('#btnDeliverySettings').disabled = !tier || Boolean(needsPlatform);
+  if (needsPlatform) $('#l1DeliveryStatus').textContent = '请先登录至少一个平台并保存参数。';
   $('#l1DeliverySystems').hidden = !tier || only;
   const showOcean = tier?.chain === 'std' || ingest;
   $('#l1DeliverySystems [data-systest=ocean]').hidden = !showOcean;
@@ -2596,6 +2600,7 @@ function updateDeliveryControls(tier) {
 function syncDeliveryHeader() {
   const panel = $('#l1Delivery'), tier = accountWorkspace ? null : currentDeliveryTier();
   panel.hidden = accountWorkspace;
+  $('#l1DeliveryActions').hidden = accountWorkspace;
   const builtin = !accountWorkspace && [...(B_SETS || [])].find(row => row.builtin && row.id === tierGateNow().setId);
   $('#l1DeliveryInputs').hidden = Boolean(builtin);
   $('#btnDeliverySettings').hidden = Boolean(builtin);
@@ -2631,10 +2636,12 @@ function showTierDialog(mode, title) {
   dialog.showModal();
 }
 let deliveryAction = false;
-async function prepareDeliveryDraft() {
+const deliveryDraftIds = new Map();
+async function prepareDeliveryDraft({ resume = false } = {}) {
   const tier = currentDeliveryTier();
   if (!tier || L1_INITIALIZING || running) return false;
-  await openSetForm(tier.id, tier.chain, false, '', true);
+  const memoryId = resume ? deliveryDraftIds.get(tier.id) : '';
+  await openSetForm(tier.id, tier.chain, false, memoryId, true);
   if (currentDeliveryTier()?.id !== tier.id || AF_DRAFT?.id !== tier.id) return false;
   applyDeliveryHeader(AF_DRAFT);
   afCollectIntoDraft();
@@ -2660,7 +2667,7 @@ $('#btnDeliverySettings').addEventListener('click', async () => {
   if (deliveryAction) return;
   deliveryAction = true;
   try {
-    if (!(await prepareDeliveryDraft())) return;
+    if (!(await prepareDeliveryDraft({ resume: true }))) return;
     if (!afEditorTplKeys().length) {
       $('#l1DeliveryStatus').textContent = '请先登录一个书单平台并保存平台参数';
       return;
@@ -2671,9 +2678,36 @@ $('#btnDeliverySettings').addEventListener('click', async () => {
     } else showTierDialog('delivery', '后续投放设置');
   } finally { deliveryAction = false; }
 });
-document.getElementById('l1PlatformSetupClose').addEventListener('click', () => document.getElementById('l1PlatformSetup').close());
-document.getElementById('l1PlatformSetup').addEventListener('close', () => {
-  if (AF_DRAFT) afMemoryClose();
+const l1SetupDialog = $('#l1PlatformSetup');
+function dismissL1Setup() {
+  if (!AF_SAVING) l1SetupDialog.close();
+}
+$('#l1PlatformSetupClose').addEventListener('click', dismissL1Setup);
+l1SetupDialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  dismissL1Setup();
+});
+function isL1SetupBackdrop(event) {
+  if (event.target !== l1SetupDialog) return false;
+  const { left, right, top, bottom } = l1SetupDialog.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+let l1SetupOutside = false;
+l1SetupDialog.addEventListener('pointerdown', event => {
+  l1SetupOutside = isL1SetupBackdrop(event);
+});
+l1SetupDialog.addEventListener('click', event => {
+  if (l1SetupOutside && isL1SetupBackdrop(event)) dismissL1Setup();
+  l1SetupOutside = false;
+});
+l1SetupDialog.addEventListener('close', () => {
+  l1SetupOutside = false;
+  const tierId = currentDeliveryTier()?.id;
+  const memoryId = AF_DRAFT ? afMemoryClose() : undefined;
+  if (l1SetupDialog.dataset.mode === 'delivery' && tierId) {
+    if (memoryId) deliveryDraftIds.set(tierId, memoryId);
+    else deliveryDraftIds.delete(tierId);
+  }
   L1_INITIALIZING = '';
   document.getElementById('accMgr').hidden = true;
   authRefreshAll();

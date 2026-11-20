@@ -135,6 +135,8 @@ try {
   });
   const option = book.change('#chainSel', 'std:' + tier.id).selectedOptions[0];
   checked('the existing tier dropdown shows the saved name', () => assert.match(option.textContent, /七猫主账号/));
+  assert(book.w.document.getElementById('btnDeliverySettings').disabled);
+  assert.match(book.w.document.getElementById('l1DeliveryStatus').textContent, /请先登录/);
   checked('book header hides system login for L1 and offers Ocean for standard tiers without ingest', () => {
     assert(!book.w.document.getElementById('l1Delivery').hidden);
     assert(book.w.document.getElementById('l1DeliverySystems').hidden);
@@ -189,6 +191,11 @@ try {
     assert(!book.w.document.getElementById('l1PlatformSetup').open);
     assert(!book.w.document.getElementById('l1Only').checked);
   });
+  const deliveryButton = book.w.document.getElementById('btnDeliverySettings');
+  const deliveryDialog = book.w.document.getElementById('l1PlatformSetup');
+  assert(!deliveryButton.disabled);
+  assert(book.w.document.getElementById('platBar').compareDocumentPosition(deliveryButton)
+    & book.w.Node.DOCUMENT_POSITION_FOLLOWING);
   book.input('#l1LibId', '123456789');
   book.w.document.getElementById('btnDeliverySettings').click();
   await tick();
@@ -197,6 +204,26 @@ try {
     assert(book.w.document.getElementById('l1PlatformSetup').contains(book.w.document.getElementById('afPool')));
   });
   book.input('#afPool', 'fixture pool,1234567890');
+  for (const dismiss of [
+    () => book.w.document.getElementById('l1PlatformSetupClose').click(),
+    () => deliveryDialog.dispatchEvent(new book.w.Event('cancel', { cancelable: true })),
+    () => {
+      for (const type of ['pointerdown', 'click']) {
+        deliveryDialog.dispatchEvent(new book.w.MouseEvent(type, { clientX: -1, clientY: -1 }));
+      }
+    },
+  ]) {
+    dismiss();
+    assert(!deliveryDialog.open);
+    assert(!book.requests.some(r => r.body?.op === 'save'));
+    deliveryButton.click();
+    await tick();
+    assert(deliveryDialog.open);
+    assert.equal(book.w.document.getElementById('afPool').value, 'fixture pool,1234567890');
+  }
+  checked('delivery dialog closes via button, Escape or backdrop and keeps its draft', () => {
+    assert(deliveryDialog.open);
+  });
   await book.w.saveSet();
   const delivery = book.requests.find(r => r.body?.op === 'save').body.entry;
   assert.equal(delivery.libId, '123456789');

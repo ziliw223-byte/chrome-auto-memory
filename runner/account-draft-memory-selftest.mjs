@@ -66,6 +66,12 @@ async function page(saved = [], strictHandoff = false, bookView = false, initial
 try {
   const accountPage = await page();
   await accountPage.w.openSetForm(null);
+  checked('Douzhong credential labels preserve the historical slot mapping', () => {
+    for (const [slot, label] of [['A', '中短'], ['B', '超短']]) {
+      const row = accountPage.w.document.querySelector(`[data-saved-platform="点众"][data-slot="${slot}"]`);
+      assert.equal(row.querySelector('.k').textContent, '点众 ' + label);
+    }
+  });
   assert(!accountPage.w.document.getElementById('afId').disabled);
   accountPage.input('#afId', 'bid-25');
   accountPage.input('#afSfx', '-custom25');

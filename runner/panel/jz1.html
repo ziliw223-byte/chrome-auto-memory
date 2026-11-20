@@ -1571,7 +1571,7 @@ function renderSavedCredentialFields() {
   const row = (platform, slot = '') => {
     const systemsKey = { 巨量:'ocean', 创量:'cl' }[platform];
     const saved = systemsKey ? systems[systemsKey] : slot ? planned[platform]?.slots?.[slot] : planned[platform];
-    const label = platform + (slot ? ' 槽' + slot : '');
+    const label = platform + ({ A: ' 中短', B: ' 超短' }[slot] || '');
     return `<div class="af-row" data-saved-platform="${esc(platform)}" data-slot="${slot}">
       <span class="k">${esc(label)}</span>
       <input class="inp" aria-label="${esc(label)}账号" data-field="account" value="${esc(saved?.account || '')}" placeholder="账号">

@@ -113,7 +113,7 @@
   }
   // Retain only the delivery identity after cleanup: replay must not create a second run.
   const tombstone = (current, state = current.state) => ({ key: current.key, row: { acc: current.row.acc || 'A' }, state, runId: current.runId, at: current.at });
-  async function discardMany(rows) {
+  async function discardMany(rows, { pendingOnly = false } = {}) {
     return transaction(['queue'], (tx, result) => {
       const store = tx.objectStore('queue'), removed = [], busy = [];
       result({ removed, busy });
@@ -121,7 +121,7 @@
         const request = store.get(key);
         request.onsuccess = () => {
           const current = request.result;
-          if (current?.state === 'running' || current?.recoveryLeaseUntil > Date.now()) { busy.push(key); return; }
+          if (current?.state === 'running' || current?.recoveryLeaseUntil > Date.now() || (pendingOnly && current && current.state !== 'pending')) { busy.push(key); return; }
           if (current) store.put(tombstone(current, 'discarded'));
           removed.push(key);
         };

@@ -961,17 +961,59 @@ function updateMatBookButton(){
   button.disabled = $mat('matOkBtn').disabled || !MAT?.sel.size || !count;
   button.textContent = count ? `同书批量同素材（${count + 1} 行）` : '同书批量同素材';
 }
+function updateMatEmptyActions(){
+  const row = MAT?.row;
+  const show = Boolean(MAT?.emptySearch && row?._queueState === 'pending' && qrows.includes(row));
+  $mat('matEmptyActions').hidden = !show;
+  if (show) $mat('matDiscardBook').textContent = `清除同书待发（${matchingMaterialRows(row).length + 1} 行）`;
+}
 function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → 须 DOMContentLoaded 后注册（直接注册=null 炸全场）
+  $mat('matKw').addEventListener('input', () => {
+    if (!MAT) return;
+    MAT.search = null;
+    MAT.emptySearch = false;
+    updateMatEmptyActions();
+  });
+  $mat('matKeepBook').addEventListener('click', () => $mat('matDlg').close());
+  $mat('matDiscardBook').addEventListener('click', async () => {
+    const current = MAT;
+    if (running || !current?.emptySearch || current.discarding || $mat('matOkBtn').disabled
+        || current.row._queueState !== 'pending' || !qrows.includes(current.row)) return;
+    current.discarding = true;
+    const rows = [current.row, ...matchingMaterialRows(current.row)];
+    const button = $mat('matDiscardBook');
+    button.disabled = true;
+    try {
+      const result = await L4Queue.discardMany(rows, { pendingOnly: true });
+      const removed = new Set(result.removed);
+      qrows = qrows.filter(row => !removed.has(L4Queue.keyOf(row)));
+      renderQueue(); refresh(); loadState();
+      if (MAT === current) $mat('matDlg').close();
+      $('#msg').textContent = `已清除《${current.row.book}》${removed.size} 行待发任务${result.busy.length ? `，${result.busy.length} 行状态已变化，已保留` : ''}`;
+    } catch (error) {
+      if (MAT === current) $mat('matMsg').textContent = '清除失败，原记录保留：' + String(error);
+    } finally {
+      current.discarding = false;
+      button.disabled = false;
+    }
+  });
   $mat('matSearchBtn').addEventListener('click', async () => {
     const selection = MAT;
+    if (!selection || selection.discarding) return;
+    const search = Symbol();
+    selection.search = search;
+    selection.emptySearch = false;
+    updateMatEmptyActions();
     const kw = String($mat('matKw').value || '').trim();
     if (!kw) { $mat('matMsg').textContent = '先填关键词（默认=书名）'; return; }
     $mat('matMsg').textContent = '检索中…';
     try {
       const j = await matApi('/api/l4/mat-search', { keyword: kw }, selection.scope);
-      if (MAT !== selection) return;
+      if (MAT !== selection || selection.search !== search) return;
       if (!j.ok) { $mat('matMsg').textContent = '检索失败：' + (j.note || j.error || ''); return; }
       const c = j.candidates || [];
+      selection.emptySearch = !c.length && (j.total ?? c.length) === 0;
+      updateMatEmptyActions();
       $mat('matMsg').textContent = `命中 ${j.total ?? c.length} 条（展示前 ${Math.min(c.length, 50)}）`;
       $mat('matCands').innerHTML = c.slice(0, 50).map(x => {
         const on = MAT.sel.has(Number(x.material_id)) ? ' checked' : '';
@@ -981,7 +1023,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
           <span class="dim">${esc(x.video_duration || '')} · ${esc(x.create_time || '')} · id ${x.material_id}</span></label>`;
       }).join('') || '<div class="dim">无候选</div>';
       renderMatSel();
-    } catch (e) { if (MAT === selection) $mat('matMsg').textContent = '检索异常：' + String(e); }
+    } catch (e) { if (MAT === selection && selection.search === search) $mat('matMsg').textContent = '检索异常：' + String(e); }
   });
   $mat('matAll').addEventListener('change', e => {
     const picks = materialPicks();
@@ -1039,7 +1081,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
   });
   const saveMaterials = async sameBook => {
     const current = MAT;
-    if (!current) return;
+    if (!current || current.discarding) return;
     const { row, sel } = current;
     const rows = sameBook ? matchingMaterialRows(row) : [];
     if (sameBook && (!sel.size || !rows.length)) return;
@@ -1084,6 +1126,7 @@ function openMatDlg(i){
   $mat('matMsg').textContent = '';
   (row.matIds || []).forEach((id, k) => MAT.sel.set(Number(id), { name: (row.matNames || [])[k] || String(id), entry: null }));
   $mat('matKw').value = String(row.book || '').trim();
+  updateMatEmptyActions();
   $mat('matManual').value = '';
   $mat('matCands').innerHTML = '<div class="dim">输关键词点「检索」，或在下方手给精确素材名。</div>';
   renderMatSel();
@@ -1490,6 +1533,11 @@ setInterval(pollL4Progress, 2000);
   </div>
   <div id="matMsg" class="dim" style="min-height:18px;margin-bottom:8px"></div>
   <div style="margin-bottom:14px"><b>已选：</b> <span id="matSel"></span></div>
+  <div id="matEmptyActions" hidden style="margin-bottom:14px">
+    <p>本次检索没有命中。可以清除同账号同书名的待发项，或保留任务继续生成策略。</p>
+    <button type="button" class="mini" id="matKeepBook">保留任务</button>
+    <button type="button" class="mini" id="matDiscardBook">清除同书待发</button>
+  </div>
   <button type="button" class="mini" id="matOkBtn">确认入队</button>
   <button type="button" class="mini" id="matBookBtn" title="将当前选择应用到同账号、同书名的待发项，支持跨平台和账户档" disabled>同书批量同素材</button>
 </div></dialog><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">策略编排 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>从 L1 接收参数，或使用本机允许的输入方式。</li><li>核对链、账号与四键（平台随 L1 行载荷，2026-11-16 已删页面平台/草稿/预演输入）。</li><li>真存策略前勾选确认；运行期间通过原有控制暂停或收工。</li></ol><p>具体选项、执行权限和失败处理以本页现有业务提示为准。</p></div></dialog>

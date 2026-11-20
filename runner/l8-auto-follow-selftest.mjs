@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { followContract, l4ContractFields } from './panel/l1-l4-contract.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,12 +17,33 @@ try {
   ];
   const plan = planAutoFollow({hits,account:'A',tiers:['bid-1','bid-2'],
     eligible:()=>({contextDigest:'fixture'}),accepted:new Map()});
+  const initialPlan=structuredClone(plan);
   assert.equal(plan.tasks.length,2);
   assert.equal(plan.tasks[0].targets[0].names.length,1);
   assert.equal(planAutoFollow({hits,account:'A',tiers:['bid-1'],
     eligible:()=>({}),accepted:new Map([[JSON.stringify(['A','bid-1','jz','测试甲书']),new Set(['top-测试甲书-261120'])]])})
     .tasks[0].targets[0].status,'skipped');
 
+  const contract = {书名:' 《测试 Ａ》 ',账号:'A',槽位:'1234',槽位键:'B',命名码:'fixture',启动页面:'pages/fixture',启动参数:''};
+  const query = {book:'测试 A',platform:'dz',account:'A',contextDigest:'digest'};
+  const response = contracts => ({results:[{ok:true,contract:contracts,accSetContext:{executionDigest:'digest'}}]});
+  assert.equal(followContract(response(contract),query).fields.slot,'B');
+  assert.equal(l4ContractFields({...contract,槽位键:undefined},'dz').slot,'');
+  assert.equal(l4ContractFields(contract,'jz').slot,'');
+  assert.match(followContract(response([contract,{...contract,槽位键:'A'}]),query).reason,/无法唯一/);
+  assert.match(followContract(response(contract),{...query,book:'测试'}).reason,/书籍身份待核对/);
+  const titled = name => ({ ...contract, 书名:name });
+  for (const name of ['《我的努力都没有白费_20261114》','我的努力都没有白费20261114','我的努力都没有白费－２０２６１１１４']) {
+    assert.equal(followContract(response(titled(name)),{...query,book:'我的努力都没有白费'}).fields.slot,'B');
+  }
+  assert.match(followContract(response(titled('我的努力都没有白费_20261114番外')),{...query,book:'我的努力都没有白费'}).reason,/书籍身份待核对/);
+  assert.match(followContract(response(titled('别的书_20261114')),{...query,book:'我的努力都没有白费'}).reason,/书籍身份待核对/);
+  assert.match(followContract(response({...titled('我的努力都没有白费_20261114'),书籍id:'456'}),
+    {...query,book:'我的努力都没有白费',bookId:'123'}).reason,/书籍身份待核对/);
+
+  assert.match(followContract(response({...contract,启动页面:''}),query).reason,/缺启动/);
+  assert.match(followContract(response(contract),{...query,contextDigest:'other'}).reason,/配置与预检不一致/);
+  assert.equal(followContract(response({...contract,书籍id:'123'}),{...query,book:'不同书名',bookId:'123'}).fields.slot,'B');
   let now=1000;
   const calls=[];
   const filename=path.join(root,'queue.json');
@@ -101,7 +123,7 @@ try {
     return panel.slice(first, last);
   };
   const context = { executionDigest:'fixture', digest:'l1-fixture', libIn:false };
-  const entry = { libIn:false, sysCred:{ cl:{ account:'fixture', password:'fixture' } }, clTpl:{ 七猫:'fixture' } };
+  const entry = { plats:{ 七猫:{ idAnchor:'fixture' } }, libIn:false, sysCred:{ cl:{ account:'fixture', password:'fixture' } }, clTpl:{ 七猫:'fixture' } };
   const conflict = { ledger:'conflict', exitCode:6, saveState:'not-sent', saveStage:'direct-submit', submitState:{ reason:'unique-rejected' } };
   const accepted = { submitState:{ status:'accepted', taskId:'123' } };
   const exhausted = { error:'combo-exit4', note:'冲突占用项目 ID：456、789' };
@@ -109,7 +131,7 @@ try {
   const routes = [];
   let attempts = 0, outcomes = [], returnedContext = context;
   const fixture = {
-    bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫'], makeRunContext:()=>({ public:context }),
+    followContract, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫'], makeRunContext:()=>({ public:context }),
     l4Run:async(_row,opt)=>opt.preflightOnly?{ok:true}:outcomes[attempts++],
     l4TakePort:async()=>1234, l4Busy:new Set(), l4PortLeases:new Map(), releaseLease:()=>{}, l4ArmIdle:()=>{},
     l8FollowPost:async (route, body) => {
@@ -151,5 +173,41 @@ try {
     assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
     if (status==='failed') assert.match(result.reason,/456、789/);
   }
+  const freshPlan=structuredClone(initialPlan);
+  freshPlan.tasks[1].targets[0].names.push('新出现的素材');
+  freshPlan.tasks[1].targets[1].names=['新出现的素材'];
+  let collectFails=true;
+  let refreshCalls=0;
+  const freshFile=path.join(root,'refresh.json');
+  const refreshing={
+    ...options,
+    refresh:async ()=>{
+      refreshCalls++;
+      if (collectFails) throw Error('采集失败');
+      return freshPlan;
+    },
+  };
+  const refreshed=openAutoFollow(freshFile,refreshing);
+  refreshed.start(initialPlan);
+  const before=calls.length;
+  await refreshed.tick();
+  assert.equal(calls.length,before+1);
+  await refreshed.tick();
+  assert.equal(refreshed.view().status,'paused');
+  assert.equal(refreshed.view().tasks[1].targets[0].status,'queued');
+  assert.equal(calls.length,before+1);
+  collectFails=false;
+  const afterRestart=openAutoFollow(freshFile,refreshing);
+  afterRestart.control('continue');
+  await afterRestart.tick();
+  assert.equal(refreshCalls,2);
+  assert.deepEqual(afterRestart.view().tasks[1].targets[0].names,initialPlan.tasks[1].targets[0].names);
+  assert.equal(afterRestart.view().tasks[1].targets[1].status,'skipped');
+  now=afterRestart.view().nextAt-1;
+  await afterRestart.tick();
+  assert.equal(calls.length,before+1);
+  now++;
+  await afterRestart.tick();
+  assert.equal(calls.length,before+2);
   console.log('L8 自动跟投模拟通过（选书、按档去重、部分失败、120 秒、暂停、重启防重、总表状态词）');
 } finally { fs.rmSync(root,{recursive:true,force:true}); }

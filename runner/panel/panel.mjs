@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
+import { followContract } from './l1-l4-contract.mjs';
 // 跑书工作台 · 零依赖本地服务（Node ≥ 22）
 // 用法：node runner/panel/panel.mjs [端口=19223]
 // 安全：只绑 127.0.0.1；/api/run 仅接受白名单脚本（platforms.js 内 script 字段）；
@@ -87,7 +88,7 @@ function recordL8MaterialCheck(scope, found) {
 }
 
 
-async function runL8Manual(lease) {
+async function runL8Manual(lease, { automatic = false } = {}) {
   const port = L8_MANUAL_PORT;
   const set = (phase, note, running = true) => { l8Manual = { phase, running, note, port }; };
   try {
@@ -103,7 +104,7 @@ async function runL8Manual(lease) {
     const exit = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [path.join(PROJECT_ROOT, 'runner', 'l8-fetch.mjs')], {
         cwd: PROJECT_ROOT,
-        env: { ...process.env, CENTRAL_PORT: String(port), L8_MANUAL_LOGIN: '1' },
+        env: { ...process.env, CENTRAL_PORT: String(port), L8_MANUAL_LOGIN: automatic ? '0' : '1' },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       let buffer = '', timedOut = false;
@@ -117,7 +118,7 @@ async function runL8Manual(lease) {
           if (line === '[l8-phase] collecting') set('collecting', '正在读取素材消耗统计…');
         }
       });
-      const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 15 * 60 * 1000);
+      const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, (automatic ? 2 : 15) * 60 * 1000);
       child.once('error', error => { clearTimeout(timer); reject(error); });
       child.once('close', code => { clearTimeout(timer); resolve({ code, timedOut }); });
     });
@@ -2492,6 +2493,12 @@ function l8FollowContext(account, tier, platform) {
   const entry = bSetOf(tier, account, 'std');
   if (account !== 'A' || !entry || entry.builtin) return { reason: '自动跟投仅支持 A 账号常规自建档' };
   if (entry.libIn !== false) return { reason: '此档需要入库，请走手动流程' };
+  const node = entry.plats?.[platform];
+  if (platform === '九州' && (!node?.sessionKey || !node?.idAnchor)) return { reason: '九州缺少本档扫码会话或小程序身份锚' };
+  if (platform === '点众' && !['A','B'].every(slot => /^\d+$/.test(String(node?.slots?.[slot]?.idAnchor || node?.idAnchor?.[slot] || '').trim()))) {
+    return { reason: '点众缺少本档双槽身份锚' };
+  }
+  if (['七猫','知乎','宜阅'].includes(platform) && !node?.idAnchor) return { reason: `${platform} 缺少本档登录身份锚` };
   if (entry.l1Only || !entry.sysCred?.cl?.account || !entry.sysCred?.cl?.password ||
       !accSetConfiguredPlatforms(entry.plats, account, 'std').includes(platform) || !entry.clTpl?.[platform]) {
     return { reason: '此档未配齐该平台、创量账户或策略模板' };
@@ -2501,9 +2508,9 @@ function l8FollowContext(account, tier, platform) {
     return { context,contextDigest:context.executionDigest };
   } catch { return { reason:'账户档配置无法用于投放' }; }
 }
-function l8FollowPlan(tiers) {
+function l8FollowPlan(tiers, snapshot) {
   let hits;
-  try { hits = JSON.parse(fs.readFileSync(l8StateFile,'utf8')).hits; }
+  try { hits = (snapshot ?? JSON.parse(fs.readFileSync(l8StateFile,'utf8'))).hits; }
   catch { throw Error('尚无可读取的 L8 起量素材'); }
   const accepted = new Map();
   const dir = path.join(PROJECT_ROOT,'runner','tmp','l4-recovery');
@@ -2565,26 +2572,34 @@ async function executeL8Follow(account,task,target,stage) {
   // Carry the actual selected names into the durable interruption record.
   stage('l1',matNames);
   const l1=await l8FollowPost('/api/jz1',{...scope,books:[book],confirmReal:true,clientRunId:'l8-l1-'+target.runId});
-  const run=l1.results?.[0];
-  const contract=Array.isArray(run?.contract) ? (run.contract.length===1 ? run.contract[0] : null) : run?.contract;
-  const returnedBook=String(contract?.书名 || contract?.bookName || '').trim().replace(/^《|》$/g,'');
-  if (returnedBook && returnedBook!==book) return {status:'failed',reason:'L1 返回的书名与 L8 选书不一致'};
-  if (!run?.ok || !contract?.命名码 || !contract.启动页面 || run.accSetContext?.executionDigest!==contextDigest ||
-      run.accSetContext.libIn !== false) {
-    return {status:'failed',reason:run?.note || l1.note || l1.error || 'L1 未返回单条可投放参数'};
-  }
-  const row={book,page:String(contract.启动页面),params:String(contract.启动参数 || ''),nc:String(contract.命名码),
-    platform,chain:'std',slot:String(contract.槽位 || ''),matIds,matNames,l8Follow:{book,platform}};
+  const {fields,context: runContext,reason: handoffReason}=followContract(l1,{book,platform,account,contextDigest});
+  if (!fields) return {status:'failed',reason:handoffReason,
+    ...(['account-mismatch','identity-anchor-required','login-test-required','session-stale','jz-login-test-required','jz-ticket-invalid'].includes(l1.error) ? {sessionError:l1.error} : {})};
+  if (runContext.libIn !== false) return {status:'failed',reason:'此档需要入库，请走手动流程'};
+  const row={book,...fields,platform,chain:'std',matIds,matNames,l8Follow:{book,platform}};
   stage('submit');
-  const l4=await l8FollowPost('/api/l4',{...scope,row,route:'zy',accSetDigest:run.accSetContext.digest,accSetContext:run.accSetContext,
+  const l4=await l8FollowPost('/api/l4',{...scope,row,route:'zy',accSetDigest:runContext.digest,accSetContext:runContext,
     confirmReal:true,autoSubmit:true,clientRunId:'l8-l4-'+target.runId});
   return l8FollowResult(l4,Date.now());
 }
+async function refreshL8FollowPlan(tiers) {
+  if (l8Manual.running) throw Error('L8 正在采集，请完成后继续');
+  const lease = acquireLease('port:' + L8_MANUAL_PORT, { purpose: 'l8-auto-refresh' });
+  if (!lease) throw Error('L8 采集端口正在使用，请稍后继续');
+  const started = Date.now();
+  l8Manual = { phase:'opening',running:true,port:L8_MANUAL_PORT,note:'自动跟投正在更新起量数据…' };
+  await runL8Manual(lease, { automatic:true });
+  if (l8Manual.phase !== 'done') throw Error(l8Manual.note);
+  const latest = JSON.parse(fs.readFileSync(l8StateFile,'utf8'));
+  if (latest.ok !== true || !(Date.parse(latest.ts) >= started)) throw Error('未取得本次成功采集的清单');
+  return l8FollowPlan(tiers, latest);
+}
 const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-follow.json'),{
-  enabled:l8AutoEnabled,execute:executeL8Follow,reconcile:target=>{
+  enabled:l8AutoEnabled,execute:executeL8Follow,refresh:refreshL8FollowPlan,reconcile:target=>{
     if (target.stage!=='submit') return {status:'failed',reason:'Panel 重启时中断，未进入 L4 提交'};
     const record=L4_RECOVERY.findClient('l8-l4-'+target.runId);
     if (record && L4_RECOVERY.view(record).running) return {running:true};
+    if (target.status==='review' && record?.status!=='settled') return null;
     return l8FollowResult(record?.status==='settled' ? record.result : null,record?.status==='settled' ? record.updatedAt : Date.now());
   },
 });

@@ -25,7 +25,7 @@ export function followPlatform(series) {
    单档结果行＝「bid-1 · 创量已受理 · 任务 3662727」「bid-2 · 素材核验失败 · …」（例句原词）。
    纯函数：l8.html 总表与 l8-auto-follow-selftest.mjs 共用，禁带 IO。 ── */
 export function followTargetStatus(target = {}) {
-  if (target.status === 'running') return target.stage === 'submit' ? '提交中' : '生成参数中';
+  if (target.status === 'running') return target.stage === 'materials' ? '核验素材中' : target.stage === 'submit' ? '提交中' : '生成参数中';
   if (target.status === 'accepted') return '创量已受理';
   if (target.status === 'review') return '待核对';
   if (target.status === 'skipped') return '跳过';
@@ -43,7 +43,7 @@ export function followTargetResult(target = {}) {
 export function followBookStatus(task = {}) {
   const targets = Array.isArray(task.targets) ? task.targets : [];
   const running = targets.find(target => target.status === 'running');
-  if (running) return running.stage === 'submit' ? '提交中' : '生成参数中';
+  if (running) return followTargetStatus(running);
   if (targets.some(target => target.status === 'accepted')) {
     return targets.every(target => target.status === 'accepted') ? '已跟投' : '部分成功';
   }
@@ -53,4 +53,28 @@ export function followBookStatus(task = {}) {
   const effective = targets.filter(target => target.status !== 'skipped');
   if (!effective.length || effective.every(target => target.status === 'failed' && target.stage === 'materials')) return '跳过';
   return '失败';
+}
+
+export function followResultCopy(target) {
+  const reason = String(target.reason || '');
+  if (target.status === 'accepted') return '创量已受理';
+  if (target.status === 'review') return '提交结果待确认';
+  if (target.status === 'running' || target.status === 'queued') return followTargetStatus(target);
+  if (/已有提交或待核对记录|已有提交.*拦截/u.test(reason)) return '已有提交或待确认记录，已跳过';
+  if (/书籍身份待核对|返回的书名与 L8 选书不一致/u.test(reason)) return '书名不一致，需核对';
+  if (/L1 跑手退出码|L1 未返回单条可投放参数/u.test(reason)) return '未能生成推广参数';
+  if (/未找到本书的跟投素材/u.test(reason)) return '创意云未找到素材';
+  if (/槽位|双槽/u.test(reason)) return '需核对点众槽位';
+  if (/身份锚|身份不符|登录|会话/u.test(reason)) return '需核对账户或登录状态';
+  if (target.status === 'skipped') return /配置|未登记/u.test(reason) ? '账户档配置待补齐' : '已跳过';
+  return followTargetStatus(target);
+}
+
+export function followResultSummary(targets) {
+  const counts = new Map();
+  for (const target of targets) {
+    const label = followResultCopy(target);
+    counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  return [...counts].map(([label, count]) => targets.length > 1 ? `${label}（${count} 档）` : label).join(' · ');
 }

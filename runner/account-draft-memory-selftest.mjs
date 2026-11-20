@@ -8,7 +8,8 @@ const { JSDOM, VirtualConsole } = await import(pathToFileURL(deps + '/jsdom/lib/
 const { IDBFactory } = await import(pathToFileURL(deps + '/fake-indexeddb/build/esm/index.js'));
 const read = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
 const html = read('./panel/jz1.html'), memory = read('./panel/account-draft-memory.js');
-const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).filter(s => s.trim());
+import { l4ContractFields } from './panel/l1-l4-contract.mjs';
+const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1].replace(/^import .*l1-l4-contract.*;$/m, '')).filter(s => s.trim());
 scripts.forEach(source => new vm.Script(source));
 const plats = ['点众', '七猫', '掌阅', '知乎', '番茄', '边锋', '九州', '凤凰网', '宜阅'];
 const blank = () => ({ callback: { name: '', id: '' }, recharge: { name: '', id: '' } });
@@ -56,6 +57,7 @@ async function page(saved = [], strictHandoff = false, bookView = false, initial
     if (body?.op === 'save') value = saveOK ? { ok: true, sets: [...baseSets, { ...body.entry, revision: 'fixture-saved-v1' }], nbSets: [], cleanup: { complete: true } } : { ok: false, error: 'fixture-save-rejected' };
     return { ok: true, status: 200, json: async () => structuredClone(value) };
   };
+  w.l4ContractFields = l4ContractFields;
   w.eval(read('./panel/l4-queue.js')); w.eval(memory); w.eval(read('./panel/l1-auth-ui.js')); w.eval(scripts[0] + ';window.fixture = { get memory(){return AF_MEMORY}, get draft(){return AF_DRAFT}, get loginState(){return AF_LOGIN_STATE}, login(p){AF_LOGIN_STATE[p]=true;} };');
   await tick();
   assert.equal(errors.length, 0, errors.map(e => e.message).join('\n'));

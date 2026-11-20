@@ -35,6 +35,7 @@ export function planAutoFollow({ hits, account, tiers, eligible, accepted }) {
 export function openAutoFollow(file, { execute, reconcile, now = Date.now, enabled = () => true }) {
   let state = null;
   let active = false;
+  let lastReviewCheck = -Infinity;
   try { state = JSON.parse(fs.readFileSync(file,'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   function save(next) {
@@ -83,6 +84,19 @@ export function openAutoFollow(file, { execute, reconcile, now = Date.now, enabl
         save(state);
       }
     }
+    if (now() - lastReviewCheck >= 30000) {
+      lastReviewCheck = now();
+      let changed = false;
+      for (const target of state.tasks.flatMap(task => task.targets)) {
+        if (target.status !== 'review') continue;
+        const result = reconcile(target);
+        if (!result || !['accepted','failed'].includes(result.status)) continue;
+        Object.assign(target,result);
+        if (result.status === 'accepted') state.nextAt = Math.max(state.nextAt,(result.at || now()) + WAIT);
+        changed = true;
+      }
+      if (changed) save(state);
+    }
     if (state.status === 'stopping') { state.status='stopped';save(state);return; }
     if (!enabled() || state.status !== 'running') return;
     const task=state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
@@ -104,6 +118,18 @@ export function openAutoFollow(file, { execute, reconcile, now = Date.now, enabl
         try { result=await execute(state.account,task,target,stage); }
         catch { result={status:target.stage==='submit'?'review':'failed',reason:target.stage==='submit'?'提交结果待核对':'执行中断，请核对本档状态'}; }
         Object.assign(target,result);
+        if (result.sessionError) {
+          const failures = state.tasks.filter(item => item.platform === task.platform)
+            .flatMap(item => item.targets)
+            .filter(item => item.tier === target.tier && item.status === 'failed' && item.sessionError === result.sessionError);
+          if (failures.length >= 2) {
+            for (const item of state.tasks.filter(item => item.platform === task.platform)) {
+              for (const pending of item.targets.filter(item => item.tier === target.tier && item.status === 'queued')) {
+                Object.assign(pending,{status:'skipped',reason:'本轮暂缓：'+result.reason});
+              }
+            }
+          }
+        }
         const delay=result.status==='accepted' || result.status==='review' ? WAIT : SHORT_WAIT;
         nextAt=Math.max(nextAt,(result.at || now())+delay);
         state.nextAt=nextAt;

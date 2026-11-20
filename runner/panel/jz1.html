@@ -737,7 +737,8 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 <script src="l4-queue.js"></script>
 <script src="account-draft-memory.js"></script>
 <script src="l1-auth-ui.js"></script>
-<script>
+<script type="module">
+import { l4ContractFields } from "./l1-l4-contract.mjs";
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -2603,8 +2604,7 @@ async function authGate(rows, { deferDz = false } = {}) {
 }
 function l4Row(rec, one){
   one = one || {};
-  return { book: rec.book, page: String(one['启动页面'] || ''), params: String(one['启动参数'] || ''),
-    nc: String(one['命名码'] || ''), plat: rec.plat, chain: rec.chain, acc: rec.acc || 'A', slot: /^[AB]$/.test(String(one['槽位'] || '')) ? String(one['槽位']) : '',
+  return { book: rec.book, ...l4ContractFields(one, rec.plat), plat: rec.plat, chain: rec.chain, acc: rec.acc || 'A',
     accSet: rec.accSet || '', l8Follow: rec.l8Follow || undefined,
     accSetContext: rec.accSetContext || null,   // 2026-11-13 C·常规 cid-2：本行 L1 所选账户池随载荷进 l4.html（行级；缺=该行在 l4 被 acc-set-required 拦）
     // 2026-11-09 C·NB 入库段所需（design §4）：起始付费章/标号/男女频取自 L1 契约，随行带给 /api/nb-ingest

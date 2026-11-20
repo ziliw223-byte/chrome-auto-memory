@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { followContract, l4ContractFields } from './panel/l1-l4-contract.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +22,17 @@ try {
     eligible:()=>({}),accepted:new Map([[JSON.stringify(['A','bid-1','jz','测试甲书']),new Set(['top-测试甲书-261120'])]])})
     .tasks[0].targets[0].status,'skipped');
 
+  const contract = {书名:' 《测试 Ａ》 ',账号:'A',槽位:'1234',槽位键:'B',命名码:'fixture',启动页面:'pages/fixture',启动参数:''};
+  const query = {book:'测试 A',platform:'dz',account:'A',contextDigest:'digest'};
+  const response = contracts => ({results:[{ok:true,contract:contracts,accSetContext:{executionDigest:'digest'}}]});
+  assert.equal(followContract(response(contract),query).fields.slot,'B');
+  assert.equal(l4ContractFields({...contract,槽位键:undefined},'dz').slot,'');
+  assert.equal(l4ContractFields(contract,'jz').slot,'');
+  assert.match(followContract(response([contract,{...contract,槽位键:'A'}]),query).reason,/无法唯一/);
+  assert.match(followContract(response(contract),{...query,book:'测试'}).reason,/书籍身份待核对/);
+  assert.match(followContract(response({...contract,启动页面:''}),query).reason,/缺启动/);
+  assert.match(followContract(response(contract),{...query,contextDigest:'other'}).reason,/配置与预检不一致/);
+  assert.equal(followContract(response({...contract,书籍id:'123'}),{...query,book:'不同书名',bookId:'123'}).fields.slot,'B');
   let now=1000;
   const calls=[];
   const filename=path.join(root,'queue.json');

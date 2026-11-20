@@ -928,9 +928,11 @@ const afMsg = t => { document.getElementById('btnSetLatest').hidden = true; docu
 const afChain = () => (document.querySelector('input[name=afChain]:checked') || { value: 'std' }).value;
 const afAutoTpl = (chain, p, edan) => `${AF_CHAIN_LAB[chain]}${AF_SHORT(p)}${String(edan || '').trim()}`; // 模板自动名=链+平台+面板（作者裁决4 命名规范）
 async function loadAccSets(){
+  const manager = accountWorkspace ? $('#accMgr') : null;
   try {
     const r = await fetch('/api/accsets'); const j = await r.json();
     if (j.ok) { ACC_SET_ACCOUNT = j.acc || ''; AF_RESERVED_IDS = j.reservedIds || []; AF_RESERVED_SUFFIXES = j.reservedSuffixes || []; if (Array.isArray(j.plats)) AF_PLATS.splice(0, AF_PLATS.length, ...j.plats); if (Array.isArray(j.templatePlats)) AF_TPL_PLATS.splice(0, AF_TPL_PLATS.length, ...j.templatePlats); B_SETS = j.sets; B_NB_SETS = j.nbSets || []; if (j.reservedIds) AF_RESERVED_IDS = j.reservedIds; if (j.reservedSuffixes) AF_RESERVED_SUFFIXES = j.reservedSuffixes; CRED_DRAFT = j.credDraft || {}; cidBarKey = ''; cidBarNbKey = ''; renderCidBar(); renderCidBarNb(); renderAccSetList(); afMemoryRender();
+      if (manager) manager.dataset.accountLoad = ACC_SET_ACCOUNT;
       if (!accountWorkspace) importL8FollowRows(j.acc);
       if (!AF_MEMORY_BOOTED && accountWorkspace) {
         AF_MEMORY_BOOTED = true;
@@ -942,8 +944,10 @@ async function loadAccSets(){
       }
       return true;
     }
-    return false;
+    if (manager) manager.dataset.accountLoad = j.error === 'account-not-served' ? 'unsupported' : 'failed';
   } catch (e) { console.warn('accsets 载入失败', e); }
+  if (manager && !manager.dataset.accountLoad) manager.dataset.accountLoad = 'failed';
+  return false;
 }
 // Drafts never enter the run-time registry or the L1/L4 selection list.
 function afMemoryStore(){ return AccountDraftMemory.create(localStorage, ACC_SET_ACCOUNT || acc()); }
@@ -3501,18 +3505,16 @@ refresh();
   app.querySelector('[data-suite-help]').setAttribute('aria-label','查看投放账户操作指引');
   const status=hub.querySelector('.suite-account-state'),previewMode=location.port==='19342';
   const syncAccountView=()=>{
-   const known=typeof ACCS_KNOWN!=='undefined'&&ACCS_KNOWN;
-   const account=(typeof acc==='function'?acc():null)||'';   // 2026-11-17 账号单选栏删除：账号=本机服务账号（acc()）
-   const served=known&&['A','B','C'].includes(account)&&L4_ACCS.includes(account);
+   const accountLoad=manager.dataset.accountLoad;
+   const served=['A','B','C'].includes(accountLoad);
    if(previewMode){if(manager.hidden)manager.hidden=false;status.textContent='隔离设计预览 · 账户数据未连接，保存、探针和登录测试不执行。';document.getElementById('accSetList').textContent='账户档列表将在连接执行机后显示。';return}
    if(manager.hidden===served)manager.hidden=!served;
-   const text=served?'本机服务账号 '+account:known?'当前账号未接入账户档管理，请核对本机服务账号。':'正在确认本机服务账号；若长时间未显示，请检查执行机连接。';
+   const text=served?'本机服务账号 '+accountLoad
+    :accountLoad==='unsupported'?'当前账号未接入账户档管理，请核对本机服务账号。'
+    :accountLoad?'无法读取本机账户档，请检查 Panel 连接后刷新。':'正在读取本机账户档…';
    if(status.textContent!==text)status.textContent=text;
   };syncAccountView();
-  const stEl=document.getElementById('state');   // 2026-11-17 accWrap 已随账号栏删除 → 改盯状态行（账号状态到达会刷新该行文案）
-  if(stEl)new MutationObserver(syncAccountView).observe(stEl,{childList:true,characterData:true,subtree:true});
-  new MutationObserver(syncAccountView).observe(manager,{attributes:true,attributeFilter:['hidden']});
-  document.addEventListener('change',e=>{if(e.target.matches('input[name=chain],select'))syncAccountView()});
+  new MutationObserver(syncAccountView).observe(manager,{attributes:true,attributeFilter:['data-account-load','hidden']});
  }
 
  // Tables keep their columns at narrow widths; the work area itself stays on screen.

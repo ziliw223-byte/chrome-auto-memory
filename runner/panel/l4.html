@@ -1209,14 +1209,38 @@ const cp = (v, label) => v ? `<span class="val" title="${esc(v)}">${esc(v)}</spa
 
 /* ── 仓库表格 ── */
 let storeRecs = [], ridSeq = 0;
+function storeResultSteps(rec){
+  const saved = ['saved', 'verified'].includes(rec.saveState) || (!rec.saveState && (rec.status === 'ok' || Boolean(rec.strategyId)));
+  const steps = [saved ? '策略已保存。' : rec.saveState === 'not-sent'
+    ? '策略未保存。' : '请核对策略是否已保存。'];
+  const status = rec.submitState?.status;
+  const taskId = rec.submitState?.taskId || rec.taskId;
+  if (status === 'accepted' || status === 'verified'){
+    steps.push(status === 'verified' ? '广告提交结果已核实。' : '创量已受理广告提交。');
+    if (taskId) steps.push('提交任务 ID：' + taskId);
+  } else if (status === 'dry'){
+    steps.push('提交前检查已通过，尚未提交广告。');
+  } else if (rec.autoSubmit || rec.submitState?.requested){
+    steps.push('广告提交结果待确认。');
+  } else if (rec.autoSubmit === false){
+    steps.push('本次只保存策略。');
+  }
+  if (rec.status === 'fail'){
+    const action = rec.recovery?.action;
+    if (rec.timeout) steps.push('等待超时。');
+    if (action === 'submit-resume') steps.push('在待发表格点「继续提交」。');
+    if (action === 'reconcile') steps.push('在待发表格点「核对结果」。');
+    if (action === 'create-retry') steps.push(rec.autoSubmit ? '在待发表格点「重试提交」。' : '在待发表格点「重试保存」。');
+  }
+  return `<ol>${steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>`;
+}
 function storeRowHTML(rec){
   const submitLabel = rec.submitState?.status === 'accepted' ? '策略已提交 · 任务 ' + rec.submitState.taskId : rec.submitState?.status === 'verified' ? '已提交并核实 · 任务 ' + rec.submitState.taskId : rec.autoSubmit ? (rec.submitState?.status === 'dry' ? '提交预检通过 · 未提交' : '提交未完成 · 请核对') : rec.autoSubmit === false ? '仅存策略' : '已存策略 · 提交状态未记录';
   const del = `<button class="mini" data-rid-del="${rec.rid}" title="清空本行">✕</button>`;
   const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'} · ${PLAT_NAMES[rec.platform] || rec.platform} · ${CHAIN_NAMES[rec.chain] || rec.chain}${rec.saveState ? ' · ' + rec.saveState : ''}`;
   if (rec.status === 'fail'){
-    const det = rec.stderrTail ? ` <button class="mini" data-det="${rec.rid}">详情</button>` : '';
-    const detRow = rec.stderrTail
-      ? `<tr class="det" data-det-row="${rec.rid}" hidden><td colspan="9"><div class="dim" style="font-size:11.5px">末段输出原文（按保存事实恢复）：</div><pre>${esc(rec.stderrTail)}</pre></td></tr>` : '';
+    const det = ` <button class="mini" data-det="${rec.rid}">详情</button>`;
+    const detRow = `<tr class="det" data-det-row="${rec.rid}" hidden><td colspan="9">${storeResultSteps(rec)}</td></tr>`;
     return `<tr class="res fail" data-rid="${rec.rid}">
       <td>《${esc(rec.book)}》</td><td>${esc(meta)}</td>
       <td><span class="val" title="${esc(rec.template || '')}">${esc(rec.template || '—')}</span></td>
@@ -1232,8 +1256,7 @@ function storeRowHTML(rec){
   }
   const c = rec.combo || {};
   const comboCell = `<span class="val">格(${c.p},${c.d}) · ${esc(c.productName)} × ${esc(c.douyin)}</span><button class="mini cp" data-cp="${esc(`${c.p},${c.d} | ${c.productId} | ${c.douyin}`)}">复制</button>`;   // 2026-11-16 预演档删除（原 dry「预演未扣」分支随删）
-  const logRow = rec.logTail
-    ? `<tr class="det" data-log-row="${rec.rid}" hidden><td colspan="9"><div class="dim" style="font-size:11.5px">跑手日志末段（模板/商品/抖音号/启动两参落位）：</div><pre>${esc(rec.logTail)}</pre></td></tr>` : '';
+  const logRow = `<tr class="det" data-log-row="${rec.rid}" hidden><td colspan="9">${storeResultSteps(rec)}</td></tr>`;
   return `<tr class="res ok" data-rid="${rec.rid}">
     <td>《${esc(rec.book)}》</td>
     <td>${esc(meta)}<div class="dim" style="font-size:10.5px">${rec.ms ? (rec.ms / 1000).toFixed(1) + 's' : ''}</div></td>
@@ -1244,7 +1267,7 @@ function storeRowHTML(rec){
     <td>${rec.strategyId ? cp(rec.strategyId) : `<span class="dim">${rec.submitState?.status === 'accepted' ? '—' : '回查中/未见'}</span>`}</td>
     <td><span class="st-ok">${rec.exitCode === 7 ? '已存·回查未过' : esc(submitLabel)}</span>
       ${rec.exitCode ? `<span class="tag">exit ${rec.exitCode}</span>` : ''}
-      ${rec.logTail ? ` <button class="mini" data-log="${rec.rid}">详情</button>` : ''}
+      <button class="mini" data-log="${rec.rid}">详情</button>
       ${rec.note ? `<div class="dim" style="font-size:11px">${esc(rec.note)}</div>` : ''}</td>
     <td>${del}</td></tr>` + logRow;
 }

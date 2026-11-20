@@ -174,13 +174,14 @@ function withLock(file, fn) {
   try { return fn(); }
   finally { try { fs.unlinkSync(lock); } catch {} }
 }
+function replaceLedger(led, file) {
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(led, null, 1));
+  fs.renameSync(tmp, file);
+  return file;
+}
 export function writeLedger(led, file = LEDGER_FILE) {
-  return withLock(file, () => {
-    const tmp = `${file}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify(led, null, 1));
-    fs.renameSync(tmp, file);
-    return file;
-  });
+  return withLock(file, () => replaceLedger(led, file));
 }
 
 // ── 2026-11-10 作者令 L4「重置轮轴+账户」按钮：组合轴回拨起点 ──────────────────────
@@ -195,9 +196,7 @@ export function resetAxis(file = LEDGER_FILE) {
     const backup = `${file}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
     fs.copyFileSync(file, backup);
     led.next = { p: led.seed.p, d: led.seed.d };
-    const tmp = `${file}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify(led, null, 1));
-    fs.renameSync(tmp, file);
+    replaceLedger(led, file);
     return { file, backup, before, after: { ...led.next }, books: Object.keys(led.books || {}).length };
   });
 }
@@ -226,22 +225,46 @@ export function alloc(book, chain = 'std', opts = {}) {
   //   仅 noProductTable 档（C·NB / 客户机 NB）吃 exclude；A/B/常规调用方无此键 → 零变化。
   const noTbl = opts.noProductTable === true;
   const excl = new Set((Array.isArray(opts.exclude) ? opts.exclude : []).map(s => String(s || '').trim()).filter(Boolean));
+  const conflictIds = new Set();
+  const skipConflict = candidate => {
+    if (!opts.conflictScope) return false;
+    const keys = led.conflictCandidates?.[conflictCandidateKey(opts, candidate)] || [];
+    const ids = keys.flatMap(key => led.projectConflicts?.[key]?.projectIds || []);
+    for (const id of ids) conflictIds.add(id);
+    return ids.length > 0;
+  };
+  const exhausted = () => new ComboError(
+    `组合池已无可分配候选；冲突占用项目 ID：${[...conflictIds].join('、')}`, 4);
   let slot;
   let cursor = led.next;   // 取格游标（剔除跳格时前进；不剔=led.next，行为逐字节同旧）
   if (noTbl) {
-    let guard = 0;
-    while (excl.has(String(axis[cursor.d - 1] || ''))) {
-      if (++guard > m) throw new ComboError(`号轴全剔光：${m} 号全在剔除名单（${[...excl].join('、')}）——停问作者，禁瞎跑`, 4);
+    for (let checked = 0; checked < m; checked++) {
+      const { p, d } = cursor;
+      const douyin = axis[d - 1];
+      if (!douyin) throw new ComboError(`号轴越界：d=${d} 轴长 ${m}`, 4);
+      const candidate = { p, d, douyin, productId: String(opts.productId || ''), productName: String(opts.productName || '') };
+      if (!excl.has(douyin) && !skipConflict(candidate)) { slot = candidate; break; }
       cursor = advance(cursor, m);
     }
-    const d = cursor.d;
-    if (!axis[d - 1]) throw new ComboError(`号轴越界：d=${d} 轴长 ${m}`, 4);
-    slot = { p: cursor.p, d, douyin: axis[d - 1], productId: String(opts.productId || ''), productName: String(opts.productName || '') };
+    if (!slot && conflictIds.size) throw exhausted();
+    if (!slot) throw new ComboError(`号轴全剔光：${m} 号全在剔除名单（${[...excl].join('、')}）——停问作者，禁瞎跑`, 4);
   } else {
     const products = availProducts(opts.libFile || LIB_FILE);
-    while (cursor.p <= products.length && products[cursor.p - 1]?.active === false) cursor = { p: cursor.p + 1, d: 1 };
-    slot = comboAt(cursor, products, m, axis);
+    for (;;) {
+      while (cursor.p <= products.length && products[cursor.p - 1]?.active === false) cursor = { p: cursor.p + 1, d: 1 };
+      slot = comboAt(cursor, products, m, axis);
+      if (!slot || !skipConflict(slot)) break;
+      cursor = advance(cursor, m);
+    }
     if (!slot) {
+      // A confirmed conflict consumes its original reservation, so the cursor can already be past it.
+      if (opts.conflictScope) {
+        for (const product of products) {
+          if (product.active === false) continue;
+          for (const douyin of axis) skipConflict({ productId: product.productId, douyin });
+        }
+      }
+      if (conflictIds.size) throw exhausted();
       const left = remaining(led, products, m);
       throw new ComboError(`组合用尽：next=(${led.next.p},${led.next.d}) 超出可用商品 ${products.length} 行 × ${m} 号（剩余 ${left}）——停问作者，禁循环禁复用`, 4);
     }
@@ -278,6 +301,35 @@ export function recoverVerified(key, strategyId, opts = {}) {
   return {ok:true,state:'ok'};
 }
 
+function conflictCandidateKey({ conflictScope, conflictProductId }, { productId, douyin }) {
+  return JSON.stringify([conflictScope, conflictProductId || productId, douyin]);
+}
+
+export function recordProjectConflicts(key, projectConflicts, opts) {
+  const file = opts.ledger || LEDGER_FILE;
+  return withLock(file, () => {
+    const led = readLedger(file);
+    const rec = led.books[key];
+    if (!rec) throw new ComboError('冲突回执缺原分配记录');
+    const candidate = conflictCandidateKey(opts, rec);
+    const occupied = led.projectConflicts ||= {};
+    const candidates = led.conflictCandidates ||= {};
+    const keys = new Set(candidates[candidate]);
+    for (const { advertiserId, uniqueKey, projectIds } of projectConflicts) {
+      const conflictKey = JSON.stringify([advertiserId, uniqueKey]);
+      occupied[conflictKey] = { advertiserId, uniqueKey, projectIds: [
+        ...new Set([...(occupied[conflictKey]?.projectIds || []), ...projectIds]),
+      ] };
+      keys.add(conflictKey);
+    }
+    candidates[candidate] = [...keys];
+    rec.state = 'conflict';
+    rec.saveState = 'not-sent';
+    rec.doneAt = new Date().toISOString();
+    replaceLedger(led, file);
+  });
+}
+
 export function commit(key, state = 'ok', opts = {}) {
   const dry = opts.dry === true;
   const ledgerFile = opts.ledger || LEDGER_FILE;
@@ -285,7 +337,7 @@ export function commit(key, state = 'ok', opts = {}) {
   const led = readLedger(ledgerFile);
   const rec = led.books[key];
   if (!rec) return { ok: false, reason: 'not-assigned' };
-  if (rec.state === 'ok' || rec.state === 'fail') return { ok: true, already: true, state: rec.state, p: rec.p, d: rec.d };
+  if (['ok', 'fail', 'conflict'].includes(rec.state)) return { ok: true, already: true, state: rec.state, p: rec.p, d: rec.d };
   rec.state = state === 'fail' ? 'fail' : 'ok';
   if (['not-sent', 'unknown', 'saved', 'verified'].includes(opts.saveState)) rec.saveState = opts.saveState;
   if (opts.strategyId) rec.strategyId = String(opts.strategyId);
@@ -480,6 +532,35 @@ function selftest() {
   eq('真实轴：剔除名单 6 号（作者 2026-11-11 给定）', DOUYIN_EXCLUDED_C_NB.length, 6);
   eq('真实轴：剔除名单全在 18 号轴内', DOUYIN_EXCLUDED_C_NB.every(n => DOUYIN_C18.includes(n)), true);
   eq('真实轴：剔后有效轮转号 = 18−6 = 12', DOUYIN_C18.filter(n => !DOUYIN_EXCLUDED_C_NB.includes(n)).length, 12);
+
+  const conflictLedger = path.join(dir, 'conflict-ledger.json');
+  const conflictOpts = { ledger: conflictLedger, conflictScope: 'fixture-scope', noProductTable: true, productId: 'p', axis: ['甲号', '乙号'] };
+  const reserve = (extra = {}) => alloc('冲突测试', 'nb', { ...conflictOpts, ...extra });
+  const first = reserve();
+  const key = JSON.stringify(['101', 'fixture-key']);
+  recordProjectConflicts(first.key, [{ advertiserId: '101', uniqueKey: 'fixture-key', projectIds: ['10001'] }], conflictOpts);
+  resetAxis(conflictLedger);
+  const second = reserve();
+  eq('重置后仍跳过明确冲突的格位', second.douyin, '甲号');
+  eq('相同号用于其他商品仍可分配', reserve({ productId: 'other', dry: true }).douyin, '乙号');
+  eq('相同号用于其他投放上下文仍可分配', reserve({ conflictScope: 'other', dry: true }).douyin, '乙号');
+  recordProjectConflicts(second.key, [{ advertiserId: '102', uniqueKey: 'fixture-key', projectIds: ['10002'] }], conflictOpts);
+  eq('同一查重键在不同广告账户下独立记录', readLedger(conflictLedger).projectConflicts[key].projectIds, ['10001']);
+  const beforeFull = fs.readFileSync(conflictLedger, 'utf8');
+  let exhausted = '';
+  try { reserve(); } catch (error) { exhausted = error.message; }
+  eq('冲突组合用尽提示全部占用项目', exhausted, '组合池已无可分配候选；冲突占用项目 ID：10001、10002');
+  eq('用尽时不推进游标或写台账', fs.readFileSync(conflictLedger, 'utf8'), beforeFull);
+
+  const tableOpts = { ...conflictOpts, ledger: path.join(dir, 'table-conflict.json'), libFile: lib, noProductTable: false };
+  const tableLedger = emptyLedger();
+  tableLedger.next = { p: 5, d: 2 };
+  writeLedger(tableLedger, tableOpts.ledger);
+  const last = alloc('末位测试', 'std', tableOpts);
+  recordProjectConflicts(last.key, [{ advertiserId: '101', uniqueKey: 'last-key', projectIds: ['10003'] }], tableOpts);
+  let tableExhausted = '';
+  try { alloc('末位测试', 'std', tableOpts); } catch (error) { tableExhausted = error.message; }
+  eq('商品表游标越过末位后仍提示已占用项目', tableExhausted, '组合池已无可分配候选；冲突占用项目 ID：10003');
 
   // 真表容量（只读；本机无 A 表则跳过）
   if (hasReal) {

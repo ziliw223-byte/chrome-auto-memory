@@ -81,7 +81,8 @@ const DEDUPE_DOC_KEYS = ['ad_type', 'aweme_id', 'bid_type', 'deep_bid_type', 'de
 
 /** ≥17 位整数字面量先加引号再解析（19 位 product_id 等超 double 值保真；16 位 advertiser_id 仍走数字） */
 export function safeParse(text) {
-  const q = text.replace(/([:[,]\s*)(-?\d{17,})(\s*[,\]}])/g, '$1"$2"$3');
+  const q = text.replace(/"(?:[^"\\]|\\.)*"|([:[,]\s*)(-?\d{17,})(?=\s*[,\]}])/g,
+    (token, prefix, integer) => integer ? prefix + JSON.stringify(integer) : token);
   return JSON.parse(q);
 }
 
@@ -618,11 +619,11 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     console.log('[api] POST checkUnique …');
     const dedupe = buildDedupe(thinTpl, preResp);
     const cuRaw = await inPagePost(ev, EP.checkUnique, envelope(dedupe), { envelopeFamily: true });
-    const cu = JSON.parse(cuRaw);
+    const cu = safeParse(cuRaw);
     if (cu.__err || cu.code !== 0) throw fail('checkUnique 失败：' + cuRaw.slice(0, 300), 5);
     const conflict = (cu.data || {}).has_conflict;
     console.log(`[api] checkUnique ok：has_conflict=${conflict}`);
-    if (conflict) {
+    if (conflict === true || conflict === 1) {
       const seen = new Set();
       const duplicated = dedupe.dedupe_projects.some(row => {
         const key = JSON.stringify([row.advertiser_id, row.project_name]);
@@ -642,8 +643,16 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
       const detail = examples.map(row => `账户 ${row.account || '未返回'}，项目「${row.project || '未返回'}」，预览ID ${row.previewId || '未返回'}`
         + (row.projectIds.length ? `，已有冲突项目ID ${row.projectIds.join('/')}` : '')
         + (row.selfCollision ? '，创量标记为本批冲突' : '')).join('；');
-      throw fail(`项目名冲突：本次预览 ${dedupe.dedupe_projects.length} 项，${duplicated ? '本批内存在同账户同名项目' : '本批内未见同账户同名项目'}。创量返回 ${rows.length} 条冲突${detail ? '。' + detail : ''}。未发送广告提交请求`, 5);
+      const error = fail(`项目名冲突：本次预览 ${dedupe.dedupe_projects.length} 项，${duplicated ? '本批内存在同账户同名项目' : '本批内未见同账户同名项目'}。创量返回 ${rows.length} 条冲突${detail ? '。' + detail : ''}。未发送广告提交请求`, 5);
+      const advertisers = new Set(dedupe.dedupe_projects.map(row => String(row.advertiser_id)));
+      error.projectConflicts = rows.filter(row => advertisers.has(String(row?.advertiser_id))).map(row => ({
+        advertiserId: row?.advertiser_id,
+        uniqueKey: row?.unique_key,
+        projectIds: row?.conflict_project_ids,
+      }));
+      throw error;
     }
+    if (conflict !== false && conflict !== 0) throw fail('checkUnique 缺有效查重结果', 5);
 
     if (!go) { console.log('[api] DRY 收口（未发 submit，天然零写入）'); return { ok: true, dry: true }; }
 

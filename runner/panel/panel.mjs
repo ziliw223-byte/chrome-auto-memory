@@ -2029,11 +2029,18 @@ async function l4Run(v, opt) {
   if (useSetLib && !ing1to1 && !fs.existsSync(cf.libFile)) {
     return { ok: false, error: 'acc-set-lib-missing', note: `档分商品表缺失（${path.basename(cf.libFile)}）——回「档管理」点「重导商品表」修复；禁回落现表禁带病跑` };
   }
+  // 创量查重键由接口生成。本地按同一投放上下文关联已取证的商品×抖音号候选。
+  const conflictOptions = autoSubmit ? {
+    conflictScope: createHash('sha256').update(JSON.stringify([
+      acc, accSet, opt.accSetContext?.executionDigest, v.chain, v.platform, v.chain === 'nb' ? v.book : '',
+    ])).digest('hex'),
+    conflictProductId: (acc === 'C' || v.chain === 'nb') ? v.productId : '',
+  } : {};
   let cb = recoveringSaved ? recoveryRecord.resource?.combo||null : null;
   if(!recoveringSaved) {
     try {
       cb = combo.alloc(v.book, v.chain, {
-        ...cf, ...(useSetLib ? { noProductTable: ing1to1 } : {}),
+        ...cf, ...conflictOptions, ...(useSetLib ? { noProductTable: ing1to1 } : {}),
         ...((cf.noProductTable || ing1to1) ? { noProductTable: true, productId: v.productId || '', productName: v.productName || v.book } : {}),
       });
     }
@@ -2189,7 +2196,12 @@ async function l4Run(v, opt) {
   // 5) 组合记账（账本路径=分配时同一本，按账号分流；2026-11-16 预演档删除 → 恒真记账）
   let ledgerState = '', note = '';
   const saveState = receipt.saveState;
-  if (finished) {
+  if (cb && !r.timeout && !recoveringSaved && receipt.canRelease && receipt.stage === 'direct-submit' && submitState.projectConflicts?.length) {
+    combo.recordProjectConflicts(cb.key, submitState.projectConflicts, { ledger: cf.ledger, ...conflictOptions });
+    ledgerState = 'conflict';
+    const ids = [...new Set(submitState.projectConflicts.flatMap(conflict => conflict.projectIds))];
+    note = `创量查重冲突，已记录占用。项目 ID：${ids.join('、')}。本次广告提交请求未发出`;
+  } else if (finished) {
     ledgerState = 'ok';
     if (cb && recoveringSaved) combo.recoverVerified(cb.key, strategyId, { ledger: cf.ledger, taskId: accepted ? submitState.taskId : '' });
     if (cb && !recoveringSaved) combo.commit(cb.key, 'ok', { ledger: cf.ledger, saveState, strategyId, stage: receipt.stage, taskId: accepted ? submitState.taskId : '' });

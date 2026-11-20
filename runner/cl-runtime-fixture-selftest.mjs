@@ -4,8 +4,8 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { buildRuntimeFixture, assertPreviewLaunch } from './cl-runtime-fixture.mjs';
-import { submitState, submitFailure } from './l4-submit-state.mjs';
-import { applyBookVars, envelope, buildDedupe, buildSubmitBody, repairProductIdPrecision, buildMaterialEntry } from './cl-submit-api.mjs';
+import { submitState, submitFailure, parseSubmitState } from './l4-submit-state.mjs';
+import { safeParse, applyBookVars, envelope, buildDedupe, buildSubmitBody, repairProductIdPrecision, buildMaterialEntry } from './cl-submit-api.mjs';
 const read = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
 const source = read('./cl-submit-api.mjs');
 const cut = (s,a,b) => { const i=s.indexOf(a),j=s.indexOf(b,i+a.length);assert(i>=0&&j>i,a);return s.slice(i,j); };
@@ -32,11 +32,12 @@ async function run({cfg=config(1),dry=true,legacy=false,corrupt='',preFail=false
    writeFileSync:file=>assert.equal(file,'/fixture/submit-clock')},
   SUBMIT_CLOCK:'/fixture/submit-clock',waitForSubmitSlot:async()=>({}),releaseLease:()=>{},
   buildRuntimeFixture,assertPreviewLaunch,applyBookVars,envelope,buildDedupe,buildSubmitBody,repairProductIdPrecision,buildMaterialEntry,
-  submitJournal:fixtureJournal,safeParse:JSON.parse,
+  submitJournal:fixtureJournal,safeParse,
   EP:{preview:'preview',checkUnique:'unique',submit:'submit',taskList:'tasks'},ledgerCheck:()=>{stored.push('check');return null;},ledgerAppend:()=>stored.push('write'),
   connectPage:async()=>({ws:{close(){closed++;}},ev:()=>{}}),
   inPagePost:async(ev,route,body)=>{calls.push(route);if(route==='submit'){fixtureSubmitCalls++;if(!go)throw Error('forbidden-submit');if(submitMode==='network')throw Error('fixture-secret');if(submitMode==='invalid-json')return 'fixture-secret';return JSON.stringify({code:submitMode==='bad-code'?1:0,data:{task_id:123456}});}if(route.endsWith('/Material/Manage/detail')){calls.pop();return JSON.stringify({code:0,data:{material_id:123,material_name:'fixture-material'}});}
    if(route==='preview'){const payload=JSON.parse(zlib.gunzipSync(Buffer.from(JSON.parse(body).data,'base64')).toString());sent.push(payload);if(preFail)return JSON.stringify({code:1});const rows=payload.account_ids.map((id,i)=>({id:String(i),accountId:id,projectName:payload.naming_rule.account_data[Object.keys(payload.naming_rule.account_data)[0]].project_name,materials:[{material_id:123}],doc:{},productId:payload.selectedProducts[0].product_id,douyinId:payload.awemes[0].aweme_id,microStartPath:corrupt==='path'?'pages/wrong':payload.micro_link_config.auto_path,microStartParams:corrupt==='params'?'wrong=1':payload.micro_link_config.auto_params}));if(duplicatePreview)rows.push({...rows[0],id:'fixture-duplicate'});return JSON.stringify({code:0,data:{total_projects:rows.length,account_count:rows.length,preview_area:{projectsByAccount:[{projects:rows}]}}});}
+   if(route==='unique'&&uniqueFail==='timeout')throw Error('checkUnique timeout');
    if(route==='unique')return JSON.stringify({code:uniqueFail?1:0,data:{has_conflict:uniqueConflict,conflicts:uniqueConflict?[{advertiser_id:101,preview_project_id:'fixture-preview',project_name:'fixture-conflict-name',unique_key:'fixture-private',conflict_project_ids:duplicatePreview?[]:['7709499256360615946'],self_collision:duplicatePreview}]:[]}});
    if(route==='tasks'){if(taskMode==='network')throw Error('fixture-secret');return JSON.stringify({code:0,data:{list:taskMode==='missing'?[]:[{id:123456,task_name:'fixture-name-1',status:1,task_status:taskMode==='status-unknown'?'processing':'finish',success_count:taskMode==='status-unknown'?0:taskMode==='partial'?49:50,fail_count:taskMode==='partial'?1:0,project_total:50,status_name:taskMode==='status-unknown'?'未知':'完全成功'}]}});}
    if(route.endsWith('/OcTask/detail'))return JSON.stringify({code:0,data:{project_name:'fixture-name-1',product_id:taskMode==='mismatch'?'999':snap.selectedProducts[0].product_id,aweme_id:snap.selectedAwemes[0].aweme_id}});
@@ -49,7 +50,7 @@ async function run({cfg=config(1),dry=true,legacy=false,corrupt='',preFail=false
 for(const n of [1,2]){const r=await run({cfg:config(n)});check('actual dry chain set '+n,()=>{assert.ifError(r.error);assert.equal(r.result.dry,true);assert.deepEqual(r.calls,['preview','unique']);assert.deepEqual(r.stored,[]);assert.equal(r.diskReads,0);assert.deepEqual(r.sent[0].account_ids,[String(200+n)]);assert.equal(r.sent[0].selected_micro_app.name,'fixture-app-'+n);assert.equal(r.closed,1);});}
 const legacy=await run({legacy:true});check('legacy fixture CLI path remains available',()=>{assert.ifError(legacy.error);assert.equal(legacy.diskReads,1);assert.equal(legacy.result.dry,true);});
 for(const corrupt of ['path','params']){const r=await run({corrupt});check('actual dry preview '+corrupt+' mismatch refuses unique/submit',()=>{assert.match(r.error.message,/preview-launch-mismatch/);assert.deepEqual(r.calls,['preview']);assert.deepEqual(r.stored,[]);});}
-for(const flag of ['preFail','uniqueFail']){const r=await run({[flag]:true});check('actual '+flag+' fails with zero writes',()=>{assert(r.error);assert(!r.calls.includes('submit'));assert.deepEqual(r.stored,[]);});}
+for(const flag of ['preFail','uniqueFail','uniqueTimeout']){const r=await run(flag==='uniqueTimeout'?{uniqueFail:'timeout'}:{[flag]:true});check('actual '+flag+' fails with zero writes',()=>{assert(r.error);assert.equal(submitFailure(r.error).projectConflicts,undefined);assert(!r.calls.includes('submit'));assert.deepEqual(r.stored,[]);});}
 for(const duplicatePreview of [false,true]){
  const r=await run({dry:false,go:true,uniqueConflict:true,duplicatePreview});
  check('unique conflict distinguishes preview duplicates '+duplicatePreview,()=>{
@@ -57,11 +58,20 @@ for(const duplicatePreview of [false,true]){
   assert.match(r.error.message,/账户 101，项目「fixture-conflict-name」/);
   assert.match(r.error.message,duplicatePreview?/创量标记为本批冲突/:/已有冲突项目ID 7709499256360615946/);
   assert(!r.error.message.includes('fixture-private'));
-  assert.equal(submitFailure(r.error).reason,'unique-rejected');
+  const fact = submitFailure(r.error);
+  assert.equal(fact.reason,'unique-rejected');
+  const parsed = parseSubmitState({stdout:'[submit-state] '+JSON.stringify(fact),exitCode:6},{requested:true});
+  assert.deepEqual(parsed.projectConflicts,duplicatePreview?undefined:[{
+    advertiserId:'101',uniqueKey:'fixture-private',projectIds:['7709499256360615946'],
+  }]);
   assert.deepEqual(r.calls,['preview','unique']);
   assert.deepEqual(r.stored,[]);
  });
 }
+check('adjacent numeric project IDs retain their exact digits',()=>{
+  assert.deepEqual(safeParse('{"ids":[7709499256360615946,7709499256360615947]}').ids,
+    ['7709499256360615946','7709499256360615947']);
+});
 const gated=await run({dry:false});check('true path retains explicit go gate',()=>{assert.match(gated.error.message,/CL_SUBMIT_GO/);assert.deepEqual(gated.calls,['preview','unique']);assert.deepEqual(gated.stored,[]);});
 for(const submitMode of ['network','invalid-json','bad-code']){const r=await run({dry:false,go:true,submitMode});check('actual submit response '+submitMode+' remains unknown',()=>{assert.equal(r.error.submitAttempted,true);assert.equal(r.error.exit,6);assert.equal(r.closed,1);assert(!r.calls.includes('tasks'));assert.equal(submitFailure(r.error).status,'unknown');});}
 for(const taskMode of ['missing','mismatch','network']){const r=await run({dry:false,go:true,taskMode});check('actual verification '+taskMode+' retains task ID',()=>{assert.equal(r.error.submitAttempted,true);assert.equal(r.error.taskId,123456);assert.equal(r.closed,1);assert.equal(submitFailure(r.error).status,'unknown');});}

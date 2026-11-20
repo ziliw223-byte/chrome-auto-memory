@@ -2391,9 +2391,14 @@ async function l4RunGatedOnce(v, opt) {
     return { ok: false, error: 'no-healthy-port', note: 'L4 口池没有可用端口（探活失败且自愈失败）——停问作者，禁硬抢口带病跑' };
   }
   try {
-    let r = await l4Run(v, { ...opt, port });
-    // Nonzero is terminal. Saved/unknown outcomes must never be resent automatically.
-    return r;
+    for (;;) {
+      const result = await l4Run(v, { ...opt, port });
+      // Only a persisted checkUnique conflict proves this candidate was rejected before any write.
+      // The allocator advances past that reservation and reports the occupying IDs on exhaustion.
+      if (result.ledger !== 'conflict' || result.exitCode !== 6 || result.timeout ||
+          result.saveState !== 'not-sent' || result.saveStage !== 'direct-submit' ||
+          result.submitState?.reason !== 'unique-rejected' || opt.recoveryAction) return result;
+    }
   }
   finally { l4Busy.delete(port); releaseLease(l4PortLeases.get(port)); l4PortLeases.delete(port); if(!entry||entry.builtin)l4ArmIdle(port); }   // 跑完臂 2 分钟空闲关口计时（作者令）
 }

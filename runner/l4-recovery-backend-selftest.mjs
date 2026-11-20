@@ -22,6 +22,30 @@ try{
  check('strategy fingerprint catches identity changes',()=>assert.notEqual(strategyFingerprint(cfg),strategyFingerprint({...cfg,selectAccountList:[{advertiser_id:'999'}]})));
  const journal=submitJournal('A','123',path.join(tmp,'journal'));const finish=journal.begin();check('unknown before submit',()=>assert.equal(journal.read().status,'unknown'));check('journal prevents parallel send',()=>assert.throws(()=>journal.begin(),/busy/));journal.write({status:'unknown',taskId:'456',previewVerified:true});finish();check('unknown cannot be retried',()=>assert.throws(()=>journal.begin(),/existing/));check('exact task preserved',()=>assert.equal(journal.read().taskId,'456'));
  const panel=read('./panel/panel.mjs'),start=panel.indexOf('const L4_RECOVERY=openRecoveryStore();'),end=panel.indexOf('// ── 总控端口 API',start);assert(start>=0&&end>start);
+ const gatedStart=panel.indexOf('async function l4RunGatedOnce(');
+ const gatedEnd=panel.indexOf('// Recovery permissions',gatedStart);
+ assert(gatedStart>=0&&gatedEnd>gatedStart);
+ const conflict={ok:false,ledger:'conflict',exitCode:6,saveState:'not-sent',saveStage:'direct-submit',submitState:{reason:'unique-rejected'}};
+ const accepted={ok:true,taskId:'123'};
+ const exhausted={ok:false,error:'combo-exit4',note:'冲突占用项目 ID：456、789'};
+ for(const [results,action] of [
+  [[conflict,conflict,accepted],''], [[conflict,exhausted],''],
+  [[conflict,{...conflict,timeout:true}],''], [[{...conflict,exitCode:null}],''],
+  [[{...conflict,ledger:'released'}],''], [[{...conflict,saveState:'unknown'}],''],
+  [[{...conflict,submitState:{reason:'submit-response-unknown'}}],''], [[conflict],'reconcile'],
+ ]){
+  let attempts=0, leasesReleased=0;
+  const fixture={
+   l4Run:async(v,opt)=>opt.preflightOnly?{ok:true}:results[attempts++],
+   l4TakePort:async()=>1234,l4Busy:new Set([1234]),l4PortLeases:new Map(),
+   releaseLease:()=>leasesReleased++,l4ArmIdle:()=>{},
+  };
+  const run=vm.runInNewContext(panel.slice(gatedStart,gatedEnd)+';l4RunGatedOnce;',fixture);
+  const result=await run({book:'fixture'},{acc:'A',autoSubmit:true,recoveryAction:action});
+  check('candidate scan returns the terminal result',()=>assert.equal(result,results.at(-1)));
+  check('candidate scan stops without an extra dispatch',()=>assert.equal(attempts,results.length));
+  check('candidate scan releases the port once',()=>assert.equal(leasesReleased,1));
+ }
  let createCalls=0;const local=openRecoveryStore(path.join(tmp,'controller'));const box={openRecoveryStore:()=>local,recoveryAction,console,Set,L4_ACC:()=>['A'],l4Validate:v=>({ok:true,v}),l4RunGated:async(v,opt)=>{createCalls++;return {ok:false,saveState:'not-sent',autoSubmit:false,exitCode:2};}};
  vm.createContext(box);vm.runInContext(panel.slice(start,end)+';globalThis.first=durableL4Run;globalThis.recover=recoverL4;',box);
  const first=await box.first({book:'fixture'},{acc:'A',confirmReal:true,autoSubmit:false},{clientRunId:'client-1'});check('first save failure retryable',()=>assert.equal(first.recovery.action,'create-retry'));

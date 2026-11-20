@@ -9,6 +9,8 @@ const DETAIL_CODES = new Set(['jz-ticket-invalid','jz-login-failed','jz-login-te
 for (const code of ['dz-bindout-empty-list', 'dz-bindout-account-miss', 'dz-owner-unavailable', 'dz-owner-mismatch', 'dz-owner-origin', 'dz-owner-book-http', 'dz-owner-book-not-json', 'dz-owner-book-shape', 'dz-owner-no-book-evidence', 'dz-owner-add-http', 'dz-bindings-login-required', 'dz-bindings-permission-denied', 'dz-bindings-http-error', 'dz-bindings-non-json', 'dz-bindings-business-error', 'dz-bindings-invalid-shape', 'dz-bindings-network-error', 'dz-bindings-wrong-origin', 'operation-timeout', 'login-navigation-interrupted', 'session-retention-failed', 'retention-browser-unavailable']) DETAIL_CODES.add(code);
 for (const code of ['dz-login-origin','dz-login-form-invalid','dz-login-request-failed','dz-login-response-invalid']) DETAIL_CODES.add(code);
 for (const code of ['session-process-mismatch','session-version-changed','session-auth-verification-failed','connection-failed','login-form-unavailable','login-submit-unavailable','identity-verification-failed','unclassified-failure']) DETAIL_CODES.add(code);
+// 2026-11-20 RCA：会话工人 owner/registry 两码入闭合词表（面板只回闭合码，禁裸栈/裸文本）
+for (const code of ['session-worker-owner-changed','session-worker-registry-changed','session-worker-registry-busy','session-worker-registry-invalid','session-worker-record-invalid','session-worker-registry-write-failed']) DETAIL_CODES.add(code);
 const WRAPPER_CODES = new Set(['run-fail','env-fail','acc-set-rejected']);
 const ERRORS = new Set(['bad-plat','missing-creds','account-not-served','probe-busy','l1-busy','bad-json','bad-op','bad-entry','bad-id','account-port-missing','ensure-port-failed','test-spawn-fail','test-exit-failed','session-stale','session-publish-failed','session-process-changed','session-owner-changed','session-auth-changed','login-test-required','account-mismatch','run-fail','env-fail','login-required','auth-required','config-missing','login-test-budget-exhausted','acc-set-rejected','probe-lib-empty','renew-lib-failed','lib-id-missing']);
 const diagnosticText = result => [result.error, result.detail, result.note, result.test?.error, result.test?.detail].filter(x => typeof x === 'string').join(' ');
@@ -27,7 +29,7 @@ export function diagnosticStage(result = {}, fallback = 'auth') {
   if (explicit) return explicit;
   const code = explicitCode(result);
   if (code?.startsWith('retention-') || code === 'session-auth-proof-missing') return 'retain';
-  if (['session-stale','session-process-changed','session-owner-changed','session-auth-changed','session-publish-failed'].includes(code)) return 'publish';
+  if (['session-stale','session-process-changed','session-owner-changed','session-auth-changed','session-publish-failed','session-worker-owner-changed','session-worker-registry-changed','session-worker-registry-busy','session-worker-registry-invalid','session-worker-record-invalid','session-worker-registry-write-failed'].includes(code)) return 'publish';
   if (['session-state-proof-changed','session-identity-changed'].includes(code)) return STAGES.has(fallback) ? fallback : 'auth';
   const raw = diagnosticText(result);
   if (/retain|保留|无头测试会话|测试登录会话未能关闭/i.test(raw)) return 'retain';

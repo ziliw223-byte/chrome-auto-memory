@@ -3,7 +3,7 @@ import { automaticSession, sessionWorkerProfile } from './account-session-policy
 // 2026-11-19 作者令（session-worker-port-busy RCA）：空闲关停延时调大（原 2 分钟 → 缺省 10 分钟）；
 // env `SESSION_WORKER_IDLE_MS` 可覆盖（0 = 不自动关停，worker 常驻）；显式传 idleMs 仍最高优先（自测档 idleMs:0 不变）。
 const IDLE_DEFAULT_MS = 600000;
-export function createAccountSessionManager({ records, version, acquire, release, alive, owns, launch, stop, capture, restore, read, write, verify, authenticate, workerRecords, idleMs }) {
+export function createAccountSessionManager({ records, version, acquire, release, alive, owns, launch, stop, capture, restore, read, write, verify, authenticate, workerRecords, registerWorker = worker => workerRecords.set(worker.profile, worker), idleMs }) {
   const rawIdle = idleMs !== undefined ? Number(idleMs) : Number(process.env.SESSION_WORKER_IDLE_MS ?? IDLE_DEFAULT_MS);
   const idle = Number.isFinite(rawIdle) && rawIdle >= 0 ? rawIdle : IDLE_DEFAULT_MS;
   const timers=new Map(), active=new Map(), pending=new Map();
@@ -31,7 +31,7 @@ export function createAccountSessionManager({ records, version, acquire, release
     if(!lease){console.error(`[sess-arm] 放弃关停 ${worker.profile}（端口 ${worker.port} 租约被占，改下轮）`);return arm(worker);}
     try{
       if(pending.get(worker.profile)){console.error(`[sess-arm] 放弃关停 ${worker.profile}（二次自检②：等约期间又进任务）`);return;}               // 二次自检②
-      if(await owns(worker)){console.error(`[sess-arm] 空闲关停 ${worker.profile} port=${worker.port}（idle=${idle}ms 到期）`);await stop(worker);console.error(`[sess-arm] 关停完成 ${worker.profile} port=${worker.port}`);}
+      if(await owns(worker, { adopt: false })){console.error(`[sess-arm] 空闲关停 ${worker.profile} port=${worker.port}（idle=${idle}ms 到期）`);await stop(worker);console.error(`[sess-arm] 关停完成 ${worker.profile} port=${worker.port}`);}
       else console.error(`[sess-arm] 跳过关停 ${worker.profile}（进程归属不符或已死）`);
     }catch(e){console.error(`[sess-arm] 关停异常 ${worker.profile}: ${String((e&&e.message)||e).slice(0,120)}`);}finally{release(lease)}
   },idle);timer.unref?.();timers.set(worker.profile,timer)}
@@ -62,7 +62,7 @@ export function createAccountSessionManager({ records, version, acquire, release
       }
       if(!worker || !(await alive(worker.port))){
         worker=await launch({profile,platform,account,port:worker?.port});
-        workerRecords.set(profile,worker);
+        await registerWorker(worker);
       }
       portLease ||= await takePortLease(profile,worker.port);
       if(!portLease)throw Error('session-worker-port-busy');
@@ -76,7 +76,7 @@ export function createAccountSessionManager({ records, version, acquire, release
           const key=worker.loadedKey;
           if(testing && !key){
             if(await alive(worker.port)){
-              if(!(await owns(worker)))throw Error('session-worker-owner-changed');
+              if(!(await owns(worker, { adopt: false })))throw Error('session-worker-owner-changed');
               await stop(worker);
               if(await alive(worker.port))throw Error('session-worker-stop-failed');
             }

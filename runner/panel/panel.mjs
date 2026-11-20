@@ -1298,10 +1298,17 @@ function ensureExclusive(fn) {
 }
 // 宜阅旧跑手共享浏览器会话；跨页面请求也按平台串行，失败不会自动补跑。
 let yyL1Chain = Promise.resolve();
+let dzL1Chain = Promise.resolve();
+function queueDzL1(action) {
+  const next = dzL1Chain.then(action, action);
+  dzL1Chain = next.then(() => {}, () => {});
+  return next;
+}
 let fhL1Chain = Promise.resolve();
 let fhL1Busy = false;
-function runL1(platform, acc, books, confirmReal, chain, accSet) {
+function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected) {
   const run = async () => {
+    if (disconnected?.()) return { ok: false, error: 'request-cancelled' };
     const gate = acquireLease('accset:' + acc, { purpose: 'l1-start' });
     if (!gate) return { ok: false, error: 'accset-busy', note: '账户档正在保存，本次未启动建链' };
     let readLease;
@@ -1317,6 +1324,7 @@ function runL1(platform, acc, books, confirmReal, chain, accSet) {
     };
     const next = fhL1Chain.then(exclusive,exclusive);fhL1Chain=next.then(()=>{},()=>{});return next;
   }
+  if (platform === 'dz') return queueDzL1(run);
   if (platform !== 'yy') return run();
   const next = yyL1Chain.then(run, run);
   yyL1Chain = next.then(() => {}, () => {});
@@ -1384,10 +1392,10 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
       selectedPorts = [];
       for (const slot of ['A', 'B']) {
         const expected = String(node.slots?.[slot]?.idAnchor || node.idAnchor?.[slot] || '').trim();
-        if (!/^\d+$/.test(expected)) return { ok: false, error: 'identity-anchor-required', note: `点众槽${slot}缺实读admin_id锚，请先测试登录并保存该槽配置` };
-        const session = await selectedSession('点众', acc, node.slots?.[slot], slot);
-        if (!session.ok) return session;
-        if (String(session.record.identity || '') !== expected) return { ok: false, error: 'account-mismatch', note: `点众槽${slot}验证会话与本行档身份不符，未启动跑手` };
+        if (!/^\d+$/.test(expected)) return { ok: false, sessionBlocked: true, error: 'identity-anchor-required', note: `点众槽${slot}缺实读admin_id锚，请先测试登录并保存该槽配置` };
+        const session = await selectedSession('点众', acc, node.slots?.[slot], slot, null, l1Set);
+        if (!session.ok) return { ...session, sessionBlocked: true };
+        if (String(session.record.identity || '') !== expected) return { ok: false, sessionBlocked: true, error: 'account-mismatch', note: `点众槽${slot}验证会话与本行档身份不符，未启动跑手` };
         selectedPorts.push(session.port);
         Object.assign(phoenixEnv, { ['DZ_PORT_' + slot]: String(session.port), ['DZ_VERIFIED_SESSION_' + slot]: session.session, ['DZ_ID_ANCHOR_' + slot]: expected });
       }
@@ -5252,8 +5260,9 @@ const server = http.createServer((req, res) => {
           if (snapshot.platform !== name || snapshot.servedAccount !== entry.acc || snapshot.identity !== record.identity) return invalid('account-mismatch');
         } catch { return invalid('login-test-required'); }
         if (verifyLive) {
-          const verified = await withAccountWork(entry.acc, 'l1', () =>
+          const verify = () => withAccountWork(entry.acc, 'l1', () =>
             selectedSession(name, entry.acc, credentials, slot, null, entry.id));
+          const verified = await (platform === 'dz' ? queueDzL1(verify) : verify());
           if (!verified.ok) return invalid(verified.error || 'session-check-failed');
           ports.push(verified.port);
           continue;
@@ -5529,7 +5538,7 @@ const server = http.createServer((req, res) => {
       }).filter(Boolean).join('|');
       const _t0 = Date.now();
       console.log(`[l1] req plat=${platform} acc=${acc} chain=${chain} books=${_bk}×${books.length} confirmReal=${body.confirmReal === true}`);
-      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim()).then(r => { // 2026-11-13 C·cid-2：accSet 由 jz1 选池后随请求体传入（缺=acc-set-required 拦）
+      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim(), () => res.destroyed).then(r => { // 2026-11-13 C·cid-2：accSet 由 jz1 选池后随请求体传入（缺=acc-set-required 拦）
         const rs = Array.isArray(r && r.results) ? r.results : [];
         const _res = rs.length
           ? rs.map(x => `${String(x.book || '').slice(0, 20)}:exit=${x.exitCode}/ms=${x.ms}/timeout=${x.timeout ? 1 : 0}/ok=${x.ok ? 1 : 0}`).join(' | ')

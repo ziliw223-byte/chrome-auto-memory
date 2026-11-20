@@ -547,7 +547,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 <div class="pane-heading"><div><h2>准备任务</h2><p>从书单开始，逐本生成参数</p></div><details class="guide">
     <summary>使用说明</summary>
     <div class="legend" id="helpBox">
-      <ol><li>选择档位和平台，把书名一行一本贴到草稿，再点「备书」。支持按书籍 ID 查找的平台也可以填 ID。宜阅、掌阅和边锋请用书名。</li><li>在待发表格核对每行的平台、常规或 NB、账户档。待发会话灯全绿后，点「生成参数」。有未通过的会话时，可点「验证待发会话」查看原因。这一步会在平台创建推广链接。</li><li>到结果仓查看详情。成功行可点「送L4」，失败行可展开查看原因。待发表格也可以逐行删除或一次清空。</li><li>「暂停」会让正在处理的任务跑完。「继续」恢复派发，「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，重跑前先到平台核对是否已建链。</li></ol>
+      <ol><li>选择档位和平台，把书名一行一本贴到草稿，再点「备书」。支持按书籍 ID 查找的平台也可以填 ID。宜阅、掌阅和边锋请用书名。</li><li>在待发表格核对每行的平台、常规或 NB、账户档。待发会话就绪后，点「生成参数」。点众已保存的会话会按档排队加载。可点「验证待发会话」检查登录。这一步会在平台创建推广链接。</li><li>到结果仓查看详情。成功行可点「送L4」，失败行可展开查看原因。待发表格也可以逐行删除或一次清空。</li><li>「暂停」会让正在处理的任务跑完。「继续」恢复派发，「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，重跑前先到平台核对是否已建链。</li></ol>
     </div>
   </details></div>
 
@@ -2529,8 +2529,11 @@ function queueSessionScopes(rows) {
 function queueSessionValid(status) {
   return status?.auth_status === 'VALID' && status.can_run === true;
 }
+function queueSessionReady(scope, status) {
+  return queueSessionValid(status) || (scope.p === 'dz' && status?.auth_status === 'SAVED' && status.can_run === true);
+}
 function paintQueueSessions(scopes) {
-  const ready = scopes.size > 0 && [...scopes.keys()].every(key => queueSessionValid(queueStatuses.get(key)));
+  const ready = scopes.size > 0 && [...scopes].every(([key, scope]) => queueSessionReady(scope, queueStatuses.get(key)));
   $('#go').disabled = !ready || running || checkingRunSession || !ACCS_KNOWN || !tierPicked();
   const list = $('#queueSessions');
   list.hidden = !scopes.size;
@@ -2538,7 +2541,8 @@ function paintQueueSessions(scopes) {
     const status = queueStatuses.get(key);
     const valid = queueSessionValid(status);
     const [chain, bid] = scope.tier.split(':');
-    const label = valid ? '已验证' : !status ? '待检查' : status.auth_status === 'SAVED' ? '需在线验证' :
+    const label = valid ? '已验证' : !status ? '待检查' :
+      queueSessionReady(scope, status) ? '已保存 · 执行时加载' : status.auth_status === 'SAVED' ? '需在线验证' :
       ['CHECK_ERROR', 'REDIS_ERROR'].includes(status.auth_status) ? '检查失败' : '需重新验证';
     const item = document.createElement('span');
     const dot = document.createElement('i');
@@ -2568,11 +2572,12 @@ async function refreshQueueSessions(force = false) {
   for (const [id, status] of statuses) queueStatuses.set(id, status);
   paintQueueSessions(queueSessionScopes(qrows));
 }
-async function authGate(rows) {
+async function authGate(rows, { deferDz = false } = {}) {
   queueStatusRequest++;
   const account = AUTH_ACC();
   const failures = [];
   for (const [id, scope] of queueSessionScopes(rows)){
+    if (deferDz && scope.p === 'dz' && queueSessionReady(scope, queueStatuses.get(id))) continue;
     const status = await authStatus(scope.p, scope.tier, true);
     if (account === AUTH_ACC()) {
       const currentScopes = queueSessionScopes(qrows);
@@ -3061,7 +3066,7 @@ $('#go').addEventListener('click', async () => {
   checkingRunSession = true;
   refresh();
   let gate;
-  try { gate = await authGate(rows); }
+  try { gate = await authGate(rows, { deferDz: true }); }
   finally { checkingRunSession = false; }
   if (!gate.ok || checkedQueue !== queueSessionKey()){
     $('#msg').textContent = gate.ok ? '待发平台或账户档已变更，请重新验证' : gate.why;
@@ -3073,24 +3078,33 @@ $('#go').addEventListener('click', async () => {
   runAcc = A;   // 仓库行按本次账号记账（小程序名称列查表用）
   let okN = 0, failN = 0, execN = 0, abort = null;
   let timeoutStreak = 0;   // 2026-11-09 RCA：连续超时计数（≥2 → 整批止）；任一非超时响应到达清零
-  const queue = rows.filter(rowLive);
-  let qi = 0;
+  const queue = [], dzGroups = new Map(), blockedDz = new Map();
+  for (const row of rows.filter(rowLive)) {
+    if ((row.plat || plat()) !== 'dz') { queue.push(row); continue; }
+    const key = row.chain + ':' + (row.accSet || '');
+    if (!dzGroups.has(key)) dzGroups.set(key, []);
+    dzGroups.get(key).push(row);
+  }
+  const dzQueue = [...dzGroups.values()].flat();
+  let qi = 0, dzi = 0;
   let yyRunning = 0; // 宜阅沿用旧跑手，单路串行，避免同会话并发建链
   let fhRunning = 0; // 凤凰网作用域是会话 cookie；同会话串行防跨池/小程序串参
   let fqRunning = 0;   // 番茄并发计数闸（2026-11-10 作者令「开 fetch 位 3」；原 fqBusy 独占闸作废）：同刻最多 FQ_MAX 本番茄（纯 fetch 档=3，DOM 逃生档=1）
-  const worker = async () => { let heldFq = false, heldYy = false, heldFh = false; while (true) {
+  const worker = async (isDz = false) => { let heldFq = false, heldYy = false, heldFh = false; while (true) {
     if(heldFh){fhRunning--;heldFh=false;}
     if (heldYy) { yyRunning--; heldYy = false; }
     if (heldFq) { fqRunning--; heldFq = false; }   // 本 worker 上一单番茄已收尾 → 释放一个番茄位
     if (abort || stopFlag) return;
     while (paused && !abort && !stopFlag) await new Promise(res => setTimeout(res, 300));   // 暂停闸：等「继续」或「收工」
     if (abort || stopFlag) return;
-    const r = queue[qi++];
+    const r = isDz ? dzQueue[dzi++] : queue[qi++];
     if (!r) return;
     const book = String(r.book || '').trim();
     const bid = String(r.bid || '').trim();
     const label = book || `ID:${bid}`;   // 纯ID行展示名（成功后用契约书名替换）
     const P = r.plat || plat(), C = r.chain, accSet = r.accSet;
+    const dzKey = C + ':' + (accSet || '');
+    if (isDz && blockedDz.has(dzKey)) continue;
     if (bid && ['sw', 'ga', 'yy'].includes(P)){
       failN++;
       appendStore({ book: label, bid, plat: P, chain: C, accSet, status: 'fail', note: `${PLAT_NAMES[P]}不支持书籍ID直选（搜书仅书名）——清空本行书籍ID再跑` });
@@ -3143,6 +3157,10 @@ $('#go').addEventListener('click', async () => {
     const rowErr = status === 400 && j && ['bad-book','no-books','too-many','bad-book-id','book-id-needs-single-book'].includes(j.error);
     if (!j.ok && !j.results && !rowErr){
       failN++;
+      if (isDz && j.sessionBlocked) {
+        blockedDz.set(dzKey, j.note || j.error || '会话复查未通过');
+        queueStatuses.set(dzKey + '/dz', { auth_status: 'EXPIRED', reason: j.error, note: j.note });
+      }
       Object.assign(runRec, { status: 'fail', exitCode: status, note: `被拒：${j.error || ''} ${j.note || ''}` }); updateStoreRow(runRec);
       failLine(label, P);
       // 全局闸（run-disabled/confirm-required）→ 整批止（继续跑只是同因刷失败）；其余拒因=行级失败继续（作者令 2026-11-09 全部继续跑完）
@@ -3177,17 +3195,25 @@ $('#go').addEventListener('click', async () => {
       failLine(label, P);
     }
   } };
-  await Promise.all([worker(), worker(), worker(), worker(), worker()]);   // 5 路并行（作者令 2026-11-09：并发位 3→5「先开5」；番茄行走并发计数闸 fqRunning<FQ_MAX（2026-11-10：纯 fetch 档=3、DOM 逃生档=1））
+  const workers = Array.from({ length: Math.min(queue.length, dzQueue.length ? 4 : 5) }, () => worker());
+  if (dzQueue.length) workers.push(worker(true));
+  await Promise.all(workers);
   // 收尾：成功行出表（已入仓，跑中已即时清），失败/未跑/空行留在待发表格供人工裁决
   const stopped = stopFlag && !hardStop;
   const halted = hardStop;
   qrows = rows.filter(r => !rowLive(r) || r._ok !== true);
   running = false; paused = false; stopFlag = false; hardStop = false; stopProgPoll(); renderQueue(); refresh();
-  let tail = `完成 · 成功 ${okN}/${attempted}` + (failN ? ` · 失败 ${failN}` : '') + (abort || stopped || halted ? '' : ' · 5 路并行');
+  let tail = `完成 · 成功 ${okN}/${attempted}` + (failN ? ` · 失败 ${failN}` : '');
   if (abort) tail = `${abort}（${tail}）`;
   else if (halted) tail = `已急停 · 在途跑手已杀（可能半程写入，重跑前须按平台同名预检核对）· 剩 ${Math.max(0, attempted - execN)} 本未跑留在表格（${tail}）`;
   else if (stopped) tail = `已收工 · 剩 ${Math.max(0, attempted - execN)} 本未跑留在表格（${tail}）`;
   else if (failN) tail += ' · 失败行原文已呈报，禁自动重试';
+  if (blockedDz.size) {
+    tail += ' · 点众待处理档：' + [...blockedDz].map(([tier, reason]) => {
+      const [chain, id] = tier.split(':');
+      return `${CHAIN_NAMES[chain]} ${id || '原配置'}（${reason}）`;
+    }).join('；');
+  }
   $('#msg').textContent = tail;
 });
 
@@ -3221,7 +3247,7 @@ renderDraftPrev();
 renderQueue();
 refresh();
 </script>
-<footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">书单出参 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>选择档位和平台，把书名一行一本贴到草稿，再点「备书」。支持按书籍 ID 查找的平台也可以填 ID。宜阅、掌阅和边锋请用书名。</li><li>在待发表格核对每行的平台、常规或 NB、账户档。待发会话灯全绿后，点「生成参数」。有未通过的会话时，可点「验证待发会话」查看原因。这一步会在平台创建推广链接。</li><li>到结果仓查看详情。成功行可点「送L4」，失败行可展开查看原因。待发表格也可以逐行删除或一次清空。</li><li>「暂停」会让正在处理的任务跑完。「继续」恢复派发，「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，重跑前先到平台核对是否已建链。</li></ol></div></dialog>
+<footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">书单出参 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>选择档位和平台，把书名一行一本贴到草稿，再点「备书」。支持按书籍 ID 查找的平台也可以填 ID。宜阅、掌阅和边锋请用书名。</li><li>在待发表格核对每行的平台、常规或 NB、账户档。待发会话就绪后，点「生成参数」。点众已保存的会话会按档排队加载。可点「验证待发会话」检查登录。这一步会在平台创建推广链接。</li><li>到结果仓查看详情。成功行可点「送L4」，失败行可展开查看原因。待发表格也可以逐行删除或一次清空。</li><li>「暂停」会让正在处理的任务跑完。「继续」恢复派发，「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，重跑前先到平台核对是否已建链。</li></ol></div></dialog>
 <script data-suite-controller>
 /* Presentation only: no business requests, account state, or persistent storage. */
 (() => {

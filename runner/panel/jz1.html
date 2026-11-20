@@ -2813,14 +2813,33 @@ function storeRowHTML(rec){
     <td>${esc(meta)}${segs.length > 1 ? ` <span class="tag">链${si + 1}</span>` : ''}<div class="dim" style="font-size:10.5px">${rec.ms ? (rec.ms / 1000).toFixed(1) + 's' : ''}</div></td>
     <td>${miniappInner(rec.plat, rec.acc, rec.chain, rec)}</td>
     ${KEY_ORDER.map(k => storeCell(one ? one[k] : null, k)).join('')}
-    <td>${si === 0 ? del : ''}${l4Btn(rec, one, si)}</td></tr>`).join('');
+    <td>${si === 0 ? del + ` <button class="mini" data-det="${rec.rid}">详情</button>` : ''}${l4Btn(rec, one, si)}</td></tr>`).join('') +
+    `<tr class="det" data-det-row="${rec.rid}" hidden><td colspan="8">
+      ${rec.note ? `<p>${esc(rec.note)}</p>` : ''}
+      ${segs.map((one, i) => `${segs.length > 1 ? `<b>链 ${i + 1}</b>` : ''}
+        <dl>${KEY_ORDER.map(key => `<dt>${esc(key)}</dt><dd>${esc(String(one?.[key] ?? '—'))}</dd>`).join('')}</dl>`).join('')}
+    </td></tr>`;
 }
-// 整体重渲（小程序表 /api/l1params 异步到达后补渲染用）
+const storeMarkup = new WeakMap();
+function updateStoreRow(rec){
+  if (!storeRecs.includes(rec)) return;
+  const html = storeRowHTML(rec);
+  if (html === storeMarkup.get(rec)) return;
+  const body = $('#strows');
+  const rows = body.querySelectorAll(`tr[data-rid="${rec.rid}"], tr[data-det-row="${rec.rid}"]`);
+  const expanded = [...rows].some(row => row.hasAttribute('data-det-row') && !row.hidden);
+  if (!rows.length) return;
+  rows[0].insertAdjacentHTML('beforebegin', html);
+  rows.forEach(row => row.remove());
+  storeMarkup.set(rec, html);
+  if (expanded){
+    const detail = body.querySelector(`tr[data-det-row="${rec.rid}"]`);
+    const button = body.querySelector(`[data-det="${rec.rid}"]`);
+    if (detail && button){ detail.hidden = false; button.textContent = '收起'; }
+  }
+}
 function renderStore(){
-  $('#strows').innerHTML = storeRecs.map(storeRowHTML).join('');
-  $('#storeCount').textContent = String(storeRecs.length);
-  $('#storeTblWrap').hidden = !storeRecs.length;
-  $('#storeEmpty').style.display = storeRecs.length ? 'none' : '';
+  storeRecs.forEach(updateStoreRow);
 }
 let runAcc = 'A';   // 本次执行的账号（小程序名按账号查表）；appendStore 落到 rec.acc
 function appendStore(rec){
@@ -2828,7 +2847,9 @@ function appendStore(rec){
   if (!rec.runId) rec.runId = globalThis.crypto?.randomUUID?.() || ('l1-' + Date.now() + '-' + Math.random().toString(36).slice(2));
   if (!rec.acc) rec.acc = runAcc;
   storeRecs.push(rec);
-  $('#strows').insertAdjacentHTML('beforeend', storeRowHTML(rec));
+  const html = storeRowHTML(rec);
+  $('#strows').insertAdjacentHTML('beforeend', html);
+  storeMarkup.set(rec, html);
   $('#storeEmpty').style.display = 'none';
   $('#storeTblWrap').hidden = false;
   $('#storeCount').textContent = String(storeRecs.length);
@@ -2862,7 +2883,9 @@ function startProgPoll(){
           rec.prog = { stageSeq: x.stageSeq, lastLog: x.lastLog };
         }
       }
-      renderStore();   // 有跑中行就重渲（进度走格 + 已跑秒数跟着跳）
+      for (const rec of runs0){
+        if (rec.status === 'running') updateStoreRow(rec);
+      }
     } catch { /* panel 暂不可达：本轮跳过，下轮再试 */ }
   }, 2000);
 }
@@ -2984,7 +3007,7 @@ $('#go').addEventListener('click', async () => {
     } catch (err){
       failN++;
       if (hardStop) {   // 急停掐断：在途行按急停落仓，不计超时连击
-        Object.assign(runRec, { status: 'fail', note: '急停掐断在途（跑手已杀·可能半程写入，重跑前须按平台同名预检核对）' }); renderStore();
+        Object.assign(runRec, { status: 'fail', note: '急停掐断在途（跑手已杀·可能半程写入，重跑前须按平台同名预检核对）' }); updateStoreRow(runRec);
         failLine(label, P);
         return;
       }
@@ -2992,19 +3015,19 @@ $('#go').addEventListener('click', async () => {
         // 2026-11-09 RCA：连接层静默断开 / panel 无应答 → 超时落仓 + 行级继续 + 连续≥2 断路
         timeoutStreak++;
         const tripped = timeoutStreak >= 2;   // 断路行 note 固定写「连接层静默断或 panel 无应答」（追认括注）
-        Object.assign(runRec, { status: 'fail', note: tripped ? '连接层静默断或 panel 无应答' : `超时 ${L1_FETCH_TIMEOUT}ms 未响应（panel 无应答）` }); renderStore();
+        Object.assign(runRec, { status: 'fail', note: tripped ? '连接层静默断或 panel 无应答' : `超时 ${L1_FETCH_TIMEOUT}ms 未响应（panel 无应答）` }); updateStoreRow(runRec);
         failLine(label, P);
         if (tripped) { abort = 'panel 连续超时，整批止'; return; }
         continue;
       }
-      Object.assign(runRec, { status: 'fail', note: '请求失败：' + String(err) }); renderStore();
+      Object.assign(runRec, { status: 'fail', note: '请求失败：' + String(err) }); updateStoreRow(runRec);
       failLine(label, P);
       abort = 'panel 连接失败，整批止'; return;
     }
     const rowErr = status === 400 && j && ['bad-book','no-books','too-many','bad-book-id','book-id-needs-single-book'].includes(j.error);
     if (!j.ok && !j.results && !rowErr){
       failN++;
-      Object.assign(runRec, { status: 'fail', exitCode: status, note: `被拒：${j.error || ''} ${j.note || ''}` }); renderStore();
+      Object.assign(runRec, { status: 'fail', exitCode: status, note: `被拒：${j.error || ''} ${j.note || ''}` }); updateStoreRow(runRec);
       failLine(label, P);
       // 全局闸（run-disabled/confirm-required）→ 整批止（继续跑只是同因刷失败）；其余拒因=行级失败继续（作者令 2026-11-09 全部继续跑完）
       if (['run-disabled','confirm-required'].includes(j.error)) { abort = '闸门拒绝，未继续执行'; return; }
@@ -3012,14 +3035,14 @@ $('#go').addEventListener('click', async () => {
     }
     if (rowErr){
       failN++;
-      Object.assign(runRec, { status: 'fail', exitCode: status, note: `参数被拒：${j.error}` }); renderStore();
+      Object.assign(runRec, { status: 'fail', exitCode: status, note: `参数被拒：${j.error}` }); updateStoreRow(runRec);
       failLine(label, P);
       continue;
     }
     const res = j.results && j.results[0];
     if (!res){
       failN++;
-      Object.assign(runRec, { status: 'fail', exitCode: status, note: '无结果段' }); renderStore();
+      Object.assign(runRec, { status: 'fail', exitCode: status, note: '无结果段' }); updateStoreRow(runRec);
       failLine(label, P);
       continue;
     }
@@ -3029,12 +3052,12 @@ $('#go').addEventListener('click', async () => {
       // 纯ID行：契约带书名（跑手 ID 反查结果）→ 仓/送L4 用真名；缺则用 ID 标签
       const one0 = Array.isArray(res.contract) ? res.contract[0] : res.contract;
       const show = String((one0 && (one0['书名'] || one0.bookName)) || '').trim() || label;
-      Object.assign(runRec, { book: show, status: 'ok', contract: res.contract, ms: res.ms, note: res.note }); renderStore();
+      Object.assign(runRec, { book: show, status: 'ok', contract: res.contract, ms: res.ms, note: res.note }); updateStoreRow(runRec);
       qrows = qrows.filter(x => x !== r); renderQueue(); refresh();   // 成功行入仓即清出左表（2026-11-09）
     } else {
       failN++;
       Object.assign(runRec, { status: 'fail', exitCode: res.exitCode, timeout: res.timeout,
-        ms: res.ms, note: res.note, stderrTail: res.stderrTail }); renderStore();
+        ms: res.ms, note: res.note, stderrTail: res.stderrTail }); updateStoreRow(runRec);
       failLine(label, P);
     }
   } };

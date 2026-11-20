@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { openAutoFollow, planAutoFollow } from './l8-auto-follow.mjs';
-import { followBookStatus, followTargetResult, followTargetStatus } from './panel/l8-material-title.mjs';
+import { materialBookTitle, followBookStatus, followTargetResult, followTargetStatus } from './panel/l8-material-title.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'l8-auto-follow-'));
 try {
@@ -19,6 +19,12 @@ try {
     eligible:()=>({contextDigest:'fixture'}),accepted:new Map()});
   const initialPlan=structuredClone(plan);
   assert.equal(plan.tasks.length,2);
+  const retopNames = ['新-retop-测试甲书-261120', '新-654-retop-测试甲书-261120', '654-retop-测试甲书-261120'];
+  for (const name of retopNames) assert.equal(materialBookTitle(name),'测试甲书');
+  const retopPlan=planAutoFollow({hits:retopNames.map(素材名称=>({剧集:'投放书-九州-抖小',素材名称,消耗:12})),
+    account:'A',tiers:['bid-1'],eligible:()=>({}),accepted:new Map()});
+  assert.deepEqual(retopPlan.tasks.map(task=>task.book),['测试甲书']);
+  assert.deepEqual(retopPlan.tasks[0].targets[0].names,retopNames);
   assert.equal(plan.tasks[0].targets[0].names.length,1);
   assert.equal(planAutoFollow({hits,account:'A',tiers:['bid-1'],
     eligible:()=>({}),accepted:new Map([[JSON.stringify(['A','bid-1','jz','测试甲书']),new Set(['top-测试甲书-261120'])]])})
@@ -132,7 +138,7 @@ try {
   const routes = [];
   let attempts = 0, outcomes = [], returnedContext = context;
   const fixture = {
-    followContract, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫'], makeRunContext:()=>({ public:context }),
+    followContract, materialBookTitle, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫'], makeRunContext:()=>({ public:context }),
     l4Run:async(_row,opt)=>opt.preflightOnly?{ok:true}:outcomes[attempts++],
     l4TakePort:async()=>1234, l4Busy:new Set(), l4PortLeases:new Map(), releaseLease:()=>{}, l4ArmIdle:()=>{},
     l8FollowPost:async (route, body) => {
@@ -154,7 +160,12 @@ try {
     'globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext;',
   ].join('\n'), fixture);
   const runFollow = () => fixture.runFollow('A', {book:'夹具书',platform:'qm',platformName:'七猫'},
-    {tier:'bid-2',contextDigest:'fixture',names:['夹具素材'],runId:'fixture'}, ()=>{});
+    {tier:'bid-2',contextDigest:'fixture',names:['新-retop-夹具书-261120'],runId:'fixture'}, ()=>{});
+  const staleTitle = await fixture.runFollow('A', {book:'新-retop-夹具书',platform:'qm',platformName:'七猫'},
+    {tier:'bid-2',contextDigest:'fixture',names:['新-retop-夹具书-261120'],runId:'fixture'}, ()=>{});
+  assert.equal(staleTitle.status,'skipped');
+  assert.match(staleTitle.reason,/重新预览/);
+  assert.equal(routes.length,0);
   for (const libIn of [true, undefined]) {
     entry.libIn=libIn;
     assert.match(fixture.checkTier('A','bid-2','七猫').reason,/需要入库/);

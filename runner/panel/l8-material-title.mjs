@@ -1,6 +1,6 @@
 export function materialBookTitle(name) {
   const raw = String(name ?? '').trim();
-  const prefix = /^(?:A[\p{Script=Han}]{1,3}\d{0,2}|dxm\d+|(?:\d+-)?(?:retop|top)|(?:AIGC-)?adx|[\p{Script=Han}]{1,4}组)\s*-\s*/iu;
+  const prefix = /^(?:A[\p{Script=Han}]{1,3}\d{0,2}|dxm\d+|(?:新\s*-\s*)?(?:\d+\s*-\s*)?retop|(?:\d+-)?top|(?:AIGC-)?adx|[\p{Script=Han}]{1,4}组)\s*-\s*/iu;
   const boundary = /\s*-\s*(?:X[\p{Script=Han}]{1,4}\d{1,2}|(?:\d{4}|\d{6})(?:\s*\(\d+\))?|图文(?:新)?|滚屏|漫剧AIGC|解压AIGC|解压|衍生)(?=\s*(?:-|$))/iu;
   const prefixed = prefix.test(raw);
   let body = raw.replace(prefix, '');

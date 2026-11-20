@@ -206,13 +206,14 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
     const old = record;
     const lane = selectedScope?.kind === 'l4' ? String(selectedScope.l4Lane || 'main') : 'main';
     try {
-      record = await ACCOUNT_SESSIONS.load(key, { account: user, password }, selectedScope, { lane, restoreOnly: selectedScope?.kind === 'l1', onAuthentication });
-      // 点众 L1 的 restoreOnly 成功返回时，当前工作范围已持有端口并核验了会话。
-      verifiedDzForL1 = platform === '点众' && record.plat === platform && selectedScope?.kind === 'l1';
+      // 2026-11-20 作者令「可不能故意不自动账密登录」：L1 生成参数不再 restore-only——快照恢复失败一律走账密自动登录，自动登录也失败才停问。
+      record = await ACCOUNT_SESSIONS.load(key, { account: user, password }, selectedScope, { lane, restoreOnly: false, onAuthentication });
+      // 点众 L1 仅在 load 内部「复用/快照恢复成功（已核验）」时跳过下方复核；走自动登录路径后仍照常复核。
+      verifiedDzForL1 = platform === '点众' && record.plat === platform && selectedScope?.kind === 'l1' && (selectedScope?.sessionLoadMode === 'reuse' || selectedScope?.sessionLoadMode === 'restore');
       retireLegacyAutomatic(key, old, selectedScope);
     } catch (e) {
       console.error(`[accsets] selectedSession 拒绝 plat=${platform} acc=${account} lane=${lane} error=${e.message} stage=${e.stage||''} exit=${Number.isInteger(e.exitCode)?e.exitCode:''} signal=${e.signal||''} timeout=${e.timeout===true}`);
-      return { ok: false, error: e.message, note: selectedScope?.kind === 'l1' ? '本档会话无法恢复，请到投放账户重新验证后再生成参数' : '自动会话未就绪，未执行任务或切换在途账号' };
+      return { ok: false, error: e.message, note: selectedScope?.kind === 'l1' ? '自动登录未通过（' + e.message + '），请到投放账户重新验证后再生成参数' : '自动会话未就绪，未执行任务或切换在途账号' };
     }
   }
   if (record) record.loginAccount = user; // Credential-derived key binds the receipt; plaintext login names are not persisted.

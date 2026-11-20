@@ -18,7 +18,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manualLogin = process.env.L8_MANUAL_LOGIN === '1';
 const CFG = manualLogin ? {} : JSON.parse(fs.readFileSync(path.join(ROOT, 'runner', 'config-central.json'), 'utf8')); // 凭据：只在内存用，禁打印禁落盘
 const PORT = +(process.env.CENTRAL_PORT || CFG.port || 9240);
-const TARGET = '/admin/DpAdvMaterialCostNew';
+const CENTRAL_ORIGIN = 'https://central.server68.cn';
+const TARGET = new URL('/admin/DpAdvMaterialCostNew', CENTRAL_ORIGIN).href;
 const STATE = path.join(ROOT, 'runner', 'tmp', 'l8-state.json');
 const PRICE = JSON.parse(fs.readFileSync(path.join(ROOT, 'runner', 'l8-price.json'), 'utf8'));
 const MAX_PAGE = +(process.env.L8_MAX_PAGE || 120); // 2026-11-19 作者令「调大到120」（原 60；2026-11-18 实测顶到 60 页上限 rows=6000 疑截尾）
@@ -49,7 +50,7 @@ async function connect() {
     const response = await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(3000) });
     const pages = await response.json();
     target = pages.find(page => {
-      try { return page.type === 'page' && new URL(page.url).origin === 'https://central.server68.cn'; }
+      try { return page.type === 'page' && new URL(page.url).origin === CENTRAL_ORIGIN; }
       catch { return false; }
     });
     if (!target && manualLogin) await sleep(500);
@@ -69,6 +70,18 @@ const ev = async e => {
   if (r.result?.exceptionDetails) throw fail(2, '页面求值异常: ' + JSON.stringify(r.result.exceptionDetails).slice(0, 300));
   return r.result?.result?.value;
 };
+
+async function centralPageState(timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  do {
+    const state = await ev(`location.origin === ${JSON.stringify(CENTRAL_ORIGIN)} && document.readyState !== 'loading'
+      ? (/login/i.test(location.pathname) || document.querySelector('input[type=password]') ? 'login' : 'ready')
+      : 'loading'`);
+    if (state === 'login' || state === 'ready') return state;
+    await sleep(500);
+  } while (Date.now() < deadline);
+  throw fail(2, '小说后台页面尚未就绪，请保持专用窗口打开');
+}
 
 async function ensureLogin() {
   const st = J(await ev(`JSON.stringify({href:location.href, un:!!document.querySelector('input[name="username"]'), pw:!!document.querySelector('input[name="password"]')})`));
@@ -97,6 +110,7 @@ async function grabAll() {
     const out = []; let headers = null; let pages = 0;
     for (let p = 1; p <= ${MAX_PAGE}; p++) {
       const q = p === 1 ? '' : ('?page=' + p);
+      if (location.origin !== ${JSON.stringify(CENTRAL_ORIGIN)}) return JSON.stringify({ error: 'page-not-ready' });
       const r = await fetch(${JSON.stringify(TARGET)} + q, { credentials: 'include' });
       if (r.status === 401 || r.status === 403) return JSON.stringify({ error: 'login-required', pages });
       if (r.status !== 200) return JSON.stringify({ error: 'http ' + r.status, pages });
@@ -116,6 +130,7 @@ async function grabAll() {
   })()`);
   const r = J(raw);
   if (!r) throw fail(2, '采集结果解析失败');
+  if (r.error === 'page-not-ready') throw fail(2, '小说后台正在跳转，请等待页面加载完成');
   if (r.error === 'login-required') throw fail(3, '会话失效（登录页）');
   if (r.error === 'header-mismatch') throw fail(4, `表头结构变更: ${JSON.stringify(r.th)}`);
   if (r.error) throw fail(2, '采集失败: ' + r.error);
@@ -128,20 +143,19 @@ export async function runOnce() {
   await connect();
   let data;
   if (manualLogin) {
-    const loginPage = () => ev(`/login/i.test(location.pathname) || !!document.querySelector('input[type=password]')`);
-    if (!(await loginPage())) {
+    if (await centralPageState() === 'ready') {
       console.log('[l8-phase] collecting');
       try { data = await grabAll(); }
       catch (error) { if (error.code !== 3) throw error; }
     }
     if (!data) {
       console.log('[l8-phase] waiting-login');
-      if (!(await loginPage())) {
-        await send('Page.navigate', { url: 'https://central.server68.cn' + TARGET });
+      if (await centralPageState() === 'ready') {
+        await send('Page.navigate', { url: TARGET });
         await sleep(1500);
       }
       const deadline = Date.now() + 10 * 60 * 1000;
-      while (await loginPage()) {
+      while (await centralPageState() === 'login') {
         if (Date.now() >= deadline) throw fail(3, '等待人工登录超时，请登录后重新抓取');
         await sleep(1000);
       }
@@ -149,7 +163,9 @@ export async function runOnce() {
       data = await grabAll();
     }
   } else {
+    await centralPageState();
     await ensureLogin();
+    await centralPageState();
     data = await grabAll();
   }
   const { headers, rows, pages } = data;
@@ -186,7 +202,7 @@ export async function runOnce() {
   const state = {
     ok: true, ts: now.toISOString(),
     date: now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }),
-    src: 'central.server68.cn' + TARGET, port: PORT,
+    src: new URL(TARGET).host + new URL(TARGET).pathname, port: PORT,
     pages, totalRows: rows.length, minConv, priceMap: PRICE.price,
     hits, unpriced,
     stats: { hits: hits.length, unpricedRows, noCost, convGe2 },

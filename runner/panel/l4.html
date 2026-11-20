@@ -841,6 +841,7 @@ function renderQueue(){
       <td><div class="cellbox">${r.ingest ? `<span class="tag" title="C·NB 入库回执 · 鹏市新-王伟-超超小 3485980577367850 · 商品行 ${esc(String(r.ingest.productId || ''))}">入库${r.ingest.reused ? '·复用' : ''}</span>` : ''}
           ${recoveryControl(r, i)}
           <button type="button" class="mini q-details-toggle" data-i="${i}" aria-expanded="${expanded}" aria-controls="q-details-${i}">${expanded ? '收起详情参数' : '查看详情参数'}</button>
+          ${r.l8Follow ? `<span class="tag">L8 跟投${r.l8MaterialNote ? " · " + esc(r.l8MaterialNote) : ""}</span>` : ""}
           <button type="button" class="mini q-mat${matCount ? ' is-selected' : ''}" data-i="${i}" title="选素材（创意云按书名检索或输入素材名）"${running || (r._queueState && r._queueState !== 'pending') ? ' disabled' : ''}>${matCount ? `已选素材 ×${matCount}` : '选素材'}</button>
           <button type="button" class="mini q-del" data-i="${i}" title="清空整行"${dis()}>✕</button>
       </div></td>
@@ -1382,7 +1383,7 @@ $('#go').addEventListener('click', async () => {
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
-          matIds: Array.isArray(r.matIds) && r.matIds.length ? r.matIds : undefined, matNames: Array.isArray(r.matNames) && r.matNames.length ? r.matNames : undefined }, clientRunId:id, acc: r.acc || acc(), route: route(), accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit }), signal: ctl.signal });
+          l8Follow: r.l8Follow || undefined, matIds: Array.isArray(r.matIds) && r.matIds.length ? r.matIds : undefined, matNames: Array.isArray(r.matNames) && r.matNames.length ? r.matNames : undefined }, clientRunId:id, acc: r.acc || acc(), route: route(), accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
     } catch (err){
       inflight.delete(ctl);
@@ -1491,7 +1492,7 @@ function pullInbox(){
     seen.add(k);
     qrows.push({ book, acc: rAcc, deliveryId: String(r.deliveryId || ''), page: String(r.page || ''), params: String(r.params || ''), nc: String(r.nc || ''),
       plat: r.plat || plat(), chain: r.chain || chain(), slot: /^[AB]$/.test(String(r.slot || '')) ? String(r.slot) : '',
-      accSet: String(r.accSet || ''), accSetContext: r.accSetContext || null,   // 2026-11-14 账户池只认 L1 行载荷（bid/nbid 档随行来；L4 零池选择位）
+      accSet: String(r.accSet || ''), accSetContext: r.accSetContext || null, l8Follow: r.l8Follow || null,   // 2026-11-14 账户池只认 L1 行载荷（bid/nbid 档随行来；L4 零池选择位）
       // 2026-11-09 C·NB 入库回执（design §3.2/§5.3）：jz1 送L4 前置入库的产物——商品行 ID 直传 L4 CL_PRODUCT_ID
       ingest: r.ingest || null,
       productId: String((r.ingest && r.ingest.productId) || r.productId || ''),
@@ -1499,6 +1500,29 @@ function pullInbox(){
     added++;
   }
   return { added, skippedAcc };
+}
+
+async function attachL8Materials(row) {
+  const names = row.l8Follow?.names;
+  if (row._queueState !== 'pending' || row.matIds?.length || !Array.isArray(names) || !names.length) return;
+  const picked = new Map();
+  let missing = 0;
+  try {
+    for (const name of names.slice(0, MAT_LIMIT)) {
+      const result = await matApi('/api/l4/mat-check', { name, l8FollowBook: row.l8Follow.book }, materialScope(row));
+      if (result.l8MaterialMissing) missing++;
+      if (!result.ok) throw new Error(result.note || '素材核验失败');
+      const id = Number(result.entry?.material_id);
+      if (result.found && result.entry.material_name === name && Number.isSafeInteger(id) && id > 0) picked.set(id, name);
+    }
+    if (picked.size) {
+      const saved = await L4Queue.updateMaterials(row, [...picked.keys()], [...picked.values()], [], { onlyUnselected: true });
+      Object.assign(row, saved);
+    }
+    row.l8MaterialNote = picked.size === names.length ? '已匹配' : `匹配 ${picked.size}/${names.length}` + (missing ? ` · ${missing} 个素材未找到，已标记到 L8` : '，请核对');
+  } catch (error) {
+    row.l8MaterialNote = error.message || '请核对素材';
+  }
 }
 
 async function boot(){
@@ -1517,11 +1541,18 @@ async function boot(){
     qrows = records.filter(x => L4_ACCS.includes(x.row.acc || 'A') && !['done','discarded'].includes(x.state)).map(x => ({ ...x.row, _queueKey: x.key, _queueState: x.state, _clientRunId:x.runId, _receipt:x.receipt, _recovery:x.recovery || x.receipt?.recovery }));
     for (const rec of await L4Queue.history()) if (L4_ACCS.includes(rec.acc || 'A')) appendStore(rec);
   } catch (error) { $('#msg').textContent = '收件未完成，原件保留：' + String(error); return; }
+  const followRows = qrows.filter(row => row.l8Follow && !row.matIds?.length && row._queueState === 'pending');
+  if (!document.documentElement.hasAttribute('data-customer-panel') && followRows.length) {
+    $('#msg').textContent = '正在为 L8 跟投任务核验创意云素材…';
+    for (const row of followRows) await attachL8Materials(row);
+    const pending = followRows.filter(row => row.l8MaterialNote !== '已匹配').length;
+    $('#msg').textContent = pending ? `有 ${pending} 条 L8 跟投任务需核对素材。` : 'L8 跟投素材已匹配，请核对后执行。';
+  }
   refreshState();
   renderQueue();
   refresh();
   loadState();
-  if (inbox && inbox.added){
+  if (!followRows.length && inbox && inbox.added){
     $('#msg').textContent = `已从一阶段出参接收 ${inbox.added} 行入待发表格（账号 ${L4_ACCS.join('/')}）`
       + (inbox.skippedAcc ? ` · 忽略跨机行 ${inbox.skippedAcc} 行` : '')
       + ' · 核对无误后点「生成策略」';

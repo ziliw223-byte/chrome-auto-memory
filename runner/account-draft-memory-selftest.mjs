@@ -228,6 +228,22 @@ try {
   const delivery = book.requests.find(r => r.body?.op === 'save').body.entry;
   assert.equal(delivery.libId, '123456789');
   assert.equal(delivery.pool[0].id, '1234567890');
+  const followPage = await page([], false, true, [...baseSets, { ...tier, plats: { 七猫: { miniapp: 'fixture-app' } } }]);
+  const follow = { book:'夹具书', platform:'qm', names:['夹具素材'] };
+  const inbox = { account:'A', rows:[{ book:follow.book, plat:'qm', chain:'std', accSet:tier.id, l8Follow:follow }] };
+  for (let round = 0; round < 2; round++) {
+    followPage.w.sessionStorage.setItem('l1.l8-follow-inbox.v1', JSON.stringify(inbox));
+    followPage.w.importL8FollowRows('A');
+  }
+  checked('L8 handoff selects the tier, deduplicates and retains material names without starting L1', () => {
+    assert.equal(followPage.w.document.getElementById('chainSel').value, 'std:' + tier.id);
+    const workspace = [...Array(followPage.w.sessionStorage.length).keys()]
+      .map(index => JSON.parse(followPage.w.sessionStorage.getItem(followPage.w.sessionStorage.key(index))))
+      .find(record => record.rows?.some(row => row.l8Follow));
+    assert.equal(workspace.rows.length, 1);
+    assert.deepEqual(workspace.rows[0].l8Follow, follow);
+    assert(!followPage.requests.some(request => request.url === '/api/jz1'));
+  });
   const first = await page(); const { w, input, change } = first;
   await w.openSetForm(null);
   for (const name of ['点众', '七猫']) w.document.querySelector(`[data-enable-platform="${name}"]`).click();

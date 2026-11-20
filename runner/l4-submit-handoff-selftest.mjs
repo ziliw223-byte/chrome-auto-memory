@@ -45,10 +45,10 @@ const html=read('./panel/l4.html'),main=[...html.matchAll(/<script\b[^>]*>([\s\S
 async function ui({missing=false}={}){
  const dom=new JSDOM(html,{url:'http://fixture.invalid/',runScripts:'outside-only'}),w=dom.window;w.indexedDB=new IDBFactory();w.confirm=()=>true;w.setInterval=()=>1;w.clearInterval=()=>{};
  w.fetch=async url=>({json:async()=>({ok:true,accs:['A'],combo:false,maxConc:1})});w.eval(read('./panel/l4-queue.js'));
- w.eval(main.replace(/\nboot\(\);\s*$/,'\nglobalThis.fixtureRun=expression=>eval(expression);'));
+ w.eval(main.replace(/\nboot\(\)\.then\(pollL4Progress\);\s*setInterval\(pollL4Progress, 2000\);\s*$/,'\nglobalThis.fixtureRun=expression=>eval(expression);'));
  w.fixtureRun("qrows="+JSON.stringify([{...row,matIds:missing?[]:[123]},{...row,deliveryId:'fixture-two',book:'fixture-two',matIds:[123]}])+";L4_ACCS=['A'];L4_CONC=1;");
  await w.L4Queue.enqueue(w.fixtureRun('qrows'));w.document.querySelector('#confirm').checked=true;w.document.querySelector('#autoSubmit').checked=true;
- const requests=[];w.fetch=async(url,opt)=>{if(url==='/api/l4'){const body=JSON.parse(opt.body);requests.push(body);w.document.querySelector('#autoSubmit').checked=false;return {status:200,json:async()=>({ok:true,strategyId:'123',saveState:'verified',submitState:{requested:true,status:'verified',taskId:'456',reason:'verified'},taskId:'456'})};}return {json:async()=>({ok:true,accs:['A'],combo:false,maxConc:1})};};
+ const requests=[];w.fetch=async(url,opt)=>{if(url==='/api/l4/pool')return {ok:true,json:async()=>({ok:true,size:1,capacity:1})};if(url==='/api/l4'){const body=JSON.parse(opt.body);requests.push(body);w.document.querySelector('#autoSubmit').checked=false;return {status:200,json:async()=>({ok:true,strategyId:'123',saveState:'verified',submitState:{requested:true,status:'verified',taskId:'456',reason:'verified'},taskId:'456'})};}return {json:async()=>({ok:true,accs:['A'],combo:false,maxConc:1})};};
  w.document.querySelector('#go').disabled=false;
  w.document.querySelector('#go').click();for(let i=0;i<100;i++){await new Promise(r=>setTimeout(r,5));if(missing||w.fixtureRun('running')===false)break;}
  if(missing){check('UI refuses missing materials before claim',()=>{assert.equal(requests.length,0);assert(w.document.querySelector('#msg').textContent.includes('自动提交未开始'));});const rows=await w.L4Queue.rows();assert(rows.every(r=>r.state==='pending'));checks++;}

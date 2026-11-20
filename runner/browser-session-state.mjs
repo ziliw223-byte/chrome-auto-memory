@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { authFingerprint, retainedProof } from './retained-session.mjs';
+import { windowsSnapshotPermissions } from './windows-snapshot-acl.mjs';
 export async function connectSessionPage(port, { host = '', timeoutMs = 10000 } = {}) {
   const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list', {signal:AbortSignal.timeout(timeoutMs)})).json();
   const page = pages.find(p=>p.type==='page' && (!host || (()=>{try{return new URL(p.url).hostname===host}catch{return false}})()));
@@ -88,12 +89,34 @@ export async function restoreBrowserState(ctx, snapshot) {
 }
 export function writeBrowserSnapshot(root, key, snapshot) {
   if(!/^[a-f0-9]{64}$/.test(key))throw Error('snapshot-key-invalid');
-  const dir=path.join(root,'runner/tmp/account-session-v1');fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.chmodSync(dir,0o700);
-  const file=path.join(dir,key+'.json'),temp=file+'.write-'+randomUUID();
-  try{fs.writeFileSync(temp,JSON.stringify(snapshot),{flag:'wx',mode:0o600});fs.renameSync(temp,file)}finally{fs.rmSync(temp,{force:true})}
+  const windows = process.platform === 'win32';
+  const dir = path.join(root, 'runner', 'tmp', windows ? 'account-session-win-v1' : 'account-session-v1');
+  const file = path.join(dir, key + '.json'), temp = file + '.write-' + randomUUID();
+  if (windows) fs.mkdirSync(path.dirname(dir), { recursive: true });
+  else {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.chmodSync(dir, 0o700);
+  }
+  try {
+    if (windows) windowsSnapshotPermissions({ operation: 'prepare', directory: dir, file, temp });
+    fs.writeFileSync(temp, JSON.stringify(snapshot), { flag: windows ? 'r+' : 'wx', mode: 0o600 });
+    fs.renameSync(temp, file);
+  } finally { fs.rmSync(temp, { force: true }); }
 }
 export function readBrowserSnapshot(root,key) {
   if(!/^[a-f0-9]{64}$/.test(key))throw Error('snapshot-key-invalid');
-  const file=path.join(root,'runner/tmp/account-session-v1',key+'.json');const stat=fs.lstatSync(file);if(!stat.isFile()||stat.isSymbolicLink()||(stat.mode&0o077))throw Error('snapshot-file-unsafe');
+  const legacy = path.join(root, 'runner', 'tmp', 'account-session-v1');
+  let file = path.join(legacy, key + '.json');
+  if (process.platform === 'win32') {
+    const dir = path.join(root, 'runner', 'tmp', 'account-session-win-v1');
+    const current = path.join(dir, key + '.json');
+    if (windowsSnapshotPermissions({ operation: 'read', directory: dir, file: current })) file = current;
+    else if (!windowsSnapshotPermissions({ operation: 'read', directory: legacy, file })) {
+      throw Object.assign(Error('snapshot-file-missing'), { code: 'ENOENT' });
+    }
+  } else {
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o077)) throw Error('snapshot-file-unsafe');
+  }
   const snapshot=JSON.parse(fs.readFileSync(file,'utf8'));if(snapshot?.key!==key)throw Error('snapshot-key-mismatch');return snapshot;
 }

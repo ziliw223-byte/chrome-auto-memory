@@ -32,7 +32,8 @@ try {
  check(()=>assert.match(snapshot.gaiaAuth.proof,/^[a-f0-9]{64}$/));
  const key='a'.repeat(64);writeBrowserSnapshot(root,key,{...snapshot,key,platform:'掌阅',servedAccount:'A'});const restored=readBrowserSnapshot(root,key);
  check(()=>assert.equal(restored.gaiaAuth.proof,snapshot.gaiaAuth.proof));
- check(()=>assert.equal(fs.statSync(path.join(root,'runner/tmp/account-session-v1',key+'.json')).mode&0o777,0o600));
+ if(process.platform==='win32')check(()=>assert(fs.existsSync(path.join(root,'runner/tmp/account-session-win-v1',key+'.json'))));
+ else check(()=>assert.equal(fs.statSync(path.join(root,'runner/tmp/account-session-v1',key+'.json')).mode&0o777,0o600));
  const target=fixture({token:'old-worker-token'});await restoreBrowserState(target.ctx,restored);
  check(()=>assert.equal(target.localStorage.token,secret));
  check(()=>assert(target.restoring()));

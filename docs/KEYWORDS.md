@@ -8,6 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-21 | Windows 旧会话 / 快照权限不安全 / 客户机登录状态过期 | `runner/browser-session-state.mjs`、`runner/windows-snapshot-acl.mjs` | Windows 用本机 NTFS ACL 判断会话快照能否读取，新快照写入当前用户专有目录。 |
 | 2026-11-21 | 旧账户档案兼容 / 所有客户机升级 / 本机账户预检 | `runner/account-compat.mjs`、`GET /api/account-compat` | 本机只读检查账户档案与旧参数入口，返回状态和缺失字段路径。 |
 | 2026-11-21 | retop 前缀 / L8 素材书名 / 旧批次书名 | `runner/panel/l8-material-title.mjs`、`runner/panel/l8.html`、`runner/panel/panel.mjs` | 素材和旧批次的书名显示去掉新-retop 和新-数字-retop，自动跟投派发前复核书名。 |
 | 2026-11-21 | 只提交一个bid就刷新 / 两个bid都提交再刷新 | `runner/l8-auto-follow.mjs`、`runner/panel/l8.html` | 同一本书先处理完所有已选档，换书前才重新采集并筛选剩余书单。 |

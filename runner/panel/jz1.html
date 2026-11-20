@@ -2583,8 +2583,9 @@ function updateDeliveryControls(tier) {
   $('#l1LibId').disabled = !tier || only;
   $('#btnDeliverySettings').disabled = !tier;
   $('#l1DeliverySystems').hidden = !tier || only;
-  $('#l1DeliverySystems [data-systest=ocean]').hidden = !ingest;
-  $('#l1DeliverySystems [data-loginmsg="巨量"]').hidden = !ingest;
+  const showOcean = tier?.chain === 'std' || ingest;
+  $('#l1DeliverySystems [data-systest=ocean]').hidden = !showOcean;
+  $('#l1DeliverySystems [data-loginmsg="巨量"]').hidden = !showOcean;
   $('#btnDeliverySettings').textContent = only ? '保存投放设置' : '后续投放设置';
   for (const button of document.querySelectorAll('#l1DeliverySystems [data-systest]')) {
     const pair = tier?.loginSystems?.[button.dataset.systest] || tier?.sysCred?.[button.dataset.systest];

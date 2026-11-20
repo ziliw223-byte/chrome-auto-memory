@@ -135,13 +135,21 @@ try {
   });
   const option = book.change('#chainSel', 'std:' + tier.id).selectedOptions[0];
   checked('the existing tier dropdown shows the saved name', () => assert.match(option.textContent, /七猫主账号/));
-  checked('book header hides system login for L1 and skips only Ocean when ingest is off', () => {
+  checked('book header hides system login for L1 and offers Ocean for standard tiers without ingest', () => {
     assert(!book.w.document.getElementById('l1Delivery').hidden);
     assert(book.w.document.getElementById('l1DeliverySystems').hidden);
     book.change('#l1LibIn', '0');
     book.w.document.getElementById('l1Only').click();
     assert(!book.w.document.getElementById('l1DeliverySystems').hidden);
-    assert(book.w.document.querySelector('[data-systest=ocean]').hidden);
+    assert(!book.w.document.querySelector('[data-systest=ocean]').hidden);
+  });
+  book.w.document.querySelector('[data-systest=ocean]').click();
+  await tick();
+  checked('standard tier without ingest can log in to Ocean with its saved credentials', () => {
+    const login = book.requests.find(r => r.body?.op === 'testlogin' && r.body.plat === '巨量');
+    assert.equal(login.body.account, 'saved-ocean');
+    assert.equal(login.body.bid, tier.id);
+    assert.match(book.w.document.querySelector('[data-loginmsg="巨量"]').textContent, /登录成功/);
   });
   book.w.document.querySelector('[data-systest=cl]').click();
   await tick();

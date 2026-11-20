@@ -18,15 +18,13 @@ let checks = 0;
 const checked = (label, action) => { action(); checks++; console.log('ok ' + label); };
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
 const windows = [];
-async function page(saved = [], strictHandoff = false, accountView = false, newTier = false) {
+async function page(saved = [], strictHandoff = false) {
   const errors = [], requests = [], consoleSink = new VirtualConsole();
   consoleSink.on('jsdomError', error => errors.push(error));
-  const dom = new JSDOM(html, { url: 'http://fixture.invalid:19223/jz1.html' + (accountView ? '?view=accounts' : newTier ? '?newTier=1' : ''), runScripts: 'outside-only', virtualConsole: consoleSink });
+  const dom = new JSDOM(html, { url: 'http://fixture.invalid:19223/jz1.html?view=accounts', runScripts: 'outside-only', virtualConsole: consoleSink });
   const w = dom.window; windows.push(w);
   w.indexedDB = new IDBFactory(); w.CSS = { escape: value => value }; w.structuredClone = structuredClone;
   w.HTMLElement.prototype.scrollIntoView = () => {}; w.confirm = () => true;
-  w.HTMLDialogElement.prototype.showModal = function(){this.open = true;};
-  w.HTMLDialogElement.prototype.close = function(){this.open = false;};
   w.setInterval = () => 0;
   w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   saved.forEach(([key, value]) => w.localStorage.setItem(key, value));
@@ -34,7 +32,7 @@ async function page(saved = [], strictHandoff = false, accountView = false, newT
   w.fetch = async (url, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : null; requests.push({ url, body });
     let value = { ok: false, error: 'fixture-unused-endpoint' };
-    if (url === '/api/accsets' && !body) value = { ok: true, acc: 'A', plats, sets: baseSets, nbSets: [], credDraft: {}, loginAccountKeys: ['七猫'], loginProfiles: [{id:'fixture-profile',name:'fixture profile',revision:'1',credentials:{七猫:{account:'profile-user',password:'profile-password'}}}] };
+    if (url === '/api/accsets' && !body) value = { ok: true, acc: 'A', plats, sets: baseSets, nbSets: [], credDraft: {} };
     if (url === '/api/l1params') value = { ok: true, params: { platforms }, effective: { edan: { A: { default: 'fixture' } } } };
     if (String(url).startsWith('/api/l4/state')) value = { ok: true, role: 'customer', accs: ['A'], fqMode: 'fq-api3', maxConc: 2 };
     if (body?.op === 'probe') value = body.kind === 'miniapp' ? { ok: true, miniapp: [{ 名: 'fixture-app', id: 'fixture-app-id' }] } : { ok: true, callback: [{ name: 'fixture-callback', id: 'fixture-cb' }], recharge: [{ name: 'fixture-recharge', id: 'fixture-rc' }] };
@@ -46,12 +44,10 @@ async function page(saved = [], strictHandoff = false, accountView = false, newT
       const auth = issued.get(body.plat);
       if (!auth || body.loginAccount !== auth.user || body.loginPassword !== auth.password) value = { ok: false, error: 'login-test-required', note: 'fixture missing verified receipt' };
     }
-    if (body?.op === 'save-login-profile') value = { ok:true, loginProfiles:[{ ...body.profile, id:'new-profile', revision:'1' }] };
     if (body?.op === 'save') value = saveOK ? { ok: true, sets: [...baseSets, { ...body.entry, revision: 'fixture-saved-v1' }], nbSets: [], cleanup: { complete: true } } : { ok: false, error: 'fixture-save-rejected' };
     return { ok: true, status: 200, json: async () => structuredClone(value) };
   };
   w.eval(read('./panel/l4-queue.js')); w.eval(memory); w.eval(scripts[0] + ';window.fixture = { get memory(){return AF_MEMORY}, get draft(){return AF_DRAFT}, get loginState(){return AF_LOGIN_STATE}, login(p){AF_LOGIN_STATE[p]=true;} };');
-  if (accountView) w.eval(scripts.at(-1));
   await tick();
   assert.equal(errors.length, 0, errors.map(e => e.message).join('\n'));
   const input = (selector, value) => { const el = w.document.querySelector(selector); assert(el, selector); el.value = value; el.dispatchEvent(new w.Event('input', { bubbles: true })); return el; };
@@ -59,38 +55,8 @@ async function page(saved = [], strictHandoff = false, accountView = false, newT
   return { w, input, change, requests, approve: () => { saveOK = true; }, expireSessions: () => issued.clear(), snapshot: () => Array.from({ length: w.localStorage.length }, (_, i) => { const key = w.localStorage.key(i); return [key, w.localStorage.getItem(key)]; }) };
 }
 try {
-  const accounts = await page([], false, true);
-  assert(!accounts.w.document.querySelector('[data-login-profile-form]'));
-  accounts.w.document.querySelector('[data-login-profile=""]').click();
-  const loginForm = accounts.w.document.querySelector('[data-login-profile-form]');
-  loginForm.elements.profileName.value = 'new named profile';
-  loginForm.querySelector('[data-field=account]').value = 'fixture-login';
-  loginForm.querySelector('[data-field=password]').value = 'fixture-password';
-  loginForm.dispatchEvent(new accounts.w.Event('submit', { bubbles:true, cancelable:true }));
-  await tick();
-  checked('named credentials are saved without logging in and editor closes', () => {
-    assert(accounts.w.document.getElementById('accMgr').hidden);
-    assert(!accounts.w.document.querySelector('[data-login-profile-form]'));
-    assert(accounts.w.document.querySelector('[data-login-profile="new-profile"]'));
-    assert.deepEqual(accounts.requests.filter(r => r.body).map(r => r.body.op), ['save-login-profile']);
-  });
-  const init = await page();
-  await init.w.openSetForm(null);
-  init.w.document.getElementById('loginProfileSelect').value = 'fixture-profile';
-  for (const platform of ['七猫','知乎']) init.w.document.querySelector(`[data-enable-platform="${platform}"]`).click();
-  await init.w.openPlatformInit('七猫');
-  checked('selected profile fills only the requested platform in its own dialog', () => {
-    assert(init.w.document.getElementById('platformInit').open);
-    assert.equal(init.w.fixture.draft.plats['七猫'].account, 'profile-user');
-    assert(init.w.document.querySelector('[data-platform-editor="知乎"]').hidden);
-    assert(!init.requests.some(r => r.body?.op === 'testlogin'));
-  });
   const first = await page(); const { w, input, change } = first;
   await w.openSetForm(null);
-  for (const platform of ['点众','七猫']) {
-    const enabled = w.document.querySelector(`[data-enable-platform="${platform}"]`);
-    if (enabled && !enabled.checked) enabled.click();
-  }
   const firstId = w.fixture.memory.id, setId = w.fixture.draft.id;
   input('#afEdan', 'fixture-panel'); input('#afLib', 'fixture-library'); input('#afSfx', '-fixture');
   input('input[data-syscred="cl"][data-k="account"]', 'fixture-cl');
@@ -182,8 +148,6 @@ try {
   });
   const handoff = await page([], true); await handoff.w.openSetForm(null);
   for (const platform of ['七猫', '掌阅', '知乎', '番茄', '边锋', '凤凰网', '宜阅']) {
-    const enabled = handoff.w.document.querySelector(`[data-enable-platform="${platform}"]`);
-    if (enabled && !enabled.checked) enabled.click();
     handoff.input('input[data-cred="' + platform + '"][data-k="account"]', 'fixture-' + platform);
     handoff.input('input[data-cred="' + platform + '"][data-k="password"]', ' fixture-"password" ');
     await handoff.w.afLoginTest(handoff.w.document.querySelector('[data-login-test="' + platform + '"]'));

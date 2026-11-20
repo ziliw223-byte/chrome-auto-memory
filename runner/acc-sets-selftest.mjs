@@ -153,11 +153,6 @@ try {
   });
   check('invalid save leaves bytes intact', () => assert.deepEqual(fs.readFileSync(process.env.ACC_SETS_FILE), before));
   check('delete A only', () => { sets.accSetsSave(null, { deleteId: 'bid-2', acc: 'A' }); assert.equal(sets.bSetOf('bid-2', 'A'), null); assert.equal(sets.bSetOf('bid-2', 'B').acc, 'B'); });
-  check('last original configuration cannot be deleted', () => assert.throws(() => sets.accSetsSave(null, { deleteId: 'bid-1', acc: 'A' }), /至少一个/));
-  check('last NB configuration cannot be deleted', () => assert.throws(() => sets.accSetsSave(null, { deleteId: 'nbid-1', acc: 'A' }), /至少一个/));
-  const deletionBefore = fs.readFileSync(process.env.ACC_SETS_FILE);
-  check('other account NB does not satisfy missing chain', () => assert.throws(() => sets.accSetsSave(null, { deleteId: 'bid-1', acc: 'C' }), /至少一个/));
-  check('rejected deletions leave bytes intact', () => assert.deepEqual(fs.readFileSync(process.env.ACC_SETS_FILE), deletionBefore));
   check('original can be edited as a regular configuration', () => {
     const original = entry('A', 'bid-1', 'std');
     original.chanSfx = '-aorig'; // Deleted bid-2's suffix remains reserved.
@@ -181,7 +176,8 @@ try {
     assert.equal(sets.bSetOf('bid-1', 'A'), null);
     assert(!sets.bSetsList('A', 'std').some(x => x.id === 'bid-1'));
     assert.equal(sets.bSetOf('bid-1', 'B').builtin, true);
-    assert.throws(() => sets.accSetsSave(null, { deleteId: 'bid-3', acc: 'A' }), /至少一个/);
+    sets.accSetsSave(null, { deleteId: 'bid-3', acc: 'A' });
+    assert.deepEqual(sets.bSetsList('A','std'), []);
     assert.throws(() => sets.accSetsSave(null, { deleteId: 'bid-1', acc: 'A' }), /不存在/);
   });
   check('unedited original can be deleted without returning after reload', () => {
@@ -190,10 +186,10 @@ try {
     assert.equal(sets.bSetOf('bid-1', 'B'), null);
     assert(!sets.bSetsList('B', 'std').some(x => x.id === 'bid-1'));
   });
-  check('NB replacement allows deletion but protects last remaining NB', () => {
+  check('NB replacement can be deleted without affecting the original NB', () => {
     const replacement = entry('A', 'nbid-2', 'nb'); replacement.chanSfx = '-an2'; sets.accSetsSave(replacement);
     sets.accSetsSave(null, { deleteId: 'nbid-2', acc: 'A' });
-    assert.throws(() => sets.accSetsSave(null, { deleteId: 'nbid-1', acc: 'A' }), /至少一个/);
+    assert(sets.bSetOf('nbid-1','A','nb'));
   });
 
   const rotate = await import('./cl-acc-rotate.mjs');
@@ -233,6 +229,12 @@ try {
     assert.equal(updated.chanSfx,'-renamed90');
     assert.equal(updated.loginName,'七猫新名称');
     assert.equal(sets.platformLoginConfigured(updated,'七猫'),false);
+  });
+  check('last NB tier can be deleted, retires its ID and leaves other accounts intact', () => {
+    sets.accSetsSave(null,{deleteId:'nbid-1',acc:'A'});
+    assert.deepEqual(sets.bSetsList('A','nb'), []);
+    assert(sets.bSetOf('nbid-1','B','nb'));
+    assert(sets.accSetReservations('A').retiredIds.includes('nbid-1'));
   });
   console.log(JSON.stringify({ ok: true, checks, platform: process.platform, isolated: true, businessRequests: 0 }));
 } finally {

@@ -46,6 +46,7 @@ async function page(saved = [], strictHandoff = false, bookView = false, initial
       const auth = issued.get(body.plat);
       if (!auth || body.loginAccount !== auth.user || body.loginPassword !== auth.password) value = { ok: false, error: 'login-test-required', note: 'fixture missing verified receipt' };
     }
+    if (body?.op === 'delete') value = { ok:true, sets:initialSets.filter(row => row.id !== body.id), nbSets:[] };
     if (body?.op === 'save-credentials') value = { ok: true, sets: [...baseSets, { ...body.entry, plats:{}, l1Only:true, revision:'fixture-credential-save' }], nbSets: [] };
     if (String(url).startsWith('/api/l1/auth/status')) value = { auth_status:'EXPIRED', can_run:false };
     if (body?.op === 'save-platform' && saveOK) {
@@ -88,12 +89,43 @@ try {
   });
   const tier = { ...saved, plats:{}, l1Only:true, revision:'fixture-credential-save' };
   const book = await page([], true, true, [...baseSets,tier]);
-  checked('delivery fields remain visible before selection and on the built-in tier', () => {
+  checked('delivery fields are visible before selection and hidden for the built-in tier', () => {
     assert(!book.w.document.getElementById('l1Delivery').hidden);
     assert(book.w.document.getElementById('l1LibIn').disabled);
     book.change('#chainSel', 'std:bid-1');
-    assert(!book.w.document.getElementById('l1CopyBuiltin').hidden);
+    assert(!book.w.document.getElementById('l1CopyBuiltin'));
+    assert(book.w.document.getElementById('l1DeliveryInputs').hidden);
+    assert(book.w.document.getElementById('btnDeliverySettings').hidden);
+    assert.match(book.w.document.getElementById('l1DeliveryStatus').textContent,/沿用本机原配置/);
     assert(book.w.document.getElementById('l1LibId').disabled);
+  });
+  const deletePage = await page([], false, false, [...baseSets,tier]);
+  const deleteStatus = deletePage.w.document.getElementById('accSetStatus');
+  assert(!deletePage.w.document.querySelector('[data-copy="bid-1"]'));
+  deletePage.w.sessionStorage.setItem('l1.book-workspace.v1',JSON.stringify({rows:[{book:'fixture-book',accSet:tier.id}]}));
+  await deletePage.w.delSet(tier.id);
+  checked('tier deletion reports a queued L1 reference beside the table', () => {
+    assert.match(deleteStatus.textContent,/仍被书单出参/);
+    assert(!deletePage.requests.some(r => r.body?.op === 'delete'));
+  });
+  deletePage.w.sessionStorage.removeItem('l1.book-workspace.v1');
+  const l4Row = {book:'fixture-book',acc:'A',accSet:tier.id,chain:'std',plat:'qm',nc:'fixture',page:'pages/fixture'};
+  await deletePage.w.L4Queue.enqueue([l4Row]);
+  await deletePage.w.delSet(tier.id);
+  checked('tier deletion reports a queued L4 reference without deleting', () => {
+    assert.match(deleteStatus.textContent,/仍被策略编排/);
+    assert(!deletePage.requests.some(r => r.body?.op === 'delete'));
+  });
+  await deletePage.w.L4Queue.discard(l4Row);
+  deletePage.w.confirm = () => false;
+  await deletePage.w.delSet(tier.id);
+  assert.match(deleteStatus.textContent,/取消/);
+  deletePage.w.confirm = () => true;
+  await deletePage.w.delSet(tier.id);
+  checked('cancel preserves the tier and confirmed unreferenced deletion updates the table', () => {
+    assert.equal(deletePage.requests.filter(r => r.body?.op === 'delete').length,1);
+    assert.match(deleteStatus.textContent,/已删除/);
+    assert(!deletePage.w.document.querySelector(`[data-del="${tier.id}"]`));
   });
   const option = book.change('#chainSel', 'std:' + tier.id).selectedOptions[0];
   checked('the existing tier dropdown shows the saved name', () => assert.match(option.textContent, /七猫主账号/));
@@ -143,6 +175,18 @@ try {
     assert(!book.w.document.getElementById('l1PlatformSetup').open);
     assert(!book.w.document.getElementById('l1Only').checked);
   });
+  book.input('#l1LibId', '123456789');
+  book.w.document.getElementById('btnDeliverySettings').click();
+  await tick();
+  checked('advertiser IDs are entered and saved via subsequent delivery settings', () => {
+    assert.equal(book.w.document.getElementById('l1PlatformSetupTitle').textContent, '后续投放设置');
+    assert(book.w.document.getElementById('l1PlatformSetup').contains(book.w.document.getElementById('afPool')));
+  });
+  book.input('#afPool', 'fixture pool,1234567890');
+  await book.w.saveSet();
+  const delivery = book.requests.find(r => r.body?.op === 'save').body.entry;
+  assert.equal(delivery.libId, '123456789');
+  assert.equal(delivery.pool[0].id, '1234567890');
   const first = await page(); const { w, input, change } = first;
   await w.openSetForm(null);
   for (const name of ['点众', '七猫']) w.document.querySelector(`[data-enable-platform="${name}"]`).click();

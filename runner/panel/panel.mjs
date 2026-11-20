@@ -4775,7 +4775,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   // 2026-11-14 B·常规投放账户档（作者令「L1网页用户自主增加投放账户」）：注册表读 / 写 runner/acc-sets.json
-  //   GET=只读注册表（jz1 池单选条 + 档管理面板渲染）；POST op=save（建/改档，含 bid-1 原配置）|delete（账户内常规/NB 各保留至少一个）
+  //   GET=只读注册表（jz1 池单选条 + 档管理面板渲染）；POST op=save（建/改档，含 bid-1 原配置）|delete（指定档位，保留历史和台账）
   //   写路径真源 accSetsSave：写前重读磁盘最新 → 域校验（id/E段/尾标/策略名标/8平台形状/池≥50唯一）→ 原子写 → 弃缓存
   if (req.method === 'GET' && url.pathname === '/api/accsets') {
     const account = String(url.searchParams.get('acc') || L4_ACC().find(accSetsSupported) || '');

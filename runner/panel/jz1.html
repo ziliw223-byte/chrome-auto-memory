@@ -573,7 +573,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <a class="mini" id="btnAccMgr" href="jz1.html?view=accounts">管理当前档</a>
   </div>
   <section id="l1Delivery" aria-label="投放设置">
-    <div class="bar">
+    <div class="bar" id="l1DeliveryInputs">
       <label for="l1Edan">面板（E 段）</label><input id="l1Edan" class="inp" list="afEdanList" disabled>
       <label class="ck"><input type="checkbox" id="l1Only" disabled> 仅 L1</label>
       <label for="l1LibIn">入库</label>
@@ -587,7 +587,6 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <div class="bar">
       <button type="button" class="mini" id="btnDeliverySettings" disabled>模板与投放账户池</button>
       <span class="hint" id="l1DeliveryStatus" role="status">选自建档后可设置入库及商品库。</span>
-      <a class="mini" id="l1CopyBuiltin" href="jz1.html?view=accounts&amp;copyBid=bid-1" hidden>复制为自建档</a>
     </div>
   </section>
   <label class="field-label" for="books">书单草稿</label><textarea id="books" placeholder=""></textarea>
@@ -640,6 +639,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
       </div>
       <div id="afMemoryStatus" class="hint" role="status" aria-live="polite">填写内容自动暂存在本机浏览器，关闭后可继续；正式保存后生效。</div>
       <div id="afMemoryList"></div>
+      <div id="accSetStatus" class="hint" role="status" aria-live="polite"></div>
       <div id="accSetList"><span class="hint">注册表载入中…</span></div>
       <div id="accSetForm" hidden>
         <div class="bar">
@@ -667,7 +667,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
         <div class="bar" id="afEnabledPlats" hidden></div>
         <div id="afPlats"></div>
         <div class="bar">
-          <span class="acc-lab">投放账户池（广告账户 ID）</span>
+          <span class="acc-lab">广告账户 ID</span>
           <span class="hint">三形态任写：<code>名称,广告ID</code>（写反自动换位）／<b>只写广告ID</b>（名称按平台昵称自动回填）／<b>只写名称</b>（按创量昵称精确解析，撞名停问列候选）；<b>≥1 即可</b>，保存时探针验证/正名</span>
           <span class="cnt" id="afPoolCnt">0</span>
         </div>
@@ -849,10 +849,10 @@ function renderChainSel(){
   const nbTitle = x => esc(`${x.id}：面板=${x.edan} · 尾标=${x.chanSfx} · 商品库=${x.libId || '缺'} · 池${typeof x.poolCount === 'number' ? x.poolCount : ((x.pool || []).length)} 个（nb 池用法=${x.nbMode === 'reuse' ? '复用·池内循环' : '轮换·一策略一账户'}）· 策略名=${x.name || ''}<平台><书名>`);
   const stdOpts = stdSets.length
     ? stdSets.map(x => `<option value="std:${esc(x.id)}" data-chain="std" data-set="${esc(x.id)}" title="${stdTitle(x)}">${esc(x.builtin ? '常规-原配置' : ((x.loginName || x.name || x.label || x.id) + `（${x.id}）`))}</option>`).join('')
-    : `<option value="std:" data-chain="std" data-set="">常规（无自建档 · 现行为）</option>`;
+    : '';
   const nbOpts = nbSets.length
     ? nbSets.map(x => `<option value="nb:${esc(x.id)}" data-chain="nb" data-set="${esc(x.id)}" title="${nbTitle(x)}">${esc((x.loginName || x.name || x.label || x.id) + `（${x.id}）`)}</option>`).join('')
-    : `<option value="nb:" data-chain="nb" data-set="">NB（无自建档 · 现行为）</option>`;
+    : '';
   const ph = `<option value="" data-chain="std" data-set="">请选择档位</option>`;   // 2026-11-19：恒空默认（A/B/C 一致），未选档=平台全灰禁
   const wantChain = chain();   // 重建前的链（DOM 尚未替换）
   const want = draftWorkspace.tier || (wantChain === 'nb'
@@ -933,20 +933,15 @@ async function loadAccSets(){
       if (!AF_MEMORY_BOOTED && accountWorkspace) {
         AF_MEMORY_BOOTED = true;
         const params = new URLSearchParams(location.search);
-        const target = params.get('bid') || params.get('copyBid');
+        const target = params.get('bid');
         const selected = [...B_SETS, ...B_NB_SETS].find(set => set.id === target);
-        if (selected) await openSetForm(selected.id, null, params.has('copyBid') || selected.builtin);
+        if (selected && !selected.builtin) await openSetForm(selected.id);
         else { const latest = afMemoryRows()[0]; if (latest) await openSetForm(null, null, false, latest.id); }
       }
       return true;
     }
     return false;
   } catch (e) { console.warn('accsets 载入失败', e); }
-}
-async function loadL1Shapes(){ // 底稿形状复用既有 L1P（小程序名称列同一 fetch；此处兜底补拉一次）
-  if (L1P && L1P.platforms && L1_EFFECTIVE_DEPLOY) return L1P;
-  try { const r = await fetch('/api/l1params'); const j = await r.json(); if (j && j.ok && j.params) { L1P = j.params; L1_EFFECTIVE_DEPLOY = j.effective || (j.ap ? { edan: { [ACC_SET_ACCOUNT || acc()]: { default: j.ap.EDAN_DEFAULT?.[ACC_SET_ACCOUNT || acc()] } } } : null); } } catch (e) { /* 留空 = afBasePlats 返 null 停问 */ }
-  return L1P;
 }
 // Drafts never enter the run-time registry or the L1/L4 selection list.
 function afMemoryStore(){ return AccountDraftMemory.create(localStorage, ACC_SET_ACCOUNT || acc()); }
@@ -1009,43 +1004,11 @@ function renderAccSetList(){
   if (!Array.isArray(B_SETS)) { box.innerHTML = '<span class="hint">注册表载入中…</span>'; return; }
   const rows = [...B_SETS, ...(Array.isArray(B_NB_SETS) ? B_NB_SETS : [])];
   box.innerHTML = '<table class="af-tb"><tr><th>档</th><th>链</th><th>档名</th><th>面板</th><th>尾标</th><th>商品库ID</th><th>创量模板</th><th>池账户</th><th>操作</th></tr>' + rows.map(s => {
-    if (s.builtin) return `<tr><td>${esc(s.id)}（内置）</td><td>常规</td><td>—（原配置）</td><td>沿用本机</td><td>—</td><td>—</td><td>常规&lt;平台&gt;(现值)</td><td>模板预绑</td><td><button type="button" class="mini" data-copy="${esc(s.id)}">复制为自建档</button> <button type="button" class="mini" data-del="${esc(s.id)}">删除</button></td></tr>`;
+    if (s.builtin) return `<tr><td>${esc(s.id)}（内置）</td><td>常规</td><td>—（原配置）</td><td>沿用本机</td><td>—</td><td>—</td><td>常规&lt;平台&gt;(现值)</td><td>模板预绑</td><td><button type="button" class="mini" data-del="${esc(s.id)}">删除</button></td></tr>`;
     const pc = typeof s.poolCount === 'number' ? s.poolCount : ((s.pool || []).length);
     const ct = s.clTpl ? Object.keys(s.clTpl).length : 0;
-    return `<tr><td>${esc(s.id)}</td><td>${s.chain === 'nb' ? 'NB' : '常规'}</td><td>${esc(s.loginName || s.name || '')}</td><td>${esc(s.edan || '')}</td><td>${esc(s.chanSfx || '')}</td><td>${esc(s.libId || '✗缺')}</td><td>${ct}/8</td><td>${pc}</td><td><button type="button" class="mini" data-edit="${esc(s.id)}">编辑</button> <button type="button" class="mini" data-del="${esc(s.id)}">删除</button> <button type="button" class="mini" data-copy="${esc(s.id)}" title="复制所有配置，仅重新填写投放账户池；新档号与尾标自动生成">复制</button></td></tr>`;
+    return `<tr><td>${esc(s.id)}</td><td>${s.chain === 'nb' ? 'NB' : '常规'}</td><td>${esc(s.loginName || s.name || '')}</td><td>${esc(s.edan || '')}</td><td>${esc(s.chanSfx || '')}</td><td>${esc(s.libId || '✗缺')}</td><td>${ct}/8</td><td>${pc}</td><td><button type="button" class="mini" data-edit="${esc(s.id)}">编辑</button> <button type="button" class="mini" data-del="${esc(s.id)}">删除</button> <button type="button" class="mini" data-copy="${esc(s.id)}" title="复制档位配置；新档需要单独填写广告账户 ID">复制</button></td></tr>`;
   }).join('') + '</table>';
-}
-const afNormNode = n => { // 叶节点规整：recharge 标号键式 {1,2} → 单值平铺（v2 单充值，作者令5）；其余原样深拷
-  if (!n || typeof n !== 'object') return null;
-  const c = JSON.parse(JSON.stringify(n));
-  const r = c.recharge;
-  if (r && typeof r === 'object' && (r['1'] || r['2'])) c.recharge = JSON.parse(JSON.stringify(r['1'] || r['2']));
-  return c;
-};
-const afOkNode = n => !!(n && n.callback && n.callback.name && n.callback.id && n.recharge && n.recharge.name && n.recharge.id);
-function afBasePlats(chain, preserve = false){
-  if (!preserve) return {};
-   // 底稿：std→B.std；nb→B.nb（缺/不全平台回落 std——仅表单初值，运行期真源=档内值+探针选择）；v3 带小程序（nb 优先 nb_miniapp）
-  // 2026-11-17 作者令⑫「新建档各平台的回传、充值输入里清空」：回传/充值不再从配置底稿带出 → 一律空（下拉落「无候选——点刷新候选」，逼探针选择）；
-  //   小程序/资产(appType) 照旧从底稿带（只清回传充值两项）；编辑档走档内值不经本函数、零变化。
-  const pl = L1P && L1P.platforms; if (!pl) return null;
-  const key = chain === 'nb' ? 'nb' : 'std';
-  const out = {};
-  const CLR = () => preserve ? {} : ({ callback: { name: '', id: '' }, recharge: { name: '', id: '' } });
-  for (const p of afPlatKeys(chain)) {
-    const b = pl[p] && pl[p][ACC_SET_ACCOUNT || acc()] || {};
-    const mp = (chain === 'nb' ? (b.nb_miniapp || b.miniapp) : b.miniapp) || '';
-    if (p === '点众') {
-      const slots = b.slots || {};
-      const pick = s => { const n = (afNormNode(slots[s] && slots[s][key]) || afNormNode(slots[s] && slots[s].std) || {}); return { ...n, ...CLR() }; };
-      out[p] = { slots: { A: pick('A'), B: pick('B') } }; // v4 点众令：miniapp 不从底稿带出——须由账号/槽账号探针带出
-    } else {
-      const n = { ...(afNormNode(b[key]) || afNormNode(b.std) || {}), ...CLR() };
-      if (mp) n.miniapp = mp;
-      out[p] = n;
-    }
-  }
-  return out;
 }
 function afCandOf(plat, slot){ const c = AF_CAND[plat]; if (!c) return null; return c.slots ? (c.slots[slot] || null) : c; }
 function afSel(path, kind, cur, cand){ // 探针候选下拉（当前值恒为首项；候选按 id 去重）
@@ -1417,12 +1380,10 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
   if (memoryId && !remembered) { afMemoryStatus('草稿已被另一窗口移除，请重新选择。'); return; }
   AF_MEMORY_HYDRATING = true;
   try {
-  const opening = ++AF_EDIT_VERSION;
+  AF_EDIT_VERSION++;
   AF_OWNER = remembered?.owner || globalThis.crypto?.randomUUID?.() || ('draft-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
   afMsg(''); AF_CAND = {}; AF_MP_CAND = {};
   for (const k of Object.keys(AF_LOGIN_STATE)) delete AF_LOGIN_STATE[k];
-  await loadL1Shapes();
-  if (opening !== AF_EDIT_VERSION) return;
   const editing = remembered ? remembered.editing : !!id && !copying;
   let chain = chainArg || afChain();
   AF_MEMORY = remembered || null;
@@ -1434,14 +1395,8 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
   } else if (id) {
     const s = [...(B_SETS || []), ...(B_NB_SETS || [])].find(x => x.id === id);
     if (!s) { afMsg('✗ 注册表无此档'); return; }
-    if (s.builtin && !copying) { afMsg('内置档使用原配置，请复制为自建档后编辑。'); return; }
-    if (s.builtin) {
-      const base = afBasePlats('std', true);
-      if (!base) { afMsg('✗ 原配置底稿未载入，请稍后重试'); return; }
-      const edan = String(L1P.deploy?.edan?.[ACC_SET_ACCOUNT || acc()]?.default || L1_EFFECTIVE_DEPLOY?.edan?.[ACC_SET_ACCOUNT || acc()]?.default || '');
-      AF_DRAFT = { id: s.id, acc: ACC_SET_ACCOUNT || acc(), chain: 'std', revision: s.revision, edan, name: `常规-${edan}`, chanSfx: '', libId: '', plats: base, clTpl: {}, pool: [] };
-      afMsg('已从内置档创建草稿，请保存本机平台账密。');
-    } else AF_DRAFT = JSON.parse(JSON.stringify(s));
+    if (s.builtin) { $('#accSetStatus').textContent = '内置档沿用本机原配置。请新建账户档填写自己的账号。'; return; }
+    AF_DRAFT = JSON.parse(JSON.stringify(s));
     delete AF_DRAFT.builtin;
     chain = AF_DRAFT.chain === 'nb' ? 'nb' : 'std';
     if (copying) {
@@ -1459,12 +1414,10 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
     document.querySelectorAll('input[name=afChain]').forEach(r => { r.checked = r.value === chain; r.disabled = true; }); // 编辑锁档类型（同锁 id）
   } else {
     document.querySelectorAll('input[name=afChain]').forEach(r => { r.disabled = false; r.checked = r.value === chain; });
-    const base = afBasePlats(chain);
-    if (!base) { afMsg('✗ l1params 底稿取不到（本机平台节点形状缺）——停问作者，禁手拼参数'); return; }
     const nid = afNextId(chain);
     const n = nid.slice(nid.indexOf('-') + 1);
     const edan0 = chain === 'nb' ? '抖超超小' : '抖小';
-    AF_DRAFT = { id: nid, acc: ACC_SET_ACCOUNT || acc(), chain, revision: 'new', name: `${AF_CHAIN_LAB[chain]}-${edan0}`, label: `${AF_CHAIN_LAB[chain]}配置${n}`, edan: edan0, chanSfx: `${chain === 'nb' ? '-n' : '-b'}${n}`, libId: '', plats: base, clTpl: {}, pool: [] };
+    AF_DRAFT = { id: nid, acc: ACC_SET_ACCOUNT || acc(), chain, revision: 'new', name: `${AF_CHAIN_LAB[chain]}-${edan0}`, label: `${AF_CHAIN_LAB[chain]}配置${n}`, edan: edan0, chanSfx: `${chain === 'nb' ? '-n' : '-b'}${n}`, libId: '', plats: {}, clTpl: {}, pool: [] };
     // 2026-11-16 作者令①：新建档 → 各平台账号密码从凭据草稿预填（上次保存的值；档里已有值不覆盖；编辑档走上方分支不动）
     for (const p of afPlatKeys()) {
       const d2 = CRED_DRAFT && CRED_DRAFT[p], n2 = AF_DRAFT.plats && AF_DRAFT.plats[p];
@@ -1810,29 +1763,45 @@ async function saveSet(){
   } catch (err) { afMsg('✗ 保存失败：' + err); }
   finally { AF_SAVING = false; document.getElementById('accSetForm').inert = false; btn.disabled = false; }
 }
-async function delSet(id){
-  if (AF_SAVING) return;
-  id = id || (AF_DRAFT && AF_DRAFT.id);
+let deletingTier = false;
+async function delSet(id) {
+  if (AF_SAVING || deletingTier) return;
+  id ||= AF_DRAFT?.id;
   if (!id) return;
-  const rows = [...(B_SETS || []), ...(B_NB_SETS || [])];
-  if (['std', 'nb'].some(ch => !rows.some(s => s.id !== id && s.chain === ch))) {
-    afMsg('✗ 账户内常规和NB必须各保留至少一个配置，请先新增对应链配置再删除'); return;
-  }
-  if (!confirm(`删除档 ${id}？（只删注册表条目；已建的链/策略/台账不动）`)) return;
+  const status = $('#accSetStatus');
+  const tier = [...(B_SETS || []), ...B_NB_SETS].find(row => row.id === id);
+  if (!tier) { status.textContent = '该档已不在列表中，请刷新页面。'; return; }
+  deletingTier = true;
   try {
-    const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, op: 'delete', id, revision: rows.find(row => row.id === id)?.revision }) });
-    const j = await r.json();
-    if (!j.ok) { afMsg('✗ ' + (j.note || j.error || '删除被拒')); return; }
-    AF_RESERVED_IDS = [...new Set([...AF_RESERVED_IDS, id])];
-    const retiredSuffix = rows.find(row => row.id === id)?.chanSfx;
-    if (retiredSuffix) AF_RESERVED_SUFFIXES = [...new Set([...AF_RESERVED_SUFFIXES, retiredSuffix])];
-    B_SETS = j.sets; B_NB_SETS = j.nbSets || []; if (j.reservedIds) AF_RESERVED_IDS = j.reservedIds; if (j.reservedSuffixes) AF_RESERVED_SUFFIXES = j.reservedSuffixes;
+    const savedRows = JSON.parse(sessionStorage.getItem(workspaceKey) || '{}').rows || [];
+    const hasL1 = [...qrows, ...savedRows].some(row => rowLive(row) && row.accSet === id);
+    const l4Rows = await L4Queue.rows();
+    const hasL4 = l4Rows.some(item => !['done','discarded'].includes(item.state) &&
+      item.row?.accSet === id && item.row?.acc === tier.acc);
+    if (hasL1 || hasL4) {
+      status.textContent = `档 ${id} 仍被${hasL1 ? '书单出参' : ''}${hasL1 && hasL4 ? '和' : ''}${hasL4 ? '策略编排' : ''}中的待发或待处理行使用。请先换档或清理这些行。`;
+      return;
+    }
+    if (!confirm(`删除档 ${id}？已建链接、策略和台账将保留。`)) { status.textContent = '已取消删除。'; return; }
+    status.textContent = `正在删除档 ${id}…`;
+    const response = await fetch('/api/accsets', { method:'POST', headers:{ 'Content-Type':'application/json' },
+      body:JSON.stringify({ op:'delete', acc:tier.acc, id, revision:tier.revision }) });
+    const result = await response.json();
+    if (!result.ok) { status.textContent = '删除失败：' + (result.note || result.error || '请求未通过'); return; }
+    AF_RESERVED_IDS = result.reservedIds || [...new Set([...AF_RESERVED_IDS, id])];
+    if (tier.chanSfx) AF_RESERVED_SUFFIXES = [...new Set([...AF_RESERVED_SUFFIXES, tier.chanSfx])];
+    if (result.reservedSuffixes) AF_RESERVED_SUFFIXES = result.reservedSuffixes;
+    B_SETS = result.sets; B_NB_SETS = result.nbSets || [];
     cidBarKey = ''; cidBarNbKey = '';
+    if (AF_DRAFT?.id === id) {
+      document.getElementById('accSetForm').hidden = true;
+      afMemoryFinish();
+    }
     renderAccSetList(); renderCidBar(); renderCidBarNb();
-    document.getElementById('accSetForm').hidden = true;
-    if (AF_DRAFT?.id === id) afMemoryFinish();
-    afMsg(`✓ 已删除 ${id}`);
-  } catch (err) { afMsg('✗ 删除失败：' + err); }
+    status.textContent = `已删除档 ${id}。`;
+  } catch {
+    status.textContent = '删除未完成。请刷新档位列表，并检查本机待发表格是否可读。';
+  } finally { deletingTier = false; }
 }
 document.getElementById('btnSetNew').addEventListener('click', () => openSetForm(null));
 document.getElementById('btnSetSave').addEventListener('click', () => {
@@ -2616,7 +2585,7 @@ function updateDeliveryControls(tier) {
   $('#l1DeliverySystems').hidden = !tier || only;
   $('#l1DeliverySystems [data-systest=ocean]').hidden = !ingest;
   $('#l1DeliverySystems [data-loginmsg="巨量"]').hidden = !ingest;
-  $('#btnDeliverySettings').textContent = only ? '保存投放设置' : '配置模板与投放账户池';
+  $('#btnDeliverySettings').textContent = only ? '保存投放设置' : '后续投放设置';
   for (const button of document.querySelectorAll('#l1DeliverySystems [data-systest]')) {
     const pair = tier?.loginSystems?.[button.dataset.systest] || tier?.sysCred?.[button.dataset.systest];
     if (!button.dataset.inFlight) button.disabled = !pair?.account || !pair?.password;
@@ -2627,7 +2596,8 @@ function syncDeliveryHeader() {
   const panel = $('#l1Delivery'), tier = accountWorkspace ? null : currentDeliveryTier();
   panel.hidden = accountWorkspace;
   const builtin = !accountWorkspace && [...(B_SETS || [])].find(row => row.builtin && row.id === tierGateNow().setId);
-  $('#l1CopyBuiltin').hidden = !builtin;
+  $('#l1DeliveryInputs').hidden = Boolean(builtin);
+  $('#btnDeliverySettings').hidden = Boolean(builtin);
   const key = tier ? tier.id + ':' + tier.revision : builtin ? 'builtin' : 'empty';
   if (panel.dataset.tier !== key) {
     panel.dataset.tier = key;
@@ -2635,7 +2605,7 @@ function syncDeliveryHeader() {
     $('#l1Only').checked = tier?.l1Only === true;
     $('#l1LibIn').value = tier?.libIn === false ? '0' : '1';
     $('#l1LibId').value = tier?.libId || '';
-    $('#l1DeliveryStatus').textContent = builtin ? '内置档沿用原配置，复制为自建档后可设置。' : tier ? '' : '选自建档后可设置入库及商品库。';
+    $('#l1DeliveryStatus').textContent = builtin ? '沿用本机原配置。' : tier ? '' : '选自建档后可设置入库及商品库。';
     for (const status of panel.querySelectorAll('[data-loginmsg]')) status.textContent = '';
   }
   updateDeliveryControls(tier);
@@ -2697,7 +2667,7 @@ $('#btnDeliverySettings').addEventListener('click', async () => {
     if ($('#l1Only').checked) {
       await saveSet();
       $('#l1DeliveryStatus').textContent = $('#afMsg').textContent;
-    } else showTierDialog('delivery', '投放设置');
+    } else showTierDialog('delivery', '后续投放设置');
   } finally { deliveryAction = false; }
 });
 document.getElementById('l1PlatformSetupClose').addEventListener('click', () => document.getElementById('l1PlatformSetup').close());

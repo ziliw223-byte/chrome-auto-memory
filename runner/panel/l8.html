@@ -301,6 +301,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 .atelier #hits :is(td:nth-child(1),td:nth-child(4),td:nth-child(5),td:nth-child(13),td:nth-child(14)),
 .atelier #unp :is(td:nth-child(1),td:nth-child(3),td:nth-child(4)){white-space:normal;overflow-wrap:anywhere}
 .atelier #hits th:nth-child(6){white-space:normal}
+.atelier #materialGroup td:nth-child(-n+3){white-space:normal;overflow-wrap:anywhere}
 .l8-book-cell{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
 .empty{text-align:center;color:var(--muted);padding:18px!important}
 tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
@@ -344,7 +345,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
   </div>
 
   <div class="card">
-    <h2>起量素材清单（按消耗降序 · 仅展示消耗 &lt; 50）</h2>
+    <h2>起量素材清单（每书一行 · 消耗 &lt; 50 的素材中取消耗最高一条）</h2>
     <div id="hitPlatforms" role="group" aria-label="按投放平台查看起量素材"></div>
     <div class="tblwrap"><table id="hits"><thead><tr>
       <th>剧集</th><th>档位</th><th class="l8-number">客单价</th><th>素材书名</th><th>素材名称</th><th>素材id</th><th class="l8-number">消耗</th><th class="l8-number">转化数</th><th class="l8-number">转化成本</th><th class="l8-number">时速</th><th class="l8-number">激活数</th><th class="l8-number">激活成本</th><th>剪辑</th><th>剪辑分组</th>
@@ -369,7 +370,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
   <div class="suite-dialog-body">
     <p id="materialGroupSummary"></p>
     <div class="tblwrap"><table>
-      <thead><tr><th>起量素材名</th><th class="l8-number">消耗</th><th class="l8-number">转化数</th><th class="l8-number">转化成本</th></tr></thead>
+      <thead><tr><th>起量素材名</th><th>投放剧集</th><th>素材 ID</th><th class="l8-number">消耗</th><th class="l8-number">转化数</th><th class="l8-number">转化成本</th></tr></thead>
       <tbody id="materialGroupRows"></tbody>
     </table></div>
     <div style="margin-top:16px">
@@ -420,28 +421,41 @@ function followPlatform(series) {
   return Object.hasOwn(followPlatforms, name) ? name : '';
 }
 
+const bySpend = (a, b) => (numv(b.消耗) ?? 0) - (numv(a.消耗) ?? 0);
+function materialKey(row) {
+  const id = String(row.素材id ?? '').trim();
+  return id ? 'id:' + id : 'name:' + row.素材名称;
+}
+
 function groupMaterials(rows) {
   const groups = new Map();
   for (const row of rows || []) {
     const title = materialBookTitle(row.素材名称);
     if (!title) continue;
-    if (!groups.has(title)) groups.set(title, new Map());
-    const materials = groups.get(title);
-    const id = String(row.素材id ?? '').trim();
-    const key = id ? 'id:' + id : 'name:' + row.素材名称;
-    const previous = materials.get(key);
-    if (!previous || (numv(row.消耗) ?? -Infinity) > (numv(previous.消耗) ?? -Infinity)) materials.set(key, row);
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title).push(row);
   }
   return groups;
+}
+
+function bookRepresentatives(rows) {
+  const seen = new Set();
+  return [...rows].sort(bySpend).filter(row => {
+    const title = materialBookTitle(row.素材名称);
+    if (!title) return true;
+    if (seen.has(title)) return false;
+    seen.add(title);
+    return true;
+  });
 }
 
 function materialBookCell(row, isHit = false) {
   const title = materialBookTitle(row.素材名称);
   const button = title && materialsByBook.has(title)
-    ? ` <button type="button" class="mini" data-material-book="${esc(title)}" data-follow-platform="${esc(followPlatform(row.剧集))}" aria-haspopup="dialog">素材归类</button>`
+    ? ` <button type="button" class="mini" data-material-book="${esc(title)}" data-follow-platform="${esc(followPlatform(row.剧集))}" aria-haspopup="dialog">素材归类（${materialsByBook.get(title).length}）</button>`
     : '';
   const badges = followedByBook.has(title)
-    ? ' <span class="tag ok">已跟投</span>' + (isHit && isNewFollowMaterial(title, row.素材名称) ? ' <span class="tag">新素材</span>' : '')
+    ? ' <span class="tag ok">已跟投</span>' + (isHit && materialsByBook.get(title)?.some(item => isNewFollowMaterial(title, item.素材名称)) ? ' <span class="tag">新素材</span>' : '')
     : '';
   return '<td><div class="l8-book-cell"><span>' + cell(title) + '</span>' + badges + button + '</div></td>';
 }
@@ -449,14 +463,22 @@ function materialBookCell(row, isHit = false) {
 function showMaterialGroup(title, platform) {
   const materials = materialsByBook.get(title);
   if (!materials) return;
-  const rows = [...materials.values()].sort((a, b) => (numv(b.消耗) ?? 0) - (numv(a.消耗) ?? 0));
+  const rows = [...materials].sort(bySpend);
+  const seen = new Set();
+  const distinct = [];
   $('#materialGroupTitle').textContent = title;
-  $('#materialGroupSummary').textContent = `共 ${rows.length} 条起量素材，按消耗从高到低排列。`;
-  $('#materialGroupRows').innerHTML = rows.map(row => '<tr>'
-    + '<td>' + cell(row.素材名称) + (isNewFollowMaterial(title, row.素材名称) ? ' <span class="tag">新素材</span>' : '') + '</td>' + numberCell(row.消耗)
-    + numberCell(row.转化数) + numberCell(row.转化成本) + '</tr>').join('');
-  const newRows = rows.filter(row => isNewFollowMaterial(title, row.素材名称));
-  const followRows = newRows.length ? newRows : rows;
+  $('#materialGroupRows').innerHTML = rows.map(row => {
+    const key = materialKey(row);
+    const repeated = seen.has(key);
+    if (!repeated) { seen.add(key); distinct.push(row); }
+    const badges = (repeated ? ' <span class="tag">同素材重复记录</span>' : '') +
+      (isNewFollowMaterial(title, row.素材名称) ? ' <span class="tag">新素材</span>' : '');
+    return '<tr><td>' + cell(row.素材名称) + badges + '</td><td>' + cell(row.剧集) + '</td><td>' + cell(row.素材id) + '</td>'
+      + numberCell(row.消耗) + numberCell(row.转化数) + numberCell(row.转化成本) + '</tr>';
+  }).join('');
+  $('#materialGroupSummary').textContent = `本轮全部平台 · ${distinct.length} 个不同素材，${rows.length} 条起量记录。`;
+  const newRows = distinct.filter(row => isNewFollowMaterial(title, row.素材名称));
+  const followRows = newRows.length ? newRows : distinct;
   followSelection = { title, platform, account: '', tiers: [], names: followRows.map(row => String(row.素材名称 || '').trim()).filter(Boolean) };
   $('#followMaterial').disabled = !platform;
   $('#followMaterialForm').hidden = true;
@@ -475,10 +497,11 @@ function paintHitPlatforms(rows) {
   const counts = new Map();
   for (const row of rows) {
     const platform = hitPlatform(row);
-    counts.set(platform, (counts.get(platform) || 0) + 1);
+    if (!counts.has(platform)) counts.set(platform, []);
+    counts.get(platform).push(row);
   }
   if (activeHitPlatform && !counts.has(activeHitPlatform)) activeHitPlatform = '';
-  const options = [['', rows.length], ...[...counts].sort(([a], [b]) => a.localeCompare(b, 'zh-CN'))];
+  const options = [['', bookRepresentatives(rows).length], ...[...counts].sort(([a], [b]) => a.localeCompare(b, 'zh-CN')).map(([name, items]) => [name, bookRepresentatives(items).length])];
   const markup = options.map(([platform, count]) =>
     `<button type="button" class="mini" data-hit-platform="${esc(platform)}" aria-pressed="${activeHitPlatform === platform}">${esc(platform || '全部平台')} ${count}</button>`).join('');
   const bar = $('#hitPlatforms');
@@ -494,7 +517,7 @@ function paintHits(rows) {
   const visible = under50(currentHits);
   paintHitPlatforms(visible);
   rows = activeHitPlatform ? visible.filter(row => hitPlatform(row) === activeHitPlatform) : visible;
-  rows.sort((a, b) => (numv(b.消耗) ?? 0) - (numv(a.消耗) ?? 0));
+  rows = bookRepresentatives(rows);
   if (!rows.length) { tb.innerHTML = '<tr><td colspan="14" class="empty">本轮无命中（或命中行消耗均 ≥ 50）</td></tr>'; return; }
   tb.innerHTML = rows.map(h => '<tr class="hit">'
     + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td>' + numberCell(h.客单价)

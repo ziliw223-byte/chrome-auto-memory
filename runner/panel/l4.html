@@ -169,6 +169,10 @@ details.guide .legend{margin-top:10px}
 .legend{font-size:12px;line-height:2;color:var(--text-2);background:rgba(147,18,255,.06);
   border:1px solid rgba(147,18,255,.24);border-radius:12px;padding:12px 16px;margin:6px 0 4px;letter-spacing:.01em}
 .legend b{color:#fff;font-weight:600}
+.atelier .pane-work>.pane-heading{display:block}
+.atelier .pane-heading .guide{margin-top:12px}
+.atelier .guide .legend ol{margin:0;padding-inline-start:1.4em}
+.atelier .guide .legend li+li{margin-top:8px}
 .legend a{color:var(--violet-txt);text-decoration:none;border-bottom:1px solid rgba(198,107,255,.4)}
 .legend a:hover{color:#fff;border-bottom-color:#fff}
 .legend code,code{font-family:var(--font-mono);font-size:.92em;background:rgba(147,18,255,.16);
@@ -508,24 +512,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 <div class="pane-heading"><div><h2>准备任务</h2><p>接收参数，核对后生成策略</p></div><details class="guide">
     <summary>使用说明</summary>
     <div class="legend">
-    ▸ <b>输入来源</b>：书名 / 启动页面 / 启动参数 / 命名码 全部来自 <a href="jz1.html">一阶段出参页</a>——
-      <b>推荐一键</b>：一阶段成功行「<b>送L4</b>」或仓栏「<b>整仓送 L4</b>」→ 本页自动进待发表格（读完即清，只收本机服务的账号）；
-      （2026-11-16 作者令③：本页已删用户输入参数——书单草稿/备书/平台/零写入预演，只收 jz1 送来的行）；
-      命名码须与所选平台、书名<b>逐段对齐</b>（P 段=平台、B 段=书名截断），对不上直接 400 拒收防贴错；
-      <b>链</b>按你选的走——常规链贴到带 <code>NB【</code> 前缀的码会被拒，NB 链两种形态（带前缀 / 不带、E 段=抖超超小）都收。<br>
-    ▸ <b>组合</b>：商品轴 = 漫剧库 117 行<b>剔掉已用的 14 个</b>（行 104~117）= 103 行；抖音号轴 = A 侧 19 号（智擎、旧版同一批号，
-      分属不同媒体账户）；抖音号为快轴 (1,1)…(1,19)→(2,1)…，模板占 (1,1)。两条链<b>共用一本账、一个游标</b>（全局唯一）。<br>
-    ▸ <b>消耗</b>：<b>分配即扣</b>——成功与失败都作废，同书重跑也拿新格；仅<b>保存前的确定性失败</b>（模板未命中 / 面板不符 /
-      抖音风险 / 同名防重 / 参数错，exit 2·3·4·9）把该格退回池子。组合用尽=停问，不循环不复用。<br>
-    <span data-ad-submit>▸ 勾选「直接提交广告」时使用已选素材提交，关闭时保存策略。<br></span>
-    ▸ <b>失败恢复</b>：确认未保存可「重试保存」；已存策略只「继续提交」；结果未知先「核对结果」。按钮按服务端保存事实提供，历史记录与多窗口防重保留。
-      同书 <b>12h 内同名防重</b>（常规 exit 9 / 旧版名称重复）＝同书 12h 只能成功一次。<br>
-    ▸ <b>暂停（2026-11-09 新增）</b>：跑批中点「暂停」= <b>在途本跑完即停派新书</b>（结果照入仓）；点「继续」恢复派发、「收工」放弃剩余（剩行留表，可再跑）。<b>注意：暂停后在途本（单本最长 10 分钟）要跑完才静止</b>——要立刻全停用「急停」。
-      <b>成功行入仓即从左侧待发表格移除</b>——左表只剩未跑/失败的。<br>
-    ▸ <b>急停（2026-11-09 新增）</b>：跑批中点「急停」= 停派 + <b>立即杀掉在途跑手</b>（走 /api/stop 全杀本机 panel 在途子进程，含其它页面的）——在途本按「急停掐断」落仓，<b>可能留半程写入</b>（策略可能已存但回查没跑完），重跑前须按 12h 同名防重核对；剩余行留表可再跑。<br>
-    ▸ <b>重置轮轴 / 重置账户（2026-11-10 新增，同日作者令「分开来刷新」成两按钮；同日再令轮换「同样应用在三个客户机」）</b>：<b>重置轮轴</b>=组合轴 next 回 (1,2)（books 历史保留、先 .bak 备份）；<b>重置账户</b>=A、C 与客户机（徐丹妮/谢雨洁/文海燕）账户已发集清空（表序/池序 #1 重新起发，历史备份；A 自 2026-11-10 作者令「A侧账户也照样轮换」接入、2026-11-16 前端补放行，B 作者机仍置灰）；各自独立二次确认、有在途本后端拒绝（l4-busy）。<br>
-    ▸ ⚠️ 保存策略和直接提交均须勾「我确认执行」；执行机 panel 需以 <b>L1_PROBE_ALLOW=1</b> 启动（Mac 禁执行跑手，本机会拒绝）。
-      素材段 / 生成预览 / 提交 = 人工段，本页不碰。
+      <ol><li>在 <a href="jz1.html">L1 书单出参</a> 的成功行点「送L4」。回到这里，展开待发项的「查看详情参数」，核对书名、平台和账户档。</li><li data-ad-submit>只保存策略时，取消勾选「直接提交广告」。要提交广告，先在待发行为任务选择素材，再勾选「直接提交广告」。</li><li>勾选「我确认执行」，再点「生成策略」。完成的任务可在结果仓查看。</li><li>失败后按页面提示处理。确认未保存时可「重试保存」，已保存可「继续提交」，状态不明先点「核对结果」。</li><li>「暂停」会让正在处理的任务跑完。「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，恢复前先核对策略是否已保存。</li></ol>
     </div>
   </details></div>
 
@@ -536,7 +523,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
       <label class="ck acc" id="accLabA"><input type="radio" name="acc" value="A" checked> A · 汪自立</label>
       <label class="ck acc" id="accLabB"><input type="radio" name="acc" value="B"> B · 向子龙</label>
     </span>
-    <span class="hint" id="accHint">账号由本机 panel 决定（D=A／机器1=B／客户机ww=C），不可跨机；只显示本机服务的账号（2026-11-08）</span>
+    <span class="hint" id="accHint">这里只显示本机可用的账号。</span>
   </div>
   <!-- 2026-11-16 作者令③：平台默认单选删除——平台恒由 L1 行载荷给定 -->
   <div class="bar">
@@ -544,7 +531,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <label class="ck acc"><input type="radio" name="chain" value="std" checked> 常规</label>
     <label class="ck acc"><input type="radio" name="chain" value="nb"> NB</label>
     <span class="acc-lab">路</span>
-    <label class="ck acc" title="2026-11-14 作者令：建策略时显式选路，不再由链/账号隐式分派；链由 L1 行载荷给定"><input type="radio" name="route" value="zy" checked> 智擎</label>
+    <label class="ck acc" title="选择用于生成策略的版本。常规或 NB 由 L1 待发项带入。"><input type="radio" name="route" value="zy" checked> 智擎</label>
     <label class="ck acc" title="旧版=标准版策略面（cl-std-nb）；仅 B 账号可用"><input type="radio" name="route" value="legacy"> 旧版</label>
     <label class="ck"><input type="checkbox" id="confirm"> 我确认执行（写操作）</label>
     <label class="ck" data-ad-submit title="使用本批各行选定的素材直接提交广告"><input type="checkbox" id="autoSubmit"> 直接提交广告</label>
@@ -583,14 +570,14 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
       <button class="mini" id="btnClear" title="清除本页仓库记录，已创建的策略和组合记账保留">清空仓库</button>
     </div>
     <div class="store-body" id="storeBody">
-      <div class="empty" id="storeEmpty"><svg class="folio" viewBox="0 0 240 220" fill="none" aria-hidden="true"><rect class="folio-back" x="66" y="30" width="116" height="146" rx="4"/><rect class="folio-mid" x="47" y="43" width="116" height="146" rx="4"/><g class="folio-front"><rect x="58" y="53" width="116" height="146" rx="4"/><path d="M74 76h39M74 87h26M74 164h84M74 175h57"/><path class="folio-fold" d="M143 53v30h31"/><path class="folio-spine" d="M68 53v146"/><path class="folio-sign" d="M101 119h31m-15-15v30"/></g><path class="folio-line" d="M28 207h183"/></svg><strong>策略结果将在这里归档</strong><span>从 L1 接收参数，或按本机允许的输入方式准备任务。</span></div>
+      <div class="empty" id="storeEmpty"><svg class="folio" viewBox="0 0 240 220" fill="none" aria-hidden="true"><rect class="folio-back" x="66" y="30" width="116" height="146" rx="4"/><rect class="folio-mid" x="47" y="43" width="116" height="146" rx="4"/><g class="folio-front"><rect x="58" y="53" width="116" height="146" rx="4"/><path d="M74 76h39M74 87h26M74 164h84M74 175h57"/><path class="folio-fold" d="M143 53v30h31"/><path class="folio-spine" d="M68 53v146"/><path class="folio-sign" d="M101 119h31m-15-15v30"/></g><path class="folio-line" d="M28 207h183"/></svg><strong>策略结果将在这里归档</strong><span>在 L1 发送任务并生成策略后，可在这里查看结果。</span></div>
       <div class="tbl-wrap store-tbl" id="storeTblWrap" hidden>
         <table class="grid stbl" id="stbl">
           <thead><tr><th>书名</th><th>平台 · 链</th><th>模板</th><th>组合（商品 × 抖音号）</th><th>媒体账户</th><th>策略名</th><th>策略id</th><th>结果</th><th>操作</th></tr></thead>
           <tbody id="strows"></tbody>
         </table>
       </div>
-      <div class="footer-note">一分传媒 · L4 出策略 · 组合分配即扣 · 每格可复制 · 每行可清空</div>
+      <div class="footer-note">可复制结果，也可展开详情查看处理记录。</div>
     </div>
   </div>
 
@@ -808,7 +795,7 @@ const expandedQueueDetails = new WeakSet();
 function renderQueue(){
   const tb = $('#qrows');
   if (!qrows.length){
-    tb.innerHTML = `<tr><td colspan="5" class="q-empty">尚无待发书 · 到「一阶段参数出片」页在成功行点「送L4」（本页已删手工输入，2026-11-16 作者令③）</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="5" class="q-empty">暂无待发任务。到 L1 结果仓，在成功行点「送L4」。</td></tr>`;
   } else {
     tb.innerHTML = qrows.map((r, i) => {
       // 2026-11-10 跑中/失败行：13 格走格进度条 + 当前段中文名 + 最新日志行 + 已跑秒数（段名以 panel 下发为准）
@@ -1196,7 +1183,7 @@ function renderMatSel(){
   all.checked = picks.length > 0 && checked === picks.length;
   all.indeterminate = checked > 0 && checked < picks.length;
   const box = $mat('matSel');
-  if (!MAT || !MAT.sel.size) { box.innerHTML = '<span class="dim">未选素材（不跑自动提交链）</span>'; return; }
+  if (!MAT || !MAT.sel.size) { box.innerHTML = '<span class="dim">未选素材</span>'; return; }
   box.innerHTML = [...MAT.sel.entries()].map(([id, m]) =>
     `<span class="tag">${esc(m.name)} <button type="button" class="mini mat-unsel" data-mid="${id}" title="移除">✕</button></span>`).join(' ');
 }
@@ -1574,7 +1561,7 @@ boot().then(pollL4Progress);
 setInterval(pollL4Progress, 2000);
 </script>
 <footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" id="matDlg" aria-labelledby="matDlgTitle"><div class="suite-dialog-head"><h2 id="matDlgTitle">选素材 · 创意云素材库</h2><button type="button" onclick="document.getElementById('matDlg').close()" aria-label="关闭">关闭</button></div><div class="suite-dialog-body">
-  <p data-ad-submit>勾选「直接提交广告」后，L4 使用本行核验通过的素材提交，并在创量受理后显示任务 ID。</p>
+  <p data-ad-submit>先检索并选择素材，再点「确认入队」。创量受理广告提交后，可在结果仓查看任务 ID。</p>
   <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
     <input id="matKw" placeholder="检索关键词（缺省=书名）" style="flex:1">
     <button type="button" class="mini" id="matSearchBtn">检索</button>
@@ -1601,7 +1588,7 @@ setInterval(pollL4Progress, 2000);
   </div>
   <button type="button" class="mini" id="matOkBtn">确认入队</button>
   <button type="button" class="mini" id="matBookBtn" title="将当前选择应用到同账号、同书名的待发项，支持跨平台和账户档" disabled>同书批量同素材</button>
-</div></dialog><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">策略编排 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>从 L1 接收参数，或使用本机允许的输入方式。</li><li>核对链、账号与四键（平台随 L1 行载荷，2026-11-16 已删页面平台/草稿/预演输入）。</li><li>真存策略前勾选确认；运行期间通过原有控制暂停或收工。</li></ol><p>具体选项、执行权限和失败处理以本页现有业务提示为准。</p></div></dialog>
+</div></dialog><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">策略编排 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>在 <a href="jz1.html">L1 书单出参</a> 的成功行点「送L4」。回到这里，展开待发项的「查看详情参数」，核对书名、平台和账户档。</li><li data-ad-submit>只保存策略时，取消勾选「直接提交广告」。要提交广告，先在待发行为任务选择素材，再勾选「直接提交广告」。</li><li>勾选「我确认执行」，再点「生成策略」。完成的任务可在结果仓查看。</li><li>失败后按页面提示处理。确认未保存时可「重试保存」，已保存可「继续提交」，状态不明先点「核对结果」。</li><li>「暂停」会让正在处理的任务跑完。「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，恢复前先核对策略是否已保存。</li></ol></div></dialog>
 <script data-suite-controller>
 /* Presentation only: no business requests, account state, or persistent storage. */
 (() => {
@@ -1670,7 +1657,7 @@ setInterval(pollL4Progress, 2000);
   const hub=document.createElement('section');hub.className='suite-account-hub';hub.setAttribute('aria-label','投放账户工作区');
   hub.innerHTML='<dl class="suite-account-capabilities"><div><dt>常规与 NB 账户档</dt><dd>分别维护面板、模板和商品库，投放时使用对应账户档。</dd></div><div><dt>平台配置与登录</dt><dd>选择小程序与回传充值配置，按需测试各平台登录。</dd></div><div><dt>投放账户池</dt><dd>常规使用整池；NB 可选择逐账户轮换或池内循环复用。</dd></div></dl><div class="suite-account-state" role="status" aria-live="polite">正在确认本机服务账号…</div><div class="suite-account-host"></div><div class="suite-account-notes"><h2>配置顺序</h2><ol><li>新建或编辑账户档，选择常规或 NB，并核对面板与商品库。</li><li>核对各平台模板、小程序与回传充值；填写登录信息后可按需测试登录。</li><li>整理投放账户池，NB 档选择轮换或复用；保存前沿用原有探针校验。</li></ol></div>';
   (app.querySelector('.suite-offline-notice')||app.querySelector('.suite-heading')).after(hub);hub.querySelector('.suite-account-host').append(manager);manager.open=true;
-  const helpTitle=dialog.querySelector('h2');helpTitle.textContent='投放账户 · 操作指引';dialog.querySelector('.suite-dialog-body').innerHTML='<p>此工作区使用本机账号的账户档编辑器。新建、编辑、平台探针、登录测试、池设置和保存校验均沿用现有功能。</p><p>配置完成后，可从侧栏返回书单出参，选择对应账户档。</p>';
+  const helpTitle=dialog.querySelector('h2');helpTitle.textContent='投放账户 · 操作指引';dialog.querySelector('.suite-dialog-body').innerHTML='<p>选择要编辑的账户档，填写投放平台和账户信息。使用各平台旁的「测试登录」检查会话，核对后保存。</p><p>配置完成后，可从侧栏返回书单出参，选择对应账户档。</p>';
   app.querySelector('[data-suite-help]').setAttribute('aria-label','查看投放账户操作指引');
   const status=hub.querySelector('.suite-account-state'),previewMode=location.port==='19342';
   const syncAccountView=()=>{

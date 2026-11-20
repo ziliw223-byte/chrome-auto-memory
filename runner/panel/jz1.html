@@ -180,6 +180,10 @@ details.guide .legend{margin-top:10px}
 .legend{font-size:12px;line-height:2;color:var(--text-2);background:rgba(147,18,255,.06);
   border:1px solid rgba(147,18,255,.24);border-radius:12px;padding:12px 16px;margin:6px 0 4px;letter-spacing:.01em}
 .legend b{color:#fff;font-weight:600}
+.atelier .pane-work>.pane-heading{display:block}
+.atelier .pane-heading .guide{margin-top:12px}
+.atelier .guide .legend ol{margin:0;padding-inline-start:1.4em}
+.atelier .guide .legend li+li{margin-top:8px}
 .legend a{color:var(--violet-txt);text-decoration:none;border-bottom:1px solid rgba(198,107,255,.4)}
 .legend a:hover{color:#fff;border-bottom-color:#fff}
 .legend code,code{font-family:var(--font-mono);font-size:.92em;background:rgba(147,18,255,.16);
@@ -539,18 +543,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 <div class="pane-heading"><div><h2>准备任务</h2><p>从书单开始，逐本生成参数</p></div><details class="guide">
     <summary>使用说明</summary>
     <div class="legend" id="helpBox">
-    ▸ <b>流程</b>：草稿框一行一本 → 点「备书」推进下方待发表格（<b>已推的行自动从草稿清掉</b>，草稿下方预览每行带 ✕ 可单行删）→ 每行可调整平台、链和账户档（<b>账号恒=本机服务账号</b>，2026-11-17 账号栏已删）→ 点「生成参数」<b>5 路并行执行</b>（2026-11-09 多路并行档·并发位 3→5；一本一请求，混平台混链一起发；番茄行走<b>并发闸</b>——2026-11-10 起同刻最多 3 本、超出排队，纯 fetch 档 fq-api3 零口并行；panel 若在 DOM 逃生档 FQ_RUNNER=fq-create1 则自动回 1 本独占）。<br>
-    ▸ <b>清空</b>：待发表格每行 ✕ 整行清空、每格「清」单元格清空（书名清空=留空行再填；平台/链清空=跟随左侧当前默认）。<br>
-    ▸ <b>书籍ID（2026-11-09 新增·可选）</b>：搜不到书/同名多本时可填平台书籍ID 走跑手 <b>ID 直选档</b>（点众=DZ_BOOK_ID／番茄=FQ_BOOK_ID／七猫=QM_BOOK_ID／知乎=work_id／九州=uuid／<b>凤凰网=FH_BOOK_ID</b>；<b>边锋/掌阅/宜阅不支持</b>，填了本行拒跑）；留空=按书名搜（原口径零变化）。ID 直查命中但书名与请求名不一致时 <b>以 ID 为准</b>并打对照警告；ID 直查未中自动回落按名搜。<br>
-    ▸ <b>纯ID行（2026-11-09 作者令）</b>：草稿框整行<b>只写一串ID</b>（纯数字，可含字母/中划线兼容九州uuid；带汉字/书名号就是书名）→ 备书自动只填「书籍ID」列、书名留空 → 生成参数时跑手<b>按ID反查书名</b>（平台ID直查/详情接口）后再建链，命名码/渠道名全用反查到的书名；<b>反查不到=exit 5 停问</b>（禁拿ID当书名）。<br>
-    ▸ <b>失败策略（2026-11-09 改版）</b>：失败行标红、末段原文呈报、<b>绝不重试</b>；<b>全部继续跑完</b>（作者令）——失败不中断、同平台不再连坐跳过，只有全局闸（未开跑权限/未勾确认）与 panel 连接失败才整批止。<br>
-    ▸ <b>暂停（2026-11-09 新增）</b>：跑批中点「暂停」= <b>在途本跑完即停派新书</b>（结果照入仓）；点「继续」恢复派发、「收工」放弃剩余（剩行留表，可再跑）。<b>注意：暂停后在途本（单本最长 14 分钟）要跑完才静止</b>——要立刻全停用「急停」。<b>成功行入仓即从左侧待发表格移除</b>——左表只剩未跑/失败的。<br>
-    ▸ <b>急停（2026-11-09 新增）</b>：跑批中点「急停」= 停派 + <b>立即杀掉在途跑手</b>（走 /api/stop 全杀本机 panel 在途子进程，含其它页面的）——在途本按「急停掐断」落仓，<b>可能留半程写入</b>（链接可能已建但参数没回），重跑前须按平台同名预检核对；剩余行留表可再跑。<br>
-    ▸ <b>失败清单（2026-11-09 新增；2026-11-10 持久化）</b>：失败书自动落入左下 txt 框（每行「书名 · 平台」，入库/批查失败带「· 入库失败/· 批查失败」标），<b>持久化跨页不丢</b>（localStorage，跳页/关窗仍在，「清空」连存储清），「一键复制」整框带走用于补跑。<br>
-    ▸ <b>仓库=表格</b>：四键（命名码/推广链接/启动页面/启动参数）<b>只读、每格可复制、每行可清空</b>；失败行「详情」展开末段 stderr；点众双槽逃生档（DZ_TWO_SLOTS=1）=行内分链展示。<br>
-    ▸ <b>送 L4（2026-11-04 新增）</b>：成功行末列「<b>送L4</b>」把本行<b>四键+平台+链</b>打包跳到 <a href="l4.html">L4 出策略页</a> 并自动进待发表格；仓栏「<b>整仓送 L4</b>」=所有成功行一次打包（点众双槽只取首段）。账号须 ∈ 本机 L4 服务集（<b>电脑D=A、机器1=B、机器C=C</b>，跨机行置灰）、须有命名码+启动页面，缺任一则按钮置灰。<b>C·NB／客户机 NB 收尾二选一（2026-11-10）</b>：前置巨量入库/批查有失败 → 不秒跳 L4，成功卡移除、<b>失败书留左侧</b>（入库卡红字+失败清单框），出两按钮「<b>复制失败书名并跳转L4</b>」/「<b>继续重新跑失败的书</b>」（重跑=失败行重走入库→批查→送L4，手动明令才跑、绝不自动重试）；无失败照旧直跳。<br>
-    ▸ ⚠️ 这是<b>写操作</b>（平台真建推广链接）——<b>2026-11-17 起确认框删除、恒为真建链</b>（确认即发）；执行机 panel 需以 <b>L1_PROBE_ALLOW=1</b> 启动（Mac 禁执行跑手，本机会拒绝）。<br>
-    ▸ 链口径：<b>常规</b>=抖小前缀（A/B 同 E段；2026-11-10 A 改抖小）+常规充值回传；<b>NB</b>=抖超超小-汪自立/抖超超小-向子龙前缀（2026-11-05 E 段改名，原抖汐/超超小）+NB 充值回传（抖汐-xzl·ROI，AB 同值，模板名不随 E 段改），其余参数与常规一致。失败（非 0 退出码）只呈报不换路救；标号/卡点/金额均为各跑手缺省，本页不改参。
+      <ol><li>选择档位和平台，把书名一行一本贴到草稿，再点「备书」。支持按书籍 ID 查找的平台也可以填 ID。宜阅、掌阅和边锋请用书名。</li><li>在待发表格核对每行的平台、常规或 NB、账户档。点「验证待发会话」，全部通过后再点「生成参数」。这一步会在平台创建推广链接。</li><li>到结果仓查看详情。成功行可点「送L4」，失败行可展开查看原因。待发表格也可以逐行删除或一次清空。</li><li>「暂停」会让正在处理的任务跑完。「继续」恢复派发，「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，重跑前先到平台核对是否已建链。</li></ol>
     </div>
   </details></div>
 
@@ -607,7 +600,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <div class="legend">
       <div class="bar" style="margin-top:6px">
         <button type="button" class="primary" id="btnSetNew">新建档</button>
-        <span class="hint">档名=「链-面板」（如 <b>常规-抖小</b>）· 回传/充值=<b>探针下拉选择</b>（每平台「刷新候选」单探，零写入）· 创量模板按 <b>链+平台+面板</b>（如 <b>常规点众抖小</b>）人工建 · <b>商品库ID必填</b>（2026-11-17 作者令⑦：是/否入库都要，保存前探针创量核该库存在）· <b>入库=是 → 送L4前走 L2 巨量入库两段式；入库=否 → 跳过 L2，L4 走商品×抖音号轮换</b> · 池<b>≥1</b>（std=整池注入 L4／nb=池用法二选一：<b>轮换</b>·一策略一账户 或 <b>复用</b>·池内循环单账户多策略） · 各平台<b>账号/密码</b>可选（两值齐=掉登自动重登接管、覆盖 config；裁定 2026-11-15）</span>
+        <span class="hint">按用途给档位命名，例如「常规-抖小」。填写商品库 ID 和至少一个投放账户，按平台选择回传、充值和策略模板。选择入库时，发送到 L4 前会先检查入库结果。</span>
       </div>
       <div id="afMemoryStatus" class="hint" role="status" aria-live="polite">填写内容自动暂存在本机浏览器，关闭后可继续；正式保存后生效。</div>
       <div id="afMemoryList"></div>
@@ -639,7 +632,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
           <input class="inp" style="width:150px" data-syscred="cl" data-k="account" placeholder="创量账号（空=不登）">
           <input class="inp" type="password" style="width:130px" data-syscred="cl" data-k="password" placeholder="密码（须随账号）">
           <button type="button" class="mini" data-systest="cl">创量登录测试</button><span class="hint" data-loginmsg="创量"></span>
-          <span class="hint">2026-11-16 作者令：两值齐=<b>保存前先登录该平台再跑双探针</b>（使用本机账号对应的创量与巨量端口；账号与端口身份不符会拒绝保存）· 凭据随档存（草稿同存，下次免重输）· <b>创量位 L4 建策略换票复用</b>（MOBGI 账密随 L4 env 注入）· 两「登录测试」<b>分开探针</b>（各自 scratch 有头真登验，不动真会话）</span>
+          <span class="hint">分别填写巨量和创量的账号与密码，点对应的「登录测试」验证。保存时系统会检查登录身份是否与填写的账号一致。</span>
         </div>
         <div class="hint" style="margin:4px 0">回传/充值 = 平台探针候选下拉（宜阅回传单独配置）（<b>供选择非填写</b>；每平台「刷新候选」单探）——<b>掌阅/宜阅/凤凰网面板不跟档</b>（参数照换）；九州 = 回传充值同一模板（单字段）。</div>
         <div class="bar" id="afEnabledPlats" hidden></div>
@@ -654,7 +647,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
           <span class="acc-lab">池用法</span>
           <label class="ck"><input type="radio" name="afNbMode" value="rotate" checked> 轮换（一策略一账户 · 用尽停问）</label>
           <label class="ck"><input type="radio" name="afNbMode" value="reuse"> 复用（池内循环 · 单账户可建多策略）</label>
-          <span class="hint">仅 NB 档可选（2026-11-14 作者令两选项）；常规=整池注入无轮换语义</span>
+          <span class="hint">仅 NB 档可选择账户的使用方式。常规档使用整组账户。</span>
         </div>
         <div class="bar">
           <span class="acc-lab">创量策略模板</span>
@@ -3173,7 +3166,7 @@ renderDraftPrev();
 renderQueue();
 refresh();
 </script>
-<footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">书单出参 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>输入书名或书籍 ID，选择档位和平台，再点「备书」。</li><li>核对每行的平台、链和账户档，点击「生成参数」后即开始真实建链。</li><li>查看结果仓，成功项目可送往 L4。失败行保留供核对。</li></ol><p>具体选项、执行权限和失败处理以本页现有业务提示为准。</p></div></dialog>
+<footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">书单出参 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>选择档位和平台，把书名一行一本贴到草稿，再点「备书」。支持按书籍 ID 查找的平台也可以填 ID。宜阅、掌阅和边锋请用书名。</li><li>在待发表格核对每行的平台、常规或 NB、账户档。点「验证待发会话」，全部通过后再点「生成参数」。这一步会在平台创建推广链接。</li><li>到结果仓查看详情。成功行可点「送L4」，失败行可展开查看原因。待发表格也可以逐行删除或一次清空。</li><li>「暂停」会让正在处理的任务跑完。「继续」恢复派发，「收工」把剩余任务留在表中。「急停」可能中断本机其他任务，重跑前先到平台核对是否已建链。</li></ol></div></dialog>
 <script data-suite-controller>
 /* Presentation only: no business requests, account state, or persistent storage. */
 (() => {
@@ -3242,7 +3235,7 @@ refresh();
   const hub=document.createElement('section');hub.className='suite-account-hub';hub.setAttribute('aria-label','投放账户工作区');
   hub.innerHTML='<dl class="suite-account-capabilities"><div><dt>常规与 NB 账户档</dt><dd>分别维护面板、模板和商品库，投放时使用对应账户档。</dd></div><div><dt>平台配置与登录</dt><dd>选择小程序与回传充值配置，按需测试各平台登录。</dd></div><div><dt>投放账户池</dt><dd>常规使用整池；NB 可选择逐账户轮换或池内循环复用。</dd></div></dl><div class="suite-account-state" role="status" aria-live="polite">正在确认本机服务账号…</div><div class="suite-account-host"></div><div class="suite-account-notes"><h2>配置顺序</h2><ol><li>新建或编辑账户档，选择常规或 NB，并核对面板与商品库。</li><li>核对各平台模板、小程序与回传充值；填写登录信息后可按需测试登录。</li><li>整理投放账户池，NB 档选择轮换或复用；保存前沿用原有探针校验。</li></ol></div>';
   (app.querySelector('.suite-offline-notice')||app.querySelector('.suite-heading')).after(hub);hub.querySelector('.suite-account-host').append(manager);manager.open=true;
-  const helpTitle=dialog.querySelector('h2');helpTitle.textContent='投放账户 · 操作指引';dialog.querySelector('.suite-dialog-body').innerHTML='<p>此工作区使用本机账号的账户档编辑器。新建、编辑、平台探针、登录测试、池设置和保存校验均沿用现有功能。</p><p>配置完成后，可从侧栏返回书单出参，选择对应账户档。</p>';
+  const helpTitle=dialog.querySelector('h2');helpTitle.textContent='投放账户 · 操作指引';dialog.querySelector('.suite-dialog-body').innerHTML='<p>选择要编辑的账户档，填写投放平台和账户信息。使用各平台旁的「测试登录」检查会话，核对后保存。</p><p>配置完成后，可从侧栏返回书单出参，选择对应账户档。</p>';
   app.querySelector('[data-suite-help]').setAttribute('aria-label','查看投放账户操作指引');
   const status=hub.querySelector('.suite-account-state'),previewMode=location.port==='19342';
   const syncAccountView=()=>{

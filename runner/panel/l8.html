@@ -280,6 +280,9 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 
 <style>
 .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:12px}
+#autoRows .af-book{cursor:pointer}
+#autoRows .af-detail td{background:var(--card-deep)}
+.af-targets{display:grid;gap:2px;padding:4px 6px;font-size:11.5px;color:var(--muted);font-family:var(--font-mono)}
 .stat{background:var(--card-deep);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center}
 .stat b{display:block;font:500 22px/1.2 var(--font-display);color:var(--text)}
 .stat span{font-size:11px;color:var(--muted)}
@@ -287,6 +290,22 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 .tblwrap{overflow:auto;max-height:440px;border:1px solid var(--line);border-radius:10px;background:#fff}
 .tblwrap table{min-width:960px}
 .tblwrap td,.tblwrap th{white-space:nowrap}
+#hitPlatforms{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.atelier #hitPlatforms button[aria-pressed="true"]{background:var(--accent);color:var(--panel);border-color:var(--accent)}
+.atelier :is(#hits,#unp) th,.atelier :is(#hits,#unp) td{text-align:left;vertical-align:middle}
+.atelier :is(#hits,#unp,#materialGroup) :is(th,td).l8-number{text-align:right}
+.atelier #hits{width:100%;min-width:1370px;table-layout:fixed}
+.atelier #hits th{width:72px}
+.atelier #hits th:nth-child(1){width:210px}
+.atelier #hits th:nth-child(4){width:235px}
+.atelier #hits th:nth-child(5){width:250px}
+.atelier #hits th:nth-child(6){width:190px}
+.atelier #hits td.l8-material-id{white-space:normal;overflow-wrap:anywhere}
+.atelier #hits :is(td:nth-child(1),td:nth-child(4),td:nth-child(5),td:nth-child(13),td:nth-child(14)),
+.atelier #unp :is(td:nth-child(1),td:nth-child(3),td:nth-child(4)){white-space:normal;overflow-wrap:anywhere}
+.atelier #hits th:nth-child(6){white-space:normal}
+.atelier #materialGroup td:nth-child(-n+3){white-space:normal;overflow-wrap:anywhere}
+.l8-book-cell{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
 .empty{text-align:center;color:var(--muted);padding:18px!important}
 tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
 </style>
@@ -311,6 +330,25 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
     展示层过滤：<b>两表只展示消耗 &lt; 50 的素材</b>（数据与统计口径不变，仅列表隐藏消耗 ≥ 50 的行）。
   </div>
 
+  <div class="card" id="autoFollowPanel" hidden>
+    <h2>自动跟投</h2>
+    <label>常规档 <input id="autoTiers" value="bid-1, bid-2"></label>
+    <button type="button" id="autoPreview">预览本轮</button>
+    <button type="button" id="autoPause" hidden>暂停派发</button>
+    <button type="button" id="autoContinue" hidden>继续</button>
+    <button type="button" id="autoStop" hidden>结束本轮</button>
+    <p id="autoStatus" role="status">等待预览</p>
+    <div id="autoRows" style="max-height:380px;overflow:auto" hidden>
+      <table><thead><tr><th>书名</th><th>平台</th><th>投放子任务</th><th>状态</th><th>结果</th></tr></thead><tbody></tbody></table>
+    </div>
+    <p id="autoReview" class="hint" role="status" hidden></p>
+    <form id="autoConfirm" hidden>
+      <p>使用 L8 起量素材，排除掌阅。创量受理或结果待核对后，至少等两分钟再派下一条任务。</p>
+      <label><input type="checkbox" required id="autoAck"> 确认生成推广参数并真实提交广告</label>
+      <button type="submit" class="primary">开始自动跟投</button>
+    </form>
+  </div>
+
   <div class="card">
     <h2>轮询状态</h2>
     <div class="stat-grid">
@@ -324,28 +362,52 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
     <div class="row">
       <button class="btn btn-primary" id="go">立即抓取一轮</button>
       <button class="btn" id="reload">刷新</button>
-      <span class="hint" id="go-msg"></span>
+      <span class="hint" id="go-msg" role="status"></span>
     </div>
   </div>
 
   <div class="card">
-    <h2>起量素材清单（按消耗降序 · 仅展示消耗 &lt; 50）</h2>
+    <h2>起量素材清单（每书一行 · 消耗 &lt; 50 的素材中取消耗最高一条）</h2>
+    <div id="hitPlatforms" role="group" aria-label="按投放平台查看起量素材"></div>
     <div class="tblwrap"><table id="hits"><thead><tr>
-      <th>剧集</th><th>档位</th><th>客单价</th><th>素材名称</th><th>素材id</th><th>消耗</th><th>转化数</th><th>转化成本</th><th>时速</th><th>激活数</th><th>激活成本</th><th>剪辑</th><th>剪辑分组</th>
-    </tr></thead><tbody><tr><td colspan="13" class="empty">读取中…</td></tr></tbody></table></div>
+      <th>剧集</th><th>档位</th><th class="l8-number">客单价</th><th>素材书名</th><th>素材名称</th><th>素材id</th><th class="l8-number">消耗</th><th class="l8-number">转化数</th><th class="l8-number">转化成本</th><th class="l8-number">时速</th><th class="l8-number">激活数</th><th class="l8-number">激活成本</th><th>剪辑</th><th>剪辑分组</th>
+    </tr></thead><tbody><tr><td colspan="14" class="empty">读取中…</td></tr></tbody></table></div>
   </div>
 
   <div class="card">
     <h2>未配置档位（不判 · 待补客单价 · 仅展示消耗 &lt; 50）</h2>
     <div class="tblwrap"><table id="unp"><thead><tr>
-      <th>剧集</th><th>尾段</th><th>素材名称</th><th>消耗</th><th>转化数</th><th>转化成本</th>
-    </tr></thead><tbody><tr><td colspan="6" class="empty">读取中…</td></tr></tbody></table></div>
+      <th>剧集</th><th>尾段</th><th>素材书名</th><th>素材名称</th><th class="l8-number">消耗</th><th class="l8-number">转化数</th><th class="l8-number">转化成本</th>
+    </tr></thead><tbody><tr><td colspan="7" class="empty">读取中…</td></tr></tbody></table></div>
   </div>
 </div>
 
 <div class="footer-note">L8 · 起量素材数据抓取 · 只读抓包（素材消耗统计）· 独立监控，不碰跑书链路</div>
 
-<script>
+<dialog id="materialGroup" class="suite-dialog" style="position:fixed;inset:0;margin:auto" aria-labelledby="materialGroupTitle">
+  <div class="suite-dialog-head">
+    <h2 id="materialGroupTitle">素材归类</h2>
+    <button type="button" id="closeMaterialGroup" autofocus>关闭</button>
+  </div>
+  <div class="suite-dialog-body">
+    <p id="materialGroupSummary"></p>
+    <div class="tblwrap"><table>
+      <thead><tr><th>起量素材名</th><th>投放剧集</th><th>素材 ID</th><th class="l8-number">消耗</th><th class="l8-number">转化数</th><th class="l8-number">转化成本</th></tr></thead>
+      <tbody id="materialGroupRows"></tbody>
+    </table></div>
+    <div style="margin-top:16px">
+      <button type="button" id="followMaterial" class="primary">一键跟投</button>
+      <form id="followMaterialForm" hidden>
+        <fieldset id="followMaterialTiers" style="display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0"></fieldset>
+        <button type="submit" id="sendFollowMaterial" disabled>加入 L1 待发表格</button>
+      </form>
+      <div id="followMaterialStatus" role="status"></div>
+    </div>
+  </div>
+</dialog>
+
+<script type="module">
+import { materialBookTitle, followPlatforms, followPlatform, seriesPlatform, followBookStatus, followTargetResult } from "./l8-material-title.mjs";
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cell = v => esc(v === null || v === undefined || v === '' ? '—' : v);
@@ -353,32 +415,254 @@ const cell = v => esc(v === null || v === undefined || v === '' ? '—' : v);
 // 展示层过滤（2026-11-18 作者令「只展示消耗50以下的素材」）：仅列表隐藏消耗 ≥ 50 的行，数据/统计口径不变
 const numv = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[^\d.-]/g, '')); return Number.isFinite(n) ? n : null; };
 const under50 = rows => (rows || []).filter(h => { const n = numv(h.消耗); return n != null && n < 50; });
+const numberCell = value => '<td class="l8-number">' + cell(value) + '</td>';
+
+
+let materialsByBook = new Map();
+let followedByBook = new Map();
+let materialChecksByBook = new Map();
+let autoState = null, autoPlan = null, autoError = '';
+let autoPosting = false;
+const autoLabels = { running:'运行中',paused:'已暂停',stopping:'正在收尾',stopped:'本轮已结束',finished:'本轮已完成' };
+const autoBusy = () => ['running','paused','stopping'].includes(autoState?.status);
+const autoKey = task => task.book + '|' + task.platformName;
+const autoExpanded = new Set();   // 计划书 3：每本书点开可看 bid-1、bid-2 各自的结果
+function renderAutoFollow() {
+  const status=autoState?.status;
+  const busy=autoBusy();
+  const tasks=(autoPlan || autoState)?.tasks || [];
+  const queued=tasks.filter(task=>task.targets.some(target=>target.status==='queued'));
+  const active=tasks.find(task=>task.targets.some(target=>target.status==='running'));
+  const activeTarget=active?.targets.find(target=>target.status==='running');
+  const seconds=Math.max(0,Math.ceil(((autoState?.nextAt || 0)-Date.now())/1000));
+  const submits=tasks.flatMap(task=>task.targets).filter(target=>target.status==='queued');
+  $('#autoStatus').textContent=autoError || (autoPlan
+    ? `本轮 ${tasks.length} 本书 · ${submits.length} 个投放子任务 · 预计提交 ${submits.length} 次`
+    : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本` +
+      (active ? ` · 当前《${active.book}》· ${activeTarget?.tier || ''}` : '') +
+      (status==='running' && seconds && queued.length ? ` · 下本 ${seconds} 秒` : '')
+      : '等待预览');
+  $('#autoPause').hidden=status!=='running';
+  $('#autoContinue').hidden=status!=='paused';
+  $('#autoStop').hidden=!busy || status==='stopping';
+  $('#autoPreview').disabled=busy || autoPosting;
+  $('#autoTiers').disabled=busy || autoPosting;
+  $('#autoConfirm').hidden=!autoPlan || busy || !queued.length;
+  $('#autoConfirm button').disabled=autoPosting;
+  $('#autoRows').hidden=!tasks.length;
+  const rows=tasks.map(task=>{
+    const key=autoKey(task);
+    const open=autoExpanded.has(key);
+    const summary=task.targets.map(target=>
+      target.status==='accepted' && target.taskId ? `${target.tier} 任务 ${target.taskId}` : target.reason ? `${target.tier} ${target.reason}` : ''
+    ).filter(Boolean).join('；');
+    const main='<tr class="af-book" data-af-key="'+esc(key)+'" title="点击展开或收起各档结果">'
+      +[task.book,task.platformName,task.targets.map(target=>target.tier).join('、'),followBookStatus(task),summary]
+      .map(value=>'<td>'+esc(value || '—')+'</td>').join('')+'</tr>';
+    const detail='<tr class="af-detail" data-af-detail="'+esc(key)+'"'+(open?'':' hidden')+'><td colspan="5"><div class="af-targets">'
+      +task.targets.map(target=>'<span>'+esc(followTargetResult(target))+'</span>').join('')+'</div></td></tr>';
+    return main+detail;
+  }).join('');
+  const body=$('#autoRows tbody');
+  if (body.innerHTML!==rows) body.innerHTML=rows;
+  // 计划书 3：需要人工验证的档单独提示（不自动重提）
+  const reviews=tasks.flatMap(task=>task.targets.filter(target=>target.status==='review')
+    .map(target=>`《${task.book}》· ${task.platformName} · ${followTargetResult(target)}`));
+  const reviewEl=$('#autoReview');
+  reviewEl.hidden=!reviews.length;
+  reviewEl.textContent=reviews.length?'需人工核对（本条不自动重提）：'+reviews.join('；'):'';
+}
+$('#autoRows').addEventListener('click',event=>{
+  const row=event.target.closest('tr.af-book');
+  if (!row?.dataset.afKey) return;
+  const key=row.dataset.afKey;
+  if (autoExpanded.has(key)) autoExpanded.delete(key); else autoExpanded.add(key);
+  renderAutoFollow();
+});
+async function autoRequest(body) {
+  const options=body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {};
+  const data=await fetch('/api/l8/auto-follow',options).then(response=>response.json());
+  if (!data.ok) throw Error(data.error);
+  return data;
+}
+async function readAutoFollow() {
+  if (autoPosting) return;
+  try {
+    const data=await autoRequest();
+    if (autoPosting) return;
+    autoState=data.state;
+    $('#autoFollowPanel').hidden=!data.enabled;
+    if (autoBusy()) autoPlan=null;
+    renderAutoFollow();
+  } catch { /* 保留上次确认的队列状态 */ }
+}
+async function autoAction(action) {
+  if (autoPosting) return;
+  autoPosting=true;
+  autoError='';
+  renderAutoFollow();
+  try {
+    const tiers=$('#autoTiers').value.split(/[,，\s]+/u).filter(Boolean);
+    const data=await autoRequest({action,tiers,token:autoPlan?.token,confirmReal:action==='start' && $('#autoAck').checked});
+    autoPlan=data.plan || null;
+    if (data.state) autoState=data.state;
+    $('#autoAck').checked=false;
+  } catch(error) { autoError=error.message; }
+  finally { autoPosting=false;renderAutoFollow(); }
+}
+$('#autoTiers').addEventListener('input',()=>{autoPlan=null;autoError='';renderAutoFollow();});
+$('#autoConfirm').addEventListener('submit',event=>{event.preventDefault();void autoAction('start');});
+for (const [id,action] of [['autoPreview','preview'],['autoPause','pause'],['autoContinue','continue'],['autoStop','stop']]) {
+  $('#'+id).addEventListener('click',()=>autoAction(action));
+}
+
+const isNewFollowMaterial = (title, name) => followedByBook.has(title) && !followedByBook.get(title).has(String(name || '').trim());
+let followSelection = null;
+
+const bySpend = (a, b) => (numv(b.消耗) ?? 0) - (numv(a.消耗) ?? 0);
+function materialKey(row) {
+  const id = String(row.素材id ?? '').trim();
+  return id ? 'id:' + id : 'name:' + row.素材名称;
+}
+
+function groupMaterials(rows) {
+  const groups = new Map();
+  for (const row of rows || []) {
+    const title = materialBookTitle(row.素材名称);
+    if (!title) continue;
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title).push(row);
+  }
+  return groups;
+}
+
+function bookRepresentatives(rows) {
+  const seen = new Set();
+  return [...rows].sort(bySpend).filter(row => {
+    const title = materialBookTitle(row.素材名称);
+    if (!title) return true;
+    if (seen.has(title)) return false;
+    seen.add(title);
+    return true;
+  });
+}
+
+function materialBookCell(row, isHit = false) {
+  const title = materialBookTitle(row.素材名称);
+  const button = title && materialsByBook.has(title)
+    ? ` <button type="button" class="mini" data-material-book="${esc(title)}" data-follow-platform="${esc(followPlatform(row.剧集))}" aria-haspopup="dialog">素材归类（${materialsByBook.get(title).length}）</button>`
+    : '';
+  const badges = followedByBook.has(title)
+    ? ' <span class="tag ok">已跟投</span>' + (isHit && materialsByBook.get(title)?.some(item => isNewFollowMaterial(title, item.素材名称)) ? ' <span class="tag">新素材</span>' : '')
+    : '';
+  const missing = materialsByBook.get(title)?.some(item =>
+    materialChecksByBook.get(title)?.has(String(item.素材名称 || '').trim()));
+  const availability = missing ? ' <span class="tag">有素材疑似已删除</span>' : '';
+  const task=autoState?.tasks.find(item=>item.book===title && item.platformName===followPlatform(row.剧集));
+  const issues=task?.targets.filter(target=>['failed','review'].includes(target.status)) || [];
+  const autoBadge=issues.length ? ' <span class="tag" title="'+esc(task.targets.map(target=>followTargetResult(target)).join('；'))+'">'+
+    followBookStatus(task)+'</span>' : '';
+
+  return '<td><div class="l8-book-cell"><span>' + cell(title) + '</span>' + badges + availability + autoBadge + button + '</div></td>';
+}
+
+function showMaterialGroup(title, platform) {
+  const materials = materialsByBook.get(title);
+  if (!materials) return;
+  const rows = [...materials].sort(bySpend);
+  const seen = new Set();
+  const distinct = [];
+  $('#materialGroupTitle').textContent = title;
+  $('#materialGroupRows').innerHTML = rows.map(row => {
+    const key = materialKey(row);
+    const repeated = seen.has(key);
+    if (!repeated) { seen.add(key); distinct.push(row); }
+    const unavailable = materialChecksByBook.get(title)?.get(String(row.素材名称 || '').trim()) || [];
+    const availability = unavailable.length
+      ? ' <span class="tag">疑似已删除 · ' + esc([...new Set(unavailable.map(check => check.account + ' ' + check.tier))].join('、')) + '</span>'
+      : '';
+    const badges = availability + (repeated ? ' <span class="tag">同素材重复记录</span>' : '') +
+      (isNewFollowMaterial(title, row.素材名称) ? ' <span class="tag">新素材</span>' : '');
+    return '<tr><td>' + cell(row.素材名称) + badges + '</td><td>' + cell(row.剧集) + '</td><td>' + cell(row.素材id) + '</td>'
+      + numberCell(row.消耗) + numberCell(row.转化数) + numberCell(row.转化成本) + '</tr>';
+  }).join('');
+  $('#materialGroupSummary').textContent = `本轮全部平台 · ${distinct.length} 个不同素材，${rows.length} 条起量记录。`;
+  const newRows = distinct.filter(row => isNewFollowMaterial(title, row.素材名称));
+  const followRows = newRows.length ? newRows : distinct;
+  followSelection = { title, platform, account: '', tiers: [], names: followRows.map(row => String(row.素材名称 || '').trim()).filter(Boolean) };
+  $('#followMaterial').disabled = !platform;
+  $('#followMaterialForm').hidden = true;
+  $('#followMaterialStatus').textContent = platform ? `跟投平台：${platform}` : '无法从这条投放剧集识别 L1 平台。';
+  $('#materialGroup').showModal();
+}
+
+let activeHitPlatform = '';
+let currentHits = [];
+const hitPlatform = row => {
+  const name = seriesPlatform(row.剧集);
+  return name === '星空' || Object.hasOwn(followPlatforms, name) ? name : '未识别平台';
+};
+
+function paintHitPlatforms(rows) {
+  const counts = new Map();
+  for (const row of rows) {
+    const platform = hitPlatform(row);
+    if (!counts.has(platform)) counts.set(platform, []);
+    counts.get(platform).push(row);
+  }
+  if (activeHitPlatform && !counts.has(activeHitPlatform)) activeHitPlatform = '';
+  const options = [['', bookRepresentatives(rows).length], ...[...counts].sort(([a], [b]) => a.localeCompare(b, 'zh-CN')).map(([name, items]) => [name, bookRepresentatives(items).length])];
+  const markup = options.map(([platform, count]) =>
+    `<button type="button" class="mini" data-hit-platform="${esc(platform)}" aria-pressed="${activeHitPlatform === platform}">${esc(platform || '全部平台')} ${count}</button>`).join('');
+  const bar = $('#hitPlatforms');
+  if (bar.dataset.markup !== markup) {
+    bar.innerHTML = markup;
+    bar.dataset.markup = markup;
+  }
+}
 
 function paintHits(rows) {
   const tb = $('#hits tbody');
-  rows = under50(rows);
-  if (!rows.length) { tb.innerHTML = '<tr><td colspan="13" class="empty">本轮无命中（或命中行消耗均 ≥ 50）</td></tr>'; return; }
+  currentHits = rows || [];
+  const visible = under50(currentHits);
+  paintHitPlatforms(visible);
+  rows = activeHitPlatform ? visible.filter(row => hitPlatform(row) === activeHitPlatform) : visible;
+  rows = bookRepresentatives(rows);
+  if (!rows.length) { tb.innerHTML = '<tr><td colspan="14" class="empty">本轮无命中（或命中行消耗均 ≥ 50）</td></tr>'; return; }
   tb.innerHTML = rows.map(h => '<tr class="hit">'
-    + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td><td>' + cell(h.客单价) + '</td>'
-    + '<td>' + cell(h.素材名称) + '</td><td>' + cell(h.素材id) + '</td><td>' + cell(h.消耗) + '</td>'
-    + '<td>' + cell(h.转化数) + '</td><td>' + cell(h.转化成本) + '</td><td>' + cell(h.时速) + '</td>'
-    + '<td>' + cell(h.激活数) + '</td><td>' + cell(h.激活成本) + '</td>'
+    + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td>' + numberCell(h.客单价)
+    + materialBookCell(h, true) + '<td>' + cell(h.素材名称) + '</td><td class="l8-material-id">' + cell(h.素材id) + '</td>' + numberCell(h.消耗)
+    + numberCell(h.转化数) + numberCell(h.转化成本) + numberCell(h.时速)
+    + numberCell(h.激活数) + numberCell(h.激活成本)
     + '<td>' + cell(h.剪辑) + '</td><td>' + cell(h.剪辑分组) + '</td></tr>').join('');
 }
 function paintUnp(rows) {
   const tb = $('#unp tbody');
-  if (!rows || !rows.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">无（全部档位已配置客单价）</td></tr>'; return; }
+  if (!rows || !rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">无（全部档位已配置客单价）</td></tr>'; return; }
   rows = under50(rows);
-  if (!rows.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">无消耗 &lt; 50 的行（或命中行消耗均 ≥ 50）</td></tr>'; return; }
+  if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">无消耗 &lt; 50 的行（或命中行消耗均 ≥ 50）</td></tr>'; return; }
   tb.innerHTML = rows.map(h => '<tr>'
-    + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td><td>' + cell(h.素材名称) + '</td>'
-    + '<td>' + cell(h.消耗) + '</td><td>' + cell(h.转化数) + '</td><td>' + cell(h.转化成本) + '</td></tr>').join('');
+    + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td>' + materialBookCell(h) + '<td>' + cell(h.素材名称) + '</td>'
+    + numberCell(h.消耗) + numberCell(h.转化数) + numberCell(h.转化成本) + '</tr>').join('');
+}
+let starting = false;
+function paintManual(manual) {
+  $('#go').disabled = starting || manual?.running === true;
+  if (!starting && manual?.note) $('#go-msg').textContent = manual.note;
 }
 function paint(j) {
+  paintManual(j.manual);
   const s = j.state;
   const p = j.poller || {};
   $('#st-poll').textContent = p.running ? ('运行中 · pid ' + p.pid) : (p.dead ? ('已停（残留 pid ' + p.pid + '）') : '未运行');
-  if (!s) { $('#st-ts').textContent = '暂无数据（首轮未跑）'; return; }
+  if (!s) {
+    $('#st-ts').textContent = '暂无采集结果';
+    const message = j.manual?.running ? '采集结果将在本轮完成后显示。' : '点击「立即抓取一轮」开始采集。';
+    for (const [id, cols] of [['hits', 14], ['unp', 7]]) {
+      $(`#${id} tbody`).innerHTML = `<tr><td colspan="${cols}" class="empty">${message}</td></tr>`;
+    }
+    return;
+  }
   const d = new Date(s.ts);
   $('#st-ts').textContent = isNaN(d) ? String(s.ts) : d.toLocaleString('zh-CN', { hour12: false });
   $('#st-rows').textContent = s.totalRows == null ? '—' : s.totalRows;
@@ -388,6 +672,15 @@ function paint(j) {
   const al = $('#st-alert');
   if (s.ok === false && s.alert) { al.textContent = '⚠ ' + s.alert; al.className = 'hint bad'; }
   else { al.textContent = ''; al.className = 'hint'; }
+  followedByBook = new Map((j.followed || []).map(({ book, names }) => [book, new Set(names.map(name => name.trim()))]));
+  materialChecksByBook = new Map();
+  for (const check of j.materialChecks || []) {
+    if (!materialChecksByBook.has(check.book)) materialChecksByBook.set(check.book, new Map());
+    const byName = materialChecksByBook.get(check.book);
+    if (!byName.has(check.name)) byName.set(check.name, []);
+    byName.get(check.name).push(check);
+  }
+  materialsByBook = groupMaterials(s.hits);
   paintHits(s.hits);
   paintUnp(s.unpriced);
 }
@@ -396,18 +689,85 @@ async function load() {
   catch (e) { $('#st-alert').textContent = '读取失败: ' + e; }
 }
 $('#go').addEventListener('click', async () => {
-  const b = $('#go'); b.disabled = true; $('#go-msg').textContent = '触发中…';
+  starting = true;
+  $('#go').disabled = true;
+  $('#go-msg').textContent = '正在发起采集…';
   try {
     const r = await fetch('/api/l8/run', { method: 'POST' });
     const j = await r.json();
-    $('#go-msg').textContent = j.note || (j.started ? '已触发' : '');
-    if (j.started) setTimeout(load, 15000);
-  } catch (e) { $('#go-msg').textContent = '触发失败: ' + e; }
-  b.disabled = false;
+    if (!r.ok || !j.ok) throw new Error(j.note || '未能开始采集');
+    starting = false;
+    paintManual(j.manual);
+    void load();
+  } catch (e) {
+    starting = false;
+    $('#go').disabled = false;
+    $('#go-msg').textContent = e.message;
+  }
 });
+for (const id of ['hits', 'unp']) {
+  $('#' + id).addEventListener('click', event => {
+    const button = event.target.closest('button[data-material-book]');
+    if (button) showMaterialGroup(button.dataset.materialBook, button.dataset.followPlatform);
+  });
+}
+$('#followMaterial').addEventListener('click', async () => {
+  const selection = followSelection;
+  if (!selection?.platform) return;
+  const button = $('#followMaterial');
+  const status = $('#followMaterialStatus');
+  button.disabled = true;
+  status.textContent = '正在读取 L1 账户档…';
+  try {
+    const response = await fetch('/api/accsets');
+    const data = await response.json();
+    if (selection !== followSelection) return;
+    if (!response.ok || !data.ok || !data.acc) throw new Error('无法读取本机 L1 账户档');
+    selection.account = data.acc;
+    selection.tiers = [['std', data.sets], ['nb', data.nbSets]].flatMap(([chain, sets]) =>
+      (sets || []).filter(set => set.builtin || Object.hasOwn(set.plats || {}, selection.platform))
+        .map(({ id, name }) => ({ id, name, chain })));
+    if (!selection.tiers.length) throw new Error(`没有配置${selection.platform}的 L1 档位`);
+    $('#followMaterialTiers').innerHTML = '<legend>选择账户档（可多选）</legend>' + selection.tiers.map((tier, i) =>
+      `<label><input type="checkbox" name="followTier" value="${i}"> ${tier.chain === 'nb' ? 'NB' : '常规'} · ${esc(tier.name || tier.id)}${tier.name ? '（' + esc(tier.id) + '）' : ''}</label>`).join('');
+    $('#sendFollowMaterial').disabled = true;
+    $('#followMaterialForm').hidden = false;
+    status.textContent = `跟投平台：${selection.platform}`;
+  } catch (error) {
+    if (selection === followSelection) status.textContent = error.message;
+  } finally {
+    if (selection === followSelection) button.disabled = false;
+  }
+});
+$('#followMaterialForm').addEventListener('change', event => {
+  $('#sendFollowMaterial').disabled = !event.currentTarget.querySelector('input:checked');
+});
+$('#followMaterialForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const selection = followSelection;
+  const rows = [...new FormData(event.currentTarget).getAll('followTier')].flatMap(index => {
+    const tier = selection?.tiers[index];
+    return tier ? [{ book: selection.title, bid: '', plat: followPlatforms[selection.platform], chain: tier.chain, accSet: tier.id, l8Follow: { book: selection.title, platform: followPlatforms[selection.platform], names: [...new Set(selection.names)].slice(0, 20) } }] : [];
+  });
+  if (!rows.length) return;
+  try {
+    sessionStorage.setItem('l1.l8-follow-inbox.v1', JSON.stringify({ account: selection.account, rows }));
+    location.assign('/jz1.html');
+  } catch {
+    $('#followMaterialStatus').textContent = '无法写入 L1 待发交接，请检查浏览器存储权限。';
+  }
+});
+$('#hitPlatforms').addEventListener('click', event => {
+  const button = event.target.closest('button[data-hit-platform]');
+  if (!button || button.dataset.hitPlatform === activeHitPlatform) return;
+  activeHitPlatform = button.dataset.hitPlatform;
+  paintHits(currentHits);
+  [...$('#hitPlatforms').querySelectorAll('button')].find(item => item.dataset.hitPlatform === activeHitPlatform)?.focus();
+});
+$('#closeMaterialGroup').addEventListener('click', () => $('#materialGroup').close());
 $('#reload').addEventListener('click', load);
-load();
-setInterval(load, 30000);
+void readAutoFollow().then(load);
+setInterval(() => void readAutoFollow().then(load), 3000);
 </script>
 <footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">链接抓文本 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>按页面说明准备输入与配置。</li><li>核对预览、确认项与目标，再执行页面提供的操作。</li><li>查看原有结果区与错误提示；需要时展开页面使用说明。</li></ol><p>具体选项、执行权限和失败处理以本页现有业务提示为准。</p></div></dialog>
 <script data-suite-controller>
@@ -425,7 +785,7 @@ setInterval(load, 30000);
  document.addEventListener('pointerdown',()=>delete body.dataset.keyboard,{capture:true});
  const originalHeader=app.querySelector('header'), status=originalHeader?.querySelector('.nav-status');
  if(status){status.querySelectorAll('a.nav-link').forEach(a=>a.hidden=true);app.querySelector('.suite-top-actions').prepend(status);originalHeader.hidden=true}
- const dialog=document.querySelector('.suite-dialog');
+ const dialog=document.querySelector('.suite-dialog[aria-labelledby="suite-help-title"]');
  document.querySelectorAll('[data-suite-help]').forEach(x=>x.addEventListener('click',()=>dialog.showModal()));
  dialog.querySelector('[data-suite-close]').addEventListener('click',()=>dialog.close());
  dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()});

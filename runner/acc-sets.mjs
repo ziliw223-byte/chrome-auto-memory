@@ -501,8 +501,39 @@ export function validateUnique(e, all) {
   }
   return null;
 }
-/** 写盘（写前重读磁盘最新→校验→增量合并→原子写；红线 9 并行窗口纪律） */
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault } = {}) {
+export function platformLoginConfigured(entry, platform) {
+  const planned = entry?.loginPlatforms?.[platform];
+  const saved = entry?.plats?.[platform];
+  if (!saved) return false;
+  if (!planned || platform === '九州') return true;
+  const matches = (a, b) => a?.account === b?.account && a?.password === b?.password;
+  return platform === '点众'
+    ? ['A', 'B'].every(slot => matches(planned.slots?.[slot], saved.slots?.[slot]))
+    : matches(planned, saved);
+}
+export function systemLoginConfigured(entry, kind) {
+  const planned = entry?.loginSystems?.[kind], active = entry?.sysCred?.[kind];
+  return !planned || (planned.account === active?.account && planned.password === active?.password);
+}
+function normalizeLoginPair(value) {
+  const { account, password } = value || {};
+  if (typeof account !== 'string' || !account.trim() || typeof password !== 'string' || !password || credErr(value, '平台账密')) {
+    throw Error('平台账号和密码须填写完整');
+  }
+  return { account: account.trim(), password };
+}
+function normalizeLoginPlatforms(input, acc, chain) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('平台账密格式错误');
+  const allowed = accSetPlatforms(acc, chain);
+  return Object.fromEntries(Object.entries(input).map(([name, value]) => {
+    if (!allowed.includes(name)) throw Error('当前档不支持该平台');
+    if (name === '九州') return [name, {}];
+    if (name === '点众') return [name, { slots: { A: normalizeLoginPair(value?.slots?.A), B: normalizeLoginPair(value?.slots?.B) } }];
+    return [name, normalizeLoginPair(value)];
+  }));
+}
+/** 写盘（写前重读磁盘最新→校验→增量合并→原子写） */
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, credentialsOnly = false, platformOnly = '' } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -513,16 +544,50 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
   const raw = stat ? JSON.stringify(d) : '';
   if (!accSetsSupported(acc)) throw new Error('Unsupported account registry');
   const all = d.sets.filter(x => x && x.acc === acc);          // 唯一性/防撞按全量（跨链）
-  if (deleteId) {
+  if (platformOnly) {
+    const previous = all.find(row => row.id === e?.id);
+    if (!previous || e.acc !== acc || e.chain !== previous.chain || !accSetPlatforms(acc, e.chain).includes(platformOnly)) {
+      throw Error('未找到此档的可保存平台');
+    }
+    const node = e.plats?.[platformOnly];
+    const error = validatePlats({ [platformOnly]: node }, acc, e.chain, true);
+    if (error) throw Error(error);
+    const saved = { ...previous, plats: { ...previous.plats, [platformOnly]: node }, revision: randomUUID() };
+    if (!platformLoginConfigured(saved, platformOnly)) throw Error('平台账密已经变更，请重新登录并初始化');
+    if (previous.l1Only === true) {
+      saved.edan = e.edan;
+      saved.name = setName(saved.chain, saved.edan);
+      const error = validateBSet(saved);
+      if (error) throw Error(error);
+    }
+    d.sets[d.sets.indexOf(previous)] = saved;
+  } else if (credentialsOnly) {
+    const previous = all.find(x => x.id === e?.id);
+    if (!e || e.acc !== acc || e.id === B_BUILTIN && !previous) throw Error('请使用自建档保存平台账密');
+    const shell = { id: e.id, acc, chain: e.chain, name: e.name, label: e.label, edan: e.edan,
+      chanSfx: e.chanSfx, l1Only: true, libIn: false, libId: '', plats: {}, clTpl: {}, pool: [] };
+    if (previous && previous.chain !== e.chain) throw Error('编辑已保存的档不能更换链类型');
+    if (!previous && !/^(?:bid|nbid)-[1-9]\d*$/.test(e.id)) throw Error('档 ID 须为 bid-N 或 nbid-N，数字不能带前导零');
+    if ((d.retiredSets?.[acc] || []).some(row => (!previous && row.id === e.id) || row.chanSfx === e.chanSfx)) throw Error('档 ID 或尾标已退役');
+    const others = all.filter(x => x.id !== e.id);
+    const error = validateBSet(shell, others.map(x => x.id)) || validateUnique(shell, all);
+    if (error) throw Error(error);
+    const loginPlatforms = normalizeLoginPlatforms(e.loginPlatforms, acc, e.chain);
+    const providedSystems = e.loginSystems ?? {};
+    if (!providedSystems || typeof providedSystems !== 'object' || Array.isArray(providedSystems) ||
+        Object.keys(providedSystems).some(key => !['cl','ocean'].includes(key))) throw Error('巨量或创量账密格式错误');
+    const loginSystems = Object.fromEntries(Object.entries(providedSystems).map(([key,value]) => [key,normalizeLoginPair(value)]));
+    if (!Object.keys(loginPlatforms).length && !Object.keys(loginSystems).length) throw Error('请至少保存一个平台的登录配置');
+    const loginName = typeof e.loginName === 'string' ? e.loginName.trim() : '';
+    if (!loginName || loginName.length > 30) throw Error('档位显示名须为 1~30 字');
+    if (all.some(row => row.id !== e.id && (row.loginName || row.name) === loginName)) throw Error('档位显示名已使用');
+    const saved = { ...(previous || shell), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
+    if (previous) d.sets[d.sets.indexOf(previous)] = saved;
+    else d.sets.push(saved);
+  } else if (deleteId) {
     const idx = d.sets.findIndex(x => x && x.id === deleteId && x.acc === acc);
     const original = deleteId === B_BUILTIN && !d.disabledBuiltins?.[acc];
     if (idx < 0 && !original) throw new Error(`档不存在：${deleteId}`);
-    const remaining = all.filter(x => x.id !== deleteId);
-    const hasOriginal = deleteId !== B_BUILTIN && !d.disabledBuiltins?.[acc] && !remaining.some(x => x.id === B_BUILTIN);
-    for (const chain of ['std', 'nb']) {
-      if (!(chain === 'std' && hasOriginal) && !remaining.some(x => x.chain === chain))
-        throw new Error(`账户 ${acc} 内常规和NB必须各保留至少一个配置：不能删除最后一个${CHAIN_LABEL(chain)}配置（若尚无该链配置，请先新建）`);
-    }
     const deleted = idx >= 0 ? d.sets[idx] : { id: deleteId, chain: 'std', chanSfx: '' };
     d.retiredSets = { ...(d.retiredSets || {}), [acc]: [...(d.retiredSets?.[acc] || []), { id: deleted.id, chain: deleted.chain, chanSfx: String(deleted.chanSfx || ''), deletedAt: new Date().toISOString() }] };
     if (idx >= 0) d.sets.splice(idx, 1);
@@ -530,12 +595,22 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
   } else {
     const previous = all.find(x => x.id === e?.id);
     if (!previous && (d.retiredSets?.[acc] || []).some(row => row.id === e?.id || (row.chanSfx && row.chanSfx === e?.chanSfx))) throw new Error('retired-set-identity-reserved：已删除档ID或链尾标不可重用');
-    if (previous && previous.chain !== e.chain) throw new Error('编辑配置不可更换链类型：账户内常规和NB必须各保留至少一个配置');
+    if (previous && previous.chain !== e.chain) throw new Error('编辑配置不可更换链类型');
     const others = all.filter(x => x.id !== e.id).map(x => x.id);
     const ve = validateBSet(e, others); if (ve) throw new Error(ve);
     const vu = validateUnique(e, all); if (vu) throw new Error(vu);
     const vp = validatePlats(e.plats, acc, e.chain, true); if (vp) throw new Error(vp);
+    if (previous?.loginPlatforms) {
+      e = { ...e, loginPlatforms: previous.loginPlatforms, loginSystems: previous.loginSystems, loginName: previous.loginName };
+      if (Object.keys(e.plats).some(platform => !platformLoginConfigured(e, platform) &&
+          JSON.stringify(e.plats[platform]) !== JSON.stringify(previous.plats?.[platform]))) {
+        throw Error('平台账号已变更，请用投放账户保存的账密重新登录并初始化');
+      }
+    } else { delete e.loginPlatforms; delete e.loginSystems; delete e.loginName; }
     if (e.l1Only !== true) {
+      if (!systemLoginConfigured(e, 'cl') || (e.libIn !== false && !systemLoginConfigured(e, 'ocean'))) {
+        throw Error('请用档内已保存账密完成巨量或创量登录，并保存投放设置');
+      }
       const routingError = validateClTpl(e.clTpl, acc, e.chain, e.plats, true) || validatePool(e.pool) || validateSysCred(e.sysCred);
       if (routingError) throw new Error(routingError);
     } else {

@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { openAutoFollow, planAutoFollow } from './l8-auto-follow.mjs';
+import { followBookStatus, followTargetResult, followTargetStatus } from './panel/l8-material-title.mjs';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(),'l8-auto-follow-'));
+try {
+  const hits = [
+    { 剧集:'投放书-九州-抖小',素材名称:'top-测试甲书-261120',消耗:12 },
+    { 剧集:'投放书-九州-抖小',素材名称:'top-测试甲书-261120',消耗:11 },
+    { 剧集:'投放书-凤凰网-抖小',素材名称:'top-测试乙书-261120',消耗:8 },
+    { 剧集:'投放书-掌阅-抖小',素材名称:'top-排除测试-261120',消耗:6 },
+  ];
+  const plan = planAutoFollow({hits,account:'A',tiers:['bid-1','bid-2'],
+    eligible:()=>({contextDigest:'fixture'}),accepted:new Map()});
+  assert.equal(plan.tasks.length,2);
+  assert.equal(plan.tasks[0].targets[0].names.length,1);
+  assert.equal(planAutoFollow({hits,account:'A',tiers:['bid-1'],
+    eligible:()=>({}),accepted:new Map([[JSON.stringify(['A','bid-1','jz','测试甲书']),new Set(['top-测试甲书-261120'])]])})
+    .tasks[0].targets[0].status,'skipped');
+
+  let now=1000;
+  const calls=[];
+  const filename=path.join(root,'queue.json');
+  const options={
+    now:()=>now,
+    execute:async (_account,task,target,stage)=>{
+      calls.push([task.book,target.tier,now]);
+      if (task.book==='测试甲书' && target.tier==='bid-1') return {status:'failed',reason:'fixture'};
+      stage('submit');
+      now+=1000;
+      return {status:'accepted',taskId:'123',at:now};
+    },
+    reconcile:()=>({status:'review',reason:'fixture unknown',at:now}),
+  };
+  const queue=openAutoFollow(filename,options);
+  queue.start(plan);
+  assert.throws(()=>queue.start(plan),/已有/);
+  await queue.tick();
+  assert.deepEqual(queue.view().tasks[0].targets.map(target=>target.status),['failed','queued']);
+  now=queue.view().nextAt;
+  await queue.tick();
+  assert.deepEqual(queue.view().tasks[0].targets.map(target=>target.status),['failed','accepted']);
+  // 计划书 3 状态词契约：总表＝排队中/生成参数中/提交中/已跟投/部分成功/跳过/失败/待核对；单档结果行例句原词
+  assert.equal(followBookStatus(queue.view().tasks[0]),'部分成功');
+  assert.equal(followTargetResult({tier:'bid-1',status:'accepted',taskId:'3662727'}),'bid-1 · 创量已受理 · 任务 3662727');
+  assert.equal(followTargetResult({tier:'bid-2',status:'failed',stage:'materials',reason:'创意云未找到本书的跟投素材'}),
+    'bid-2 · 素材核验失败 · 创意云未找到本书的跟投素材');
+  assert.equal(followTargetStatus({status:'running',stage:'l1'}),'生成参数中');
+  assert.equal(followTargetStatus({status:'running',stage:'submit'}),'提交中');
+  const book = targets => followBookStatus({targets});
+  assert.equal(book([{status:'accepted'},{status:'accepted'}]),'已跟投');
+  assert.equal(book([{status:'skipped'},{status:'failed',stage:'materials'}]),'跳过');   // 两档都无可用素材 → 跳过这本
+  assert.equal(book([{status:'failed',stage:'materials'},{status:'failed',stage:'materials'}]),'跳过');
+  assert.equal(book([{status:'queued'},{status:'skipped'}]),'排队中');
+  assert.equal(book([{status:'review'}]),'待核对');
+  assert.equal(book([{status:'failed',stage:'l1'}]),'失败');
+  assert.equal(book([{status:'running',stage:'submit'}]),'提交中');
+  const nextAt=queue.view().nextAt;
+  assert.equal(nextAt,127000);
+  now=nextAt-1;
+  await queue.tick();
+  assert.equal(calls.length,2);
+  queue.control('pause');
+  now=nextAt;
+  const resumed=openAutoFollow(filename,options);
+  await resumed.tick();
+  assert.equal(calls.length,2);
+  resumed.control('continue');
+  await resumed.tick();
+  assert.equal(calls.length,3);
+  now=resumed.view().nextAt-1;
+  await resumed.tick();
+  assert.equal(calls.length,3);
+  now++;
+  await resumed.tick();
+  assert.equal(calls.length,4);
+  await resumed.tick();
+  assert.equal(resumed.view().status,'finished');
+
+  const interrupted=resumed.view();
+  interrupted.status='running';
+  interrupted.tasks[1].targets[0].status='running';
+  interrupted.tasks[1].targets[0].stage='submit';
+  interrupted.tasks[1].targets[0].runId='fixture-run';
+  fs.writeFileSync(filename,JSON.stringify(interrupted));
+  const recovered=openAutoFollow(filename,options);
+  await recovered.tick();
+  assert.equal(recovered.view().tasks[1].targets[0].status,'review');
+  assert.equal(calls.length,4);
+  recovered.start(plan);
+  assert.equal(recovered.view().reviewHolds.length,1);
+  // Exercise the production Panel handoff and the existing L4 candidate loop with inert endpoints.
+  const panel = fs.readFileSync(new URL('./panel/panel.mjs', import.meta.url), 'utf8');
+  const section = (start, end) => {
+    const first = panel.indexOf(start), last = panel.indexOf(end, first);
+    assert(first >= 0 && last > first);
+    return panel.slice(first, last);
+  };
+  const context = { executionDigest:'fixture', digest:'l1-fixture', libIn:false };
+  const entry = { libIn:false, sysCred:{ cl:{ account:'fixture', password:'fixture' } }, clTpl:{ 七猫:'fixture' } };
+  const conflict = { ledger:'conflict', exitCode:6, saveState:'not-sent', saveStage:'direct-submit', submitState:{ reason:'unique-rejected' } };
+  const accepted = { submitState:{ status:'accepted', taskId:'123' } };
+  const exhausted = { error:'combo-exit4', note:'冲突占用项目 ID：456、789' };
+  const uncertain = { timeout:true, submitState:{ status:'unknown' } };
+  const routes = [];
+  let attempts = 0, outcomes = [], returnedContext = context;
+  const fixture = {
+    bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫'], makeRunContext:()=>({ public:context }),
+    l4Run:async(_row,opt)=>opt.preflightOnly?{ok:true}:outcomes[attempts++],
+    l4TakePort:async()=>1234, l4Busy:new Set(), l4PortLeases:new Map(), releaseLease:()=>{}, l4ArmIdle:()=>{},
+    l8FollowPost:async (route, body) => {
+      routes.push(route);
+      if (route === '/api/l4/mat-check') return { ok:true, found:true, entry:{ material_id:42, material_name:body.name } };
+      if (route === '/api/jz1') return { results:[{ ok:true, accSetContext:returnedContext,
+        contract:{ 书名:'夹具书', 命名码:'fixture', 启动页面:'pages/fixture', 启动参数:'book=42' } }] };
+      assert.equal(route, '/api/l4');
+      assert.equal(body.autoSubmit, true);
+      assert.equal(body.clientRunId, 'l8-l4-fixture');
+      return fixture.runL4(body.row, body);
+    },
+  };
+  vm.createContext(fixture);
+  vm.runInContext([
+    section('async function l4RunGatedOnce(', '// Recovery permissions'),
+    section('function l8FollowContext(', 'function l8FollowPlan('),
+    section('function l8FollowResult(', 'const L8_AUTO ='),
+    'globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext;',
+  ].join('\n'), fixture);
+  const runFollow = () => fixture.runFollow('A', {book:'夹具书',platform:'qm',platformName:'七猫'},
+    {tier:'bid-2',contextDigest:'fixture',names:['夹具素材'],runId:'fixture'}, ()=>{});
+  for (const libIn of [true, undefined]) {
+    entry.libIn=libIn;
+    assert.match(fixture.checkTier('A','bid-2','七猫').reason,/需要入库/);
+    assert.equal((await runFollow()).status,'failed');
+    assert.equal(routes.length,0);
+  }
+  entry.libIn=false;
+  returnedContext={...context,libIn:true};
+  assert.equal((await runFollow()).status,'failed');
+  assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1']);
+  returnedContext=context;
+  for (const [results,status] of [[[conflict,accepted],'accepted'],[[conflict,exhausted],'failed'],[[conflict,uncertain],'review']]) {
+    attempts=0;outcomes=results;
+    const result=await runFollow();
+    assert.equal(result.status,status);
+    assert.equal(attempts,results.length);
+    assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
+    if (status==='failed') assert.match(result.reason,/456、789/);
+  }
+  console.log('L8 自动跟投模拟通过（选书、按档去重、部分失败、120 秒、暂停、重启防重、总表状态词）');
+} finally { fs.rmSync(root,{recursive:true,force:true}); }

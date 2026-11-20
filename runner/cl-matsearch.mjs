@@ -95,7 +95,12 @@ if (mode === 'search') {
   if (!j || j.__err || badCode(j)) { console.error(guardWhy('检索', j, raw)); process.exit(j && j.code === -10002 ? 3 : 2); }
   const list = (j.data && j.data.list) || [];
   const hit = list.find(r => (r.material_name || '') === kwArg);
-  if (!hit) { out = { ok: true, mode, name: kwArg, found: false, near: list.slice(0, 5).map(pickLite) }; }
+  if (!hit) {
+    const total = j.data?.page_info?.total_count;
+    const exactLookupComplete = Array.isArray(j.data?.list) &&
+      (total == null ? list.length < 100 : Number(total) <= list.length);
+    out = { ok: true, mode, name: kwArg, found: false, exactLookupComplete, near: list.slice(0, 5).map(pickLite) };
+  }
   else {
     const dRaw = await apiPost('/Material/Manage/detail', { material_id: hit.material_id });
     const dj = J(dRaw);

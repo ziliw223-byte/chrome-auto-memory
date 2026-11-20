@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
 // 跑书工作台 · 零依赖本地服务（Node ≥ 22）
 // 用法：node runner/panel/panel.mjs [端口=19223]
 // 安全：只绑 127.0.0.1；/api/run 仅接受白名单脚本（platforms.js 内 script 字段）；
@@ -45,7 +46,7 @@ import { readFreeQueue, writeFreeQueue, enqueueFree, nextFreeGroup, nextFreeUnit
 import { loadMachine, resolveAccounts, resolveAsset, resolveL4Ports, resolveRole } from '../machine.mjs'; // 2026-01-08 PACKAGE-DESIGN T2：机器档案供数（缺档案=原行为）；2026-11-10 作者令 1+2：resolveRole=机器性质（customer/executor）供 AI 认机
 import { customerMode, apNode, AP_FILE, AP_KEYS, apReload } from '../account-params.mjs'; // 2026-11-09 客户机 L4 接线（作者拍板「走推荐」）：客户 NB 走智擎 cl-run4、模板名走 clTplOf（禁用作者写死值）；apNode=账号名称/小程序名客户化（2026-11-09）；AP_FILE/AP_KEYS/apReload=2026-11-13 客户机配置自服务写路径
 import { l1DeployValidate, l1DeployEffective, l1Reload } from '../l1-params.mjs'; // 2026-11-13 L1 配置自服务：deploy 段校验（与 --selftest 同源 DEPLOY_SCHEMA）+ effective（页面 placeholder 真源）；l1Reload=panel 直写文件后弃缓存防 stale
-import { bSetsList, bSetOf, accSetsSave, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, credDraftRead, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision, accSetReservations } from '../acc-sets.mjs'; // 账户档与退休身份元数据
+import { bSetsList, bSetOf, accSetsSave, platformLoginConfigured, systemLoginConfigured, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, credDraftRead, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision, accSetReservations } from '../acc-sets.mjs'; // 账户档与退休身份元数据
 import { probe as paramsProbe, probeMiniapp as paramsProbeMiniapp, probeAcct as paramsProbeAcct } from '../params-probe.mjs'; // 2026-11-14 v2 探针层（作者令1）：8 平台 *_LIST_TPL 零写入枚举档聚合（供选择而非填写 + 单平台刷新）；v3 加小程序枚举 probeMiniapp；v4 加点众账号枚举 probeAcct（账号捆绑带出小程序）
 import { readState, writeState, readEvents, deriveStatus, lockInfo, DEFAULT_DIR, STATE_PATH, PAUSE_FLAG, SHELF_PATH, readShelf, writeShelf, mergeShelf, bookTitle, upsertShelfFails, estimateDisk, DL_ROOT } from '../l5-status.mjs'; // 2026-11-09 L5 素材上传流水线接入（源自桌面副本 11111 快照）；2026-11-10 项2/5 同步补 PAUSE_FLAG/bookTitle/upsertShelfFails
 import { FREE_PLATFORMS, FREE_MUSIC_PRESETS, FREE_IMAGE_PRESETS, isMusicPreset, isImagePreset } from '../tt-free-lib.mjs'; // 2026-11-11 L5 平台免费内容（词表真源，禁前端复写）
@@ -59,7 +60,76 @@ const CFG = require('./platforms.js');
 
 const PANEL_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(PANEL_DIR, '..', '..');
-let l8Running = false; // L8 手动采集单飞闸（2026-11-18）
+const L8_MANUAL_PORT = 9240;
+let l8Manual = { phase: 'idle', running: false, note: '' };
+const l8MaterialChecksFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-material-checks.json');
+function l8MaterialChecks() {
+  try {
+    const rows = JSON.parse(fs.readFileSync(l8MaterialChecksFile, 'utf8'));
+    return Array.isArray(rows) ? rows : [];
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error('[l8] 素材核验记录读取失败');
+    return [];
+  }
+}
+function recordL8MaterialCheck(scope, found) {
+  const rows = l8MaterialChecks();
+  const index = rows.findIndex(row => Object.keys(scope).every(field => row[field] === scope[field]));
+  if (found && index === -1) return;
+  if (found) rows.splice(index, 1);
+  else if (index === -1) rows.push(scope);
+  else return;
+  const tmp = l8MaterialChecksFile + '.write-' + randomUUID();
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(rows), { mode: 0o600 });
+    fs.renameSync(tmp, l8MaterialChecksFile);
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+
+
+async function runL8Manual(lease) {
+  const port = L8_MANUAL_PORT;
+  const set = (phase, note, running = true) => { l8Manual = { phase, running, note, port }; };
+  try {
+    const status = await portForm(port);
+    if (status.up && !(await findOwnedSessionProcess({ profilePath: chromeCtl.profilePath('.central-profile'), port }))) {
+      throw new Error('9240 已被其他进程占用，请先核对设备总控');
+    }
+    if (!status.up || status.form !== 'headed') {
+      const started = await portOp(port, 'headed', lease);
+      if (!started.ok) throw new Error(started.note || 'L8 专用浏览器无法启动');
+    }
+    set('checking', '正在检查小说后台登录状态…');
+    const exit = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [path.join(PROJECT_ROOT, 'runner', 'l8-fetch.mjs')], {
+        cwd: PROJECT_ROOT,
+        env: { ...process.env, CENTRAL_PORT: String(port), L8_MANUAL_LOGIN: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let buffer = '', timedOut = false;
+      child.stderr.resume();
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', chunk => {
+        const lines = (buffer + chunk).split('\n');
+        buffer = lines.pop();
+        for (const line of lines) {
+          if (line === '[l8-phase] waiting-login') set('waiting-login', '请在打开的小说后台窗口完成登录，成功后会自动抓取。');
+          if (line === '[l8-phase] collecting') set('collecting', '正在读取素材消耗统计…');
+        }
+      });
+      const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 15 * 60 * 1000);
+      child.once('error', error => { clearTimeout(timer); reject(error); });
+      child.once('close', code => { clearTimeout(timer); resolve({ code, timedOut }); });
+    });
+    if (exit.timedOut) throw new Error('采集超时，请检查小说后台后再试');
+    if (exit.code !== 0) throw new Error(exit.code === 3 ? '登录未就绪，请在专用窗口登录后再试' : `本轮未完成（退出码 ${exit.code ?? '未知'}），请查看采集提示`);
+    set('done', '本轮采集完成。', false);
+  } catch (error) {
+    set('failed', String(error.message || error).slice(0, 220), false);
+  } finally {
+    releaseLease(lease);
+  }
+}
 const PORT = +(process.argv[2] || 19223);
 const PANEL_BUILD_INFO = computePublicSourceBuild(PROJECT_ROOT); // immutable startup snapshot, never a live disk hash
 const PANEL_BUILD = PANEL_BUILD_INFO.build;
@@ -132,7 +202,7 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
   const selectedScope = scopeOverride || ACCOUNT_WORK.getStore();
   const materialSession = platform === '创量' && selectedScope?.kind === 'l4-material';
   const useLiveMaterialSession = materialSession && record && await loginTestAlive(record.port);
-  if(record && automaticSession(platform) && !useLiveMaterialSession){const old=record;const lane=selectedScope?.kind==='l4' ? String(selectedScope.l4Lane||'main') : 'main';try{record=await ACCOUNT_SESSIONS.load(key,{account:user,password},selectedScope,{lane,restoreOnly:selectedScope?.kind==='l1'||materialSession,onAuthentication});retireLegacyAutomatic(key,old,selectedScope);}catch(e){console.error(`[accsets] selectedSession 拒绝 plat=${platform} acc=${account} lane=${lane} error=${e.message} stage=${e.stage||''} exit=${Number.isInteger(e.exitCode)?e.exitCode:''} signal=${e.signal||''} timeout=${e.timeout===true}`);return {ok:false,error:e.message,note:selectedScope?.kind==='l1'?'本档会话无法恢复，请到投放账户重新验证后再生成参数':'自动会话未就绪，未执行任务或切换在途账号'};}}
+  if(record && automaticSession(platform) && !useLiveMaterialSession){const old=record;const lane=selectedScope?.kind==='l4' ? String(selectedScope.l4Lane||'main') : 'main';try{record=await ACCOUNT_SESSIONS.load(key,{account:user,password},selectedScope,{lane,restoreOnly:selectedScope?.kind==='l1'||materialSession,onAuthentication});retireLegacyAutomatic(key,old,selectedScope);}catch(e){console.error(`[accsets] selectedSession 拒绝 plat=${platform} acc=${account} lane=${lane} error=${e.message} stage=${e.stage||''} exit=${Number.isInteger(e.exitCode)?e.exitCode:''} signal=${e.signal||''} timeout=${e.timeout===true}`);return {ok:false,error:e.message,note:selectedScope?.kind==='l1'?'本档会话无法恢复，请在书单出参登录后再生成参数':'自动会话未就绪，未执行任务或切换在途账号'};}}
   if (record) record.loginAccount = user; // Credential-derived key binds the receipt; plaintext login names are not persisted.
   if (!record || record.servedAccount !== account || record.closing) return { ok: false, error: 'login-test-required', note: platform + '缺本账号已验证独立会话，未回落生产口' };
   // Reserve before the first await so cleanup cannot remove a session being verified.
@@ -213,6 +283,11 @@ async function loginTestProcess(record) {
 const ownsLoginTestProcess = async record => Number.isInteger(record.chromePid) && await loginTestProcess(record) === record.chromePid;
 // 2026-11-17 RCA：会话版本=跑手源码 hash，**每次调用现读**（补丁变化即失效；禁缓存）
 const getCurrentSessionVersion = () => probeSessionVersion(PROJECT_ROOT);
+function matchesPlatformSessionAnchor(anchor, record) {
+  // Zhihu's manual login receipt stores its native user_info identity in authFingerprint.
+  const identity = record.plat === '知乎' ? record.authFingerprint : record.identity;
+  return Boolean(anchor && identity && String(anchor) === String(identity));
+}
 async function verifiedLoginTestSession(session) {
   const version = getCurrentSessionVersion();
   const candidate=session?.mode==='human'?{...session,sessionVersion:version,createdAt:Date.now()}:session;
@@ -1359,7 +1434,8 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
   if (!confirmReal) return { ok: false, error: 'confirm-required', note: '真建链是写操作，需勾选「我确认真建链」后重发' };
   const selectedEntry = l1Set ? bSetOf(l1Set, acc, ch) : null;
   if (selectedEntry && !selectedEntry.builtin && L1_PLATS[platform] &&
-      !accSetConfiguredPlatforms(selectedEntry?.plats, acc, ch).includes(L1_PLATS[platform].name)) {
+      (!accSetConfiguredPlatforms(selectedEntry?.plats, acc, ch).includes(L1_PLATS[platform].name) ||
+       !platformLoginConfigured(selectedEntry, L1_PLATS[platform].name))) {
     return { ok: false, error: 'platform-set-not-configured', note: `账户档 ${l1Set} 未配置 ${L1_PLATS[platform].name}` };
   }
   if (!L1_PLATS[platform]) return { ok: false, error: 'bad-platform', available: Object.keys(L1_PLATS) };
@@ -1401,7 +1477,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
       const select = () => selectedSession(spec.name, acc, node, '', null, l1Set);
       const session = detachedFq ? await ensureExclusive(select) : await select();
       if (!session.ok) return session;
-      if (['qm', 'ga', 'zh', 'yy'].includes(platform) && (!node.idAnchor || String(node.idAnchor) !== String(session.record.identity || ''))) return { ok: false, error: 'account-mismatch', note: '所选档的实际身份锚与验证会话不符，请重新测试并保存；未启动建链' };
+      if (['qm', 'ga', 'zh', 'yy'].includes(platform) && !matchesPlatformSessionAnchor(node.idAnchor, session.record)) return { ok: false, error: 'account-mismatch', note: '所选档的实际身份锚与验证会话不符，请重新测试并保存；未启动建链' };
       if (platform === 'sw' && String(node.account || '').toLowerCase() !== String(session.record.identity || '').toLowerCase()) return { ok: false, error: 'account-mismatch', note: '边锋实际身份与所填账号不符，未启动建链' };
       selectedPorts = detachedFq ? [] : [session.port];
       const portKey = { qm:'QM_PORT', ga:'GAIA_PORT', zh:'ZH_PORT', fq:'FQ_PORT', sw:'SW_PORT', fh:'FH_PORT', yy:'YY_PORT' }[platform];
@@ -1561,6 +1637,7 @@ async function nbIngestOnce(body, emit = () => {}) {
   if (useCfgLib && (!cfg.nbLibId || !cfg.nbLibName)) return { ok: false, error: 'nb-lib-unset', note: 'machine.json 资产缺 nbLibId/nbLibName——停问作者，禁猜值' };
   const ebpId = setLib ? (bset.chain === 'nb' ? cfg.nbEbpId : cfg.ebpid) : cfg.nbEbpId;
   if (!ebpId) return { ok: false, error: setLib ? 'ebpid-unset' : 'nb-ebpid-unset', note: `machine.json 资产缺${setLib ? '（档库组织）' : ' nbEbpId（NB 库组织号）'}——先跑 ocean-login 识别回填，禁猜` };
+  if (!systemLoginConfigured(bset, 'ocean')) return { ok:false, error:'delivery-login-required', note:'巨量账号已变更，请在书单出参登录并保存投放设置' };
   const oceanSession = bset && !bset.builtin ? await selectedSession('巨量', acc, bset.sysCred?.ocean, '', null, bset.id) : null;
   if (oceanSession && !oceanSession.ok) return oceanSession;
   const isNbChain = bset ? bset.chain === 'nb' : true;   // 无档=旧 NB 通道（原行为）
@@ -1734,6 +1811,7 @@ async function nbVerifyOnce(body, emit = () => {}) {
     else { try { const AM = await import('../account.mjs'); nbPort = Number((AM.portsFor('ocean', acc, '1') || [])[0]) || 0; } catch { /* 走兜底 */ } }
     if (!nbPort) nbPort = 9286;
   }
+  if (!systemLoginConfigured(bset, 'ocean')) return { ok:false, error:'delivery-login-required', note:'巨量账号已变更，请在书单出参登录并保存投放设置' };
   const oceanSession = bset && !bset.builtin ? await selectedSession('巨量', acc, bset.sysCred?.ocean, '', null, bset.id) : null;
   if (oceanSession && !oceanSession.ok) return oceanSession;
   if (oceanSession) nbPort = oceanSession.port;
@@ -1910,7 +1988,8 @@ function l4Validate(row) {
       //   productName 同理（C·NB 组合账记账用；商品=入库书行 1:1）
       productId: String((row && row.ingest && row.ingest.productId) || (row && row.productId) || '').trim(),
       productName: String((row && row.ingest && row.ingest.productName) || (row && row.productName) || '').trim(),
-      matIds, matNames,   // 2026-11-17 选素材闸产物（CL_MAT_IDS/CL_MAT_NAMES 注入源）
+      matIds, matNames, l8Follow: row.l8Follow?.platform === platform && typeof row.l8Follow.book === 'string'
+        ? { book: row.l8Follow.book.trim().slice(0, 100), platform } : null,   // 2026-11-17 选素材闸产物（CL_MAT_IDS/CL_MAT_NAMES 注入源）
     }
   };
 }
@@ -1960,6 +2039,7 @@ async function l4Run(v, opt) {
   const selectedBinding = (bsetStd || bsetNb)?.builtin ? null : (bsetStd || bsetNb)?.templateBindings?.[v.platCN];
   if ((bsetStd || bsetNb) && !(bsetStd || bsetNb).builtin && (!selectedBinding || selectedBinding.route !== 'zy' || !selectedBinding.strategyId)) return { ok:false, error:'template-binding-required', note:'档模板缺已验证ID绑定，请重新保存账户档；未分配资源/启动跑手' };
   const selectedIngestSet = bsetStd || bsetNb;
+  if (!systemLoginConfigured(selectedIngestSet, 'cl')) return { ok:false, error:'delivery-login-required', note:'创量账号已变更，请在书单出参登录并保存投放设置' };
   if (selectedIngestSet && !selectedIngestSet.builtin && selectedIngestSet.libIn !== false && !String(v.productId || '').trim()) return { ok: false, error: 'ingest-receipt-required', note: '本档启用入库，缺本行商品ID，未分配端口或商品组合' };
   const combo = await import('../combo.mjs');
   // 2026-11-09 C·NB 走智擎 cl-run4（CL_VARIANT=NB），**不经 cl-std-nb**（design §5.1）
@@ -2406,6 +2486,109 @@ async function l4RunGatedOnce(v, opt) {
 // Recovery permissions come only from this machine's durable record.
 const L4_RECOVERY=openRecoveryStore();
 const L4_RECOVERY_ACTIVE=new Set();
+const l8AutoEnabled = () => !CUSTOMER_PANEL && L4_ACC().includes('A') && process.env.L1_PROBE_ALLOW === '1';
+const l8StateFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-state.json');
+function l8FollowContext(account, tier, platform) {
+  const entry = bSetOf(tier, account, 'std');
+  if (account !== 'A' || !entry || entry.builtin) return { reason: '自动跟投仅支持 A 账号常规自建档' };
+  if (entry.libIn !== false) return { reason: '此档需要入库，请走手动流程' };
+  if (entry.l1Only || !entry.sysCred?.cl?.account || !entry.sysCred?.cl?.password ||
+      !accSetConfiguredPlatforms(entry.plats, account, 'std').includes(platform) || !entry.clTpl?.[platform]) {
+    return { reason: '此档未配齐该平台、创量账户或策略模板' };
+  }
+  try {
+    const context = makeRunContext(entry,{acc:account,id:tier,chain:'std',platform}).public;
+    return { context,contextDigest:context.executionDigest };
+  } catch { return { reason:'账户档配置无法用于投放' }; }
+}
+function l8FollowPlan(tiers) {
+  let hits;
+  try { hits = JSON.parse(fs.readFileSync(l8StateFile,'utf8')).hits; }
+  catch { throw Error('尚无可读取的 L8 起量素材'); }
+  const accepted = new Map();
+  const dir = path.join(PROJECT_ROOT,'runner','tmp','l4-recovery');
+  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    if (!/^[a-f0-9-]{36}[.]json$/.test(name)) continue;
+    const record = L4_RECOVERY.read(name.slice(0,-5));
+    const {row,opt} = record.input || {};
+    const result = record.result || {};
+    const submission = result.submitState || {};
+    if (opt?.acc !== 'A' || !row?.matNames?.length ||
+        !(['pending','accepted','verified','unknown'].includes(submission.status) ||
+          (opt.autoSubmit && (record.status === 'running' || result.saveState === 'unknown')))) continue;
+    const key = JSON.stringify([opt.acc,opt.accSet || 'bid-1',row.platform,row.book]);
+    if (!accepted.has(key)) accepted.set(key,new Set());
+    for (const material of row.matNames) accepted.get(key).add(material);
+  }
+  const previous = L8_AUTO.view();
+  const reviews = [...(previous?.reviewHolds || []), ...(previous?.tasks || []).flatMap(task =>
+    task.targets.filter(target=>target.status==='review').map(target=>({book:task.book,platform:task.platform,target})))];
+  for (const {book,platform,target} of reviews) {
+    const receipt = L4_RECOVERY.findClient('l8-l4-'+target.runId);
+    if (receipt?.status==='settled' && l8FollowResult(receipt.result,receipt.updatedAt).status==='failed') continue;
+    const key = JSON.stringify(['A',target.tier,platform,book]);
+    if (!accepted.has(key)) accepted.set(key,new Set());
+    for (const name of target.checkedNames || target.names) accepted.get(key).add(name);
+  }
+  return planAutoFollow({hits:Array.isArray(hits)?hits:[],account:'A',tiers,accepted,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
+}
+async function l8FollowPost(route,body) {
+  const host = HOST === '0.0.0.0' ? '127.0.0.1' : HOST === '::' ? '[::1]' : HOST;
+  const response = await fetch(`http://${host}:${PORT}${route}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  return response.json();
+}
+function l8FollowResult(result, at) {
+  const submission = result?.submitState;
+  const taskId = String(submission?.taskId || result?.taskId || '');
+  if (['accepted','verified'].includes(submission?.status) && /^[1-9][0-9]*$/.test(taskId)) {
+    return {status:'accepted',taskId,reason:'创量已受理',at};
+  }
+  const status = !result || ['pending','unknown','accepted','verified'].includes(submission?.status) ||
+    result.timeout === true || result.saveState === 'unknown' || ['l4-crash','recovery-store-failed'].includes(result.error) ? 'review' : 'failed';
+  return {status,reason:result?.note || result?.error || (status==='review'?'提交结果待核对':'创量未受理'),at};
+}
+async function executeL8Follow(account,task,target,stage) {
+  const {book,platform,platformName}=task;
+  const scope = {acc:account,chain:'std',platform,accSet:target.tier};
+  const {context,contextDigest,reason}=l8FollowContext(account,target.tier,platformName);
+  if (!context || contextDigest!==target.contextDigest) return {status:'failed',reason:reason || '预览后账户档配置有变更'};
+  const matIds=[],matNames=[];
+  for (const name of target.names) {
+    const result=await l8FollowPost('/api/l4/mat-check',{...scope,name,l8FollowBook:book,accSetContext:context});
+    if (!result.ok) return {status:'failed',reason:result.note || result.error || '素材核验失败'};
+    const id=Number(result.entry?.material_id);
+    if (result.found && result.entry.material_name===name && Number.isSafeInteger(id) && id>0 && !matIds.includes(id)) {
+      matIds.push(id);matNames.push(name);
+    }
+  }
+  if (!matIds.length) return {status:'failed',reason:'创意云未找到本书的跟投素材'};
+  // Carry the actual selected names into the durable interruption record.
+  stage('l1',matNames);
+  const l1=await l8FollowPost('/api/jz1',{...scope,books:[book],confirmReal:true,clientRunId:'l8-l1-'+target.runId});
+  const run=l1.results?.[0];
+  const contract=Array.isArray(run?.contract) ? (run.contract.length===1 ? run.contract[0] : null) : run?.contract;
+  const returnedBook=String(contract?.书名 || contract?.bookName || '').trim().replace(/^《|》$/g,'');
+  if (returnedBook && returnedBook!==book) return {status:'failed',reason:'L1 返回的书名与 L8 选书不一致'};
+  if (!run?.ok || !contract?.命名码 || !contract.启动页面 || run.accSetContext?.executionDigest!==contextDigest ||
+      run.accSetContext.libIn !== false) {
+    return {status:'failed',reason:run?.note || l1.note || l1.error || 'L1 未返回单条可投放参数'};
+  }
+  const row={book,page:String(contract.启动页面),params:String(contract.启动参数 || ''),nc:String(contract.命名码),
+    platform,chain:'std',slot:String(contract.槽位 || ''),matIds,matNames,l8Follow:{book,platform}};
+  stage('submit');
+  const l4=await l8FollowPost('/api/l4',{...scope,row,route:'zy',accSetDigest:run.accSetContext.digest,accSetContext:run.accSetContext,
+    confirmReal:true,autoSubmit:true,clientRunId:'l8-l4-'+target.runId});
+  return l8FollowResult(l4,Date.now());
+}
+const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-follow.json'),{
+  enabled:l8AutoEnabled,execute:executeL8Follow,reconcile:target=>{
+    if (target.stage!=='submit') return {status:'failed',reason:'Panel 重启时中断，未进入 L4 提交'};
+    const record=L4_RECOVERY.findClient('l8-l4-'+target.runId);
+    if (record && L4_RECOVERY.view(record).running) return {running:true};
+    return l8FollowResult(record?.status==='settled' ? record.result : null,record?.status==='settled' ? record.updatedAt : Date.now());
+  },
+});
+
 function recoveryOptions(body,acc) {
   const c=body.accSetContext;
   const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','digest','executionDigest','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
@@ -4747,7 +4930,7 @@ const server = http.createServer((req, res) => {
     return send(res, 200, fs.readFileSync(path.join(PANEL_DIR, 'platforms.js')), MIME['.js']);
   }
   if (req.method === 'GET' && url.pathname === '/api/ping') {
-    return send(res, 200, JSON.stringify({ ok: true, port: PORT, build: PANEL_BUILD, buildScope: PANEL_BUILD_INFO.buildScope, buildFiles: PANEL_BUILD_INFO.buildFiles, busy: { l1: live.size, l4: l4Busy.size, accsets: accsetOperations } }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, port: PORT, build: PANEL_BUILD, buildScope: PANEL_BUILD_INFO.buildScope, buildFiles: PANEL_BUILD_INFO.buildFiles, busy: { l1: live.size, l4: l4Busy.size, accsets: accsetOperations, l8Auto: Number(L8_AUTO.inFlight()) } }), MIME['.json']);
   }
   if (l5l6Route(req, res, url)) return;   // 2026-11-09 L5/L6 素材流水线路由（单入口安全包装）
   if (req.method === 'POST' && url.pathname === '/api/run') return handleRun(req, res);
@@ -4771,13 +4954,14 @@ const server = http.createServer((req, res) => {
     return;
   }
   // 2026-11-14 B·常规投放账户档（作者令「L1网页用户自主增加投放账户」）：注册表读 / 写 runner/acc-sets.json
-  //   GET=只读注册表（jz1 池单选条 + 档管理面板渲染）；POST op=save（建/改档，含 bid-1 原配置）|delete（账户内常规/NB 各保留至少一个）
+  //   GET=只读注册表（jz1 池单选条 + 档管理面板渲染）；POST op=save（建/改档，含 bid-1 原配置）|delete（指定档位，保留历史和台账）
   //   写路径真源 accSetsSave：写前重读磁盘最新 → 域校验（id/E段/尾标/策略名标/8平台形状/池≥50唯一）→ 原子写 → 弃缓存
   if (req.method === 'GET' && url.pathname === '/api/accsets') {
     const account = String(url.searchParams.get('acc') || L4_ACC().find(accSetsSupported) || '');
     if (!accSetsSupported(account) || !L4_ACC().includes(account)) return send(res, 400, JSON.stringify({ ok: false, error: 'account-not-served' }), MIME['.json']);
     try {
       const reserved = accSetReservations(account);
+      res.setHeader('Cache-Control', 'no-store');
       return send(res, 200, JSON.stringify({ ok: true, acc: account, plats: accSetPlatforms(account), templatePlats: accSetTemplatePlatforms(), builtin: B_BUILTIN, setNameHint: { std: '常规-<面板>', nb: 'NB-<面板>' }, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: credDraftRead(account), reservedIds: reserved.retiredIds, reservedSuffixes: reserved.retiredSuffixes }), MIME['.json']);
     } catch (error) { console.error('[accsets] read refused: ' + String(error?.code || 'registry-invalid')); return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-registry-invalid', note: '本机账户档损坏或不可读，未回落为空表' }), MIME['.json']); }
   }
@@ -4816,9 +5000,9 @@ const server = http.createServer((req, res) => {
       portLeases._scope = requestWork;
       const cleanupCandidates = [...LOGIN_TEST_SESSIONS].filter(([, record]) => body.ownerDraft && record.ownerDraft === body.ownerDraft);
       try {
-        if (['save', 'delete', 'renew-lib'].includes(op)) {
+        if (['save', 'save-credentials', 'save-platform', 'delete', 'renew-lib'].includes(op)) {
           const entryId = String(body.entry?.id || body.id || '');
-          assertAccSetRevision(entryId, account, op === 'save' ? body.entry?.revision : body.revision);
+          assertAccSetRevision(entryId, account, ['save', 'save-credentials', 'save-platform'].includes(op) ? body.entry?.revision : body.revision);
           if (live.size || current || l4Busy.size || L1C.active) throw new Error('panel-running：存在在途任务，本次未登录、未探针、未保存');
           const ports = []; // save/probe must not reserve or mutate production browser ports
           const acquired = acquireLeases(['accset:' + account, ...ports.filter(Boolean).map(p => 'port:' + p)], { purpose: 'accset-' + op });
@@ -4829,6 +5013,24 @@ const server = http.createServer((req, res) => {
           for (const lease of acquired) if (lease.key.startsWith('port:')) { const p = Number(lease.key.slice(5)); portLeases.set(p, lease); l4CancelIdle(p); }
         }
 
+        if (op === 'save-credentials') {
+          const e = body.entry;
+          if (!e || e.acc !== account) return send(res, 400, JSON.stringify({ ok: false, error: 'bad-entry' }), MIME['.json']);
+          accSetsSave(e, { expectedRevision: e.revision, credentialsOnly: true });
+          return send(res, 200, JSON.stringify({ ok: true, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb') }), MIME['.json']);
+        }
+        if (op === 'save-platform') {
+          const e = body.entry, platform = body.plat;
+          if (!e || e.acc !== account || !accSetPlatforms(account, e.chain).includes(platform)) {
+            return send(res, 400, JSON.stringify({ ok:false, error:'bad-entry' }), MIME['.json']);
+          }
+          if (CUSTOMER_PANEL && platform === '九州' && e.plats?.九州?.sessionKey !== jzSessionKey(account, e.id)) {
+            return send(res, 400, JSON.stringify({ ok:false, error:'jz-login-test-required' }), MIME['.json']);
+          }
+          accSetsSave(e, { expectedRevision:e.revision, platformOnly:platform });
+          refreshSessionReferences(account);
+          return send(res, 200, JSON.stringify({ ok:true, saved:true, sets:bSetsList(account, 'std'), nbSets:bSetsList(account, 'nb') }), MIME['.json']);
+        }
         if (op === 'save') {
           diagnostic.stage('save');
           const e = body.entry;
@@ -4844,6 +5046,12 @@ const server = http.createServer((req, res) => {
           diagnostic.stage('auth');
           if (CUSTOMER_PANEL && e.plats?.九州?.sessionKey && e.plats.九州.sessionKey !== jzSessionKey(account, e.id)) {
             return send(res, 400, JSON.stringify({ ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录' }), MIME['.json']);
+          }
+          const saved = bSetOf(e.id, account, e.chain);
+          const intended = { ...e, loginSystems: saved?.loginSystems };
+          if (e.l1Only !== true && (!systemLoginConfigured(intended, 'cl') ||
+              (e.libIn !== false && !systemLoginConfigured(intended, 'ocean')))) {
+            return send(res, 400, JSON.stringify({ ok:false, error:'delivery-login-required', note:'请使用档内账密登录巨量或创量后再保存投放设置' }), MIME['.json']);
           }
           const lg = e.l1Only === true ? { ok: true, skipped: true } : await accSetPreLogin(e, portLeases);
           if (!lg.ok) {
@@ -4912,11 +5120,13 @@ const server = http.createServer((req, res) => {
             return send(res, 200, JSON.stringify({ ok: true, cleared: true, plat }), MIME['.json']);
           }
           if (plat === '九州') {
-            const key = CUSTOMER_PANEL ? jzSessionKey(account,bid) : String(body.sessionKey||'') || jzSessionKey(account,String(body.ownerDraft||''));
+            const owner = String(body.ownerDraft || '');
+            const scope = /^(?:bid|nbid)-[1-9]\d*$/.test(bid) ? bid : owner;
+            const key = CUSTOMER_PANEL ? jzSessionKey(account, bid) : String(body.sessionKey || '') || jzSessionKey(account, scope);
             if(!body.ownerDraft || !/^[a-f0-9]{64}$/.test(key))return send(res,200,JSON.stringify({ok:false,error:'session-owner-required'}),MIME['.json']);
             const old=LOGIN_TEST_SESSIONS.get(key);if(old&&old.servedAccount!==account)return send(res,400,JSON.stringify({ok:false,error:'account-mismatch'}),MIME['.json']);
             if(old)holdWorkPort(old.port,null,requestWork);
-            const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:CUSTOMER_PANEL});
+            const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:true});
             if (result.ok) refreshSessionReferences(account);
             return send(res,200,JSON.stringify(result),MIME['.json']);
           }
@@ -5225,7 +5435,7 @@ const server = http.createServer((req, res) => {
     const node = entry.plats?.[name];
     const invalid = reason => ({ auth_status: 'EXPIRED', can_run: false, reason });
     const ready = (auth_status, ports = []) => ({ auth_status, can_run: true, ports });
-    if (!node) return invalid('platform-set-not-configured');
+    if (!node || !platformLoginConfigured(entry, name)) return invalid('platform-set-not-configured');
     if (platform === 'jz') {
       const key = node.sessionKey;
       const record = key && LOGIN_TEST_SESSIONS.get(key);
@@ -5245,7 +5455,7 @@ const server = http.createServer((req, res) => {
       const record = LOGIN_TEST_SESSIONS.get(key);
       if (!record || record.closing || record.servedAccount !== entry.acc || record.plat !== name) return invalid('login-test-required');
       const anchor = slot ? credentials.idAnchor || node.idAnchor?.[slot] : node.idAnchor;
-      if ((slot || ['qm', 'ga', 'zh', 'yy'].includes(platform)) && (!anchor || String(anchor) !== String(record.identity))) return invalid('account-mismatch');
+      if ((slot || ['qm', 'ga', 'zh', 'yy'].includes(platform)) && !matchesPlatformSessionAnchor(anchor, record)) return invalid('account-mismatch');
       if (record.mode === 'automatic') {
         try {
           const snapshot = readBrowserSnapshot(PROJECT_ROOT, key);
@@ -5744,6 +5954,14 @@ const server = http.createServer((req, res) => {
             : `创意云要求登录（端口 ${port}），本次未取得素材结果`);
           const line = String(r.stdout || '').trim().split('\n').filter(Boolean).pop() || '';
           let j = null; try { j = JSON.parse(line); } catch {}
+          const book = typeof body.l8FollowBook === 'string' ? body.l8FollowBook.trim() : '';
+          if (mode === 'check' && entry && book && book.length <= 150 && r.exitCode === 0 && j?.ok === true &&
+              ((j.found === true && j.entry?.material_name === kw) || (j.found === false && j.exactLookupComplete === true))) {
+            try {
+              recordL8MaterialCheck({ book, name: kw, account: accM, tier: entry.id, chain, platform }, j.found);
+              j.l8MaterialMissing = j.found === false;
+            } catch { console.error('[l8] 素材核验记录保存失败'); }
+          }
           return r.exitCode === 0 && j ? j : fail('matsearch-failed', `exit=${r.exitCode} ${String(r.stderr || '').trim().slice(-200)}`);
         });
         return reply(result);
@@ -5876,7 +6094,7 @@ const server = http.createServer((req, res) => {
   }
   // L8 起量素材（2026-11-18 作者令「开始执行」）：GET 读轮询态+起量清单 / POST 立即采集一轮
   if (req.method === 'GET' && url.pathname === '/api/l8') {
-    const stateFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-state.json');
+    const stateFile = l8StateFile;
     const pidFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-poll.pid');
     let state = null;
     try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { /* 首轮未跑 */ }
@@ -5885,17 +6103,46 @@ const server = http.createServer((req, res) => {
       const pid = +fs.readFileSync(pidFile, 'utf8').trim();
       if (pid) { try { process.kill(pid, 0); poller = { running: true, pid }; } catch { poller = { running: false, pid, dead: true }; } }
     } catch { /* 无 pid 文件 */ }
-    return send(res, 200, JSON.stringify({ ok: true, state, poller }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, followed: L4_RECOVERY.followedMaterials(L4_ACC()), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
+  }
+  if (url.pathname === '/api/l8/auto-follow') {
+    const reply=(result,status=200)=>send(res,status,JSON.stringify(result),MIME['.json']);
+    if (req.method==='GET') return reply({ok:true,enabled:l8AutoEnabled(),state:L8_AUTO.view()});
+    if (req.method!=='POST') return reply({ok:false,error:'请求方法不支持'},405);
+    if (!l8AutoEnabled()) return reply({ok:false,error:'本机未开放自动跟投'},403);
+    const origin=req.headers.origin;
+    if (origin && origin!==('http://'+req.headers.host)) return reply({ok:false,error:'只接受当前 Panel 页面操作'},403);
+    if (!String(req.headers['content-type']||'').startsWith('application/json')) return reply({ok:false,error:'请求格式错误'},415);
+    let raw='';
+    req.on('data',chunk=>{raw+=chunk;if(raw.length>10000)req.destroy();});
+    req.on('end',()=>{
+      try {
+        const body=JSON.parse(raw);
+        if (['pause','continue','stop'].includes(body.action)) return reply({ok:true,state:L8_AUTO.control(body.action)});
+        const tiers = Array.isArray(body.tiers) ? [...new Set(body.tiers)] : [];
+        if (!tiers.length || tiers.length>10 || tiers.some(tier=>typeof tier!=='string'||!/^bid-[1-9][0-9]*$/.test(tier))) throw Error('请选择常规账户档');
+        const plan=l8FollowPlan(tiers);
+        if (body.action==='preview') return reply({ok:true,plan});
+        if (body.action!=='start' || body.confirmReal!==true || body.token!==plan.token) throw Error('请重新预览并确认本轮真实投放');
+        return reply({ok:true,state:L8_AUTO.start(plan)});
+      } catch (error) { return reply({ok:false,error:error.message},400); }
+    });
+    return;
   }
   if (req.method === 'POST' && url.pathname === '/api/l8/run') {
-    if (l8Running) return send(res, 200, JSON.stringify({ ok: true, started: false, note: '已有采集在跑' }), MIME['.json']);
-    l8Running = true;
-    const child = spawn(process.execPath, [path.join(PROJECT_ROOT, 'runner', 'l8-fetch.mjs')], { cwd: PROJECT_ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
-    let err = '';
-    child.stdout.on('data', d => { err += d; });
-    child.stderr.on('data', d => { err += d; });
-    child.on('exit', code => { l8Running = false; console.log(`[l8] ${new Date().toISOString()} 手动采集 exit=${code} ${String(err).slice(-400)}`); });
-    return send(res, 200, JSON.stringify({ ok: true, started: true, note: '采集已触发（约 1-2 分钟），轮询 /api/l8 看结果' }), MIME['.json']);
+    if (l8Manual.running) return send(res, 200, JSON.stringify({ ok: true, started: false, manual: l8Manual }), MIME['.json']);
+    const pricePath = path.join(PROJECT_ROOT, 'runner', 'l8-price.json');
+    try {
+      const { price } = JSON.parse(fs.readFileSync(pricePath, 'utf8'));
+      if (!price || typeof price !== 'object' || Array.isArray(price) || !Object.keys(price).length) throw new Error('price-invalid');
+    } catch {
+      return send(res, 400, JSON.stringify({ ok: false, note: '请检查本机客单价表 runner/l8-price.json 是否存在且格式正确' }), MIME['.json']);
+    }
+    const lease = acquireLease('port:' + L8_MANUAL_PORT, { purpose: 'l8-manual' });
+    if (!lease) return send(res, 409, JSON.stringify({ ok: false, note: 'L8 浏览器正在使用，请等当前采集结束' }), MIME['.json']);
+    l8Manual = { phase: 'opening', running: true, port: L8_MANUAL_PORT, note: '正在准备 L8 专用浏览器…' };
+    void runL8Manual(lease);
+    return send(res, 200, JSON.stringify({ ok: true, started: true, manual: l8Manual }), MIME['.json']);
   }
   if (req.method === 'GET') {
     let name = url.pathname === '/' ? 'home.html' : url.pathname.replace(/^\/+/, '');
@@ -5950,6 +6197,7 @@ server.listen(PORT, HOST, () => {
     fs.mkdirSync(path.dirname(PANEL_LOCK), { recursive: true });
     fs.writeFileSync(PANEL_LOCK, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
   } catch (e) { console.error('[panel] 单实例锁写入失败：' + String((e && e.message) || e)); }
+  setInterval(() => L8_AUTO.tick().catch(error=>console.error('[l8-auto] '+error.message)), 1000);
   console.log(`跑书工作台 → http://${HOST}:${PORT}${HOST === '127.0.0.1' ? '（仅本机）' : '（全网绑定）'}`);
   // 2026-11-11 假跑根治①·启动即对账：panel 重启前若批在跑（子进程句柄丢失/锁已死），队列会永久卡 running=假跑 → 起动 5s 后清一次
   setTimeout(() => { try { if (l5ReconcileOrphans()) console.log('[l5-queue] 启动对账：无主 running 条目已收尾（成功认领入册/假跑清账）'); } catch (e) { console.error('[l5-queue] 启动对账失败：' + String((e && e.message) || e)); } }, 5000);

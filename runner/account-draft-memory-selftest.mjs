@@ -18,13 +18,15 @@ let checks = 0;
 const checked = (label, action) => { action(); checks++; console.log('ok ' + label); };
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
 const windows = [];
-async function page(saved = [], strictHandoff = false) {
+async function page(saved = [], strictHandoff = false, bookView = false, initialSets = baseSets) {
   const errors = [], requests = [], consoleSink = new VirtualConsole();
   consoleSink.on('jsdomError', error => errors.push(error));
-  const dom = new JSDOM(html, { url: 'http://fixture.invalid:19223/jz1.html?view=accounts', runScripts: 'outside-only', virtualConsole: consoleSink });
+  const dom = new JSDOM(html, { url: 'http://fixture.invalid:19223/jz1.html' + (bookView ? '' : '?view=accounts'), runScripts: 'outside-only', virtualConsole: consoleSink });
   const w = dom.window; windows.push(w);
   w.indexedDB = new IDBFactory(); w.CSS = { escape: value => value }; w.structuredClone = structuredClone;
   w.HTMLElement.prototype.scrollIntoView = () => {}; w.confirm = () => true;
+  w.HTMLDialogElement.prototype.showModal = function(){ this.open = true; };
+  w.HTMLDialogElement.prototype.close = function(){ this.open = false; this.dispatchEvent(new w.Event('close')); };
   w.setInterval = () => 0;
   w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   saved.forEach(([key, value]) => w.localStorage.setItem(key, value));
@@ -32,7 +34,7 @@ async function page(saved = [], strictHandoff = false) {
   w.fetch = async (url, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : null; requests.push({ url, body });
     let value = { ok: false, error: 'fixture-unused-endpoint' };
-    if (url === '/api/accsets' && !body) value = { ok: true, acc: 'A', plats, sets: baseSets, nbSets: [], credDraft: {} };
+    if (url === '/api/accsets' && !body) value = { ok: true, acc: 'A', plats, sets: initialSets, nbSets: [], credDraft: {} };
     if (url === '/api/l1params') value = { ok: true, params: { platforms }, effective: { edan: { A: { default: 'fixture' } } } };
     if (String(url).startsWith('/api/l4/state')) value = { ok: true, role: 'customer', accs: ['A'], fqMode: 'fq-api3', maxConc: 2 };
     if (body?.op === 'probe') value = body.kind === 'miniapp' ? { ok: true, miniapp: [{ 名: 'fixture-app', id: 'fixture-app-id' }] } : { ok: true, callback: [{ name: 'fixture-callback', id: 'fixture-cb' }], recharge: [{ name: 'fixture-recharge', id: 'fixture-rc' }] };
@@ -44,10 +46,17 @@ async function page(saved = [], strictHandoff = false) {
       const auth = issued.get(body.plat);
       if (!auth || body.loginAccount !== auth.user || body.loginPassword !== auth.password) value = { ok: false, error: 'login-test-required', note: 'fixture missing verified receipt' };
     }
+    if (body?.op === 'delete') value = { ok:true, sets:initialSets.filter(row => row.id !== body.id), nbSets:[] };
+    if (body?.op === 'save-credentials') value = { ok: true, sets: [...baseSets, { ...body.entry, plats:{}, l1Only:true, revision:'fixture-credential-save' }], nbSets: [] };
+    if (String(url).startsWith('/api/l1/auth/status')) value = { auth_status:'EXPIRED', can_run:false };
+    if (body?.op === 'save-platform' && saveOK) {
+      const prior = initialSets.find(set => set.id === body.entry.id);
+      value = { ok:true, sets: [...baseSets, { ...prior, edan:body.entry.edan, plats:body.entry.plats, revision:'fixture-platform-saved' }], nbSets:[] };
+    }
     if (body?.op === 'save') value = saveOK ? { ok: true, sets: [...baseSets, { ...body.entry, revision: 'fixture-saved-v1' }], nbSets: [], cleanup: { complete: true } } : { ok: false, error: 'fixture-save-rejected' };
     return { ok: true, status: 200, json: async () => structuredClone(value) };
   };
-  w.eval(read('./panel/l4-queue.js')); w.eval(memory); w.eval(scripts[0] + ';window.fixture = { get memory(){return AF_MEMORY}, get draft(){return AF_DRAFT}, get loginState(){return AF_LOGIN_STATE}, login(p){AF_LOGIN_STATE[p]=true;} };');
+  w.eval(read('./panel/l4-queue.js')); w.eval(memory); w.eval(read('./panel/l1-auth-ui.js')); w.eval(scripts[0] + ';window.fixture = { get memory(){return AF_MEMORY}, get draft(){return AF_DRAFT}, get loginState(){return AF_LOGIN_STATE}, login(p){AF_LOGIN_STATE[p]=true;} };');
   await tick();
   assert.equal(errors.length, 0, errors.map(e => e.message).join('\n'));
   const input = (selector, value) => { const el = w.document.querySelector(selector); assert(el, selector); el.value = value; el.dispatchEvent(new w.Event('input', { bubbles: true })); return el; };
@@ -55,8 +64,189 @@ async function page(saved = [], strictHandoff = false) {
   return { w, input, change, requests, approve: () => { saveOK = true; }, expireSessions: () => issued.clear(), snapshot: () => Array.from({ length: w.localStorage.length }, (_, i) => { const key = w.localStorage.key(i); return [key, w.localStorage.getItem(key)]; }) };
 }
 try {
+  const accountPage = await page();
+  await accountPage.w.openSetForm(null);
+  checked('Douzhong credential labels preserve the historical slot mapping', () => {
+    for (const [slot, label] of [['A', '中短'], ['B', '超短']]) {
+      const row = accountPage.w.document.querySelector(`[data-saved-platform="点众"][data-slot="${slot}"]`);
+      assert.equal(row.querySelector('.k').textContent, '点众 ' + label);
+    }
+  });
+  assert(!accountPage.w.document.getElementById('afId').disabled);
+  accountPage.input('#afId', 'bid-25');
+  accountPage.input('#afSfx', '-custom25');
+  accountPage.input('#afLoginName', '七猫主账号');
+  accountPage.input('[data-saved-platform="七猫"] [data-field=account]', 'saved-qm');
+  accountPage.input('[data-saved-platform="七猫"] [data-field=password]', 'saved-password');
+  for (const [name,user] of [['巨量','saved-ocean'],['创量','saved-cl']]) {
+    accountPage.input(`[data-saved-platform="${name}"] [data-field=account]`, user);
+    accountPage.input(`[data-saved-platform="${name}"] [data-field=password]`, 'saved-system-password');
+  }
+  await accountPage.w.savePlatformCredentials();
+  const saved = accountPage.requests.find(r => r.body?.op === 'save-credentials').body.entry;
+  checked('saving a named tier sends credentials only', () => {
+    assert.equal(saved.id, 'bid-25');
+    assert.equal(saved.chanSfx, '-custom25');
+    assert.equal(saved.loginName, '七猫主账号');
+    assert.equal(saved.plats, undefined);
+    assert.equal(saved.loginSystems.ocean.account, 'saved-ocean');
+    assert.equal(saved.loginSystems.cl.account, 'saved-cl');
+    assert.deepEqual(accountPage.requests.filter(r => r.body).map(r => r.body.op), ['save-credentials']);
+  });
+  const tier = { ...saved, plats:{}, l1Only:true, revision:'fixture-credential-save' };
+  const book = await page([], true, true, [...baseSets,tier]);
+  checked('delivery fields are visible before selection and hidden for the built-in tier', () => {
+    assert(!book.w.document.getElementById('l1Delivery').hidden);
+    assert(book.w.document.getElementById('l1LibIn').disabled);
+    book.change('#chainSel', 'std:bid-1');
+    assert(!book.w.document.getElementById('l1CopyBuiltin'));
+    assert(book.w.document.getElementById('l1DeliveryInputs').hidden);
+    assert(book.w.document.getElementById('btnDeliverySettings').hidden);
+    assert.match(book.w.document.getElementById('l1DeliveryStatus').textContent,/沿用本机原配置/);
+    assert(book.w.document.getElementById('l1LibId').disabled);
+  });
+  const deletePage = await page([], false, false, [...baseSets,tier]);
+  const deleteStatus = deletePage.w.document.getElementById('accSetStatus');
+  assert(!deletePage.w.document.querySelector('[data-copy="bid-1"]'));
+  deletePage.w.sessionStorage.setItem('l1.book-workspace.v1',JSON.stringify({rows:[{book:'fixture-book',accSet:tier.id}]}));
+  await deletePage.w.delSet(tier.id);
+  checked('tier deletion reports a queued L1 reference beside the table', () => {
+    assert.match(deleteStatus.textContent,/仍被书单出参/);
+    assert(!deletePage.requests.some(r => r.body?.op === 'delete'));
+  });
+  deletePage.w.sessionStorage.removeItem('l1.book-workspace.v1');
+  const l4Row = {book:'fixture-book',acc:'A',accSet:tier.id,chain:'std',plat:'qm',nc:'fixture',page:'pages/fixture'};
+  await deletePage.w.L4Queue.enqueue([l4Row]);
+  await deletePage.w.delSet(tier.id);
+  checked('tier deletion reports a queued L4 reference without deleting', () => {
+    assert.match(deleteStatus.textContent,/仍被策略编排/);
+    assert(!deletePage.requests.some(r => r.body?.op === 'delete'));
+  });
+  await deletePage.w.L4Queue.discard(l4Row);
+  deletePage.w.confirm = () => false;
+  await deletePage.w.delSet(tier.id);
+  assert.match(deleteStatus.textContent,/取消/);
+  deletePage.w.confirm = () => true;
+  await deletePage.w.delSet(tier.id);
+  checked('cancel preserves the tier and confirmed unreferenced deletion updates the table', () => {
+    assert.equal(deletePage.requests.filter(r => r.body?.op === 'delete').length,1);
+    assert.match(deleteStatus.textContent,/已删除/);
+    assert(!deletePage.w.document.querySelector(`[data-del="${tier.id}"]`));
+  });
+  const option = book.change('#chainSel', 'std:' + tier.id).selectedOptions[0];
+  checked('the existing tier dropdown shows the saved name', () => assert.match(option.textContent, /七猫主账号/));
+  assert(book.w.document.getElementById('btnDeliverySettings').disabled);
+  assert.match(book.w.document.getElementById('l1DeliveryStatus').textContent, /请先登录/);
+  checked('book header hides system login for L1 and offers Ocean for standard tiers without ingest', () => {
+    assert(!book.w.document.getElementById('l1Delivery').hidden);
+    assert(book.w.document.getElementById('l1DeliverySystems').hidden);
+    book.change('#l1LibIn', '0');
+    book.w.document.getElementById('l1Only').click();
+    assert(!book.w.document.getElementById('l1DeliverySystems').hidden);
+    assert(!book.w.document.querySelector('[data-systest=ocean]').hidden);
+  });
+  book.w.document.querySelector('[data-systest=ocean]').click();
+  await tick();
+  checked('standard tier without ingest can log in to Ocean with its saved credentials', () => {
+    const login = book.requests.find(r => r.body?.op === 'testlogin' && r.body.plat === '巨量');
+    assert.equal(login.body.account, 'saved-ocean');
+    assert.equal(login.body.bid, tier.id);
+    assert.match(book.w.document.querySelector('[data-loginmsg="巨量"]').textContent, /登录成功/);
+  });
+  book.w.document.querySelector('[data-systest=cl]').click();
+  await tick();
+  checked('delivery login consumes the selected tier credentials', () => {
+    const login = book.requests.find(r => r.body?.op === 'testlogin' && r.body.plat === '创量');
+    assert.equal(login.body.account, 'saved-cl');
+    assert.equal(login.body.bid, tier.id);
+  });
+  await book.w.authRefreshAll();
+  const authButton = book.w.document.querySelector('.plat-cell[data-p=qm] .auth-lamp button');
+  assert(authButton);
+  authButton.click();
+  await tick();
+  await tick();
+  checked('Qimao logs in with the saved tier and loads candidates before opening parameters', () => {
+    assert(book.w.document.getElementById('l1PlatformSetup').open);
+    const login = book.requests.find(r => r.body?.op === 'testlogin' && r.body.plat === '七猫');
+    const probe = book.requests.find(r => r.body?.op === 'probe');
+    assert.equal(login.body.account, 'saved-qm');
+    assert.equal(login.body.password, 'saved-password');
+    assert.equal(probe.body.loginPassword, 'saved-password');
+    assert.equal(book.w.document.querySelector('#l1PlatformSetupTitle').textContent, '七猫 · 平台参数');
+  });
+  book.input('input[data-fee="七猫"][data-k=price]', '0.5');
+  book.change('select[data-mp="七猫"]', 'fixture-app');
+  await book.w.afProbe('七猫');
+  book.change('select[data-path="七猫.callback"]', 'fixture-cb');
+  book.change('select[data-path="七猫.recharge"]', 'fixture-rc');
+  book.approve();
+  await book.w.saveSet();
+  checked('platform parameters save on the original tier and close the dialog', () => {
+    const result = book.requests.find(r => r.body?.op === 'save-platform').body.entry;
+    assert.equal(result.id, tier.id);
+    assert.equal(result.plats.七猫.price, '0.5');
+    assert.equal(result.plats.七猫.callback.id, 'fixture-cb');
+    assert.equal(result.plats.七猫.recharge.id, 'fixture-rc');
+    assert(!book.w.document.getElementById('l1PlatformSetup').open);
+    assert(!book.w.document.getElementById('l1Only').checked);
+  });
+  const deliveryButton = book.w.document.getElementById('btnDeliverySettings');
+  const deliveryDialog = book.w.document.getElementById('l1PlatformSetup');
+  assert(!deliveryButton.disabled);
+  assert(book.w.document.getElementById('platBar').compareDocumentPosition(deliveryButton)
+    & book.w.Node.DOCUMENT_POSITION_FOLLOWING);
+  book.input('#l1LibId', '123456789');
+  book.w.document.getElementById('btnDeliverySettings').click();
+  await tick();
+  checked('advertiser IDs are entered and saved via subsequent delivery settings', () => {
+    assert.equal(book.w.document.getElementById('l1PlatformSetupTitle').textContent, '后续投放设置');
+    assert(book.w.document.getElementById('l1PlatformSetup').contains(book.w.document.getElementById('afPool')));
+  });
+  book.input('#afPool', 'fixture pool,1234567890');
+  for (const dismiss of [
+    () => book.w.document.getElementById('l1PlatformSetupClose').click(),
+    () => deliveryDialog.dispatchEvent(new book.w.Event('cancel', { cancelable: true })),
+    () => {
+      for (const type of ['pointerdown', 'click']) {
+        deliveryDialog.dispatchEvent(new book.w.MouseEvent(type, { clientX: -1, clientY: -1 }));
+      }
+    },
+  ]) {
+    dismiss();
+    assert(!deliveryDialog.open);
+    assert(!book.requests.some(r => r.body?.op === 'save'));
+    deliveryButton.click();
+    await tick();
+    assert(deliveryDialog.open);
+    assert.equal(book.w.document.getElementById('afPool').value, 'fixture pool,1234567890');
+  }
+  checked('delivery dialog closes via button, Escape or backdrop and keeps its draft', () => {
+    assert(deliveryDialog.open);
+  });
+  await book.w.saveSet();
+  const delivery = book.requests.find(r => r.body?.op === 'save').body.entry;
+  assert.equal(delivery.libId, '123456789');
+  assert.equal(delivery.pool[0].id, '1234567890');
+  const followPage = await page([], false, true, [...baseSets, { ...tier, plats: { 七猫: { miniapp: 'fixture-app' } } }]);
+  const follow = { book:'夹具书', platform:'qm', names:['夹具素材'] };
+  const inbox = { account:'A', rows:[{ book:follow.book, plat:'qm', chain:'std', accSet:tier.id, l8Follow:follow }] };
+  for (let round = 0; round < 2; round++) {
+    followPage.w.sessionStorage.setItem('l1.l8-follow-inbox.v1', JSON.stringify(inbox));
+    followPage.w.importL8FollowRows('A');
+  }
+  checked('L8 handoff selects the tier, deduplicates and retains material names without starting L1', () => {
+    assert.equal(followPage.w.document.getElementById('chainSel').value, 'std:' + tier.id);
+    const workspace = [...Array(followPage.w.sessionStorage.length).keys()]
+      .map(index => JSON.parse(followPage.w.sessionStorage.getItem(followPage.w.sessionStorage.key(index))))
+      .find(record => record.rows?.some(row => row.l8Follow));
+    assert.equal(workspace.rows.length, 1);
+    assert.deepEqual(workspace.rows[0].l8Follow, follow);
+    assert(!followPage.requests.some(request => request.url === '/api/jz1'));
+  });
   const first = await page(); const { w, input, change } = first;
   await w.openSetForm(null);
+  for (const name of ['点众', '七猫']) w.document.querySelector(`[data-enable-platform="${name}"]`).click();
   const firstId = w.fixture.memory.id, setId = w.fixture.draft.id;
   input('#afEdan', 'fixture-panel'); input('#afLib', 'fixture-library'); input('#afSfx', '-fixture');
   input('input[data-syscred="cl"][data-k="account"]', 'fixture-cl');
@@ -148,6 +338,7 @@ try {
   });
   const handoff = await page([], true); await handoff.w.openSetForm(null);
   for (const platform of ['七猫', '掌阅', '知乎', '番茄', '边锋', '凤凰网', '宜阅']) {
+    handoff.w.document.querySelector(`[data-enable-platform="${platform}"]`).click();
     handoff.input('input[data-cred="' + platform + '"][data-k="account"]', 'fixture-' + platform);
     handoff.input('input[data-cred="' + platform + '"][data-k="password"]', ' fixture-"password" ');
     await handoff.w.afLoginTest(handoff.w.document.querySelector('[data-login-test="' + platform + '"]'));

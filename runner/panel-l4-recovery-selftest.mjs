@@ -40,7 +40,7 @@ async function page({reply,networkFailure=false}={}){
  const dom=new JSDOM(html,{url:'http://fixture.invalid/',runScripts:'outside-only'}),w=dom.window;
  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.setInterval=()=>1;w.clearInterval=()=>{};
  w.fetch=async()=>({json:async()=>({ok:true,accs:['A'],combo:false,maxConc:1})});
- w.eval(queueCode);w.eval(main.replace(/\nboot\(\);\s*$/,'\nglobalThis.fixtureRead=expression=>eval(expression);'));
+ w.eval(queueCode);w.eval(main.replace(/\nboot\(\)\.then\(pollL4Progress\);\s*setInterval\(pollL4Progress, 2000\);\s*$/,'\nglobalThis.fixtureRead=expression=>eval(expression);'));
  const r=row('ui-failed');await w.L4Queue.enqueue([r]);const id=await w.L4Queue.claim(r);
  const receipt={acc:'A',book:r.book,platform:r.plat,chain:r.chain,status:'fail',saveState:'not-sent',recovery:{id:'server-ui',action:'create-retry'}};
  await w.L4Queue.complete(r,id,receipt);

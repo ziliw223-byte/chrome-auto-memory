@@ -12,6 +12,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { ensurePort } from './ensure-port.mjs';
 import { runOnce } from './l8-fetch.mjs';
+import { acquireLease, releaseLease } from './operation-lease.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = path.join(ROOT, 'runner', 'tmp');
@@ -58,6 +59,11 @@ log(`l8-poll 启动 pid=${process.pid} 间隔=${INTERVAL / 1000}s 端口=${PORT}
 let softFail = 0;
 let halted = false;
 while (!halted) {
+  const lease = acquireLease('port:' + PORT, { purpose: 'l8-poll' });
+  if (!lease) {
+    await new Promise(r => setTimeout(r, INTERVAL));
+    continue;
+  }
   const t0 = Date.now();
   try {
     await ensurePort(PORT); // DOWN 自动拉起（ensure-port 内含 probe）
@@ -82,7 +88,7 @@ while (!halted) {
         break;
       }
     }
-  }
+  } finally { releaseLease(lease); }
   await new Promise(r => setTimeout(r, INTERVAL));
 }
 log('l8-poll 结束');

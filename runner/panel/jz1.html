@@ -1716,12 +1716,14 @@ async function delSet(id){
   id = id || (AF_DRAFT && AF_DRAFT.id);
   if (!id) return;
   const rows = [...(B_SETS || []), ...(B_NB_SETS || [])];
-  if (['std', 'nb'].some(ch => !rows.some(s => s.id !== id && s.chain === ch))) {
-    afMsg('✗ 账户内常规和NB必须各保留至少一个配置，请先新增对应链配置再删除'); return;
+  const target = rows.find(row => row.id === id);
+  if (!target) return;
+  if (!rows.some(row => row.id !== id && row.chain === target.chain)) {
+    afMsg(`不能删除最后一个${CHAIN_NAMES[target.chain]}档位。`); return;
   }
   if (!confirm(`删除档 ${id}？（只删注册表条目；已建的链/策略/台账不动）`)) return;
   try {
-    const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, op: 'delete', id, revision: rows.find(row => row.id === id)?.revision }) });
+    const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, op: 'delete', id, revision: target.revision }) });
     const j = await r.json();
     if (!j.ok) { afMsg('✗ ' + (j.note || j.error || '删除被拒')); return; }
     AF_RESERVED_IDS = [...new Set([...AF_RESERVED_IDS, id])];

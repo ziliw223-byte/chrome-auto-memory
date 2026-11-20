@@ -156,8 +156,15 @@ try {
   check('last original configuration cannot be deleted', () => assert.throws(() => sets.accSetsSave(null, { deleteId: 'bid-1', acc: 'A' }), /至少一个/));
   check('last NB configuration cannot be deleted', () => assert.throws(() => sets.accSetsSave(null, { deleteId: 'nbid-1', acc: 'A' }), /至少一个/));
   const deletionBefore = fs.readFileSync(process.env.ACC_SETS_FILE);
-  check('other account NB does not satisfy missing chain', () => assert.throws(() => sets.accSetsSave(null, { deleteId: 'bid-1', acc: 'C' }), /至少一个/));
+  check('last regular tier is protected even when no NB tier exists', () => assert.throws(() => sets.accSetsSave(null, { deleteId: 'bid-1', acc: 'C' }), /至少一个/));
   check('rejected deletions leave bytes intact', () => assert.deepEqual(fs.readFileSync(process.env.ACC_SETS_FILE), deletionBefore));
+  check('built-in regular tier can be deleted with another regular tier and no NB', () => {
+    sets.accSetsSave(entry('C', 'bid-2', 'std'));
+    assert.equal(sets.bSetsList('C', 'nb').length, 0);
+    sets.accSetsSave(null, { deleteId: 'bid-1', acc: 'C' });
+    assert.deepEqual(sets.bSetsList('C', 'std').map(row => row.id), ['bid-2']);
+    assert.throws(() => sets.accSetsSave(null, { deleteId: 'bid-2', acc: 'C' }), /最后一档/);
+  });
   check('original can be edited as a regular configuration', () => {
     const original = entry('A', 'bid-1', 'std');
     original.chanSfx = '-aorig'; // Deleted bid-2's suffix remains reserved.

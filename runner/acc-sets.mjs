@@ -517,20 +517,19 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const idx = d.sets.findIndex(x => x && x.id === deleteId && x.acc === acc);
     const original = deleteId === B_BUILTIN && !d.disabledBuiltins?.[acc];
     if (idx < 0 && !original) throw new Error(`档不存在：${deleteId}`);
-    const remaining = all.filter(x => x.id !== deleteId);
-    const hasOriginal = deleteId !== B_BUILTIN && !d.disabledBuiltins?.[acc] && !remaining.some(x => x.id === B_BUILTIN);
-    for (const chain of ['std', 'nb']) {
-      if (!(chain === 'std' && hasOriginal) && !remaining.some(x => x.chain === chain))
-        throw new Error(`账户 ${acc} 内常规和NB必须各保留至少一个配置：不能删除最后一个${CHAIN_LABEL(chain)}配置（若尚无该链配置，请先新建）`);
-    }
     const deleted = idx >= 0 ? d.sets[idx] : { id: deleteId, chain: 'std', chanSfx: '' };
+    const chain = deleted.chain;
+    const keepsBuiltin = chain === 'std' && deleteId !== B_BUILTIN && !d.disabledBuiltins?.[acc] &&
+      resolveRole(loadMachine()) !== 'customer';
+    if (!keepsBuiltin && !all.some(row => row.id !== deleteId && row.chain === chain))
+      throw new Error(`账户 ${acc} 必须保留至少一个${CHAIN_LABEL(chain)}档位，不能删除最后一档`);
     d.retiredSets = { ...(d.retiredSets || {}), [acc]: [...(d.retiredSets?.[acc] || []), { id: deleted.id, chain: deleted.chain, chanSfx: String(deleted.chanSfx || ''), deletedAt: new Date().toISOString() }] };
     if (idx >= 0) d.sets.splice(idx, 1);
     if (deleteId === B_BUILTIN) d.disabledBuiltins = { ...(d.disabledBuiltins || {}), [acc]: true };
   } else {
     const previous = all.find(x => x.id === e?.id);
     if (!previous && (d.retiredSets?.[acc] || []).some(row => row.id === e?.id || (row.chanSfx && row.chanSfx === e?.chanSfx))) throw new Error('retired-set-identity-reserved：已删除档ID或链尾标不可重用');
-    if (previous && previous.chain !== e.chain) throw new Error('编辑配置不可更换链类型：账户内常规和NB必须各保留至少一个配置');
+    if (previous && previous.chain !== e.chain) throw new Error('编辑配置不可更换链类型');
     const others = all.filter(x => x.id !== e.id).map(x => x.id);
     const ve = validateBSet(e, others); if (ve) throw new Error(ve);
     const vu = validateUnique(e, all); if (vu) throw new Error(vu);

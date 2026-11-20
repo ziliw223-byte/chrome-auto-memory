@@ -45,7 +45,7 @@ import { readFreeQueue, writeFreeQueue, enqueueFree, nextFreeGroup, nextFreeUnit
 import { loadMachine, resolveAccounts, resolveAsset, resolveL4Ports, resolveRole } from '../machine.mjs'; // 2026-01-08 PACKAGE-DESIGN T2：机器档案供数（缺档案=原行为）；2026-11-10 作者令 1+2：resolveRole=机器性质（customer/executor）供 AI 认机
 import { customerMode, apNode, AP_FILE, AP_KEYS, apReload } from '../account-params.mjs'; // 2026-11-09 客户机 L4 接线（作者拍板「走推荐」）：客户 NB 走智擎 cl-run4、模板名走 clTplOf（禁用作者写死值）；apNode=账号名称/小程序名客户化（2026-11-09）；AP_FILE/AP_KEYS/apReload=2026-11-13 客户机配置自服务写路径
 import { l1DeployValidate, l1DeployEffective, l1Reload } from '../l1-params.mjs'; // 2026-11-13 L1 配置自服务：deploy 段校验（与 --selftest 同源 DEPLOY_SCHEMA）+ effective（页面 placeholder 真源）；l1Reload=panel 直写文件后弃缓存防 stale
-import { bSetsList, bSetOf, accSetsSave, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, loginAccountsRead, LOGIN_ACCOUNT_KEYS, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision, accSetReservations } from '../acc-sets.mjs'; // 账户档与退休身份元数据
+import { bSetsList, bSetOf, accSetsSave, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, loginAccountsRead, loginProfilesRead, LOGIN_ACCOUNT_KEYS, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision, accSetReservations } from '../acc-sets.mjs'; // 账户档与退休身份元数据
 import { probe as paramsProbe, probeMiniapp as paramsProbeMiniapp, probeAcct as paramsProbeAcct } from '../params-probe.mjs'; // 2026-11-14 v2 探针层（作者令1）：8 平台 *_LIST_TPL 零写入枚举档聚合（供选择而非填写 + 单平台刷新）；v3 加小程序枚举 probeMiniapp；v4 加点众账号枚举 probeAcct（账号捆绑带出小程序）
 import { readState, writeState, readEvents, deriveStatus, lockInfo, DEFAULT_DIR, STATE_PATH, PAUSE_FLAG, SHELF_PATH, readShelf, writeShelf, mergeShelf, bookTitle, upsertShelfFails, estimateDisk, DL_ROOT } from '../l5-status.mjs'; // 2026-11-09 L5 素材上传流水线接入（源自桌面副本 11111 快照）；2026-11-10 项2/5 同步补 PAUSE_FLAG/bookTitle/upsertShelfFails
 import { FREE_PLATFORMS, FREE_MUSIC_PRESETS, FREE_IMAGE_PRESETS, isMusicPreset, isImagePreset } from '../tt-free-lib.mjs'; // 2026-11-11 L5 平台免费内容（词表真源，禁前端复写）
@@ -4779,7 +4779,7 @@ const server = http.createServer((req, res) => {
     try {
       const reserved = accSetReservations(account);
       res.setHeader('Cache-Control', 'no-store');
-      return send(res, 200, JSON.stringify({ ok: true, acc: account, loginAccountKeys: LOGIN_ACCOUNT_KEYS, plats: accSetPlatforms(account), templatePlats: accSetTemplatePlatforms(), builtin: B_BUILTIN, setNameHint: { std: '常规-<面板>', nb: 'NB-<面板>' }, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: loginAccountsRead(account), reservedIds: reserved.retiredIds, reservedSuffixes: reserved.retiredSuffixes }), MIME['.json']);
+      return send(res, 200, JSON.stringify({ ok: true, acc: account, loginAccountKeys: LOGIN_ACCOUNT_KEYS, loginProfiles: loginProfilesRead(account), plats: accSetPlatforms(account), templatePlats: accSetTemplatePlatforms(), builtin: B_BUILTIN, setNameHint: { std: '常规-<面板>', nb: 'NB-<面板>' }, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: loginAccountsRead(account), reservedIds: reserved.retiredIds, reservedSuffixes: reserved.retiredSuffixes }), MIME['.json']);
     } catch (error) { console.error('[accsets] read refused: ' + String(error?.code || 'registry-invalid')); return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-registry-invalid', note: '本机账户档损坏或不可读，未回落为空表' }), MIME['.json']); }
   }
   if (req.method === 'POST' && url.pathname === '/api/accsets') {
@@ -4828,6 +4828,17 @@ const server = http.createServer((req, res) => {
           if (ports.some(p => l5PortBusy(+p))) throw new Error('l5-busy：相关生产端口有L5作业在途，本次未执行');
           if (leasePrefixActive('l1:' + account + ':') || leasePrefixActive('work:' + account + ':')) throw new Error('work-busy：该账户存在建链/入库/策略/缓存作业，本次未执行');
           for (const lease of acquired) if (lease.key.startsWith('port:')) { const p = Number(lease.key.slice(5)); portLeases.set(p, lease); l4CancelIdle(p); }
+        }
+
+        if (op === 'save-login-profile') {
+          try { accSetsSave(null, { acc: account, loginProfile: body.profile ?? null }); }
+          catch (error) {
+            const reason = ['login-profile-invalid', 'login-profile-changed', 'login-profile-name-used', 'registry-busy']
+              .find(code => String(error.message).startsWith(code));
+            return send(res, 400, JSON.stringify({ ok: false, error: reason || 'login-profile-save-failed' }), MIME['.json']);
+          }
+          res.setHeader('Cache-Control', 'no-store');
+          return send(res, 200, JSON.stringify({ ok: true, loginProfiles: loginProfilesRead(account) }), MIME['.json']);
         }
 
         if (op === 'save-login-account') {

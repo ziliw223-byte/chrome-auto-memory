@@ -96,6 +96,17 @@ try {
     assert.equal(sets.credDraftRead('A')['七猫'].account, 'fixture-A');
     assert.throws(() => sets.accSetsSave(null, {acc:'A',loginAccount:{key:'九州',account:'x',password:'y'}}), /login-account-invalid/);
   });
+  const credentials = { 七猫:{ account:'profile-one', password:'fixture-only' } };
+  sets.accSetsSave(null, {acc:'A',loginProfile:{name:'第一份',credentials}});
+  sets.accSetsSave(null, {acc:'A',loginProfile:{name:'第二份',credentials:{}}});
+  check('named login profiles are independently editable and account-scoped', () => {
+    const profiles = sets.loginProfilesRead('A');
+    assert.deepEqual(profiles.map(row => row.name), ['第一份','第二份']);
+    assert.equal(sets.loginProfilesRead('B').length, 0);
+    assert.throws(() => sets.accSetsSave(null, {acc:'A',loginProfile:{...profiles[0],revision:'stale'}}), /login-profile-changed/);
+    sets.accSetsSave(null, {acc:'A',loginProfile:{...profiles[0],name:'改名'}});
+    assert.equal(sets.loginProfilesRead('A')[0].name, '改名');
+  });
   check('A draft scope', () => assert.equal(sets.credDraftRead('A')['七猫'].account, 'fixture-A'));
   check('B draft scope', () => assert.equal(sets.credDraftRead('B')['七猫'].account, 'fixture-B'));
   for (const acc of ['A', 'B']) {

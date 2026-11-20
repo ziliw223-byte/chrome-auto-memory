@@ -234,6 +234,10 @@ export function bSetLoginCred(plat, acc = process.env.ACCOUNT || 'B', slot = '')
 export const LOGIN_ACCOUNT_KEYS = [
   '巨量', '创量', ...ACC_SET_PLATS.filter(p => !['点众', '九州'].includes(p)), '点众:A', '点众:B',
 ];
+export function loginProfilesRead(acc) {
+  return Object.values(accSetsRead().loginProfilesByAccount?.[acc] || {});
+}
+
 export function loginAccountsRead(acc) {
   return { ...credDraftRead(acc), ...accSetsRead().loginAccountsByAccount?.[acc] };
 }
@@ -509,7 +513,7 @@ export function validateUnique(e, all) {
   return null;
 }
 /** 写盘（写前重读磁盘最新→校验→增量合并→原子写；红线 9 并行窗口纪律） */
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, loginAccount } = {}) {
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, loginAccount, loginProfile } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -520,7 +524,24 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
   const raw = stat ? JSON.stringify(d) : '';
   if (!accSetsSupported(acc)) throw new Error('Unsupported account registry');
   const all = d.sets.filter(x => x && x.acc === acc);          // 唯一性/防撞按全量（跨链）
-  if (loginAccount !== undefined) {
+  if (loginProfile !== undefined) {
+    const { id, revision, name, credentials } = loginProfile || {};
+    const label = typeof name === 'string' ? name.trim() : '';
+    if (!label || label.length > 80 || !credentials || typeof credentials !== 'object' || Array.isArray(credentials)) throw new Error('login-profile-invalid');
+    const own = d.loginProfilesByAccount?.[acc] || {};
+    const current = id && Object.hasOwn(own, id) ? own[id] : null;
+    if (id && (!current || current.revision !== revision)) throw new Error('login-profile-changed');
+    if (Object.values(own).some(row => row.id !== id && row.name === label)) throw new Error('login-profile-name-used');
+    const entries = Object.entries(credentials);
+    for (const [key, pair] of entries) {
+      if (!LOGIN_ACCOUNT_KEYS.includes(key) || typeof pair?.account !== 'string' || typeof pair?.password !== 'string' ||
+          !pair.account.trim() || !pair.password || pair.account.length > 256 || pair.password.length > 512) throw new Error('login-profile-invalid');
+    }
+    const key = current?.id || randomUUID();
+    const saved = { id: key, revision: randomUUID(), name: label,
+      credentials: Object.fromEntries(entries.map(([platform, pair]) => [platform, { account: pair.account.trim(), password: pair.password }])) };
+    d.loginProfilesByAccount = { ...d.loginProfilesByAccount, [acc]: { ...own, [key]: saved } };
+  } else if (loginAccount !== undefined) {
     const { key, account, password } = loginAccount || {};
     if (!LOGIN_ACCOUNT_KEYS.includes(key) || typeof account !== 'string' || typeof password !== 'string' ||
         !account.trim() || !password || account.length > 256 || password.length > 512) {

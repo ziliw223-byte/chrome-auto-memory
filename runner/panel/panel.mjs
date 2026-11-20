@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
 // 跑书工作台 · 零依赖本地服务（Node ≥ 22）
 // 用法：node runner/panel/panel.mjs [端口=19223]
 // 安全：只绑 127.0.0.1；/api/run 仅接受白名单脚本（platforms.js 内 script 字段）；
@@ -2596,6 +2597,107 @@ async function l4RunGatedOnce(v, opt) {
 // Recovery permissions come only from this machine's durable record.
 const L4_RECOVERY=openRecoveryStore();
 const L4_RECOVERY_ACTIVE=new Set();
+const l8AutoEnabled = () => !CUSTOMER_PANEL && L4_ACC().includes('A') && process.env.L1_PROBE_ALLOW === '1';
+const l8StateFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-state.json');
+function l8FollowContext(account, tier, platform) {
+  const entry = bSetOf(tier, account, 'std');
+  if (!entry || entry.builtin) return { reason: '缺少可独立核验的账户档配置' };
+  if (entry.l1Only || !entry.sysCred?.cl?.account || !entry.sysCred?.cl?.password ||
+      !accSetConfiguredPlatforms(entry.plats, account, 'std').includes(platform) || !entry.clTpl?.[platform]) {
+    return { reason: '此档未配齐该平台、创量账户或策略模板' };
+  }
+  try {
+    const context = makeRunContext(entry,{acc:account,id:tier,chain:'std',platform}).public;
+    return { context,contextDigest:context.executionDigest };
+  } catch { return { reason:'账户档配置无法用于投放' }; }
+}
+function l8FollowPlan(tiers) {
+  let hits;
+  try { hits = JSON.parse(fs.readFileSync(l8StateFile,'utf8')).hits; }
+  catch { throw Error('尚无可读取的 L8 起量素材'); }
+  const accepted = new Map();
+  const dir = path.join(PROJECT_ROOT,'runner','tmp','l4-recovery');
+  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    if (!/^[a-f0-9-]{36}[.]json$/.test(name)) continue;
+    const record = L4_RECOVERY.read(name.slice(0,-5));
+    const {row,opt} = record.input || {};
+    const result = record.result || {};
+    const submission = result.submitState || {};
+    if (opt?.acc !== 'A' || !row?.matNames?.length ||
+        !(['pending','accepted','verified','unknown'].includes(submission.status) ||
+          (opt.autoSubmit && (record.status === 'running' || result.saveState === 'unknown')))) continue;
+    const key = JSON.stringify([opt.acc,opt.accSet || 'bid-1',row.platform,row.book]);
+    if (!accepted.has(key)) accepted.set(key,new Set());
+    for (const material of row.matNames) accepted.get(key).add(material);
+  }
+  const previous = L8_AUTO.view();
+  const reviews = [...(previous?.reviewHolds || []), ...(previous?.tasks || []).flatMap(task =>
+    task.targets.filter(target=>target.status==='review').map(target=>({book:task.book,platform:task.platform,target})))];
+  for (const {book,platform,target} of reviews) {
+    const receipt = L4_RECOVERY.findClient('l8-l4-'+target.runId);
+    if (receipt?.status==='settled' && l8FollowResult(receipt.result,receipt.updatedAt).status==='failed') continue;
+    const key = JSON.stringify(['A',target.tier,platform,book]);
+    if (!accepted.has(key)) accepted.set(key,new Set());
+    for (const name of target.checkedNames || target.names) accepted.get(key).add(name);
+  }
+  return planAutoFollow({hits:Array.isArray(hits)?hits:[],account:'A',tiers,accepted,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
+}
+async function l8FollowPost(route,body) {
+  const host = HOST === '0.0.0.0' ? '127.0.0.1' : HOST === '::' ? '[::1]' : HOST;
+  const response = await fetch(`http://${host}:${PORT}${route}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  return response.json();
+}
+function l8FollowResult(result, at) {
+  const submission = result?.submitState;
+  const taskId = String(submission?.taskId || result?.taskId || '');
+  if (['accepted','verified'].includes(submission?.status) && /^[1-9][0-9]*$/.test(taskId)) {
+    return {status:'accepted',taskId,reason:'创量已受理',at};
+  }
+  const status = !result || ['pending','unknown','accepted','verified'].includes(submission?.status) ||
+    result.saveState === 'unknown' || ['l4-crash','recovery-store-failed'].includes(result.error) ? 'review' : 'failed';
+  return {status,reason:result?.note || result?.error || (status==='review'?'提交结果待核对':'创量未受理'),at};
+}
+async function executeL8Follow(account,task,target,stage) {
+  const {book,platform,platformName}=task;
+  const scope = {acc:account,chain:'std',platform,accSet:target.tier};
+  const {context,contextDigest,reason}=l8FollowContext(account,target.tier,platformName);
+  if (!context || contextDigest!==target.contextDigest) return {status:'failed',reason:reason || '预览后账户档配置有变更'};
+  const matIds=[],matNames=[];
+  for (const name of target.names) {
+    const result=await l8FollowPost('/api/l4/mat-check',{...scope,name,l8FollowBook:book,accSetContext:context});
+    if (!result.ok) return {status:'failed',reason:result.note || result.error || '素材核验失败'};
+    const id=Number(result.entry?.material_id);
+    if (result.found && result.entry.material_name===name && Number.isSafeInteger(id) && id>0 && !matIds.includes(id)) {
+      matIds.push(id);matNames.push(name);
+    }
+  }
+  if (!matIds.length) return {status:'failed',reason:'创意云未找到本书的跟投素材'};
+  // Carry the actual selected names into the durable interruption record.
+  stage('l1',matNames);
+  const l1=await l8FollowPost('/api/jz1',{...scope,books:[book],confirmReal:true,clientRunId:'l8-l1-'+target.runId});
+  const run=l1.results?.[0];
+  const contract=Array.isArray(run?.contract) ? (run.contract.length===1 ? run.contract[0] : null) : run?.contract;
+  const returnedBook=String(contract?.书名 || contract?.bookName || '').trim().replace(/^《|》$/g,'');
+  if (returnedBook && returnedBook!==book) return {status:'failed',reason:'L1 返回的书名与 L8 选书不一致'};
+  if (!run?.ok || !contract?.命名码 || !contract.启动页面 || run.accSetContext?.executionDigest!==contextDigest) {
+    return {status:'failed',reason:run?.note || l1.note || l1.error || 'L1 未返回单条可投放参数'};
+  }
+  const row={book,page:String(contract.启动页面),params:String(contract.启动参数 || ''),nc:String(contract.命名码),
+    platform,chain:'std',slot:String(contract.槽位 || ''),matIds,matNames,l8Follow:{book,platform}};
+  stage('submit');
+  const l4=await l8FollowPost('/api/l4',{...scope,row,route:'zy',accSetDigest:run.accSetContext.digest,accSetContext:run.accSetContext,
+    confirmReal:true,autoSubmit:true,clientRunId:'l8-l4-'+target.runId});
+  return l8FollowResult(l4,Date.now());
+}
+const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-follow.json'),{
+  enabled:l8AutoEnabled,execute:executeL8Follow,reconcile:target=>{
+    if (target.stage!=='submit') return {status:'failed',reason:'Panel 重启时中断，未进入 L4 提交'};
+    const record=L4_RECOVERY.findClient('l8-l4-'+target.runId);
+    if (record && L4_RECOVERY.view(record).running) return {running:true};
+    return l8FollowResult(record?.status==='settled' ? record.result : null,record?.status==='settled' ? record.updatedAt : Date.now());
+  },
+});
+
 function recoveryOptions(body,acc) {
   const c=body.accSetContext;
   const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','digest','executionDigest','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
@@ -4938,7 +5040,7 @@ const server = http.createServer((req, res) => {
     return send(res, 200, fs.readFileSync(path.join(PANEL_DIR, 'platforms.js')), MIME['.js']);
   }
   if (req.method === 'GET' && url.pathname === '/api/ping') {
-    return send(res, 200, JSON.stringify({ ok: true, port: PORT, build: PANEL_BUILD, buildScope: PANEL_BUILD_INFO.buildScope, buildFiles: PANEL_BUILD_INFO.buildFiles, busy: { l1: live.size, l4: l4Busy.size, accsets: accsetOperations } }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, port: PORT, build: PANEL_BUILD, buildScope: PANEL_BUILD_INFO.buildScope, buildFiles: PANEL_BUILD_INFO.buildFiles, busy: { l1: live.size, l4: l4Busy.size, accsets: accsetOperations, l8Auto: Number(L8_AUTO.inFlight()) } }), MIME['.json']);
   }
   if (l5l6Route(req, res, url)) return;   // 2026-11-09 L5/L6 素材流水线路由（单入口安全包装）
   if (req.method === 'POST' && url.pathname === '/api/run') return handleRun(req, res);
@@ -6107,7 +6209,7 @@ const server = http.createServer((req, res) => {
   }
   // L8 起量素材（2026-11-18 作者令「开始执行」）：GET 读轮询态+起量清单 / POST 立即采集一轮
   if (req.method === 'GET' && url.pathname === '/api/l8') {
-    const stateFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-state.json');
+    const stateFile = l8StateFile;
     const pidFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-poll.pid');
     let state = null;
     try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { /* 首轮未跑 */ }
@@ -6117,6 +6219,30 @@ const server = http.createServer((req, res) => {
       if (pid) { try { process.kill(pid, 0); poller = { running: true, pid }; } catch { poller = { running: false, pid, dead: true }; } }
     } catch { /* 无 pid 文件 */ }
     return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, followed: L4_RECOVERY.followedMaterials(L4_ACC()), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
+  }
+  if (url.pathname === '/api/l8/auto-follow') {
+    const reply=(result,status=200)=>send(res,status,JSON.stringify(result),MIME['.json']);
+    if (req.method==='GET') return reply({ok:true,enabled:l8AutoEnabled(),state:L8_AUTO.view()});
+    if (req.method!=='POST') return reply({ok:false,error:'请求方法不支持'},405);
+    if (!l8AutoEnabled()) return reply({ok:false,error:'本机未开放自动跟投'},403);
+    const origin=req.headers.origin;
+    if (origin && origin!==('http://'+req.headers.host)) return reply({ok:false,error:'只接受当前 Panel 页面操作'},403);
+    if (!String(req.headers['content-type']||'').startsWith('application/json')) return reply({ok:false,error:'请求格式错误'},415);
+    let raw='';
+    req.on('data',chunk=>{raw+=chunk;if(raw.length>10000)req.destroy();});
+    req.on('end',()=>{
+      try {
+        const body=JSON.parse(raw);
+        if (['pause','continue','stop'].includes(body.action)) return reply({ok:true,state:L8_AUTO.control(body.action)});
+        const tiers=[...new Set(body.tiers || [])];
+        if (!tiers.length || tiers.length>10 || tiers.some(tier=>typeof tier!=='string'||!/^bid-[1-9][0-9]*$/.test(tier))) throw Error('请选择常规账户档');
+        const plan=l8FollowPlan(tiers);
+        if (body.action==='preview') return reply({ok:true,plan});
+        if (body.action!=='start' || body.confirmReal!==true || body.token!==plan.token) throw Error('请重新预览并确认本轮真实投放');
+        return reply({ok:true,state:L8_AUTO.start(plan)});
+      } catch (error) { return reply({ok:false,error:error.message},400); }
+    });
+    return;
   }
   if (req.method === 'POST' && url.pathname === '/api/l8/run') {
     if (l8Manual.running) return send(res, 200, JSON.stringify({ ok: true, started: false, manual: l8Manual }), MIME['.json']);
@@ -6186,6 +6312,7 @@ server.listen(PORT, HOST, () => {
     fs.mkdirSync(path.dirname(PANEL_LOCK), { recursive: true });
     fs.writeFileSync(PANEL_LOCK, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
   } catch (e) { console.error('[panel] 单实例锁写入失败：' + String((e && e.message) || e)); }
+  setInterval(() => L8_AUTO.tick().catch(error=>console.error('[l8-auto] '+error.message)), 1000);
   console.log(`跑书工作台 → http://${HOST}:${PORT}${HOST === '127.0.0.1' ? '（仅本机）' : '（全网绑定）'}`);
   // 2026-11-11 假跑根治①·启动即对账：panel 重启前若批在跑（子进程句柄丢失/锁已死），队列会永久卡 running=假跑 → 起动 5s 后清一次
   setTimeout(() => { try { if (l5ReconcileOrphans()) console.log('[l5-queue] 启动对账：无主 running 条目已收尾（成功认领入册/假跑清账）'); } catch (e) { console.error('[l5-queue] 启动对账失败：' + String((e && e.message) || e)); } }, 5000);

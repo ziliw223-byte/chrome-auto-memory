@@ -393,6 +393,8 @@ function materialBookTitle(name) {
 }
 
 let materialsByBook = new Map();
+let followedByBook = new Map();
+const isNewFollowMaterial = (title, name) => followedByBook.has(title) && !followedByBook.get(title).has(String(name || '').trim());
 let followSelection = null;
 const followPlatforms = { 九州:'jz', 点众:'dz', 七猫:'qm', 知乎:'zh', 番茄:'fq', 边锋:'sw', 掌阅:'ga', 凤凰网:'fh', 宜阅:'yy' };
 function followPlatform(series) {
@@ -416,12 +418,15 @@ function groupMaterials(rows) {
   return groups;
 }
 
-function materialBookCell(row) {
+function materialBookCell(row, isHit = false) {
   const title = materialBookTitle(row.素材名称);
   const button = title && materialsByBook.has(title)
     ? ` <button type="button" class="mini" data-material-book="${esc(title)}" data-follow-platform="${esc(followPlatform(row.剧集))}" aria-haspopup="dialog">素材归类</button>`
     : '';
-  return '<td>' + cell(title) + button + '</td>';
+  const badges = followedByBook.has(title)
+    ? ' <span class="tag ok">已跟投</span>' + (isHit && isNewFollowMaterial(title, row.素材名称) ? ' <span class="tag">新素材</span>' : '')
+    : '';
+  return '<td>' + cell(title) + badges + button + '</td>';
 }
 
 function showMaterialGroup(title, platform) {
@@ -431,9 +436,11 @@ function showMaterialGroup(title, platform) {
   $('#materialGroupTitle').textContent = title;
   $('#materialGroupSummary').textContent = `共 ${rows.length} 条起量素材，按消耗从高到低排列。`;
   $('#materialGroupRows').innerHTML = rows.map(row => '<tr>'
-    + '<td>' + cell(row.素材名称) + '</td><td>' + cell(row.消耗) + '</td>'
+    + '<td>' + cell(row.素材名称) + (isNewFollowMaterial(title, row.素材名称) ? ' <span class="tag">新素材</span>' : '') + '</td><td>' + cell(row.消耗) + '</td>'
     + '<td>' + cell(row.转化数) + '</td><td>' + cell(row.转化成本) + '</td></tr>').join('');
-  followSelection = { title, platform, account: '', tiers: [] };
+  const newRows = rows.filter(row => isNewFollowMaterial(title, row.素材名称));
+  const followRows = newRows.length ? newRows : rows;
+  followSelection = { title, platform, account: '', tiers: [], names: followRows.map(row => String(row.素材名称 || '').trim()).filter(Boolean) };
   $('#followMaterial').disabled = !platform;
   $('#followMaterialForm').hidden = true;
   $('#followMaterialStatus').textContent = platform ? `跟投平台：${platform}` : '无法从这条投放剧集识别 L1 平台。';
@@ -446,7 +453,7 @@ function paintHits(rows) {
   if (!rows.length) { tb.innerHTML = '<tr><td colspan="14" class="empty">本轮无命中（或命中行消耗均 ≥ 50）</td></tr>'; return; }
   tb.innerHTML = rows.map(h => '<tr class="hit">'
     + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td><td>' + cell(h.客单价) + '</td>'
-    + materialBookCell(h) + '<td>' + cell(h.素材名称) + '</td><td>' + cell(h.素材id) + '</td><td>' + cell(h.消耗) + '</td>'
+    + materialBookCell(h, true) + '<td>' + cell(h.素材名称) + '</td><td>' + cell(h.素材id) + '</td><td>' + cell(h.消耗) + '</td>'
     + '<td>' + cell(h.转化数) + '</td><td>' + cell(h.转化成本) + '</td><td>' + cell(h.时速) + '</td>'
     + '<td>' + cell(h.激活数) + '</td><td>' + cell(h.激活成本) + '</td>'
     + '<td>' + cell(h.剪辑) + '</td><td>' + cell(h.剪辑分组) + '</td></tr>').join('');
@@ -487,6 +494,7 @@ function paint(j) {
   const al = $('#st-alert');
   if (s.ok === false && s.alert) { al.textContent = '⚠ ' + s.alert; al.className = 'hint bad'; }
   else { al.textContent = ''; al.className = 'hint'; }
+  followedByBook = new Map((j.followed || []).map(({ book, names }) => [book, new Set(names.map(name => name.trim()))]));
   materialsByBook = groupMaterials(s.hits);
   paintHits(s.hits);
   paintUnp(s.unpriced);
@@ -554,7 +562,7 @@ $('#followMaterialForm').addEventListener('submit', event => {
   const selection = followSelection;
   const rows = [...new FormData(event.currentTarget).getAll('followTier')].flatMap(index => {
     const tier = selection?.tiers[index];
-    return tier ? [{ book: selection.title, bid: '', plat: followPlatforms[selection.platform], chain: tier.chain, accSet: tier.id }] : [];
+    return tier ? [{ book: selection.title, bid: '', plat: followPlatforms[selection.platform], chain: tier.chain, accSet: tier.id, l8Follow: { book: selection.title, platform: followPlatforms[selection.platform], names: [...new Set(selection.names)].slice(0, 20) } }] : [];
   });
   if (!rows.length) return;
   try {

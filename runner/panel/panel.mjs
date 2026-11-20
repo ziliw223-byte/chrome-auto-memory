@@ -2043,7 +2043,8 @@ function l4Validate(row) {
       //   productName 同理（C·NB 组合账记账用；商品=入库书行 1:1）
       productId: String((row && row.ingest && row.ingest.productId) || (row && row.productId) || '').trim(),
       productName: String((row && row.ingest && row.ingest.productName) || (row && row.productName) || '').trim(),
-      matIds, matNames,   // 2026-11-17 选素材闸产物（CL_MAT_IDS/CL_MAT_NAMES 注入源）
+      matIds, matNames, l8Follow: row.l8Follow?.platform === platform && typeof row.l8Follow.book === 'string'
+        ? { book: row.l8Follow.book.trim().slice(0, 100), platform } : null,   // 2026-11-17 选素材闸产物（CL_MAT_IDS/CL_MAT_NAMES 注入源）
     }
   };
 }
@@ -6074,7 +6075,7 @@ const server = http.createServer((req, res) => {
       const pid = +fs.readFileSync(pidFile, 'utf8').trim();
       if (pid) { try { process.kill(pid, 0); poller = { running: true, pid }; } catch { poller = { running: false, pid, dead: true }; } }
     } catch { /* 无 pid 文件 */ }
-    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, followed: L4_RECOVERY.followedMaterials(L4_ACC()) }), MIME['.json']);
   }
   if (req.method === 'POST' && url.pathname === '/api/l8/run') {
     if (l8Manual.running) return send(res, 200, JSON.stringify({ ok: true, started: false, manual: l8Manual }), MIME['.json']);

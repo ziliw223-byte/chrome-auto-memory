@@ -287,6 +287,20 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 .tblwrap{overflow:auto;max-height:440px;border:1px solid var(--line);border-radius:10px;background:#fff}
 .tblwrap table{min-width:960px}
 .tblwrap td,.tblwrap th{white-space:nowrap}
+#hitPlatforms{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.atelier #hitPlatforms button[aria-pressed="true"]{background:var(--accent);color:var(--panel);border-color:var(--accent)}
+.atelier :is(#hits,#unp) th,.atelier :is(#hits,#unp) td{text-align:left;vertical-align:middle}
+.atelier :is(#hits,#unp,#materialGroup) :is(th,td).l8-number{text-align:right}
+.atelier #hits{width:100%;min-width:1370px;table-layout:fixed}
+.atelier #hits th{width:72px}
+.atelier #hits th:nth-child(1){width:210px}
+.atelier #hits th:nth-child(4){width:235px}
+.atelier #hits th:nth-child(5){width:250px}
+.atelier #hits th:nth-child(6){width:115px}
+.atelier #hits :is(td:nth-child(1),td:nth-child(4),td:nth-child(5),td:nth-child(13),td:nth-child(14)),
+.atelier #unp :is(td:nth-child(1),td:nth-child(3),td:nth-child(4)){white-space:normal;overflow-wrap:anywhere}
+.atelier #hits th:nth-child(6){white-space:normal}
+.l8-book-cell{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
 .empty{text-align:center;color:var(--muted);padding:18px!important}
 tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
 </style>
@@ -330,15 +344,16 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
 
   <div class="card">
     <h2>起量素材清单（按消耗降序 · 仅展示消耗 &lt; 50）</h2>
+    <div id="hitPlatforms" role="group" aria-label="按投放平台查看起量素材"></div>
     <div class="tblwrap"><table id="hits"><thead><tr>
-      <th>剧集</th><th>档位</th><th>客单价</th><th>素材书名</th><th>素材名称</th><th>素材id</th><th>消耗</th><th>转化数</th><th>转化成本</th><th>时速</th><th>激活数</th><th>激活成本</th><th>剪辑</th><th>剪辑分组</th>
+      <th>剧集</th><th>档位</th><th class="l8-number">客单价</th><th>素材书名</th><th>素材名称</th><th>素材id</th><th class="l8-number">消耗</th><th class="l8-number">转化数</th><th class="l8-number">转化成本</th><th class="l8-number">时速</th><th class="l8-number">激活数</th><th class="l8-number">激活成本</th><th>剪辑</th><th>剪辑分组</th>
     </tr></thead><tbody><tr><td colspan="14" class="empty">读取中…</td></tr></tbody></table></div>
   </div>
 
   <div class="card">
     <h2>未配置档位（不判 · 待补客单价 · 仅展示消耗 &lt; 50）</h2>
     <div class="tblwrap"><table id="unp"><thead><tr>
-      <th>剧集</th><th>尾段</th><th>素材书名</th><th>素材名称</th><th>消耗</th><th>转化数</th><th>转化成本</th>
+      <th>剧集</th><th>尾段</th><th>素材书名</th><th>素材名称</th><th class="l8-number">消耗</th><th class="l8-number">转化数</th><th class="l8-number">转化成本</th>
     </tr></thead><tbody><tr><td colspan="7" class="empty">读取中…</td></tr></tbody></table></div>
   </div>
 </div>
@@ -353,7 +368,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
   <div class="suite-dialog-body">
     <p id="materialGroupSummary"></p>
     <div class="tblwrap"><table>
-      <thead><tr><th>起量素材名</th><th>消耗</th><th>转化数</th><th>转化成本</th></tr></thead>
+      <thead><tr><th>起量素材名</th><th class="l8-number">消耗</th><th class="l8-number">转化数</th><th class="l8-number">转化成本</th></tr></thead>
       <tbody id="materialGroupRows"></tbody>
     </table></div>
     <div style="margin-top:16px">
@@ -375,6 +390,7 @@ const cell = v => esc(v === null || v === undefined || v === '' ? '—' : v);
 // 展示层过滤（2026-11-18 作者令「只展示消耗50以下的素材」）：仅列表隐藏消耗 ≥ 50 的行，数据/统计口径不变
 const numv = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[^\d.-]/g, '')); return Number.isFinite(n) ? n : null; };
 const under50 = rows => (rows || []).filter(h => { const n = numv(h.消耗); return n != null && n < 50; });
+const numberCell = value => '<td class="l8-number">' + cell(value) + '</td>';
 
 function materialBookTitle(name) {
   const raw = String(name ?? '').trim();
@@ -397,9 +413,9 @@ let followedByBook = new Map();
 const isNewFollowMaterial = (title, name) => followedByBook.has(title) && !followedByBook.get(title).has(String(name || '').trim());
 let followSelection = null;
 const followPlatforms = { 九州:'jz', 点众:'dz', 七猫:'qm', 知乎:'zh', 番茄:'fq', 边锋:'sw', 掌阅:'ga', 凤凰网:'fh', 宜阅:'yy' };
+const seriesPlatform = series => String(series ?? '').trim().split(/[-－]/u).at(-2)?.trim();
 function followPlatform(series) {
-  const parts = String(series ?? '').trim().split(/[-－]/u);
-  const name = parts.at(-2)?.trim();
+  const name = seriesPlatform(series);
   return Object.hasOwn(followPlatforms, name) ? name : '';
 }
 
@@ -426,7 +442,7 @@ function materialBookCell(row, isHit = false) {
   const badges = followedByBook.has(title)
     ? ' <span class="tag ok">已跟投</span>' + (isHit && isNewFollowMaterial(title, row.素材名称) ? ' <span class="tag">新素材</span>' : '')
     : '';
-  return '<td>' + cell(title) + badges + button + '</td>';
+  return '<td><div class="l8-book-cell"><span>' + cell(title) + '</span>' + badges + button + '</div></td>';
 }
 
 function showMaterialGroup(title, platform) {
@@ -436,8 +452,8 @@ function showMaterialGroup(title, platform) {
   $('#materialGroupTitle').textContent = title;
   $('#materialGroupSummary').textContent = `共 ${rows.length} 条起量素材，按消耗从高到低排列。`;
   $('#materialGroupRows').innerHTML = rows.map(row => '<tr>'
-    + '<td>' + cell(row.素材名称) + (isNewFollowMaterial(title, row.素材名称) ? ' <span class="tag">新素材</span>' : '') + '</td><td>' + cell(row.消耗) + '</td>'
-    + '<td>' + cell(row.转化数) + '</td><td>' + cell(row.转化成本) + '</td></tr>').join('');
+    + '<td>' + cell(row.素材名称) + (isNewFollowMaterial(title, row.素材名称) ? ' <span class="tag">新素材</span>' : '') + '</td>' + numberCell(row.消耗)
+    + numberCell(row.转化数) + numberCell(row.转化成本) + '</tr>').join('');
   const newRows = rows.filter(row => isNewFollowMaterial(title, row.素材名称));
   const followRows = newRows.length ? newRows : rows;
   followSelection = { title, platform, account: '', tiers: [], names: followRows.map(row => String(row.素材名称 || '').trim()).filter(Boolean) };
@@ -447,15 +463,43 @@ function showMaterialGroup(title, platform) {
   $('#materialGroup').showModal();
 }
 
+let activeHitPlatform = '';
+let currentHits = [];
+const hitPlatform = row => {
+  const name = seriesPlatform(row.剧集);
+  return name === '星空' || Object.hasOwn(followPlatforms, name) ? name : '未识别平台';
+};
+
+function paintHitPlatforms(rows) {
+  const counts = new Map();
+  for (const row of rows) {
+    const platform = hitPlatform(row);
+    counts.set(platform, (counts.get(platform) || 0) + 1);
+  }
+  if (activeHitPlatform && !counts.has(activeHitPlatform)) activeHitPlatform = '';
+  const options = [['', rows.length], ...[...counts].sort(([a], [b]) => a.localeCompare(b, 'zh-CN'))];
+  const markup = options.map(([platform, count]) =>
+    `<button type="button" class="mini" data-hit-platform="${esc(platform)}" aria-pressed="${activeHitPlatform === platform}">${esc(platform || '全部平台')} ${count}</button>`).join('');
+  const bar = $('#hitPlatforms');
+  if (bar.dataset.markup !== markup) {
+    bar.innerHTML = markup;
+    bar.dataset.markup = markup;
+  }
+}
+
 function paintHits(rows) {
   const tb = $('#hits tbody');
-  rows = under50(rows);
+  currentHits = rows || [];
+  const visible = under50(currentHits);
+  paintHitPlatforms(visible);
+  rows = activeHitPlatform ? visible.filter(row => hitPlatform(row) === activeHitPlatform) : visible;
+  rows.sort((a, b) => (numv(b.消耗) ?? 0) - (numv(a.消耗) ?? 0));
   if (!rows.length) { tb.innerHTML = '<tr><td colspan="14" class="empty">本轮无命中（或命中行消耗均 ≥ 50）</td></tr>'; return; }
   tb.innerHTML = rows.map(h => '<tr class="hit">'
-    + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td><td>' + cell(h.客单价) + '</td>'
-    + materialBookCell(h, true) + '<td>' + cell(h.素材名称) + '</td><td>' + cell(h.素材id) + '</td><td>' + cell(h.消耗) + '</td>'
-    + '<td>' + cell(h.转化数) + '</td><td>' + cell(h.转化成本) + '</td><td>' + cell(h.时速) + '</td>'
-    + '<td>' + cell(h.激活数) + '</td><td>' + cell(h.激活成本) + '</td>'
+    + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td>' + numberCell(h.客单价)
+    + materialBookCell(h, true) + '<td>' + cell(h.素材名称) + '</td><td>' + cell(h.素材id) + '</td>' + numberCell(h.消耗)
+    + numberCell(h.转化数) + numberCell(h.转化成本) + numberCell(h.时速)
+    + numberCell(h.激活数) + numberCell(h.激活成本)
     + '<td>' + cell(h.剪辑) + '</td><td>' + cell(h.剪辑分组) + '</td></tr>').join('');
 }
 function paintUnp(rows) {
@@ -465,7 +509,7 @@ function paintUnp(rows) {
   if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">无消耗 &lt; 50 的行（或命中行消耗均 ≥ 50）</td></tr>'; return; }
   tb.innerHTML = rows.map(h => '<tr>'
     + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td>' + materialBookCell(h) + '<td>' + cell(h.素材名称) + '</td>'
-    + '<td>' + cell(h.消耗) + '</td><td>' + cell(h.转化数) + '</td><td>' + cell(h.转化成本) + '</td></tr>').join('');
+    + numberCell(h.消耗) + numberCell(h.转化数) + numberCell(h.转化成本) + '</tr>').join('');
 }
 let starting = false;
 function paintManual(manual) {
@@ -571,6 +615,13 @@ $('#followMaterialForm').addEventListener('submit', event => {
   } catch {
     $('#followMaterialStatus').textContent = '无法写入 L1 待发交接，请检查浏览器存储权限。';
   }
+});
+$('#hitPlatforms').addEventListener('click', event => {
+  const button = event.target.closest('button[data-hit-platform]');
+  if (!button || button.dataset.hitPlatform === activeHitPlatform) return;
+  activeHitPlatform = button.dataset.hitPlatform;
+  paintHits(currentHits);
+  [...$('#hitPlatforms').querySelectorAll('button')].find(item => item.dataset.hitPlatform === activeHitPlatform)?.focus();
 });
 $('#closeMaterialGroup').addEventListener('click', () => $('#materialGroup').close());
 $('#reload').addEventListener('click', load);

@@ -1972,11 +1972,18 @@ let queueStatusRequest = 0;
 const queueStatuses = new Map();
 const queueSessionKey = () => JSON.stringify([AUTH_ACC(), qrows.filter(rowLive)
   .map(row => [row.chain, row.accSet || '', row.plat || plat()])]);
+function queueHasSettings() {
+  const rows = qrows.filter(rowLive);
+  return rows.length > 0 && rows.every(row =>
+    (row.plat || plat()) &&
+    (row.accSet ? (row.chain === 'nb' ? B_NB_SETS : B_SETS)?.some(set => set.id === row.accSet)
+      : tierPicked() && !CUSTOMER_PANEL && (row.chain === 'nb' || acc() !== 'B')) &&
+    platformEnabled(row.plat || plat(), row.chain, row.accSet));
+}
 function refresh(){
   refreshState();   // 2026-11-13 池按钮显隐挂在状态刷新上：行增删/切链/切账号都会走 refresh → 显隐不漏更新（作者令：NB 时藏常规 cid 选项）
-  const has = qrows.some(rowLive);
   $('#btnClearQueue').disabled = running || checkingRunSession || !qrows.length;
-  const canCheck = !running && !checkingRunSession && has && ACCS_KNOWN && tierPicked();
+  const canCheck = !running && !checkingRunSession && ACCS_KNOWN && queueHasSettings();
   $('#verifyQueueSessions').disabled = !canCheck;
   refreshQueueSessions();
   $('#btnStage').disabled = running || !tierPicked() || !plat();   // 2026-11-19：未选档位不可备书（平台区整体灰禁）
@@ -2420,7 +2427,7 @@ async function l1cGate(plats) {
   if (still.length) l1cMsg(`⚠️ ${still.map(p => PLAT_NAMES[p]).join('/')} 仍未命中——已拉有头窗请人工完成登录（本次备书仍放行，属软闸）`, true);
   else l1cMsg('备书平台登录缓存已自动处置并复探通过', false);
 }
-fetch('/api/l4/state').then(r => r.json()).then(j => {
+const l1MachineStatus = fetch('/api/l4/state').then(r => r.json()).then(j => {
   CUST = j.customer || '';
   if (j.accLabels) { ACC_INFOS = j.accLabels; for (const [a, v] of Object.entries(j.accLabels)) ACC_LABELS[a] = `${a} · ${v.ch || v.name}`; renderAccRadios(); const hb = document.getElementById('helpBox'); if (hb && !hb.dataset.cust) { hb.dataset.cust = '1'; hb.innerHTML = custize(hb.innerHTML); } }
   if (Array.isArray(j.accs) && j.accs.length){ L4_ACCS = j.accs; ACCS_KNOWN = true; renderAccRadios(); if (storeRecs.length) renderStore(); }
@@ -2477,8 +2484,9 @@ function authPaint(p) {
 }
 async function authRefreshAll() {
   const tier = chainSelEl().value, g = tierGateNow();
-  if (!g.picked || accountWorkspace) return;
+  if (accountWorkspace) return;
   refreshQueueSessions(true);
+  if (!g.picked) return;
   const request = ++AUTH_REQUEST;
   const platforms = Object.keys(PLAT_NAMES).filter(p => platEnabledForTier(p, g));
   const statuses = await Promise.all(platforms.map(async p => [p, await authStatus(p, tier)]));
@@ -2535,7 +2543,7 @@ function queueSessionReady(scope, status) {
 }
 function paintQueueSessions(scopes) {
   const ready = scopes.size > 0 && [...scopes].every(([key, scope]) => queueSessionReady(scope, queueStatuses.get(key)));
-  $('#go').disabled = !ready || running || checkingRunSession || !ACCS_KNOWN || !tierPicked();
+  $('#go').disabled = !ready || running || checkingRunSession || !ACCS_KNOWN || !queueHasSettings();
   const list = $('#queueSessions');
   list.hidden = !scopes.size;
   list.replaceChildren(...Array.from(scopes, ([key, scope]) => {
@@ -3037,7 +3045,7 @@ $('#btnClear').addEventListener('click', () => {
 /* ── 生成参数：待发表格 5 路并行 POST（2026-11-09 多路并行档；并发位当日 3→5 作者令「先开5」；混平台混链一本一请求）──
    并发位=3（作者令）；失败语义=「全部继续跑完」（作者令 2026-11-09）：逐本独立呈报、绝不重试、
    同平台不再连坐跳过；仅全局闸（run-disabled/confirm-required）与 panel 连接失败整批止（继续只刷同因失败）。 ── */
-$('#verifyQueueSessions').addEventListener('click', async () => {
+async function verifyQueueSessions() {
   if ($('#verifyQueueSessions').disabled) return;
   const key = queueSessionKey();
   checkingRunSession = true;
@@ -3055,7 +3063,8 @@ $('#verifyQueueSessions').addEventListener('click', async () => {
     $('#msg').textContent = gate.why;
   }
   refresh();
-});
+}
+$('#verifyQueueSessions').addEventListener('click', verifyQueueSessions);
 $('#go').addEventListener('click', async () => {
   if ($('#go').disabled) return;
   const checkedQueue = queueSessionKey();
@@ -3299,7 +3308,23 @@ if (!accountWorkspace) {
   window.addEventListener('pageshow', event => { if (event.persisted) loadAccSets().then(authRefreshAll); });
 }
 renderAccRadios();   // 账号单选按本机服务集渲染（ACCS_KNOWN=false 时回退 A+B 显示）
-loadAccSets();       // 2026-11-14 B·投放账户档：注册表拉取（bid-1..bid-N 单选条 + 档管理列表；失败=列表留「载入中」，生成时由服务端白名单兜底）
+Promise.all([loadAccSets(), l1MachineStatus]).then(([setsLoaded]) => {
+  if (accountWorkspace || !setsLoaded || !ACCS_KNOWN) return;
+  const follow = qrows.find(row => rowLive(row) && row.l8Follow &&
+    (row.chain === 'nb' ? B_NB_SETS : B_SETS)?.some(set => set.id === row.accSet) &&
+    platformEnabled(row.plat, row.chain, row.accSet));
+  if (!follow) return;
+  if (!tierPicked()) {
+    const tier = chainSelEl();
+    tier.value = follow.chain + ':' + follow.accSet;
+    CHAIN_SEL[follow.chain] = follow.accSet;
+    const radio = [...document.querySelectorAll('input[name=plat]')].find(item => item.value === follow.plat);
+    if (radio) radio.checked = true;
+    refresh();
+    renderQueue();
+  }
+  void verifyQueueSessions();
+});
 refreshState();
 renderDraftPrev();
 renderQueue();

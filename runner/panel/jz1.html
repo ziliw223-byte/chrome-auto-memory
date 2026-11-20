@@ -686,6 +686,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <span class="acc-lab">待发表格</span>
     <span class="cnt" id="qCount">0</span>
     <button type="button" id="btnClearQueue" class="mini" style="margin-left:auto" disabled>清空待发</button>
+    <button type="button" id="verifyQueueSessions" class="mini" disabled>验证待发会话</button>
     <button id="go" class="primary" disabled>生成参数</button>
     <button id="btnPause" class="primary" hidden>暂停</button>
     <button id="btnStop" class="mini" hidden>收工</button>
@@ -1967,11 +1968,17 @@ let FQ_MAX = 3;        // 番茄并发闸（2026-11-10 作者令「开 fetch 位
                        //   1=panel 在 FQ_RUNNER=fq-create1 DOM 逃生档（独占浏览器口）——由 /api/l4/state 的 fqMode 联动覆盖
 const inflight = new Set();   // 急停兜底：在途请求 AbortController 集（急停统一 abort）
 let checkingRunSession = false;
+let verifiedQueue = '';
+const queueSessionKey = () => JSON.stringify([AUTH_ACC(), qrows.filter(rowLive)
+  .map(row => [row.chain, row.accSet || '', row.plat || plat()])]);
 function refresh(){
   refreshState();   // 2026-11-13 池按钮显隐挂在状态刷新上：行增删/切链/切账号都会走 refresh → 显隐不漏更新（作者令：NB 时藏常规 cid 选项）
   const has = qrows.some(rowLive);
   $('#btnClearQueue').disabled = running || checkingRunSession || !qrows.length;
-  $('#go').disabled = running || checkingRunSession || !has || !ACCS_KNOWN || !tierPicked();   // 2026-11-17：账号状态未到禁发；2026-11-19：未选档位禁发（档位前置闸）
+  const canCheck = !running && !checkingRunSession && has && ACCS_KNOWN && tierPicked();
+  $('#verifyQueueSessions').disabled = !canCheck;
+  if (verifiedQueue && verifiedQueue !== queueSessionKey()) verifiedQueue = '';
+  $('#go').disabled = !canCheck || !verifiedQueue;   // 2026-11-17：账号状态未到禁发；2026-11-19：未选档位禁发（档位前置闸）
   $('#btnStage').disabled = running || !tierPicked() || !plat();   // 2026-11-19：未选档位不可备书（平台区整体灰禁）
   $('#btnStageMulti').disabled = running || !tierPicked();
   $('#btnPause').hidden = !running;
@@ -2435,10 +2442,11 @@ function platEnabledForTier(code, g) {
   return Object.hasOwn(set.plats || {}, PLAT_NAMES[code]);
 }
 function authCell(p){ return document.querySelector('.plat-cell[data-p="' + p + '"]'); }
-async function authStatus(p, tier) {
+async function authStatus(p, tier, verifyLive = false) {
   try {
     const query = new URLSearchParams({ platform: p, account_id: AUTH_ACC(), tier });
-    const response = await fetch('/api/l1/auth/status?' + query);
+    const response = await fetch('/api/l1/auth/status?' + query, verifyLive
+      ? { method: 'POST', headers: { 'X-L1-Session-Check': '1' } } : undefined);
     const status = await response.json();
     if (!status || typeof status !== 'object') throw new Error('invalid-session-status');
     if (response.status === 400) return { auth_status: 'EXPIRED', reason: status.error, note: status.note };
@@ -2489,7 +2497,7 @@ function applyTierGate() {
   if (!tier) return;
   for (const p of Object.keys(PLAT_NAMES)) if (platEnabledForTier(p, g)) authPaint(p);
   authRefreshAll();
-  AUTH_TIMER = setInterval(() => { if (!document.hidden && !running) authRefreshAll(); }, 15000);
+  AUTH_TIMER = setInterval(() => { if (!document.hidden && !running && !checkingRunSession) authRefreshAll(); }, 15000);
 }
 function authGateMsg(plats) {
   const pending = plats.filter(p => AUTH[p]?.can_run !== true);
@@ -2516,12 +2524,13 @@ async function authGate(rows) {
     if (!scopes.has(key)) scopes.set(key, { p, tier, rows: [] });
     scopes.get(key).rows.push(index + 1);
   });
-  const bad = await Promise.all([...scopes.values()].map(async scope => {
-    const status = await authStatus(scope.p, scope.tier);
-    if (status.can_run === true) return '';
-    return `第 ${scope.rows.join('、')} 行 ${PLAT_NAMES[scope.p]}（${scope.tier.split(':')[1] || '原配置'}）：${authStatusNote(status)}`;
-  }));
-  const failures = bad.filter(Boolean);
+  const failures = [];
+  for (const scope of scopes.values()){
+    const status = await authStatus(scope.p, scope.tier, true);
+    if (scope.tier === chainSelEl().value){ AUTH[scope.p] = status; authPaint(scope.p); }
+    if (status.auth_status === 'VALID' && status.can_run === true) continue;
+    failures.push(`第 ${scope.rows.join('、')} 行 ${PLAT_NAMES[scope.p]}（${scope.tier.split(':')[1] || '原配置'}）：${authStatusNote(status, '尚未完成在线验证')}`);
+  }
   return failures.length ? { ok: false, why: failures.join('；') + '。请前往投放账户核对会话。' } : { ok: true };
 }
 function l4Row(rec, one){
@@ -2956,8 +2965,30 @@ $('#btnClear').addEventListener('click', () => {
 /* ── 生成参数：待发表格 5 路并行 POST（2026-11-09 多路并行档；并发位当日 3→5 作者令「先开5」；混平台混链一本一请求）──
    并发位=3（作者令）；失败语义=「全部继续跑完」（作者令 2026-11-09）：逐本独立呈报、绝不重试、
    同平台不再连坐跳过；仅全局闸（run-disabled/confirm-required）与 panel 连接失败整批止（继续只刷同因失败）。 ── */
+$('#verifyQueueSessions').addEventListener('click', async () => {
+  if ($('#verifyQueueSessions').disabled) return;
+  const key = queueSessionKey();
+  verifiedQueue = '';
+  checkingRunSession = true;
+  AUTH_REQUEST++;
+  refresh();
+  $('#msg').textContent = '正在验证待发会话…';
+  let gate;
+  try { gate = await authGate(qrows.slice()); }
+  finally { checkingRunSession = false; }
+  if (key !== queueSessionKey()) {
+    $('#msg').textContent = '待发平台或账户档已变更，请重新验证';
+  } else if (gate.ok) {
+    verifiedQueue = key;
+    $('#msg').textContent = '待发会话全部通过，可以生成参数';
+  } else {
+    $('#msg').textContent = gate.why;
+  }
+  refresh();
+});
 $('#go').addEventListener('click', async () => {
-  if (running || checkingRunSession) return;
+  if ($('#go').disabled || !verifiedQueue || verifiedQueue !== queueSessionKey()) return;
+  const checkedQueue = verifiedQueue;
   const rows = qrows.slice();
   const attempted = rows.filter(rowLive).length;
   if (!attempted){ $('#msg').textContent = '待发表格无有效书名/书籍ID'; return; }
@@ -2982,7 +3013,13 @@ $('#go').addEventListener('click', async () => {
   let gate;
   try { gate = await authGate(rows); }
   finally { checkingRunSession = false; }
-  if (!gate.ok) { $('#msg').textContent = gate.why; refresh(); return; }
+  if (!gate.ok || checkedQueue !== queueSessionKey()){
+    verifiedQueue = '';
+    $('#msg').textContent = gate.ok ? '待发平台或账户档已变更，请重新验证' : gate.why;
+    refresh();
+    return;
+  }
+  verifiedQueue = '';
   running = true; paused = false; stopFlag = false; hardStop = false; renderQueue(); refresh(); startProgPoll();
   const A = acc();
   runAcc = A;   // 仓库行按本次账号记账（小程序名称列查表用）

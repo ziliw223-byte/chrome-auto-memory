@@ -5221,7 +5221,7 @@ const server = http.createServer((req, res) => {
     } catch { return []; }        // 回执读取异常 → 第二层不判（第一层 + Redis 8 步照旧，fail-closed 不放松）
   };
 
-  async function l1SavedSessionStatus(entry, platform, name) {
+  async function l1SavedSessionStatus(entry, platform, name, verifyLive) {
     const node = entry.plats?.[name];
     const invalid = reason => ({ auth_status: 'EXPIRED', can_run: false, reason });
     const ready = (auth_status, ports = []) => ({ auth_status, can_run: true, ports });
@@ -5251,6 +5251,13 @@ const server = http.createServer((req, res) => {
           const snapshot = readBrowserSnapshot(PROJECT_ROOT, key);
           if (snapshot.platform !== name || snapshot.servedAccount !== entry.acc || snapshot.identity !== record.identity) return invalid('account-mismatch');
         } catch { return invalid('login-test-required'); }
+        if (verifyLive) {
+          const verified = await withAccountWork(entry.acc, 'l1', () =>
+            selectedSession(name, entry.acc, credentials, slot, null, entry.id));
+          if (!verified.ok) return invalid(verified.error || 'session-check-failed');
+          ports.push(verified.port);
+          continue;
+        }
         const worker = ACCOUNT_SESSIONS.workerRecords.get(record.profile);
         if (!worker || worker.loadedKey !== key || worker.loading || worker.port !== record.port) { pending = true; continue; }
       }
@@ -5269,7 +5276,11 @@ const server = http.createServer((req, res) => {
     return ready(pending ? 'SAVED' : 'VALID', ports);
   }
 
-  if (req.method === 'GET' && url.pathname === '/api/l1/auth/status') {
+  if (['GET', 'POST'].includes(req.method) && url.pathname === '/api/l1/auth/status') {
+    const verifyLive = req.method === 'POST';
+    if (verifyLive && req.headers['x-l1-session-check'] !== '1') {
+      return l1AuthBad('session-check-header-required', '缺少验证请求标记');
+    }
     const platform = l1AuthPlat(url.searchParams.get('platform'));
     const account_id = l1AuthAcc(url.searchParams.get('account_id'));
     if (!platform) return l1AuthBad('platform-required', '所有认证接口必须带 platform（禁只按 account_id 查询）');
@@ -5281,7 +5292,7 @@ const server = http.createServer((req, res) => {
     if (!L4_ACC().includes(account_id)) return l1AuthBad('account-not-served', '本机不服务该账号');
     const entry = tr.setId ? bSetOf(tr.setId, account_id, tr.chain) : null;
     if (entry && !entry.builtin) {
-      return l1SavedSessionStatus(entry, platform, L1_PLATS[platform]?.name)
+      return l1SavedSessionStatus(entry, platform, L1_PLATS[platform]?.name, verifyLive)
         .then(status => send(res, 200, JSON.stringify(status), MIME['.json']))
         .catch(() => send(res, 503, JSON.stringify({ auth_status: 'CHECK_ERROR', can_run: false, reason: 'session-check-failed' }), MIME['.json']));
     }

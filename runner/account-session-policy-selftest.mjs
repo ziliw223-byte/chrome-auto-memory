@@ -43,8 +43,18 @@ try{
  let closed=0;const result=await cleanupOwnedSessions({owner:'draft',candidates:[...hmap],sessions:hmap,active:new Set(),busyPlatforms:new Set(),inUse:new Map(),close:async()=>{closed++},alive:async()=>false,remove:async()=>true});check(closed===0&&result.skipped===1,'saved manual window survives save cleanup');
  const keys=sessionReferences([{acc:'A',id:'bid-2',plats:{番茄:{account:'u',password:'p'},九州:{sessionKey:humanKey}},sysCred:{cl:{account:'c',password:'p'}}}],(p,s,u)=>p+u);check(keys.has('番茄u')&&keys.has('创量c')&&keys.has(humanKey),'references include L1, L4 and Jiuzhou');
  const panel=fs.readFileSync(new URL('./panel/panel.mjs',import.meta.url),'utf8');const a=panel.indexOf('async function selectedSession('),b=panel.indexOf('const l4PortLeases =',a);
- const stub={retireLegacyAutomatic:()=>{},LOGIN_TEST_SESSIONS:new Map([[keyA,{...base,mode:'automatic'}]]),loginTestKey:()=>keyA,ACCOUNT_WORK:{getStore:()=>s},automaticSession,ACCOUNT_SESSIONS:{load:async()=>({...base,mode:'automatic',port:39999})},LOGIN_TEST_USES:new Map(),holdWorkPort:()=>{},ownsLoginTestProcess:async()=>true,verifiedLoginTestSession:async()=>({ok:true}),probeSpawn:async()=>({exitCode:0}),path,PROJECT_ROOT:root};
+ const stub={retireLegacyAutomatic:()=>{},LOGIN_TEST_SESSIONS:new Map([[keyA,{...base,mode:'automatic'}]]),resolveLoginTestKey:async()=>keyA,ACCOUNT_WORK:{getStore:()=>s},automaticSession,ACCOUNT_SESSIONS:{load:async()=>({...base,mode:'automatic',port:39999})},LOGIN_TEST_USES:new Map(),holdWorkPort:()=>{},ownsLoginTestProcess:async()=>true,verifiedLoginTestSession:async()=>({ok:true}),probeSpawn:async()=>({exitCode:0}),path,PROJECT_ROOT:root};
  s=scope();const consumed=await vm.runInNewContext(panel.slice(a,b)+';selectedSession("七猫","A",{account:"native-A",password:"fixture-secret"})',stub);check(consumed.ok&&consumed.port===39999,'actual production consumer uses selected shared session');
+ s={...scope(),kind:'l4-material'};
+ let materialLoad;
+ const materialStub={...stub,LOGIN_TEST_SESSIONS:new Map([[keyA,{...base,plat:'创量',mode:'automatic',sessionVersion:'old-build'}]]),
+   loginTestAlive:async()=>true,
+   ACCOUNT_SESSIONS:{load:async(key,credentials,work,options)=>{
+     materialLoad={key,work,restoreOnly:options.restoreOnly};
+     return {...base,plat:'创量',mode:'automatic',port:39999};
+   }}};
+ const material=await vm.runInNewContext(panel.slice(a,b)+';selectedSession("创量","A",{account:"native-A",password:"fixture-secret"})',materialStub);
+ check(material.ok&&material.port===39999&&materialLoad.key===keyA&&materialLoad.work===s&&materialLoad.restoreOnly===false,'material check uses automatic recovery even with a live stale port');
  const start=panel.indexOf('async function l4RunGatedOnce('),end=panel.indexOf('// Recovery permissions',start)>=0?panel.indexOf('// Recovery permissions',start):panel.indexOf('// ── 总控端口 API',start);let gotVirtual=false,ran=0;
  const gated={l4Run:async(v,o)=>o.preflightOnly?{ok:true}:(ran++,{ok:true}),bSetOf:()=>({id:'bid-fixture',builtin:false}),l4TakePort:async(a,virtual)=>{gotVirtual=virtual;return 9225},l4Busy:new Set([9225]),l4PortLeases:new Map(),releaseLease:()=>{},l4ArmIdle:()=>{throw Error('custom session must not arm old port')},console:{log(){}}};
  const gatedResult=await vm.runInNewContext(panel.slice(start,end)+';l4RunGatedOnce({}, {acc:"A",accSet:"bid-fixture"})',gated);check(gatedResult.ok&&gotVirtual&&ran===1,'custom L4 uses logical lane without old production Chrome');

@@ -176,14 +176,12 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
   const key = await resolveLoginTestKey(platform, slot, user, password, account, bid);
   let record = LOGIN_TEST_SESSIONS.get(key);
   const selectedScope = scopeOverride || ACCOUNT_WORK.getStore();
-  const materialSession = platform === '创量' && selectedScope?.kind === 'l4-material';
-  const useLiveMaterialSession = materialSession && record && await loginTestAlive(record.port);
   let verifiedDzForL1 = false;
-  if (record && automaticSession(platform) && !useLiveMaterialSession) {
+  if (record && automaticSession(platform)) {
     const old = record;
     const lane = selectedScope?.kind === 'l4' ? String(selectedScope.l4Lane || 'main') : 'main';
     try {
-      record = await ACCOUNT_SESSIONS.load(key, { account: user, password }, selectedScope, { lane, restoreOnly: selectedScope?.kind === 'l1' || materialSession, onAuthentication });
+      record = await ACCOUNT_SESSIONS.load(key, { account: user, password }, selectedScope, { lane, restoreOnly: selectedScope?.kind === 'l1', onAuthentication });
       // 点众 L1 的 restoreOnly 成功返回时，当前工作范围已持有端口并核验了会话。
       verifiedDzForL1 = platform === '点众' && record.plat === platform && selectedScope?.kind === 'l1';
       retireLegacyAutomatic(key, old, selectedScope);
@@ -5910,7 +5908,13 @@ const server = http.createServer((req, res) => {
             const session = await selectedSession('创量', accM, entry.sysCred?.cl, '', null, entry.id);
             if (!session.ok) {
               if (/busy|in-use/.test(session.error || '')) return fail('port-busy', '创量会话正在使用，请等当前操作完成');
-              return fail('material-session-unavailable', `请在投放账户重新验证 ${entry.id} 的创量登录（${session.error || '会话不可用'}）`);
+              if (session.error === 'login-test-required') {
+                return fail('material-session-unavailable', `${entry.id} 缺少已验证的创量账号设置，请到「投放账户」检查并测试一次登录`);
+              }
+              if (/human-verification|captcha/.test(session.error || '')) {
+                return fail('material-session-unavailable', `创量要求人工验证，请到「投放账户」处理 ${entry.id} 的验证提示`);
+              }
+              return fail('material-session-unavailable', `${entry.id} 的创量自动登录未通过（${session.error || '会话不可用'}），素材待核验`);
             }
             port = session.port;
           } else {
@@ -5934,7 +5938,7 @@ const server = http.createServer((req, res) => {
           }
           const r = await portSpawn(script, [String(port), mode, kw], {}, 90000);
           if (r.exitCode === 3) return fail('material-login-required', entry && !entry.builtin
-            ? `创意云会话已失效，请在投放账户重新验证 ${entry.id} 的创量登录`
+            ? `创意云会话在素材核验期间失效，请刷新后再次核验 ${entry.id} 的素材`
             : `创意云要求登录（端口 ${port}），本次未取得素材结果`);
           const line = String(r.stdout || '').trim().split('\n').filter(Boolean).pop() || '';
           let j = null; try { j = JSON.parse(line); } catch {}

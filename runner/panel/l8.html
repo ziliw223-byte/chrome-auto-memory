@@ -465,8 +465,10 @@ function renderAutoFollow() {
   const nextLabel=queued[0]?.targets.some(target=>target.runId) ? '下一档' : '下本';
   const seconds=Math.max(0,Math.ceil(((autoState?.nextAt || 0)-Date.now())/1000));
   const submits=tasks.flatMap(task=>task.targets).filter(target=>target.status==='queued');
+  const excluded=autoPlan?.excludedPlatforms || [];
   $('#autoStatus').textContent=autoError || (autoPlan
-    ? `本轮 ${tasks.length} 本书 · ${submits.length} 个投放子任务 · 预计提交 ${submits.length} 次`
+    ? (submits.length ? `本轮 ${tasks.length} 本书 · 预计提交 ${submits.length} 次` : '本轮没有可跟投的书') +
+      (excluded.length ? ' · 缺配置已排除：'+excluded.map(({platform,tiers})=>platform+'（'+tiers.join('、')+'）').join('、') : '')
     : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本` +
       (active ? ` · 当前《${followQueueBookTitle(active.book)}》· ${activeTarget?.tier || ''}` : '') +
       (status==='running' && seconds && queued.length ? ` · ${nextLabel} ${seconds} 秒` : '') +

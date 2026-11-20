@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { openAutoFollow, planAutoFollow } from './l8-auto-follow.mjs';
+import { openAutoFollow, planAutoFollow as buildPlan } from './l8-auto-follow.mjs';
 import { materialBookTitle, followQueueBookTitle, followBookStatus, followTargetResult, followTargetStatus } from './panel/l8-material-title.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'l8-auto-follow-'));
+const planAutoFollow = options => buildPlan({materialChecks:[], ...options});
 try {
   const hits = [
     { 剧集:'投放书-九州-抖小',素材名称:'top-测试甲书-261120',消耗:12 },
@@ -19,6 +20,18 @@ try {
     eligible:()=>({contextDigest:'fixture'}),accepted:new Map()});
   const initialPlan=structuredClone(plan);
   assert.equal(plan.tasks.length,2);
+  const mixedHits=[...hits,{剧集:'投放书-知乎-抖小',素材名称:'top-测试知乎书-261120',消耗:10}];
+  const configurationPlan=planAutoFollow({hits:mixedHits,account:'A',tiers:['bid-1','bid-2'],
+    eligible:(tier,platform)=>tier==='bid-2' && platform==='知乎' ? {reason:'知乎缺配置'} : {contextDigest:'fixture'},
+    accepted:new Map()});
+  assert.deepEqual(configurationPlan.excludedPlatforms,[{platform:'知乎',tiers:['bid-2']}]);
+  assert(!configurationPlan.tasks.some(task=>task.platform==='zh'));
+  const exactMiss={account:'A',chain:'std',tier:'bid-1',platform:'jz',book:'测试甲书',name:'top-测试甲书-261120'};
+  const materialPlan=planAutoFollow({hits,account:'A',tiers:['bid-1'],eligible:()=>({}),accepted:new Map(),
+    materialChecks:[exactMiss]});
+  assert.deepEqual(materialPlan.tasks.map(task=>task.platform),['fh']);
+  assert(planAutoFollow({hits,account:'A',tiers:['bid-2'],eligible:()=>({}),accepted:new Map(),
+    materialChecks:[exactMiss]}).tasks.some(task=>task.platform==='jz'));
   const retopNames = ['新-retop-测试甲书-261120', '新-654-retop-测试甲书-261120', '654-retop-测试甲书-261120'];
   for (const name of retopNames) assert.equal(materialBookTitle(name),'测试甲书');
   assert.equal(followQueueBookTitle('新-retop-测试甲书'),'测试甲书');
@@ -58,6 +71,7 @@ try {
   const filename=path.join(root,'queue.json');
   const options={
     now:()=>now,
+    configured:()=>true,
     execute:async (_account,task,target,stage)=>{
       calls.push([task.book,target.tier,now]);
       if (task.book==='测试甲书' && target.tier==='bid-1') return {status:'failed',reason:'fixture'};
@@ -68,6 +82,41 @@ try {
     reconcile:()=>({status:'review',reason:'fixture unknown',at:now}),
   };
   const queue=openAutoFollow(filename,options);
+  const preflightFile=path.join(root,'preflight.json');
+  fs.writeFileSync(preflightFile,JSON.stringify({ ...initialPlan,status:'running',nextAt:0 }));
+  let dispatches=0;
+  const preflightOptions={...options,configured:(_account,tier,platform)=>tier!=='bid-2' || platform!=='九州',
+    execute:async()=>{ dispatches++; return {status:'failed',reason:'fixture'}; }};
+  const legacyState=JSON.parse(fs.readFileSync(preflightFile,'utf8'));
+  delete legacyState.tiers;
+  fs.writeFileSync(preflightFile,JSON.stringify(legacyState));
+  const preflight=openAutoFollow(preflightFile,preflightOptions);
+  await preflight.tick();
+  assert.equal(dispatches,0);
+  assert.deepEqual(preflight.view().tasks[0].targets.map(target=>target.status),['skipped','skipped']);
+  assert.equal(preflight.view().tasks[1].targets[0].status,'queued');
+
+  const missesFile=path.join(root,'misses.json');
+  const materialFile=path.join(root,'l8-material-checks.json');
+  fs.writeFileSync(materialFile,JSON.stringify([exactMiss]));
+  const misses=openAutoFollow(missesFile,{...options,execute:async(_account,_task,target,stage)=>{
+    dispatches++;
+    if (target.tier==='bid-2') {stage('l1'); return {status:'failed',reason:'内容库无此书'};}
+    return {status:'failed',reason:'创意云未找到本书的跟投素材'};
+  }});
+  misses.start(initialPlan);
+  await misses.tick();
+  assert.equal(dispatches,0);
+  assert.equal(misses.view().tasks[0].targets[0].status,'skipped');
+  await misses.tick();
+  assert.equal(misses.view().tasks[0].targets[1].reason,'平台无书');
+  await misses.tick();
+  const beforeTest=now;
+  now=misses.view().nextAt;
+  await misses.tick();
+  assert.equal(misses.view().tasks[1].targets[0].status,'failed');
+  now=beforeTest;
+  fs.rmSync(materialFile);
   queue.start(plan);
   assert.throws(()=>queue.start(plan),/已有/);
   await queue.tick();

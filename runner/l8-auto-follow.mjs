@@ -1,13 +1,57 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { accSetConfiguredPlatforms, bSetOf } from './acc-sets.mjs';
 import { materialBookTitle, followPlatforms, followPlatform } from './panel/l8-material-title.mjs';
 
 const WAIT = 120000;
 const SHORT_WAIT = 5000;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const noBookExit5 = new Set(['dz', 'qm', 'zh', 'fq', 'sw', 'fh']);
+const materialChecksPath = fileURLToPath(new URL('./tmp/l8-material-checks.json', import.meta.url));
 
-export function planAutoFollow({ hits, account, tiers, eligible, accepted }) {
+function platformConfigured(account, tier, platform) {
+  const entry = bSetOf(tier, account, 'std');
+  if (!entry || entry.builtin || entry.l1Only || entry.libIn !== false ||
+    !accSetConfiguredPlatforms(entry.plats, account, 'std').includes(platform) || !entry.clTpl?.[platform] ||
+    !entry.sysCred?.cl?.account || !entry.sysCred?.cl?.password) return false;
+  const node = entry.plats[platform];
+  if (platform === '九州') return !!node?.sessionKey && !!node?.idAnchor;
+  if (platform === '点众') {
+    return ['A','B'].every(slot=>/^\d+$/.test(String(node?.slots?.[slot]?.idAnchor || node?.idAnchor?.[slot] || '').trim()));
+  }
+  return !['七猫','知乎','宜阅'].includes(platform) || !!node?.idAnchor;
+}
+
+function readMaterialChecks(file) {
+  try {
+    const checks = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Array.isArray(checks) ? checks : [];
+  } catch {
+    return [];
+  }
+}
+
+function missingNames(checks, account, task, tier) {
+  return new Set(checks.filter(row => row?.account === account && row.chain === 'std' &&
+    row.tier === tier && row.platform === task.platform && row.book === task.book).map(row => row.name));
+}
+
+function materialMissing(file, account, task, target) {
+  if (!target.names.length) return false;
+  const names = missingNames(readMaterialChecks(file),account,task,target.tier);
+  return target.names.every(name=>names.has(name));
+}
+
+function confirmedNoBook(platform, target, result) {
+  if (target.stage !== 'l1' || result.status !== 'failed' || result.sessionError) return false;
+  const reason = String(result.reason || '').trim();
+  return (noBookExit5.has(platform) && reason === 'L1 跑手退出码 5') ||
+    /^(?:内容库无此书|双账号均无此书|书库查询空态已渲染（真无书）)/u.test(reason);
+}
+
+export function planAutoFollow({ hits, account, tiers, eligible, accepted, materialChecks = readMaterialChecks(materialChecksPath) }) {
   const groups = new Map();
   for (const row of [...hits].sort((a,b) => Number(b.消耗) - Number(a.消耗))) {
     const spend = Number(row.消耗);
@@ -20,19 +64,35 @@ export function planAutoFollow({ hits, account, tiers, eligible, accepted }) {
     if (!groups.has(key)) groups.set(key, { book, platform, platformName, names: new Set() });
     groups.get(key).names.add(name);
   }
-  const tasks = [...groups.values()].map(({ names, ...group }) => ({
-    ...group, targets: tiers.map(tier => {
-      const check = eligible(tier, group.platformName);
+  const checksByPlatform = new Map();
+  const tasks = [];
+  for (const { names, ...group } of groups.values()) {
+    if (!checksByPlatform.has(group.platformName)) {
+      checksByPlatform.set(group.platformName, tiers.map(tier => ({ tier, ...eligible(tier, group.platformName) })));
+    }
+    const checks = checksByPlatform.get(group.platformName);
+    if (checks.some(check => check.reason)) continue;
+    const targets = checks.map(({ tier, contextDigest }) => {
       const prior = accepted.get(JSON.stringify([account,tier,group.platform,group.book]));
-      const pending = [...names].filter(name => !prior?.has(name)).slice(0,20);
-      const reason = check.reason || (pending.length ? '' : '本档已有提交或待核对记录');
-      return { tier, names: pending, contextDigest: check.contextDigest || '', status: reason ? 'skipped' : 'queued', reason };
-    }),
-  }));
-  return { account, tasks, token: digest([account,tasks]) };
+      const missing = missingNames(materialChecks,account,group,tier);
+      const unsubmitted = [...names].filter(name => !prior?.has(name));
+      const pending = unsubmitted.filter(name=>!missing.has(name)).slice(0,20);
+      const reason = pending.length ? '' : unsubmitted.length ? '创意云无素材（精确核验未命中）' : '本档已有提交或待核对记录';
+      return { tier, names: pending, contextDigest: contextDigest || '', status: reason ? 'skipped' : 'queued', reason };
+    });
+    if (targets.every(target=>target.reason.startsWith('创意云无素材'))) continue;
+    tasks.push({ ...group, targets });
+  }
+  const excludedPlatforms = [...checksByPlatform].flatMap(([platform, checks]) => {
+    const missing = checks.filter(check => check.reason).map(check => check.tier);
+    return missing.length ? [{ platform, tiers: missing }] : [];
+  });
+  return { account, tiers, tasks, excludedPlatforms, token: digest([account,tiers,tasks,excludedPlatforms]) };
 }
 
-export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.now, enabled = () => true }) {
+export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.now, enabled = () => true,
+  configured = platformConfigured }) {
+  const materialChecksFile = path.join(path.dirname(file), 'l8-material-checks.json');
   let state = null;
   let active = false;
   let lastReviewCheck = -Infinity;
@@ -48,6 +108,7 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
     state = next;
   }
   const view = () => state && structuredClone(state);
+  const selectedTiers = () => state.tiers || [...new Set(state.tasks.flatMap(task=>task.targets.map(target=>target.tier)))];
   function start(plan) {
     if (!enabled()) throw Error('本机未开放自动跟投');
     if (active || (state && ['running','paused','stopping'].includes(state.status))) throw Error('已有一轮自动跟投');
@@ -59,7 +120,8 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
         reviewHolds.push({book:task.book,platform:task.platform,target});
       }
     }
-    save({id:randomUUID(),account:plan.account,status:'running',recheck:false,nextAt:Math.max(now(),state?.nextAt || 0),tasks:structuredClone(plan.tasks),reviewHolds});
+    save({id:randomUUID(),account:plan.account,status:'running',recheck:false,nextAt:Math.max(now(),state?.nextAt || 0),
+      tiers:plan.tiers, tasks:structuredClone(plan.tasks),reviewHolds});
     return view();
   }
   function control(action) {
@@ -111,9 +173,9 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
       state.refresh = { status:'running', note:'正在更新起量素材并重新筛选剩余书单' };
       save(state);
       try {
-        const tiers = [...new Set(state.tasks.flatMap(task=>task.targets.map(target=>target.tier)))];
-        const plan = await refresh(tiers);
+        const plan = await refresh(selectedTiers());
         const fresh = new Map(plan.tasks.map(task=>[JSON.stringify([task.platform,task.book]),task]));
+        const excluded = new Map((plan.excludedPlatforms || []).map(item=>[item.platform,item.tiers]));
         for (const task of state.tasks) {
           const current = fresh.get(JSON.stringify([task.platform,task.book]));
           for (const target of task.targets.filter(item=>item.status==='queued')) {
@@ -123,7 +185,8 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
               target.names = names;
             } else {
               Object.assign(target,{status:'skipped',reason:candidate?.reason ||
-                (candidate?.contextDigest && candidate.contextDigest !== target.contextDigest ? '账户档配置已变化，请重新预览' : '最新起量清单中已无符合条件的原预览素材')});
+                (excluded.has(task.platformName) ? '平台配置未齐：'+excluded.get(task.platformName).join('、') :
+                  candidate?.contextDigest && candidate.contextDigest !== target.contextDigest ? '账户档配置已变化，请重新预览' : '最新起量清单中已无符合条件的原预览素材')});
             }
           }
         }
@@ -141,6 +204,29 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
     }
     if (now() < state.nextAt) return;
     const target = task.targets.find(item => item.status === 'queued');
+    let missingTiers;
+    try {
+      missingTiers = selectedTiers().filter(tier=>!configured(state.account,tier,task.platformName));
+    } catch {
+      state.status = 'paused';
+      state.refresh = {status:'failed',note:'无法读取投放账户档，已暂停派发'};
+      save(state);
+      return;
+    }
+    if (missingTiers.length) {
+      for (const item of state.tasks.filter(item=>item.platform === task.platform)) {
+        for (const pending of item.targets.filter(item=>item.status === 'queued')) {
+          Object.assign(pending,{status:'skipped',reason:'平台配置未齐：'+missingTiers.join('、')});
+        }
+      }
+      save(state);
+      return;
+    }
+    if (materialMissing(materialChecksFile,state.account,task,target)) {
+      Object.assign(target,{status:'skipped',reason:'创意云无素材（精确核验未命中）'});
+      save(state);
+      return;
+    }
     active = true;
     try {
       const stage = (value, matNames) => {
@@ -156,6 +242,12 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
         result = target.stage === 'submit'
           ? { status: 'review', reason: '提交结果待核对' }
           : { status: 'failed', reason: '执行中断，请核对本档状态' };
+      }
+      if (confirmedNoBook(task.platform,target,result)) {
+        result = {status:'skipped',reason:'平台无书'};
+      } else if (target.stage === 'materials' && result.reason === '创意云未找到本书的跟投素材' &&
+        materialMissing(materialChecksFile,state.account,task,target)) {
+        result = {status:'skipped',reason:'创意云无素材（精确核验未命中）'};
       }
       Object.assign(target, result);
       if (refresh) state.recheck = true;

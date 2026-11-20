@@ -385,6 +385,8 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 .atelier .toast{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;box-shadow:0 12px 32px -12px #182b2240;letter-spacing:0;font-family:var(--font-ui)}
 .atelier .suite-footer{display:flex;gap:20px;justify-content:space-between;align-items:center;padding:24px 32px 0;margin:0 32px;border-top:1px solid var(--line);font-size:10px;color:var(--muted)}
 .atelier .suite-dialog{padding:0;border:0;border-radius:14px;width:min(780px,calc(100% - 32px));max-height:85vh;background:var(--panel);color:var(--text);box-shadow:0 24px 100px -20px #10281955}.atelier .suite-dialog::backdrop{background:#182b22aa}.atelier .suite-dialog-head{display:flex;justify-content:space-between;gap:20px;align-items:center;padding:24px 28px;border-bottom:1px solid var(--line)}.atelier .suite-dialog h2{margin:0;font:500 24px var(--font-display)}.atelier .suite-dialog-body{padding:24px 28px;overflow:auto}.atelier .suite-dialog p{font-size:13px;line-height:1.9;color:var(--text-2);margin:0 0 16px}.atelier .suite-dialog li{margin:8px 0;font-size:13px}.atelier .suite-dialog[open]{animation:suite-arrive 220ms var(--suite-ease)}
+.atelier #clearQueueDialog{width:min(420px,calc(100% - 32px))}
+.atelier .clear-queue-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 .atelier .suite-home-intro{padding:0 0 28px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr auto;gap:28px;align-items:end}.atelier .suite-home-intro p{font:500 27px/1.6 var(--font-display);margin:0;max-width:28ch}.atelier .suite-home-intro a{font-size:12px}.atelier .suite-directory{display:grid;grid-template-columns:1fr 1fr;gap:0 32px;margin-top:28px}.atelier .suite-directory h2{grid-column:1/-1;margin:24px 0 8px}.atelier .suite-directory a{display:grid;grid-template-columns:40px 1fr 20px;gap:16px;align-items:start;padding:24px 0;border-bottom:1px solid var(--line);text-decoration:none}.atelier .suite-directory a>svg{width:22px;height:22px;color:var(--accent);margin-top:4px}.atelier .suite-directory b{display:block;font-size:15px;font-weight:500;color:var(--text)}.atelier .suite-directory p{font-size:12px;color:var(--muted);margin:8px 0 0;line-height:1.8}.atelier .suite-directory small{font:11px var(--font-mono);color:var(--muted);margin-top:4px}.atelier .suite-home-legacy{margin-top:32px;border-top:1px solid var(--line);padding-top:20px}.atelier .suite-home-legacy summary{cursor:pointer;font-size:13px;color:var(--text-2)}.atelier .suite-home-legacy .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:20px 0}.atelier .suite-home-legacy a.card{padding:20px}.atelier .suite-home-legacy .idx{display:none}.atelier .suite-home-legacy .t{font:500 16px var(--font-ui);color:var(--text)}.atelier .suite-home-legacy .en{display:none}.atelier .suite-home-legacy .desc{font:12px/1.9 var(--font-ui);color:var(--muted);margin:12px 0}.atelier .suite-home-legacy :is(.foot,.go){font:11px/1.7 var(--font-ui);color:var(--muted);letter-spacing:0}
 .atelier.page-jz1 .wrap,.atelier.page-l4 .wrap{display:grid;grid-template-columns:minmax(380px,.9fr) minmax(0,1.1fr);align-items:start}.atelier.page-jz1 .workflow,.atelier.page-l4 .workflow{margin:0 32px 20px}.atelier .section-title{margin:20px 0 12px;font-size:13px}.atelier .empty .folio{width:180px;height:165px}
 .atelier.page-ctrl .wrap.ctrl{grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr))}.atelier.page-ctrl .mc-head{background:var(--card-deep);padding:18px;border-color:var(--line)}.atelier.page-ctrl .mc-name{font:550 15px var(--font-ui);color:var(--text);letter-spacing:0}.atelier.page-ctrl .sec{font:550 12px var(--font-ui);color:var(--text);padding:16px 12px 8px}.atelier.page-ctrl .row{padding:10px 12px;border-color:var(--line)}.atelier.page-ctrl .ops{gap:5px}.atelier.page-ctrl .lamp{color:var(--muted);font-size:10px;text-shadow:none;box-shadow:none}.atelier.page-ctrl .dot{box-shadow:none}.atelier.page-ctrl .pane-work{padding:0;overflow:hidden}
@@ -670,6 +672,16 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     </div>
   </details>
 
+  <dialog id="clearQueueDialog" class="suite-dialog" aria-labelledby="clearQueueTitle" aria-describedby="clearQueueMessage">
+    <div class="suite-dialog-head"><h2 id="clearQueueTitle">清空待发</h2></div>
+    <div class="suite-dialog-body">
+      <p id="clearQueueMessage"></p>
+      <form method="dialog" class="clear-queue-actions">
+        <button value="cancel" autofocus>取消</button>
+        <button id="confirmClearQueue" class="primary" value="clear">清空</button>
+      </form>
+    </div>
+  </dialog>
   <div class="bar" style="margin-bottom:4px">
     <span class="acc-lab">待发表格</span>
     <span class="cnt" id="qCount">0</span>
@@ -2117,12 +2129,23 @@ function renderQueue(){
   }
   $('#qCount').textContent = String(qrows.filter(rowLive).length);
 }
+const clearQueueDialog = $('#clearQueueDialog');
 $('#btnClearQueue').addEventListener('click', () => {
-  if (running || checkingRunSession || !qrows.length) return;
-  if (!confirm(`清空待发表格中的 ${qrows.length} 行？草稿和结果仓库会保留。`)) return;
-  qrows = [];
-  renderQueue();
-  refresh();
+  if (running || checkingRunSession || !qrows.length || clearQueueDialog.open) return;
+  $('#clearQueueMessage').textContent = `将清空待发表格中的 ${qrows.length} 行，草稿和结果仓库会保留。`;
+  $('#confirmClearQueue').textContent = `清空 ${qrows.length} 行`;
+  clearQueueDialog.returnValue = '';
+  clearQueueDialog.showModal();
+});
+clearQueueDialog.addEventListener('close', () => {
+  if (clearQueueDialog.returnValue === 'clear' && !running && !checkingRunSession && qrows.length){
+    qrows = [];
+    renderQueue();
+    refresh();
+    $('#books').focus();
+  } else {
+    $('#btnClearQueue').focus();
+  }
 });
 $('#qrows').addEventListener('input', e => {
   const el = e.target.closest('.q-book,.q-bid'); if (!el) return;
@@ -3129,7 +3152,7 @@ refresh();
  document.addEventListener('pointerdown',()=>delete body.dataset.keyboard,{capture:true});
  const originalHeader=app.querySelector('header'), status=originalHeader?.querySelector('.nav-status');
  if(status){status.querySelectorAll('a.nav-link').forEach(a=>a.hidden=true);app.querySelector('.suite-top-actions').prepend(status);originalHeader.hidden=true}
- const dialog=document.querySelector('.suite-dialog');
+ const dialog=document.querySelector('[aria-labelledby="suite-help-title"]');
  document.querySelectorAll('[data-suite-help]').forEach(x=>x.addEventListener('click',()=>dialog.showModal()));
  dialog.querySelector('[data-suite-close]').addEventListener('click',()=>dialog.close());
  dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()});

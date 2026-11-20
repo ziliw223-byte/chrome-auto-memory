@@ -44,10 +44,10 @@ export function followBookStatus(task = {}) {
   const targets = Array.isArray(task.targets) ? task.targets : [];
   const running = targets.find(target => target.status === 'running');
   if (running) return followTargetStatus(running);
+  if (targets.some(target => target.status === 'queued')) return '排队中';
   if (targets.some(target => target.status === 'accepted')) {
     return targets.every(target => target.status === 'accepted') ? '已跟投' : '部分成功';
   }
-  if (targets.some(target => target.status === 'queued')) return '排队中';
   if (targets.some(target => target.status === 'review')) return '待核对';
   // 计划书 2-1：两档都没有可用素材（素材核验失败/缺配置跳过）→ 跳过这本并标明原因
   const effective = targets.filter(target => target.status !== 'skipped');

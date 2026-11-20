@@ -8,6 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-21 | 只提交一个bid就刷新 / 两个bid都提交再刷新 | `runner/l8-auto-follow.mjs`、`runner/panel/l8.html` | 同一本书先处理完所有已选档，换书前才重新采集并筛选剩余书单。 |
 | 2026-11-21 | 投放账户页空白 / 正在确认本机服务账号 | `runner/panel/jz1.html`、`GET /api/accsets` | 投放账户页按本机账户档读取结果显示列表或错误。 |
 | 2026-11-21 | 自动跟投常规档 / 常规档多选 / 默认不选 | `runner/panel/l8.html`、`runner/panel/panel.mjs` | L8 从 A 账号读取常规档，默认全部未选，改选后重新预览。 |
 | 2026-11-21 | Panel 启动失败 / 会话回执恢复 / verified-session-receipt-invalid | `runner/verified-session-store.mjs`、`runner/panel/panel.mjs` | 启动时跳过无法验证的旧回执，保留有效回执和原始数据。 |

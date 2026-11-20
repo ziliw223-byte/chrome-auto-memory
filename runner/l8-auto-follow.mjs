@@ -103,9 +103,10 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
     }
     if (state.status === 'stopping') { state.status='stopped';save(state);return; }
     if (!enabled() || state.status !== 'running') return;
-    const queued = () => state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
-    if (!queued()) { state.status='finished';save(state);return; }
-    if (refresh && state.recheck !== false) {
+    const task = state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
+    if (!task) { state.status='finished';save(state);return; }
+    // 已开始的书先处理完剩余档。runId 随队列保存，重启后仍能识别同一本书。
+    if (refresh && state.recheck !== false && !task.targets.some(target=>target.runId)) {
       active = true;
       state.refresh = { status:'running', note:'正在更新起量素材并重新筛选剩余书单' };
       save(state);
@@ -138,7 +139,6 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
       }
       return;
     }
-    const task = queued();
     if (now() < state.nextAt) return;
     const target = task.targets.find(item => item.status === 'queued');
     active = true;

@@ -75,6 +75,7 @@ try {
   assert.equal(followTargetStatus({status:'running',stage:'submit'}),'提交中');
   const book = targets => followBookStatus({targets});
   assert.equal(book([{status:'accepted'},{status:'accepted'}]),'已跟投');
+  assert.equal(book([{status:'accepted'},{status:'queued'}]),'排队中');
   assert.equal(book([{status:'skipped'},{status:'failed',stage:'materials'}]),'跳过');   // 两档都无可用素材 → 跳过这本
   assert.equal(book([{status:'failed',stage:'materials'},{status:'failed',stage:'materials'}]),'跳过');
   assert.equal(book([{status:'queued'},{status:'skipped'}]),'排队中');
@@ -176,11 +177,17 @@ try {
   const freshPlan=structuredClone(initialPlan);
   freshPlan.tasks[1].targets[0].names.push('新出现的素材');
   freshPlan.tasks[1].targets[1].names=['新出现的素材'];
+  freshPlan.tasks.shift(); // 新清单里的第一本已经掉出筛选条件。
   let collectFails=true;
   let refreshCalls=0;
   const freshFile=path.join(root,'refresh.json');
   const refreshing={
     ...options,
+    execute:async (_account,task,target,stage)=>{
+      calls.push([task.book,target.tier,now]);
+      stage('submit');
+      return {status:'accepted',taskId:'123',at:now};
+    },
     refresh:async ()=>{
       refreshCalls++;
       if (collectFails) throw Error('采集失败');
@@ -192,10 +199,25 @@ try {
   const before=calls.length;
   await refreshed.tick();
   assert.equal(calls.length,before+1);
-  await refreshed.tick();
-  assert.equal(refreshed.view().status,'paused');
-  assert.equal(refreshed.view().tasks[1].targets[0].status,'queued');
+  assert.deepEqual(refreshed.view().tasks[0].targets.map(target=>target.status),['accepted','queued']);
+  assert.equal(refreshed.view().nextAt,now+120000);
+
+  const sameBook=openAutoFollow(freshFile,refreshing);
+  now=sameBook.view().nextAt-1;
+  await sameBook.tick();
   assert.equal(calls.length,before+1);
+  assert.equal(refreshCalls,0);
+  now++;
+  await sameBook.tick();
+  assert.deepEqual(calls.at(-1).slice(0,2),['测试甲书','bid-2']);
+  assert.deepEqual(sameBook.view().tasks[0].targets.map(target=>target.status),['accepted','accepted']);
+  assert.equal(refreshCalls,0);
+
+  await sameBook.tick();
+  assert.equal(refreshCalls,1);
+  assert.equal(sameBook.view().status,'paused');
+  assert.equal(sameBook.view().tasks[1].targets[0].status,'queued');
+  assert.equal(calls.length,before+2);
   collectFails=false;
   const afterRestart=openAutoFollow(freshFile,refreshing);
   afterRestart.control('continue');
@@ -205,9 +227,13 @@ try {
   assert.equal(afterRestart.view().tasks[1].targets[1].status,'skipped');
   now=afterRestart.view().nextAt-1;
   await afterRestart.tick();
-  assert.equal(calls.length,before+1);
+  assert.equal(calls.length,before+2);
   now++;
   await afterRestart.tick();
-  assert.equal(calls.length,before+2);
-  console.log('L8 自动跟投模拟通过（选书、按档去重、部分失败、120 秒、暂停、重启防重、总表状态词）');
+  assert.equal(calls.length,before+3);
+  assert.deepEqual(calls.at(-1).slice(0,2),['测试乙书','bid-1']);
+  await afterRestart.tick();
+  assert.equal(afterRestart.view().status,'finished');
+  assert.equal(refreshCalls,2);
+  console.log('L8 自动跟投模拟通过（选书、按档去重、部分失败、120 秒、换书刷新、暂停、重启防重、总表状态词）');
 } finally { fs.rmSync(root,{recursive:true,force:true}); }

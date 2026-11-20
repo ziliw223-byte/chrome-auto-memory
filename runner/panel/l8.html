@@ -462,13 +462,14 @@ function renderAutoFollow() {
   const queued=tasks.filter(task=>task.targets.some(target=>target.status==='queued'));
   const active=tasks.find(task=>task.targets.some(target=>target.status==='running'));
   const activeTarget=active?.targets.find(target=>target.status==='running');
+  const nextLabel=queued[0]?.targets.some(target=>target.runId) ? '下一档' : '下本';
   const seconds=Math.max(0,Math.ceil(((autoState?.nextAt || 0)-Date.now())/1000));
   const submits=tasks.flatMap(task=>task.targets).filter(target=>target.status==='queued');
   $('#autoStatus').textContent=autoError || (autoPlan
     ? `本轮 ${tasks.length} 本书 · ${submits.length} 个投放子任务 · 预计提交 ${submits.length} 次`
     : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本` +
       (active ? ` · 当前《${active.book}》· ${activeTarget?.tier || ''}` : '') +
-      (status==='running' && seconds && queued.length ? ` · 下本 ${seconds} 秒` : '') +
+      (status==='running' && seconds && queued.length ? ` · ${nextLabel} ${seconds} 秒` : '') +
       (['running','failed'].includes(autoState.refresh?.status) ? ` · ${autoState.refresh.note}` : '')
       : '等待预览');
   $('#autoPause').hidden=status!=='running';

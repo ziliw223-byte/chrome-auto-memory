@@ -78,6 +78,10 @@ textarea{width:100%;min-height:130px;resize:vertical;background:rgba(8,7,12,.72)
 textarea:focus{border-color:var(--violet-line);box-shadow:0 0 0 3px rgba(147,18,255,.18)}
 input[type=text]{width:110px;background:rgba(8,7,12,.72);color:var(--text);border:1px solid var(--line);
   border-radius:10px;padding:7px 11px;font-family:var(--font-mono);font-size:12.5px;outline:none}
+select#setSel{width:100%;background:rgba(8,7,12,.72);color:var(--text);border:1px solid var(--line);
+  border-radius:10px;padding:8px 11px;font-family:var(--font-mono);font-size:12.5px;outline:none}
+#setInfo{margin-top:7px;font-family:var(--font-mono);font-size:11.5px;line-height:1.7;color:var(--text-2)}
+#setInfo .g{color:var(--green)}#setInfo .r{color:var(--red)}
 .opts{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:14px}
 .opt{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2);cursor:pointer;user-select:none}
 .opt input{accent-color:var(--violet-hi);width:15px;height:15px;cursor:pointer}
@@ -336,10 +340,11 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 <div class="wrap">
   <div class="pane">
     <div class="pt">任务输入</div>
-    <label class="fl">账户（批量 · 名称 / ID / 名称=ID）</label>
-    <textarea id="targets" spellcheck="false" placeholder="董栗鹏-短剧TVE-14&#10;1880712732523780&#10;名称=1880xxxxxxxxxxx"></textarea>
-    <label class="fl" id="portlb">巨量端口</label>
-    <input type="text" id="port" value="9288">
+    <label class="fl">账户（批量 · 名称 / ID / 名称=ID / 名称,ID）</label>
+    <textarea id="targets" spellcheck="false" placeholder="董栗鹏-短剧TVE-14&#10;1880712732523780&#10;名称=1880xxxxxxxxxxx&#10;名称,1880xxxxxxxxxxx"></textarea>
+    <label class="fl" id="portlb">投放账户档（L1 巨量会话）</label>
+    <select id="setSel"><option value="">正在读取账户档…</option></select>
+    <div id="setInfo">端口与登录状态由所选账户档的 L1 巨量会话自动对应，无需手填。</div>
     <div class="opts">
       <label class="opt"><input type="checkbox" id="delUnplayed" checked>未投放项目整体删除</label>
       <label class="opt"><input type="checkbox" id="delStuck">投放中残留整删</label>
@@ -490,14 +495,59 @@ function handleEv(o) {
   logLine(JSON.stringify(o), 'ev');
 }
 
+// ── 投放账户档选择：复用 L1「投放账户」已验证的巨量会话（/api/scql/sessions）──
+let SCQL_SETS = [];
+function scqlSetInfo() {
+  const s = SCQL_SETS[Number($('#setSel').value)];
+  const box = $('#setInfo');
+  if (!s) { box.innerHTML = '<span class="r">未选择账户档</span>'; return null; }
+  box.innerHTML = s.port
+    ? `<span class="g">端口 ${s.port} · L1 巨量会话已就绪</span> · ${s.label}`
+    : `<span class="r">会话未就绪${s.error ? '：' + s.error : ''}</span> · ${s.label} —— 请到 L1「投放账户」对应档重新登录巨量后刷新本页`;
+  return s;
+}
+async function scqlLoadSets() {
+  const sel = $('#setSel');
+  try {
+    const r = await fetch('/api/scql/sessions');
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok || !Array.isArray(j.sets)) throw new Error(j.error || ('HTTP ' + r.status));
+    SCQL_SETS = j.sets;
+    sel.innerHTML = '';
+    if (!SCQL_SETS.length) {
+      sel.innerHTML = '<option value="">无可用账户档</option>';
+      $('#setInfo').innerHTML = '<span class="r">没有可用的 L1 投放账户档，请先在「投放账户」建档并登录巨量。</span>';
+      return;
+    }
+    SCQL_SETS.forEach((s, i) => {
+      const o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = s.label + (s.port ? '' : '（会话未就绪）');
+      sel.appendChild(o);
+    });
+    // 单档自动选中；多档默认落在第一个会话就绪的档，其余由用户选择
+    const ready = SCQL_SETS.findIndex(s => s.port);
+    sel.value = String(SCQL_SETS.length === 1 ? 0 : (ready >= 0 ? ready : 0));
+    scqlSetInfo();
+  } catch (e) {
+    sel.innerHTML = '<option value="">账户档读取失败</option>';
+    $('#setInfo').innerHTML = `<span class="r">读取账户档失败：${String(e.message || e)}</span>`;
+  }
+}
+$('#setSel').addEventListener('change', scqlSetInfo);
+scqlLoadSets();
+
 $('#go').addEventListener('click', async () => {
   const targets = $('#targets').value.split('\n').map(s => s.trim()).filter(Boolean);
   if (!targets.length) { $('#msg').textContent = '先填账户'; return; }
+  const set = scqlSetInfo();
+  if (!set) { $('#msg').textContent = '先选择 L1 投放账户档'; return; }
+  if (!set.port) { $('#msg').textContent = '该账户档的 L1 巨量会话未就绪，请先在 L1「投放账户」对应档重新登录'; return; }
   const dry = $('#dry').checked;
   if (!dry && !$('#confirm').checked) { $('#msg').textContent = '真删须勾「我确认真删」'; return; }
   const body = {
     targets, dry,
-    port: Number($('#port').value) || 9288,
+    acc: set.acc, chain: set.chain, set: set.set, revision: set.revision,
     delUnplayed: $('#delUnplayed').checked,
     delStuck: $('#delStuck').checked,
     confirmReal: $('#confirm').checked,

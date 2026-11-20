@@ -48,6 +48,10 @@ async function page(saved = [], strictHandoff = false, bookView = false, initial
     }
     if (body?.op === 'save-credentials') value = { ok: true, sets: [...baseSets, { ...body.entry, plats:{}, l1Only:true, revision:'fixture-credential-save' }], nbSets: [] };
     if (String(url).startsWith('/api/l1/auth/status')) value = { auth_status:'EXPIRED', can_run:false };
+    if (body?.op === 'save-platform' && saveOK) {
+      const prior = initialSets.find(set => set.id === body.entry.id);
+      value = { ok:true, sets: [...baseSets, { ...prior, edan:body.entry.edan, plats:body.entry.plats, revision:'fixture-platform-saved' }], nbSets:[] };
+    }
     if (body?.op === 'save') value = saveOK ? { ok: true, sets: [...baseSets, { ...body.entry, revision: 'fixture-saved-v1' }], nbSets: [], cleanup: { complete: true } } : { ok: false, error: 'fixture-save-rejected' };
     return { ok: true, status: 200, json: async () => structuredClone(value) };
   };
@@ -64,17 +68,38 @@ try {
   accountPage.input('#afLoginName', '七猫主账号');
   accountPage.input('[data-saved-platform="七猫"] [data-field=account]', 'saved-qm');
   accountPage.input('[data-saved-platform="七猫"] [data-field=password]', 'saved-password');
+  for (const [name,user] of [['巨量','saved-ocean'],['创量','saved-cl']]) {
+    accountPage.input(`[data-saved-platform="${name}"] [data-field=account]`, user);
+    accountPage.input(`[data-saved-platform="${name}"] [data-field=password]`, 'saved-system-password');
+  }
   await accountPage.w.savePlatformCredentials();
   const saved = accountPage.requests.find(r => r.body?.op === 'save-credentials').body.entry;
   checked('saving a named tier sends credentials only', () => {
     assert.equal(saved.loginName, '七猫主账号');
     assert.equal(saved.plats, undefined);
+    assert.equal(saved.loginSystems.ocean.account, 'saved-ocean');
+    assert.equal(saved.loginSystems.cl.account, 'saved-cl');
     assert.deepEqual(accountPage.requests.filter(r => r.body).map(r => r.body.op), ['save-credentials']);
   });
   const tier = { ...saved, plats:{}, l1Only:true, revision:'fixture-credential-save' };
   const book = await page([], true, true, [...baseSets,tier]);
   const option = book.change('#chainSel', 'std:' + tier.id).selectedOptions[0];
   checked('the existing tier dropdown shows the saved name', () => assert.match(option.textContent, /七猫主账号/));
+  checked('book header hides system login for L1 and skips only Ocean when ingest is off', () => {
+    assert(!book.w.document.getElementById('l1Delivery').hidden);
+    assert(book.w.document.getElementById('l1DeliverySystems').hidden);
+    book.change('#l1LibIn', '0');
+    book.w.document.getElementById('l1Only').click();
+    assert(!book.w.document.getElementById('l1DeliverySystems').hidden);
+    assert(book.w.document.querySelector('[data-systest=ocean]').hidden);
+  });
+  book.w.document.querySelector('[data-systest=cl]').click();
+  await tick();
+  checked('delivery login consumes the selected tier credentials', () => {
+    const login = book.requests.find(r => r.body?.op === 'testlogin' && r.body.plat === '创量');
+    assert.equal(login.body.account, 'saved-cl');
+    assert.equal(login.body.bid, tier.id);
+  });
   await book.w.authRefreshAll();
   const authButton = book.w.document.querySelector('.plat-cell[data-p=qm] .auth-lamp button');
   assert(authButton);
@@ -83,7 +108,7 @@ try {
   await tick();
   checked('Qimao logs in with the saved tier and loads candidates before opening parameters', () => {
     assert(book.w.document.getElementById('l1PlatformSetup').open);
-    const login = book.requests.find(r => r.body?.op === 'testlogin');
+    const login = book.requests.find(r => r.body?.op === 'testlogin' && r.body.plat === '七猫');
     const probe = book.requests.find(r => r.body?.op === 'probe');
     assert.equal(login.body.account, 'saved-qm');
     assert.equal(login.body.password, 'saved-password');
@@ -98,12 +123,13 @@ try {
   book.approve();
   await book.w.saveSet();
   checked('platform parameters save on the original tier and close the dialog', () => {
-    const result = book.requests.find(r => r.body?.op === 'save').body.entry;
+    const result = book.requests.find(r => r.body?.op === 'save-platform').body.entry;
     assert.equal(result.id, tier.id);
     assert.equal(result.plats.七猫.price, '0.5');
     assert.equal(result.plats.七猫.callback.id, 'fixture-cb');
     assert.equal(result.plats.七猫.recharge.id, 'fixture-rc');
     assert(!book.w.document.getElementById('l1PlatformSetup').open);
+    assert(!book.w.document.getElementById('l1Only').checked);
   });
   const first = await page(); const { w, input, change } = first;
   await w.openSetForm(null);

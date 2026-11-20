@@ -511,25 +511,29 @@ export function platformLoginConfigured(entry, platform) {
     ? ['A', 'B'].every(slot => matches(planned.slots?.[slot], saved.slots?.[slot]))
     : matches(planned, saved);
 }
+export function systemLoginConfigured(entry, kind) {
+  const planned = entry?.loginSystems?.[kind], active = entry?.sysCred?.[kind];
+  return !planned || (planned.account === active?.account && planned.password === active?.password);
+}
+function normalizeLoginPair(value) {
+  const { account, password } = value || {};
+  if (typeof account !== 'string' || !account.trim() || typeof password !== 'string' || !password || credErr(value, '平台账密')) {
+    throw Error('平台账号和密码须填写完整');
+  }
+  return { account: account.trim(), password };
+}
 function normalizeLoginPlatforms(input, acc, chain) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('平台账密格式错误');
   const allowed = accSetPlatforms(acc, chain);
-  const pair = value => {
-    const { account, password } = value || {};
-    if (typeof account !== 'string' || !account.trim() || typeof password !== 'string' || !password || credErr(value, '平台账密')) {
-      throw Error('平台账号和密码须填写完整');
-    }
-    return { account: account.trim(), password };
-  };
   return Object.fromEntries(Object.entries(input).map(([name, value]) => {
     if (!allowed.includes(name)) throw Error('当前档不支持该平台');
     if (name === '九州') return [name, {}];
-    if (name === '点众') return [name, { slots: { A: pair(value?.slots?.A), B: pair(value?.slots?.B) } }];
-    return [name, pair(value)];
+    if (name === '点众') return [name, { slots: { A: normalizeLoginPair(value?.slots?.A), B: normalizeLoginPair(value?.slots?.B) } }];
+    return [name, normalizeLoginPair(value)];
   }));
 }
 /** 写盘（写前重读磁盘最新→校验→增量合并→原子写） */
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, credentialsOnly = false } = {}) {
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, credentialsOnly = false, platformOnly = '' } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -540,7 +544,24 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
   const raw = stat ? JSON.stringify(d) : '';
   if (!accSetsSupported(acc)) throw new Error('Unsupported account registry');
   const all = d.sets.filter(x => x && x.acc === acc);          // 唯一性/防撞按全量（跨链）
-  if (credentialsOnly) {
+  if (platformOnly) {
+    const previous = all.find(row => row.id === e?.id);
+    if (!previous || e.acc !== acc || e.chain !== previous.chain || !accSetPlatforms(acc, e.chain).includes(platformOnly)) {
+      throw Error('未找到此档的可保存平台');
+    }
+    const node = e.plats?.[platformOnly];
+    const error = validatePlats({ [platformOnly]: node }, acc, e.chain, true);
+    if (error) throw Error(error);
+    const saved = { ...previous, plats: { ...previous.plats, [platformOnly]: node }, revision: randomUUID() };
+    if (!platformLoginConfigured(saved, platformOnly)) throw Error('平台账密已经变更，请重新登录并初始化');
+    if (previous.l1Only === true) {
+      saved.edan = e.edan;
+      saved.name = setName(saved.chain, saved.edan);
+      const error = validateBSet(saved);
+      if (error) throw Error(error);
+    }
+    d.sets[d.sets.indexOf(previous)] = saved;
+  } else if (credentialsOnly) {
     const previous = all.find(x => x.id === e?.id);
     if (!e || e.acc !== acc || e.id === B_BUILTIN && !previous) throw Error('请使用自建档保存平台账密');
     const shell = { id: e.id, acc, chain: e.chain, name: e.name, label: e.label, edan: e.edan,
@@ -551,11 +572,15 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const error = validateBSet(shell, others.map(x => x.id)) || validateUnique(shell, all);
     if (error) throw Error(error);
     const loginPlatforms = normalizeLoginPlatforms(e.loginPlatforms, acc, e.chain);
-    if (!Object.keys(loginPlatforms).length) throw Error('请至少保存一个平台的登录配置');
+    const providedSystems = e.loginSystems ?? {};
+    if (!providedSystems || typeof providedSystems !== 'object' || Array.isArray(providedSystems) ||
+        Object.keys(providedSystems).some(key => !['cl','ocean'].includes(key))) throw Error('巨量或创量账密格式错误');
+    const loginSystems = Object.fromEntries(Object.entries(providedSystems).map(([key,value]) => [key,normalizeLoginPair(value)]));
+    if (!Object.keys(loginPlatforms).length && !Object.keys(loginSystems).length) throw Error('请至少保存一个平台的登录配置');
     const loginName = typeof e.loginName === 'string' ? e.loginName.trim() : '';
     if (!loginName || loginName.length > 30) throw Error('档位显示名须为 1~30 字');
     if (all.some(row => row.id !== e.id && (row.loginName || row.name) === loginName)) throw Error('档位显示名已使用');
-    const saved = { ...(previous || shell), loginPlatforms, loginName, revision: randomUUID() };
+    const saved = { ...(previous || shell), loginPlatforms, loginSystems, loginName, revision: randomUUID() };
     if (previous) d.sets[d.sets.indexOf(previous)] = saved;
     else d.sets.push(saved);
   } else if (deleteId) {
@@ -581,13 +606,16 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const vu = validateUnique(e, all); if (vu) throw new Error(vu);
     const vp = validatePlats(e.plats, acc, e.chain, true); if (vp) throw new Error(vp);
     if (previous?.loginPlatforms) {
-      e = { ...e, loginPlatforms: previous.loginPlatforms, loginName: previous.loginName };
+      e = { ...e, loginPlatforms: previous.loginPlatforms, loginSystems: previous.loginSystems, loginName: previous.loginName };
       if (Object.keys(e.plats).some(platform => !platformLoginConfigured(e, platform) &&
           JSON.stringify(e.plats[platform]) !== JSON.stringify(previous.plats?.[platform]))) {
         throw Error('平台账号已变更，请用投放账户保存的账密重新登录并初始化');
       }
-    } else { delete e.loginPlatforms; delete e.loginName; }
+    } else { delete e.loginPlatforms; delete e.loginSystems; delete e.loginName; }
     if (e.l1Only !== true) {
+      if (!systemLoginConfigured(e, 'cl') || (e.libIn !== false && !systemLoginConfigured(e, 'ocean'))) {
+        throw Error('请用档内已保存账密完成巨量或创量登录，并保存投放设置');
+      }
       const routingError = validateClTpl(e.clTpl, acc, e.chain, e.plats, true) || validatePool(e.pool) || validateSysCred(e.sysCred);
       if (routingError) throw new Error(routingError);
     } else {

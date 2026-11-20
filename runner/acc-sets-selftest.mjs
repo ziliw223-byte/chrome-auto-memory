@@ -213,17 +213,21 @@ try {
   check('NB reuse loops within pool', () => { const a = rotate.claimCycle('fixture one', 'A', 'nbid-1'); const b = rotate.claimCycle('fixture two', 'A', 'nbid-1'); assert.equal(a.id, b.id); });
   check('credential-only tiers can be selected but require platform initialization before execution', () => {
     const draft = { ...entry('A','bid-90','std'), chanSfx:'-b90', loginName:'七猫主账号',
-      loginPlatforms:{ 七猫:{account:'fixture-saved',password:'fixture-secret'} } };
+      loginPlatforms:{ 七猫:{account:'fixture-saved',password:'fixture-secret'} }, loginSystems:{ cl:{account:'fixture-cl-plan',password:'fixture-secret'} } };
     sets.accSetsSave(draft, { expectedRevision:'new', credentialsOnly:true });
     const saved = sets.bSetOf(draft.id, 'A', 'std');
     assert.equal(saved.loginName, '七猫主账号');
     assert.deepEqual(saved.plats, {});
+    assert.equal(saved.loginSystems.cl.account, 'fixture-cl-plan');
+    assert.equal(sets.systemLoginConfigured(saved, 'cl'), false);
     assert.equal(sets.platformLoginConfigured(saved,'七猫'),false);
     assert.equal(sets.bSetOf(draft.id,'B','std'),null);
     const initialized = { ...saved, plats:{ 七猫:{...draft.plats.七猫,...saved.loginPlatforms.七猫} } };
-    sets.accSetsSave(initialized, {expectedRevision:saved.revision});
+    sets.accSetsSave(initialized, {expectedRevision:saved.revision,platformOnly:'七猫'});
     const ready = sets.bSetOf(draft.id,'A','std');
     assert.equal(sets.platformLoginConfigured(ready,'七猫'),true);
+    assert.equal(ready.l1Only,true);
+    assert.equal(ready.loginSystems.cl.account,'fixture-cl-plan');
     sets.accSetsSave({ ...ready, loginPlatforms:{ 七猫:{account:'other-fixture',password:'fixture-secret'} } }, {expectedRevision:ready.revision,credentialsOnly:true});
     assert.equal(sets.platformLoginConfigured(sets.bSetOf(draft.id,'A','std'),'七猫'),false);
   });

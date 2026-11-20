@@ -45,7 +45,7 @@ import { readFreeQueue, writeFreeQueue, enqueueFree, nextFreeGroup, nextFreeUnit
 import { loadMachine, resolveAccounts, resolveAsset, resolveL4Ports, resolveRole } from '../machine.mjs'; // 2026-01-08 PACKAGE-DESIGN T2：机器档案供数（缺档案=原行为）；2026-11-10 作者令 1+2：resolveRole=机器性质（customer/executor）供 AI 认机
 import { customerMode, apNode, AP_FILE, AP_KEYS, apReload } from '../account-params.mjs'; // 2026-11-09 客户机 L4 接线（作者拍板「走推荐」）：客户 NB 走智擎 cl-run4、模板名走 clTplOf（禁用作者写死值）；apNode=账号名称/小程序名客户化（2026-11-09）；AP_FILE/AP_KEYS/apReload=2026-11-13 客户机配置自服务写路径
 import { l1DeployValidate, l1DeployEffective, l1Reload } from '../l1-params.mjs'; // 2026-11-13 L1 配置自服务：deploy 段校验（与 --selftest 同源 DEPLOY_SCHEMA）+ effective（页面 placeholder 真源）；l1Reload=panel 直写文件后弃缓存防 stale
-import { bSetsList, bSetOf, accSetsSave, platformLoginConfigured, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, credDraftRead, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision, accSetReservations } from '../acc-sets.mjs'; // 账户档与退休身份元数据
+import { bSetsList, bSetOf, accSetsSave, platformLoginConfigured, systemLoginConfigured, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, credDraftRead, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision, accSetReservations } from '../acc-sets.mjs'; // 账户档与退休身份元数据
 import { probe as paramsProbe, probeMiniapp as paramsProbeMiniapp, probeAcct as paramsProbeAcct } from '../params-probe.mjs'; // 2026-11-14 v2 探针层（作者令1）：8 平台 *_LIST_TPL 零写入枚举档聚合（供选择而非填写 + 单平台刷新）；v3 加小程序枚举 probeMiniapp；v4 加点众账号枚举 probeAcct（账号捆绑带出小程序）
 import { readState, writeState, readEvents, deriveStatus, lockInfo, DEFAULT_DIR, STATE_PATH, PAUSE_FLAG, SHELF_PATH, readShelf, writeShelf, mergeShelf, bookTitle, upsertShelfFails, estimateDisk, DL_ROOT } from '../l5-status.mjs'; // 2026-11-09 L5 素材上传流水线接入（源自桌面副本 11111 快照）；2026-11-10 项2/5 同步补 PAUSE_FLAG/bookTitle/upsertShelfFails
 import { FREE_PLATFORMS, FREE_MUSIC_PRESETS, FREE_IMAGE_PRESETS, isMusicPreset, isImagePreset } from '../tt-free-lib.mjs'; // 2026-11-11 L5 平台免费内容（词表真源，禁前端复写）
@@ -1562,6 +1562,7 @@ async function nbIngestOnce(body, emit = () => {}) {
   if (useCfgLib && (!cfg.nbLibId || !cfg.nbLibName)) return { ok: false, error: 'nb-lib-unset', note: 'machine.json 资产缺 nbLibId/nbLibName——停问作者，禁猜值' };
   const ebpId = setLib ? (bset.chain === 'nb' ? cfg.nbEbpId : cfg.ebpid) : cfg.nbEbpId;
   if (!ebpId) return { ok: false, error: setLib ? 'ebpid-unset' : 'nb-ebpid-unset', note: `machine.json 资产缺${setLib ? '（档库组织）' : ' nbEbpId（NB 库组织号）'}——先跑 ocean-login 识别回填，禁猜` };
+  if (!systemLoginConfigured(bset, 'ocean')) return { ok:false, error:'delivery-login-required', note:'巨量账号已变更，请在书单出参登录并保存投放设置' };
   const oceanSession = bset && !bset.builtin ? await selectedSession('巨量', acc, bset.sysCred?.ocean, '', null, bset.id) : null;
   if (oceanSession && !oceanSession.ok) return oceanSession;
   const isNbChain = bset ? bset.chain === 'nb' : true;   // 无档=旧 NB 通道（原行为）
@@ -1735,6 +1736,7 @@ async function nbVerifyOnce(body, emit = () => {}) {
     else { try { const AM = await import('../account.mjs'); nbPort = Number((AM.portsFor('ocean', acc, '1') || [])[0]) || 0; } catch { /* 走兜底 */ } }
     if (!nbPort) nbPort = 9286;
   }
+  if (!systemLoginConfigured(bset, 'ocean')) return { ok:false, error:'delivery-login-required', note:'巨量账号已变更，请在书单出参登录并保存投放设置' };
   const oceanSession = bset && !bset.builtin ? await selectedSession('巨量', acc, bset.sysCred?.ocean, '', null, bset.id) : null;
   if (oceanSession && !oceanSession.ok) return oceanSession;
   if (oceanSession) nbPort = oceanSession.port;
@@ -1961,6 +1963,7 @@ async function l4Run(v, opt) {
   const selectedBinding = (bsetStd || bsetNb)?.builtin ? null : (bsetStd || bsetNb)?.templateBindings?.[v.platCN];
   if ((bsetStd || bsetNb) && !(bsetStd || bsetNb).builtin && (!selectedBinding || selectedBinding.route !== 'zy' || !selectedBinding.strategyId)) return { ok:false, error:'template-binding-required', note:'档模板缺已验证ID绑定，请重新保存账户档；未分配资源/启动跑手' };
   const selectedIngestSet = bsetStd || bsetNb;
+  if (!systemLoginConfigured(selectedIngestSet, 'cl')) return { ok:false, error:'delivery-login-required', note:'创量账号已变更，请在书单出参登录并保存投放设置' };
   if (selectedIngestSet && !selectedIngestSet.builtin && selectedIngestSet.libIn !== false && !String(v.productId || '').trim()) return { ok: false, error: 'ingest-receipt-required', note: '本档启用入库，缺本行商品ID，未分配端口或商品组合' };
   const combo = await import('../combo.mjs');
   // 2026-11-09 C·NB 走智擎 cl-run4（CL_VARIANT=NB），**不经 cl-std-nb**（design §5.1）
@@ -4818,9 +4821,9 @@ const server = http.createServer((req, res) => {
       portLeases._scope = requestWork;
       const cleanupCandidates = [...LOGIN_TEST_SESSIONS].filter(([, record]) => body.ownerDraft && record.ownerDraft === body.ownerDraft);
       try {
-        if (['save', 'save-credentials', 'delete', 'renew-lib'].includes(op)) {
+        if (['save', 'save-credentials', 'save-platform', 'delete', 'renew-lib'].includes(op)) {
           const entryId = String(body.entry?.id || body.id || '');
-          assertAccSetRevision(entryId, account, ['save', 'save-credentials'].includes(op) ? body.entry?.revision : body.revision);
+          assertAccSetRevision(entryId, account, ['save', 'save-credentials', 'save-platform'].includes(op) ? body.entry?.revision : body.revision);
           if (live.size || current || l4Busy.size || L1C.active) throw new Error('panel-running：存在在途任务，本次未登录、未探针、未保存');
           const ports = []; // save/probe must not reserve or mutate production browser ports
           const acquired = acquireLeases(['accset:' + account, ...ports.filter(Boolean).map(p => 'port:' + p)], { purpose: 'accset-' + op });
@@ -4837,6 +4840,18 @@ const server = http.createServer((req, res) => {
           accSetsSave(e, { expectedRevision: e.revision, credentialsOnly: true });
           return send(res, 200, JSON.stringify({ ok: true, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb') }), MIME['.json']);
         }
+        if (op === 'save-platform') {
+          const e = body.entry, platform = body.plat;
+          if (!e || e.acc !== account || !accSetPlatforms(account, e.chain).includes(platform)) {
+            return send(res, 400, JSON.stringify({ ok:false, error:'bad-entry' }), MIME['.json']);
+          }
+          if (CUSTOMER_PANEL && platform === '九州' && e.plats?.九州?.sessionKey !== jzSessionKey(account, e.id)) {
+            return send(res, 400, JSON.stringify({ ok:false, error:'jz-login-test-required' }), MIME['.json']);
+          }
+          accSetsSave(e, { expectedRevision:e.revision, platformOnly:platform });
+          refreshSessionReferences(account);
+          return send(res, 200, JSON.stringify({ ok:true, saved:true, sets:bSetsList(account, 'std'), nbSets:bSetsList(account, 'nb') }), MIME['.json']);
+        }
         if (op === 'save') {
           diagnostic.stage('save');
           const e = body.entry;
@@ -4852,6 +4867,12 @@ const server = http.createServer((req, res) => {
           diagnostic.stage('auth');
           if (CUSTOMER_PANEL && e.plats?.九州?.sessionKey && e.plats.九州.sessionKey !== jzSessionKey(account, e.id)) {
             return send(res, 400, JSON.stringify({ ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录' }), MIME['.json']);
+          }
+          const saved = bSetOf(e.id, account, e.chain);
+          const intended = { ...e, loginSystems: saved?.loginSystems };
+          if (e.l1Only !== true && (!systemLoginConfigured(intended, 'cl') ||
+              (e.libIn !== false && !systemLoginConfigured(intended, 'ocean')))) {
+            return send(res, 400, JSON.stringify({ ok:false, error:'delivery-login-required', note:'请使用档内账密登录巨量或创量后再保存投放设置' }), MIME['.json']);
           }
           const lg = e.l1Only === true ? { ok: true, skipped: true } : await accSetPreLogin(e, portLeases);
           if (!lg.ok) {

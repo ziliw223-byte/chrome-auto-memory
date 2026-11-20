@@ -831,7 +831,7 @@ function renderQueue(){
             ${recoveryControl(r, i)} <button class="mini q-prog-del" data-i="${i}" title="清掉进度条、恢复编辑行">✕</button>
           </td></tr>`;
       }
-      const matCount = (r.matIds || []).length;
+      const matCount = (r.matIds || []).length + (r.matGroupIds || []).length;   // 2026-11-20 P2：含图文组计数
       const expanded = expandedQueueDetails.has(r);
       return `<tr>
       <td class="q-no">${i + 1}</td>
@@ -943,6 +943,7 @@ $('#btnClearQueue').addEventListener('click', async () => {
    产物=row.matIds/matNames → POST /api/l4 随行下发 → panel 注 CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链。
    选择随待发队列持久化；批量保存使用同一个队列事务。 */
 const $mat = id => document.getElementById(id);
+const MAT_IMG_FILTER = localStorage.getItem('l4.matImgFilter') !== '0';   // 2026-11-20 P1 feature flag：localStorage 'l4.matImgFilter'='0' 快速停用单图过滤
 let MAT = null;   // { row, sel: Map<material_id, {name, entry}> }
 const MAT_LIMIT = 20;
 const materialScope = row => ({
@@ -959,7 +960,7 @@ function matchingMaterialRows(row){
 function updateMatBookButton(){
   const count = MAT ? matchingMaterialRows(MAT.row).length : 0;
   const button = $mat('matBookBtn');
-  button.disabled = $mat('matOkBtn').disabled || !MAT?.sel.size || !count;
+  button.disabled = $mat('matOkBtn').disabled || !(MAT?.sel.size || MAT?.gsel.size) || !count;
   button.textContent = count ? `同书批量同素材（${count + 1} 行）` : '同书批量同素材';
 }
 const materialKeywordKey = 'l4.material-filter-keywords.v1';
@@ -983,13 +984,26 @@ function renderMatCandidates(){
   const keywords = [...$mat('matKeywords').querySelectorAll('input:checked')].map(input => input.value);
   const visible = c.filter(row => matchesMaterialName(row.material_name, text, keywords));
   $mat('matFilterCount').textContent = text.trim() || keywords.length ? `显示 ${visible.length} / ${c.length} 条候选` : '';
-  $mat('matCands').innerHTML = visible.map(x => {
+  const matHtml = visible.map(x => {
     const on = MAT.sel.has(Number(x.material_id)) ? ' checked' : '';
     return `<label style="display:flex;gap:8px;align-items:center;padding:4px 2px;border-bottom:1px solid var(--line)">
       <input type="checkbox" class="mat-pick" data-mid="${x.material_id}" data-name="${esc(x.material_name)}"${on}>
       <span style="flex:1">${esc(x.material_name)}</span>
       <span class="dim">${esc(x.video_duration || '')} · ${esc(x.create_time || '')} · id ${x.material_id}</span></label>`;
   }).join('') || (c.length ? '<div class="dim">没有符合筛选条件的素材</div>' : '<div class="dim">无候选</div>');
+  // 2026-11-20 P2 图文组（并集：把 B/C 的内联组渲染并进上游 renderMatCandidates()）
+  // 组不参与关键词过滤（与 B/C 原行为一致）；组数据来自检索回填的 MAT.groups
+  const groups = MAT.groups || [];
+  const groupOn = localStorage.getItem('l4.matGroupFilter') !== '0';
+  const grpHtml = groups.map(x => {
+    const on = MAT.gsel.has(Number(x.group_id)) ? ' checked' : '';
+    return `<label style="display:flex;gap:8px;align-items:center;padding:4px 2px;border-bottom:1px solid var(--line)">
+      <input type="checkbox" class="mat-gpick" data-gid="${x.group_id}" data-name="${esc(x.file_name)}"${on}>
+      <span style="flex:1">${esc(x.file_name)}</span>
+      <span class="dim">图 ${x.images} · ${esc(x.create_time || '')} · ${esc(x.match || '')} · id ${x.group_id}</span></label>`;
+  }).join('') || '<div class="dim">无图文组（组名须含书名/KW/SUBJ 且已建组成功）</div>';
+  $mat('matCands').innerHTML = (groupOn ? `<div class="dim" style="margin:2px 0 4px"><b>普通素材</b></div>` : '') + matHtml
+    + (groupOn ? `<div class="dim" style="margin:8px 0 4px"><b>图文组</b>（L6 已建组；人工核对组名/图片数后勾选）</div>` + grpHtml : '');
   renderMatSel();
   $mat('matCands').scrollTop = 0;
 }
@@ -1031,12 +1045,19 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     if (!kw) { $mat('matMsg').textContent = '先填关键词（默认=书名）'; return; }
     $mat('matMsg').textContent = '检索中…';
     try {
-      const j = await matApi('/api/l4/mat-search', { keyword: kw, matKind: selection.kind }, selection.scope);
+      // 2026-11-20 P2：双源检索——普通素材（material）+ 图文组（group）；组 flag=localStorage['l4.matGroupFilter']（'0'=停用）
+      const groupOn = localStorage.getItem('l4.matGroupFilter') !== '0';
+      const [j, gj] = await Promise.all([
+        matApi('/api/l4/mat-search', { keyword: kw }, selection.scope),
+        groupOn ? matApi('/api/l4/mat-search', { keyword: kw, book: String(selection.row.book || ''), source: 'group' }, selection.scope).catch(() => ({ ok: false })) : Promise.resolve({ ok: false, disabled: true }),
+      ]);
       if (MAT !== selection) return;
-      if (!j.ok) { $mat('matMsg').textContent = '检索失败：' + (j.note || j.error || ''); return; }
-      const c = j.candidates || [];
-      $mat('matMsg').textContent = `命中 ${j.total ?? c.length} 条（展示前 ${Math.min(c.length, 50)}）`;
+      const c = j.ok ? (j.candidates || []).filter(x => MAT_IMG_FILTER ? x.material_type !== 'image' : true) : [];   // 2026-11-20 P1 渲染层兜底过滤单图（服务端已滤，双保险）
+      const g = gj.ok ? (gj.groups || []) : [];
+      if (!j.ok && !gj.ok) { $mat('matMsg').textContent = '检索失败：' + (j.note || j.error || gj.note || gj.error || ''); return; }
+      $mat('matMsg').textContent = `普通素材 ${c.length} 条（展示前 ${Math.min(c.length, 50)}） · 图文组 ${g.length} 条` + (j.note ? ' · ' + j.note : '');
       selection.candidates = c.slice(0, 50);
+      selection.groups = g;   // 2026-11-20 P2：组候选回填，交由上游 renderMatCandidates() 与普通素材一并渲染
       renderMatCandidates();
     } catch (e) { if (MAT === selection) $mat('matMsg').textContent = '检索异常：' + String(e); }
   });
@@ -1056,20 +1077,34 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     renderMatSel();
   });
   $mat('matCands').addEventListener('change', e => {
-    const ck = e.target.closest('.mat-pick'); if (!ck) return;
-    const id = Number(ck.dataset.mid);
-    if (ck.checked && !MAT.sel.has(id) && MAT.sel.size >= MAT_LIMIT) {
-      $mat('matMsg').textContent = `每行最多选 ${MAT_LIMIT} 个素材。`;
-      renderMatSel();
-      return;
-    }
-    if (ck.checked) MAT.sel.set(id, { name: ck.dataset.name, entry: null });
-    else MAT.sel.delete(id);
+    const ck = e.target.closest('.mat-pick');
+    const gk = e.target.closest('.mat-gpick');
+    if (ck) {
+      const id = Number(ck.dataset.mid);
+      if (ck.checked && !MAT.sel.has(id) && MAT.sel.size >= MAT_LIMIT) {
+        $mat('matMsg').textContent = `每行最多选 ${MAT_LIMIT} 个素材。`;
+        renderMatSel();
+        return;
+      }
+      if (ck.checked) MAT.sel.set(id, { name: ck.dataset.name, entry: null });
+      else MAT.sel.delete(id);
+    } else if (gk) {
+      const id = Number(gk.dataset.gid);
+      if (gk.checked) MAT.gsel.set(id, { name: gk.dataset.name });
+      else MAT.gsel.delete(id);
+    } else return;
     renderMatSel();
   });
   $mat('matSel').addEventListener('click', e => {
-    const b = e.target.closest('.mat-unsel'); if (!b) return;
-    MAT.sel.delete(Number(b.dataset.mid)); renderMatSel();
+    const b = e.target.closest('.mat-unsel');
+    const gb = e.target.closest('.mat-gunsel');
+    if (b) {
+      MAT.sel.delete(Number(b.dataset.mid)); renderMatSel();
+      document.querySelectorAll(`.mat-pick[data-mid="${b.dataset.mid}"]`).forEach(x => { x.checked = false; });
+    } else if (gb) {
+      MAT.gsel.delete(Number(gb.dataset.gid)); renderMatSel();
+      document.querySelectorAll(`.mat-gpick[data-gid="${gb.dataset.gid}"]`).forEach(x => { x.checked = false; });
+    }
   });
   $mat('matAddBtn').addEventListener('click', async () => {   // 双路②：手给精确名 → 存在性核验 → 入队
     const selection = MAT;
@@ -1089,6 +1124,15 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
         MAT.sel.set(id, { name: j.entry.material_name, entry: j.entry });
         renderMatSel();
         $mat('matMsg').textContent = `已入队：${j.entry.material_name}（id ${j.entry.material_id}）`;
+      } else if (j.rejected) {
+        // 2026-11-20 P2：rejected 枚举文案（single-image / group-not-found / group-deleted / not-found）
+        const REJ = {
+          'single-image': '单张图片素材不入提交队列',
+          'group-not-found': '图文组不存在或未建组成功——组图请走「图文组」勾选通道',
+          'group-deleted': '该图文组已删除，不入提交队列',
+          'not-found': `素材库无「${name}」精确命中标（近似候选见检索）——存在性核验不过禁入队`,
+        };
+        $mat('matMsg').textContent = REJ[j.rejected] || (j.note || '核验未通过，禁入队');
       } else {
         $mat('matMsg').textContent = `素材库无「${name}」精确命中标（近似候选见检索）——存在性核验不过禁入队`;
       }
@@ -1097,13 +1141,14 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
   const saveMaterials = async sameBook => {
     const current = MAT;
     if (!current) return;
-    const { row, sel } = current;
+    const { row, sel, gsel } = current;
     const rows = sameBook ? matchingMaterialRows(row) : [];
-    if (sameBook && (!sel.size || !rows.length)) return;
+    if (sameBook && (!sel.size && !gsel.size || !rows.length)) return;
     const buttons = [$mat('matOkBtn'), $mat('matBookBtn')];
     buttons.forEach(button => { button.disabled = true; });
     try {
       const ids = [...sel.keys()], names = [...sel.values()].map(m => m.name);
+      const groups = gsel.size ? { ids: [...gsel.keys()], names: [...gsel.values()].map(m => m.name) } : null;   // 2026-11-20 P2：图文组与 matIds 分字段
       const scopes = new Map(rows.map(target => [JSON.stringify(materialScope(target)), target]));
       scopes.delete(JSON.stringify(current.scope));
       if (scopes.size) $mat('matMsg').textContent = '正在核验其他平台和账户档的素材可用性…';
@@ -1116,7 +1161,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
           }
         }
       }
-      const selection = await L4Queue.updateMaterials(row, ids, names, rows, { matKind: current.kind });
+      const selection = await L4Queue.updateMaterials(row, ids, names, rows, groups, { matKind: current.kind });   // 2026-11-20 P2：+图文组
       for (const target of [row, ...rows]) Object.assign(target, selection);
       renderQueue(); refresh();
       if (MAT === current) $mat('matDlg').close();
@@ -1137,10 +1182,11 @@ document.addEventListener('DOMContentLoaded', initMatDlg);
 function openMatDlg(i){
   const row = qrows[i]; if (!row) return;
   $mat('matKind').value = row.matKind || 'ordinary';
-  MAT = { row, kind: $mat('matKind').value, sel: new Map(), scope: materialScope(row) };
+  MAT = { row, kind: $mat('matKind').value, sel: new Map(), gsel: new Map(), groups: [], scope: materialScope(row) };
   $mat('matOkBtn').disabled = false;
   $mat('matMsg').textContent = '';
   (row.matIds || []).forEach((id, k) => MAT.sel.set(Number(id), { name: (row.matNames || [])[k] || String(id), entry: null }));
+  (row.matGroupIds || []).forEach((id, k) => MAT.gsel.set(Number(id), { name: (row.matGroupNames || [])[k] || String(id) }));   // 2026-11-20 P2 图文组
   $mat('matKw').value = String(row.book || '').trim();
   $mat('matManual').value = '';
   $mat('matFilter').value = '';
@@ -1160,9 +1206,12 @@ function renderMatSel(){
   all.checked = picks.length > 0 && checked === picks.length;
   all.indeterminate = checked > 0 && checked < picks.length;
   const box = $mat('matSel');
-  if (!MAT || !MAT.sel.size) { box.innerHTML = '<span class="dim">未选素材（不跑自动提交链）</span>'; return; }
-  box.innerHTML = [...MAT.sel.entries()].map(([id, m]) =>
+  if (!MAT || (!MAT.sel.size && !MAT.gsel.size)) { box.innerHTML = '<span class="dim">未选素材（不跑自动提交链）</span>'; return; }
+  const mats = [...MAT.sel.entries()].map(([id, m]) =>
     `<span class="tag">${esc(m.name)} <button type="button" class="mini mat-unsel" data-mid="${id}" title="移除">✕</button></span>`).join(' ');
+  const grps = [...MAT.gsel.entries()].map(([id, m]) =>
+    `<span class="tag">[组] ${esc(m.name)} <button type="button" class="mini mat-gunsel" data-gid="${id}" title="移除">✕</button></span>`).join(' ');
+  box.innerHTML = [mats, grps].filter(Boolean).join(' ');
 }
 async function matApi(path, body, scope){
   const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, ...scope }) });
@@ -1348,7 +1397,7 @@ $('#go').addEventListener('click', async () => {
   const confirmReal = $('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除（恒真存单路）
   const autoSubmit = !document.documentElement.hasAttribute('data-customer-panel') && $('#autoSubmit').checked; // One explicit intention for the entire batch.
   if (autoSubmit) {
-    const missing = rows.filter(r => String(r.book || '').trim() && (!Array.isArray(r.matIds) || !r.matIds.length));
+    const missing = rows.filter(r => String(r.book || '').trim() && (!(Array.isArray(r.matIds) && r.matIds.length) && !(Array.isArray(r.matGroupIds) && r.matGroupIds.length)));   // 2026-11-20 P2：图文组也可作提交素材
     if (missing.length) { $('#msg').textContent = '自动提交未开始：请先为这些书选择并保存素材：' + missing.map(r => '《' + r.book + '》').join('、'); return; }
   }
   // 重跑防重复（2026-11-14 修，与 jz1 同病灶同批）：清仓键= 书名 + 平台 + 链，**同键才清**——
@@ -1526,7 +1575,7 @@ async function attachL8Materials(row) {
       if (result.found && result.entry.material_name === name && Number.isSafeInteger(id) && id > 0) picked.set(id, name);
     }
     if (picked.size) {
-      const saved = await L4Queue.updateMaterials(row, [...picked.keys()], [...picked.values()], [], { onlyUnselected: true });
+      const saved = await L4Queue.updateMaterials(row, [...picked.keys()], [...picked.values()], [], null, { onlyUnselected: true });   // 并集：5th=groups 占位、6th=opts
       Object.assign(row, saved);
     }
     row.l8MaterialNote = picked.size === names.length ? '已匹配' : `匹配 ${picked.size}/${names.length}` + (missing ? ` · ${missing} 个素材未找到，已标记到 L8` : '，请核对');

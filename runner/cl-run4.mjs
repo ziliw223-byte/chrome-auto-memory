@@ -385,7 +385,13 @@ const runSubmitChain = async ({ strategyId, products, autoPath, autoParams, awem
   if (process.env.CL_SUBMIT !== '1') { emit(submitState('not-requested', { requested: false, reason: 'not-requested' })); return null; }
   emit(submitState('pending', { reason: 'awaiting-submit' }));
   const matIds = (process.env.CL_MAT_IDS || '').split(',').filter(Boolean);
-  if (!matIds.length) { emit(submitState('failed', { reason: 'materials-required' })); console.error('[submit] CL_SUBMIT=1 但 CL_MAT_IDS 空'); ws?.close(); process.stdout.write('', () => process.exit(6)); return null; }
+  // 2026-11-20 P3：图文组闸产物（panel 注 CL_MAT_GROUP_IDS/CL_MAT_GROUP_NAMES=JSON 数组；禁 shell 拼接注入）
+  let groupIds = [], groupNames = [];
+  try { groupIds = JSON.parse(process.env.CL_MAT_GROUP_IDS || '[]'); } catch { groupIds = []; }
+  try { groupNames = JSON.parse(process.env.CL_MAT_GROUP_NAMES || '[]'); } catch { groupNames = []; }
+  if (!Array.isArray(groupIds)) groupIds = [];
+  if (!Array.isArray(groupNames)) groupNames = [];
+  if (!matIds.length && !groupIds.length) { emit(submitState('failed', { reason: 'materials-required' })); console.error('[submit] CL_SUBMIT=1 但 CL_MAT_IDS/CL_MAT_GROUP_IDS 均空'); ws?.close(); process.stdout.write('', () => process.exit(6)); return null; }
   if (process.env.CL_SUBMIT_DUMP === '1') console.error('[submit][warn] CL_SUBMIT_DUMP 已随 UI 链退役（金标准已封存）→ 忽略');
   try {
     const { submitChainApi } = await import('./cl-submit-api.mjs');
@@ -394,6 +400,8 @@ const runSubmitChain = async ({ strategyId, products, autoPath, autoParams, awem
       bookName: BOOK_FULL || BOOK,
       namingCode: NAME_CODE,
       matIds,
+      groupIds,
+      groupNames,
       chainKey: process.env.L1_CHAIN || (direct ? (VARIANT === 'NB' ? 'nb' : 'std') : ''),
       direct,
       requestId: process.env.CL_RECOVERY_ID || '',
@@ -1368,7 +1376,8 @@ if (process.env.CL_UI !== '1') {
       awemes: (cfg.selectedAwemes || []).map(r => ({ aweme_id: r.aweme_id, aweme_name: r.aweme_name })).filter(r => r.aweme_id),
     };
     // Auto-submit consumes this run's final account/template config, never a per-platform disk fixture.
-    if (process.env.CL_SUBMIT === '1' && (process.env.CL_MAT_IDS || '').split(',').filter(Boolean).length) {
+    const hasSubmitMats = (process.env.CL_MAT_IDS || '').split(',').filter(Boolean).length || (process.env.CL_MAT_GROUP_IDS || '').replace(/^\[|\]$/g, '').split(',').filter(Boolean).length;   // 2026-11-20 P3：图文组也算提交素材
+    if (process.env.CL_SUBMIT === '1' && hasSubmitMats) {
       try {
         buildRuntimeFixture(cfg, { bookName: BOOK_FULL || BOOK }); // pure validation before any strategySave
         submitBookVars.config = JSON.parse(JSON.stringify(cfg));
@@ -1901,7 +1910,7 @@ if (NO_SAVE) {
     await send('Input.insertText', { text: uiName });
     await sleep(400);
   }
-  if (process.env.CL_SUBMIT === '1' && (process.env.CL_MAT_IDS || '').split(',').filter(Boolean).length) stop('submit-config-invalid:ui-final-config-unavailable，自动提交必须使用已核验的 API 定稿配置，未保存策略', 2);
+  if (process.env.CL_SUBMIT === '1' && ((process.env.CL_MAT_IDS || '').split(',').filter(Boolean).length || (process.env.CL_MAT_GROUP_IDS || '').replace(/^\[|\]$/g, '').split(',').filter(Boolean).length)) stop('submit-config-invalid:ui-final-config-unavailable，自动提交必须使用已核验的 API 定稿配置，未保存策略', 2);
   reportSaveState('unknown', '', 'ui-save-request');
   const okSave = await jsClick(`(()=>{const w=${dlg('保存方式')}; const bs=[...w.querySelectorAll('button')].filter(b=>(b.innerText||'').trim()==='保存'&&b.getBoundingClientRect().width>0); return bs[bs.length-1]||null;})()`);
   if (okSave !== 'ok') {

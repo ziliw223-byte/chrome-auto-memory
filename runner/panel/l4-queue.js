@@ -36,9 +36,18 @@
   }
   async function read(storeName) { return transaction([storeName], (tx, result) => { tx.objectStore(storeName).getAll().onsuccess = event => result(event.target.result); }); }
   // Only material selection changes; preserve the delivery identity and L1 contract.
-  async function updateMaterials(row, ids, names, matchingRows = [], { onlyUnselected = false, matKind = "ordinary" } = {}) {
+  async function updateMaterials(row, ids, names, matchingRows = [], options = {}, extraOptions = {}) {
+    const groups = options?.ids ? options : null;
+    const { onlyUnselected = false, matKind = 'ordinary' } = {...options,...extraOptions};
     if (!Array.isArray(ids) || ids.length > 20 || ids.some(id => !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) throw new Error('素材ID须为最多20个正整数');
     const matIds = ids.map(Number), matNames = Array.isArray(names) ? names.map(String).slice(0, ids.length) : [];
+    let matGroupIds = [], matGroupNames = [];
+    if (groups && Array.isArray(groups.ids) && groups.ids.length) {
+      if (groups.ids.length > 10 || groups.ids.some(id => !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) throw new Error('图文组ID须为最多10个正整数');
+      matGroupIds = groups.ids.map(Number);
+      matGroupNames = Array.isArray(groups.names) ? groups.names.map(String).slice(0, matGroupIds.length) : [];
+      if (matGroupNames.length !== matGroupIds.length) throw new Error('图文组名须与组ID等长');
+    }
     return transaction(['queue'], (tx, result) => {
       const store = tx.objectStore('queue');
       const keys = new Set([row, ...matchingRows].map(keyOf));
@@ -47,12 +56,13 @@
         request.onsuccess = () => {
           const current = request.result;
           if (!current || current.state !== 'pending') { tx.abort(); return; }
-          if (onlyUnselected && current.row.matIds?.length) { tx.abort(); return; }
-          current.row = { ...current.row, matIds, matNames, matKind };
+          // 并集：onlyUnselected 判空须同时看图文组——否则 L8 自动选材路（groups=null）会把已勾的组清空
+          if (onlyUnselected && (current.row.matIds?.length || current.row.matGroupIds?.length)) { tx.abort(); return; }
+          current.row = { ...current.row, matIds, matNames, matKind, matGroupIds, matGroupNames };
           store.put(current);
         };
       }
-      result({ matIds, matNames, matKind });
+      result({ matIds, matNames, matKind, matGroupIds, matGroupNames });
     });
   }
   async function claim(row) {

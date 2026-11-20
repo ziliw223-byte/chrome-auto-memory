@@ -1,10 +1,11 @@
 // runner/cl-matsearch.mjs —— L4 选素材·创意云素材库检索/核验/条目构造（P2.5 生产工具；只读零写入）
 // 契约真源: docs/superpowers/specs/2026-11-17-L4自动提交广告-design.md §9.1
 //
-// 用法: node runner/cl-matsearch.mjs <port> <search 关键词|check 素材名|entry material_id> [day_time]
+// 用法: node runner/cl-matsearch.mjs <port> <search 关键词|check 素材名|entry material_id|group 关键词 [书名]> [day_time]
 //   search <关键词>  按书名/关键词检索（人工闸双路之①「按书名提示候选」）→ 候选行（id/名/时长/创建）
 //   check  <素材名>  精确名存在性核验（双路之②「用户给素材名」）→ 命中行 + 33 字段条目
 //   entry  <id>      按 material_id 取 detail 行 → 33 字段 materials 条目（入队用；不存在=found:false）
+//   group  <关键词> [书名]  2026-11-20 P2：L6 图文素材组（Carousel）检索 → 组行（id/组名/图片数/创建时间/匹配来源）
 //
 // stdout=单行 JSON；进度日志全在 stderr。
 // 退出码：0 成功（含 found:false）／1 连接或用法／2 接口失败／3 未登录
@@ -15,7 +16,7 @@ import { buildMaterialEntry } from './cl-submit-api.mjs';
 const [portArg, mode, kwArg, dayArg] = process.argv.slice(2);
 const PORT = +(portArg || process.env.CL_PORT || 9225);
 const DAY = String(dayArg ?? '7');
-if (!['search', 'check', 'entry', 'carousel-search', 'carousel-check'].includes(mode) || !kwArg) {
+if (!['search', 'check', 'entry', 'carousel-search', 'carousel-check', 'group'].includes(mode) || !kwArg) {
   console.error('用法: node runner/cl-matsearch.mjs <port> <search 关键词|check 素材名|entry material_id> [day_time]');
   process.exit(1);
 }
@@ -76,6 +77,41 @@ const pickLite = r => ({
   create_time: r.create_time, file_md5: r.file_md5, audit_status: r.audit_status,
 });
 
+// ── 2026-11-20 P2：图文组（Carousel）检索（只读）─────────────────────────────
+//   查询=POST /Toutiao/Carousel/list {file_name:<词>}（接口模糊过滤）；本地精确字符串判定 + !is_delete；
+//   匹配来源三类（2026-11-20 作者验收口径）：组名=书名（file_name 等值）/ 组名含KW（含检索词）/ 组名含SUBJ（含书名主体）。
+//   SUBJ=书名去《》与标点主体（同 L6「书名主体」口径方向）；-10002 硬闸（会话失效禁判 0 条）；分页扫全 + 索引延迟重试。
+const subjOf = s => String(s || '').replace(/[《》〈〉「」【】（）()，。！？、；：""''…—\-\s]/g, '');
+const GROUP_RETRY = Math.max(1, Number(process.env.CL_GRP_RETRY || 3));
+const GROUP_RETRY_GAP = Math.max(0, Number(process.env.CL_GRP_RETRY_GAP || 2000));
+const groupList = async (term) => {
+  // 单词扫全（分页 ≤20 页 × 100）；空结果加重试（防索引延迟漏检——cl-unitprobe6 同款口径）
+  for (let attempt = 1; attempt <= GROUP_RETRY; attempt++) {
+    const rows = [];
+    let total = 0, code = null;
+    for (let page = 1; page <= 20; page++) {
+      const raw = await apiPost('/Toutiao/Carousel/list', { page, page_size: 100, file_name: term });
+      const j = J(raw);
+      if (!j || j.__err || badCode(j)) {
+        if (j && j.code === -10002) { console.error(guardWhy('组检索', j, raw)); process.exit(3); }
+        code = j && j.code; break;
+      }
+      const d = j.data || {};
+      const list = d.list || [];
+      rows.push(...list);
+      total = (d.page_info && d.page_info.total_count) ?? rows.length;
+      if (!list.length || rows.length >= total) break;
+    }
+    if (rows.length) return rows;
+    if (attempt < GROUP_RETRY) {
+      console.error(`  ↻ 组检索「${term}」第${attempt}轮 0 行${code != null ? '（code=' + code + '）' : ''} → ${GROUP_RETRY_GAP}ms 后重试（防索引延迟漏检）`);
+      if (GROUP_RETRY_GAP) await new Promise(r => setTimeout(r, GROUP_RETRY_GAP));
+    }
+  }
+  return [];
+};
+
+
 let out;
 if (mode.startsWith('carousel-')) {
   try {
@@ -105,8 +141,15 @@ if (mode.startsWith('carousel-')) {
   const j = J(raw);
   if (!j || j.__err || badCode(j)) { console.error(guardWhy('检索', j, raw)); process.exit(j && j.code === -10002 ? 3 : 2); }
   const d = j.data || (j.body && j.body.data) || {};
-  const list = d.list || [];
-  out = { ok: true, mode, kw: kwArg, day: DAY, total: (d.page_info && d.page_info.total_count) ?? list.length, candidates: list.map(pickLite) };
+  const all = d.list || [];
+  // 2026-11-20 P1 素材抓取优化（作者令）：白名单 material_type==='video'——单张图片素材直接过滤不展示；
+  //   total=过滤后计数，附 filteredImages（单图滤除数）+ unknownTypes（非 video 非 image 计数，只留痕禁放行）。
+  //   逃生位：CL_MAT_IMG_FILTER=0 停用过滤（快速回滚）。
+  const FILTER_ON = process.env.CL_MAT_IMG_FILTER !== '0';
+  const list = FILTER_ON ? all.filter(r => r.material_type === 'video') : all;
+  const filteredImages = FILTER_ON ? all.filter(r => r.material_type === 'image').length : 0;
+  const unknownTypes = FILTER_ON ? all.filter(r => r.material_type !== 'video' && r.material_type !== 'image').length : 0;
+  out = { ok: true, mode, kw: kwArg, day: DAY, total: list.length, filteredImages, unknownTypes, candidates: list.map(pickLite) };
 } else if (mode === 'check') {
   // 精确名核验：search 后精确名过滤；命中 → detail 取条目（存在性确认）
   const raw = await apiPost('/Material/Manage/lists', materialSearchBody(kwArg,DAY));
@@ -115,10 +158,15 @@ if (mode.startsWith('carousel-')) {
   const list = (j.data && j.data.list) || [];
   const hit = list.find(r => (r.material_name || '') === kwArg);
   if (!hit) {
+    // 2026-11-20 P2：rejected 枚举化（not-found / single-image / group-not-found / group-deleted）
     const total = j.data?.page_info?.total_count;
     const exactLookupComplete = Array.isArray(j.data?.list) &&
       (total == null ? list.length < 100 : Number(total) <= list.length);
-    out = { ok: true, mode, name: kwArg, found: false, exactLookupComplete, near: list.slice(0, 5).map(pickLite) };
+    out = { ok: true, mode, name: kwArg, found: false, rejected: 'not-found', note: '素材库无精确命中标', exactLookupComplete, near: list.slice(0, 5).map(pickLite) };
+  }
+  else if (hit.material_type === 'image' && process.env.CL_MAT_IMG_FILTER !== '0') {
+    // 2026-11-20 P1：单图明确拒绝、不产 entry（白名单 video；CL_MAT_IMG_FILTER=0 逃生）
+    out = { ok: true, mode, name: kwArg, found: false, rejected: 'single-image', note: '单张图片素材不入提交队列', row: pickLite(hit) };
   }
   else {
     const dRaw = await apiPost('/Material/Manage/detail', { material_id: hit.material_id });
@@ -128,16 +176,54 @@ if (mode.startsWith('carousel-')) {
       ? { ok: true, mode, name: kwArg, found: true, row: pickLite(row), entry: buildMaterialEntry(row) }
       : { ok: false, mode, name: kwArg, found: false, error: 'detail 无行（检索命中但详情缺失）' };
   }
-} else {
+} else if (mode === 'entry') {
   const mid = Number(kwArg);
   if (!Number.isFinite(mid)) { console.error('entry 档须传 material_id 数字'); process.exit(1); }
   const dRaw = await apiPost('/Material/Manage/detail', { material_id: mid });
   const dj = J(dRaw);
   if (!dj || dj.__err || badCode(dj)) { console.error(guardWhy('detail', dj, dRaw)); process.exit(dj && dj.code === -10002 ? 3 : 2); }
   const row = dj.data && (dj.data.material_id ? dj.data : ((dj.data.list || [])[0] || null));
+  if (row && row.material_type === 'image' && process.env.CL_MAT_IMG_FILTER !== '0') {
+    // 2026-11-20 P1：单图明确拒绝、不产 entry（白名单 video；CL_MAT_IMG_FILTER=0 逃生）
+    out = { ok: true, mode, material_id: mid, found: true, rejected: 'single-image', note: '单张图片素材不入提交队列', row: pickLite(row) };
+  } else
   out = row
     ? { ok: true, mode, material_id: mid, found: true, row: pickLite(row), entry: buildMaterialEntry(row) }
-    : { ok: true, mode, material_id: mid, found: false };
+    : { ok: true, mode, material_id: mid, found: false, rejected: 'not-found', note: '素材库无此 material_id' };
+} else if (mode === 'group') {
+  // ── 2026-11-20 P2：图文组检索（Carousel/list；只读；feature flag CL_MAT_GROUP_FILTER=0 停用） ──
+  if (process.env.CL_MAT_GROUP_FILTER === '0') {
+    out = { ok: true, mode, disabled: true, kw: kwArg, total: 0, groups: [], note: '图文组检索已停用（CL_MAT_GROUP_FILTER=0）' };
+  } else {
+    const book = String(dayArg && dayArg !== '7' ? dayArg : '') || '';   // 4th 位=书名（组名=书名/含SUBJ 判据）；缺省仅按 KW
+    const terms = [...new Set([kwArg, book].filter(Boolean))];
+    const seen = new Map();   // id → row（多词去重）
+    for (const term of terms) {
+      for (const r of await groupList(term)) {
+        const id = Number(r.id) || 0;
+        if (!seen.has(id)) seen.set(id, r);
+      }
+    }
+    const subj = subjOf(book || kwArg);
+    const groups = [];
+    let deleted = 0;
+    for (const r of seen.values()) {
+      const fname = String(r.file_name || '');
+      if (Number(r.is_delete)) { deleted++; continue; }   // !is_delete 过滤（P0-B 口径）
+      // 匹配来源三类（2026-11-20 作者验收口径）：组名=书名 / 组名含KW / 组名含SUBJ（书名主体，双侧去标点比对）
+      let match = null;
+      if ((book && fname === book) || fname === kwArg) match = '组名=书名';
+      else if (fname.includes(kwArg)) match = '组名含KW';
+      else if (subj && subjOf(fname).includes(subj)) match = '组名含SUBJ';
+      if (!match) continue;   // 本地精确字符串判定：不匹配三类的模糊命中不收
+      groups.push({
+        group_id: Number(r.id) || null, file_name: fname,
+        images: Array.isArray(r.images) ? r.images.length : 0,
+        create_time: String(r.create_time || ''), match,
+      });
+    }
+    out = { ok: true, mode, kw: kwArg, book: book || null, total: groups.length, deletedFiltered: deleted, groups };
+  }
 }
 
 console.log(JSON.stringify(out));

@@ -2020,6 +2020,26 @@ function l4Validate(row) {
     try { mediaIds(row.l8Follow.advertiserIds); } catch { return {error:'bad-media-accounts'}; }
     if (row.l8Follow.platform!==platform || !row.l8Follow.book || chain!=='std') return {error:'bad-media-scope'};
   }
+  // 2026-11-20 P2：图文组闸——matGroupIds 1~10 个正整数（组 id 空间独立于 material_id，禁混数组）+ matGroupNames 非空、与 ids 等长
+  //   空数组=未选组（l4-queue 无组恒写 []）→ 跳过；matGroupNames 非空而 ids 空 → 拒
+  let matGroupIds = [], matGroupNames = [];
+  if (row.matGroupIds != null && Array.isArray(row.matGroupIds) && row.matGroupIds.length) {
+    if (row.matGroupIds.length > 10 || row.matGroupIds.some(x => !Number.isInteger(Number(x)) || Number(x) <= 0)) {
+      return { error: 'bad-matgroupids', note: 'matGroupIds 须为 1~10 个正整数组 id 数组（l4「选素材」弹层图文组勾选产出）' };
+    }
+    matGroupIds = row.matGroupIds.map(Number);
+    if (!Array.isArray(row.matGroupNames) || row.matGroupNames.length !== matGroupIds.length) {
+      return { error: 'bad-matgroupnames', note: 'matGroupNames 须与 matGroupIds 等长' };
+    }
+    if (row.matGroupNames.some(x => { const s = String(x ?? ''); return !s.trim() || s.length > 200 || /[\n\r\0]/.test(s); })) {
+      return { error: 'bad-matgroupnames', note: 'matGroupNames 每项非空、≤200 字符且不含换行' };
+    }
+    matGroupNames = row.matGroupNames.map(x => String(x).trim());
+  } else if (Array.isArray(row.matGroupNames) && row.matGroupNames.length) {
+    return { error: 'bad-matgroupnames', note: 'matGroupNames 非空但 matGroupIds 缺失/为空——组名与组 id 须成对' };
+  } else if (row.matGroupIds != null && (!Array.isArray(row.matGroupIds) || row.matGroupIds.length)) {
+    return { error: 'bad-matgroupids', note: 'matGroupIds 须为数组（1~10 个正整数）' };
+  }
   return {
     ok: true, v: {
       book, page, params, platform, platCN, chain, slot, nc, fg: String(m[7]).trim(),
@@ -2029,6 +2049,7 @@ function l4Validate(row) {
       productName: String((row && row.ingest && row.ingest.productName) || (row && row.productName) || '').trim(),
       matKind, matIds, matNames, l8Follow: row.l8Follow?.platform === platform && typeof row.l8Follow.book === 'string'
         ? { book: row.l8Follow.book.trim().slice(0, 100), platform, ...(row.l8Follow.advertiserIds ? {advertiserIds:mediaIds(row.l8Follow.advertiserIds),recordIds:row.l8Follow.recordIds} : {}) } : null,   // 2026-11-17 选素材闸产物（CL_MAT_IDS/CL_MAT_NAMES 注入源）
+      matGroupIds, matGroupNames,
     }
   };
 }
@@ -2052,7 +2073,7 @@ async function l4Run(v, opt) {
   if (CUSTOMER_PANEL && (autoSubmit || opt.recoveryAction === 'submit-resume')) {
     return { ok: false, error: 'customer-strategy-only', note: '客户版 L4 仅支持生成和保存策略' };
   }
-  const materialCount = Array.isArray(v.matIds) ? v.matIds.length : 0;
+  const materialCount = (Array.isArray(v.matIds) ? v.matIds.length : 0) + (Array.isArray(v.matGroupIds) ? v.matGroupIds.length : 0);   // 2026-11-20 P2：图文组计入素材闸
   const submitRefuse = (error, note) => { console.error('[l4submit] requested=true materialCount=' + materialCount + ' status=refused reason=' + error); return { ok: false, error, note, autoSubmit, materialCount }; };
   if (!opt.recoveryAction && autoSubmit && !materialCount) return submitRefuse('submit-materials-required', '已勾自动提交，但本行没有保存素材选择；未分配资源或保存策略');
   if (autoSubmit && ['cl-submit-api.mjs', 'cl-runtime-fixture.mjs', 'cfg2thin.mjs', 'l4-submit-state.mjs', 'l4-submit-journal.mjs'].some(file => !fs.existsSync(path.join(PROJECT_ROOT, 'runner', file)))) return submitRefuse('submit-dependency-missing', '本机自动提交依赖不完整；未分配资源或保存策略');
@@ -2209,6 +2230,12 @@ async function l4Run(v, opt) {
   if (Array.isArray(v.matIds) && v.matIds.length) {
     base.CL_MAT_IDS = v.matIds.join(',');
     if (Array.isArray(v.matNames) && v.matNames.length) base.CL_MAT_NAMES = JSON.stringify(v.matNames); // JSON 数组防名字含逗号被切
+    if (confirmReal && autoSubmit) { base.CL_SUBMIT = '1'; base.CL_SUBMIT_GO = '1'; base.L1_CHAIN = v.chain; base.CL_SUBMIT_PLATFORM = v.platform; base.CL_SUBMIT_BID = opt.accSet || 'bid-1'; }
+  }
+  // 2026-11-20 P2 图文组（铁规5：JSON 注入，禁 shell 字符串拼接；spawn 走参数数组 env 对象）
+  if (Array.isArray(v.matGroupIds) && v.matGroupIds.length) {
+    base.CL_MAT_GROUP_IDS = JSON.stringify(v.matGroupIds);
+    if (Array.isArray(v.matGroupNames) && v.matGroupNames.length) base.CL_MAT_GROUP_NAMES = JSON.stringify(v.matGroupNames);
     if (confirmReal && autoSubmit) { base.CL_SUBMIT = '1'; base.CL_SUBMIT_GO = '1'; base.L1_CHAIN = v.chain; base.CL_SUBMIT_PLATFORM = v.platform; base.CL_SUBMIT_BID = opt.accSet || 'bid-1'; }
   }
   if(opt.recoveryId) base.CL_RECOVERY_ID=opt.recoveryId;
@@ -6243,7 +6270,8 @@ const server = http.createServer((req, res) => {
         return send(res, 400, JSON.stringify({ ok: false, error: 'bad-material-kind' }), MIME['.json']);
       }
       const isSearch = url.pathname.endsWith('mat-search');
-      const mode = isSearch ? 'search' : (body.material_id != null ? 'entry' : 'check');
+      const source = String(body.source || 'material');   // 2026-11-20 P2：material（普通素材，默认）/ group（L6 图文组）
+      const mode = source === 'group' && isSearch ? 'group' : (isSearch ? 'search' : (body.material_id != null ? 'entry' : 'check'));
       const kw = String(isSearch ? body.keyword || '' : (mode === 'entry' ? body.material_id : body.name || '')).trim();
       const fail = (error, note) => ({ ok: false, error, note });
       const reply = (result, status = 200) => send(res, status, JSON.stringify(result), MIME['.json']);
@@ -6296,7 +6324,7 @@ const server = http.createServer((req, res) => {
           const carousel = body.matKind === 'carousel';
           const args = carousel
             ? [String(port), isSearch ? 'carousel-search' : 'carousel-check', isSearch ? kw : String(body.name || '').trim()]
-            : [String(port), mode, kw];
+            : mode === 'group' ? [String(port), mode, kw, String(body.book || '').trim()] : [String(port), mode, kw];
           if (carousel && mode === 'entry') args.push(kw);
           const r = await portSpawn(script, args, {}, 90000);
           if (r.exitCode === 3) return fail('material-login-required', entry && !entry.builtin

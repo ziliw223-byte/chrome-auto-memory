@@ -327,6 +327,90 @@ export function buildMaterialEntry(row) {
   };
 }
 
+// ───────────────────────── 图文组（Carousel）条目构造 + 复核 + 回显检查（P3，2026-11-20） ─────────────────────────
+// 契约真源：P0-B（runner/tmp/p0b-carousel-list-fields.json：按 id 查不支持 → file_name 查询+返回行 id 等值匹配+重试+-10002 硬闸）
+//          P0-C（runner/tmp/p0c-carousel-material-entry.json：carousel 条目 14 键白名单）——禁手拼禁类推。
+
+/** Carousel/list 行 → materials[] carousel 条目（P0-C 14 键白名单原样；空串字段保留；carousel_source 字面量 'LOCAL'）。
+ *  image_url/poster_url = 本组 images[0].file_uri（P0-B 补全契约）；构造前断言非空且以 http 开头——
+ *  断言不过返 null（调用方跳过该行并计数告警，不静默透传）。 */
+export function buildCarouselEntry(row) {
+  const img0 = (Array.isArray(row.images) ? row.images[0] : null) || {};
+  const uri = String(img0.file_uri || '');
+  if (!uri || !/^https?:\/\//.test(uri)) return null;
+  return {
+    material_type: 'carousel',
+    material_id: Number(row.id),
+    carousel_id: Number(row.id),
+    item_id: '',
+    aweme_item_id: '',
+    aweme_id: '',
+    aweme_name: '',
+    carousel_source: 'LOCAL',
+    file_md5: '',
+    signature: '',
+    material_name: String(row.file_name || ''),
+    file_name: String(row.file_name || ''),
+    image_url: uri,
+    poster_url: uri,
+  };
+}
+
+/** 组行复核（P0-B 口径）：file_name 查询 + 分页扫全 + 索引延迟重试 + -10002 硬闸（会话失效禁判不存在）+ 返回行 id 等值匹配。
+ *  postJson(url, body) 可注入（单测桩）；返回 {status:'ok'|'group-not-found'|'group-deleted', row?, attempts?}。
+ *  0 行→group-not-found；命中但 is_delete→group-deleted；有效行→ok。 */
+export async function recheckCarouselGroup(postJson, { groupId, groupName, retry = 3, gap = 2000 } = {}) {
+  const gid = Number(groupId), gname = String(groupName || '');
+  if (!Number.isInteger(gid) || gid <= 0) return { status: 'group-not-found', note: 'bad-group-id' };
+  for (let attempt = 1; attempt <= Math.max(1, retry); attempt++) {
+    const rows = [];
+    for (let page = 1; page <= 20; page++) {
+      const j = await postJson('https://cli1.mobgi.com/Toutiao/Carousel/list', { page, page_size: 100, file_name: gname });
+      if (!j || j.__err) throw Object.assign(new Error('组复核查询失败：' + JSON.stringify(j).slice(0, 150)), { exit: 4 });
+      if (j.code === -10002) throw Object.assign(new Error('组复核会话失效（code -10002）→ 禁判组不存在，先续登'), { exit: 3 });
+      if (j.code !== undefined && j.code !== 0 && j.code !== 200) throw Object.assign(new Error('组复核接口异常 code=' + j.code), { exit: 4 });
+      const d = j.data || {};
+      const list = d.list || [];
+      rows.push(...list);
+      const total = (d.page_info && d.page_info.total_count) ?? rows.length;
+      if (!list.length || rows.length >= total) break;
+    }
+    const hit = rows.find(r => Number(r.id) === gid);
+    if (hit) return { status: Number(hit.is_delete) ? 'group-deleted' : 'ok', row: hit, attempts: attempt };
+    if (attempt < Math.max(1, retry) && gap) await new Promise(r => setTimeout(r, gap));
+  }
+  return { status: 'group-not-found', attempts: retry };
+}
+
+/** preview 回显检查（组）：组 id 缺失/与勾选不一致 → 须禁 submit；另核 组名/图片数/素材类型=carousel 回显。
+ *  回显形态（2026-11-20 dry 实证，非猜）：服务端在 `carousel_material_list` 数组回显组条目
+ *  （{material_name, carousel_id, _carousel_source, _local_carousel_id}）；组 material_id 另见于含
+ *  material_id/file_name/cover_url 的列表。图片数**无回显字段**（imageCountEcho 恒 false，明示不硬凑）。
+ *  返回 { missing, extra, consistent, namesEchoed, carouselCount, carouselTyped, imageCountEcho }。 */
+export function inspectGroupEcho(preResp, groupIds, groupNames) {
+  const preJson = JSON.stringify(preResp);
+  const carousels = [];
+  (function walk(o) {
+    if (Array.isArray(o)) { for (const v of o) walk(v); return; }
+    if (!o || typeof o !== 'object') return;
+    if (o.carousel_id != null || o._local_carousel_id != null || o.material_type === 'carousel') carousels.push(o);
+    for (const v of Object.values(o)) walk(v);
+  })(preResp);
+  const selected = (groupIds || []).map(String);
+  const echoedIds = [...new Set(carousels.map(c => String(c.carousel_id ?? c._local_carousel_id ?? c.material_id ?? '')).filter(Boolean))];
+  const missing = selected.filter(id => !preJson.includes(id));
+  const extra = echoedIds.filter(id => !selected.includes(id));
+  // 结构化集非空 → 严格集合比对（缺/多均不一致）；结构化集空 → 回落逐 id 串含（仅验缺失，无法验多发→记 unverifiable）
+  const consistent = echoedIds.length ? (!missing.length && !extra.length) : (!missing.length ? 'unverifiable-structure' : false);
+  return {
+    missing, extra, consistent,
+    namesEchoed: (groupNames || []).every(n => !n || preJson.includes(n)),
+    carouselCount: carousels.length,
+    carouselTyped: preJson.includes('carousel_material_list') || carousels.some(c => c.material_type === 'carousel'),
+    imageCountEcho: carousels.some(c => Array.isArray(c.images) || c.image_count != null || c.images_count != null),
+  };
+}
+
 // ───────────────────────── 金标准验收（--verify-golden，零网络） ─────────────────────────
 
 function parseEnvelopeBody(b) {
@@ -553,7 +637,7 @@ async function verifySubmittedTask({ ev, taskId, namingCode, products, awemes, b
   return { ok:true, taskId };
 }
 
-async function chainCore({ port, bookName, namingCode, materials, matIds, strategyId, go, chainKey, taskName, tplKey, products, autoPath, autoParams, awemes, config, acct = 'A', direct = false, requestId = '', platform = '', bid = '' }) {
+async function chainCore({ port, bookName, namingCode, materials, matIds, groupIds, groupNames, strategyId, go, chainKey, taskName, tplKey, products, autoPath, autoParams, awemes, config, acct = 'A', direct = false, requestId = '', platform = '', bid = '' }) {
   const fail = (msg, exit) => Object.assign(new Error(msg), { exit });
   // 模板 fixture 路由（2026-11-17 P4）：CL_SUBMIT_TPL env 最高 > cl-submit-tpl-<tplKey>.json（如 常规番茄）> CLI 缺省（dry 取证档）。
   //   tplKey 由调用方按「链+平台+账号」拼（B/C 带 -B/-C 后缀——投放账户/抖音号随账号不同，共用 A fixture=错账户）。
@@ -609,6 +693,27 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
       }
       console.log(`[api] 素材条目 ${mats.length} 条已构造（detail→33 字段）`);
     }
+    // 2026-11-20 P3：图文组（Carousel）条目——组行复核（P0-B 口径）→ 14 键白名单构造（P0-C）→ 与视频素材合并进 materials
+    if (Array.isArray(groupIds) && groupIds.length) {
+      mats = mats || [];
+      const postJson = async (url, body) => safeParse(await inPagePost(ev, url, JSON.stringify(body), { envelopeFamily: false, ms: 30000 }));
+      let skipped = 0;
+      for (let gi = 0; gi < groupIds.length; gi++) {
+        const gid = Number(groupIds[gi]), gname = String((groupNames || [])[gi] || '');
+        const rc = await recheckCarouselGroup(postJson, { groupId: gid, groupName: gname });
+        if (rc.status === 'group-not-found') throw fail(`图文组 ${gid}「${gname}」复核 0 行（group-not-found）→ 禁提交`, 4);
+        if (rc.status === 'group-deleted') throw fail(`图文组 ${gid}「${gname}」已删（group-deleted）→ 禁提交`, 4);
+        const entry = buildCarouselEntry(rc.row);
+        if (!entry) {
+          skipped++;
+          console.error(`[api][warn] 图文组 ${gid}「${gname}」images[0].file_uri 缺失/非 http → 跳过不透传（计数告警）`);
+          continue;
+        }
+        mats.push(entry);
+      }
+      if (skipped) console.error(`[api][warn] 图文组条目跳过 ${skipped} 条（images[0].file_uri 断言不过）`);
+      console.log(`[api] 图文组条目 ${mats.filter(m => m.material_type === 'carousel').length} 条已构造并合并（14 键白名单）`);
+    }
 
     const bookVars = { namingCode, materials: mats, products, autoPath, autoParams, awemes }; // 五变量（P4 根治＋B 解禁补 awemes）
     const payload = applyBookVars(thinTpl, { ...bookVars, expandGroups: false }); // 薄档：groups 不带三桶（真身对齐）
@@ -633,6 +738,19 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
         '商品id': !!(products && products[0] && preJson.includes(String(products[0].product_id))),
         '抖音号': (awemes || []).map(a => String(a.aweme_id || '')).filter(Boolean).every(id => preJson.includes(id)),
       };
+      // 2026-11-20 P3：图文组回显闸——组 id 缺失禁 submit；与勾选不一致（多发/漏发）也禁；并核 组名/图片数/素材类型=carousel 回显
+      //   回显形态 dry 实证：carousel_material_list 数组（{material_name,carousel_id,_carousel_source,_local_carousel_id}）；
+      //   图片数服务端无回显字段 → imageCountEcho 明示「不存在」，不作闸。
+      if (Array.isArray(groupIds) && groupIds.length) {
+        const ge = inspectGroupEcho(preResp, groupIds, groupNames);
+        echo['组id'] = !ge.missing.length;
+        echo['组id一致'] = ge.consistent !== false;
+        echo['组名'] = ge.namesEchoed;
+        echo['素材类型carousel'] = ge.carouselTyped;
+        console.log(`[verify] 图文组回显 missing=${JSON.stringify(ge.missing)} extra=${JSON.stringify(ge.extra)} carouselCount=${ge.carouselCount} carouselTyped=${ge.carouselTyped} 图片数回显=${ge.imageCountEcho ? '存在' : '不存在（服务端无此字段，明示）'}`);
+        if (ge.missing.length) throw fail(`preview 回显缺组 id [${ge.missing.join(',')}]——服务端未收到该图文组，禁 submit`, 4);
+        if (ge.consistent === false) throw fail(`preview 回显组 id 与勾选不一致（多发 ${JSON.stringify(ge.extra)}）——禁 submit`, 4);
+      }
       for (const [k, ok] of Object.entries(echo)) console.log(`[verify] preview 回显核对 ${k}=${ok ? '✅' : '❌'}`);
       const miss = Object.entries(echo).filter(([, ok]) => !ok).map(([k]) => k);
       if (miss.length) throw fail(`preview 响应回显缺失[${miss.join(',')}]——服务端未收到该参数，禁 submit（P4 空链接根治闸）`, 4);
@@ -788,13 +906,14 @@ export async function readRecoveryStrategy(port,strategyId,expected=null) {
  *  matIds=选素材人工闸产物（必给；detail 取条目）；dry=true 只跑 preview+checkUnique 零写入；
  *  真发另需 env CL_SUBMIT_GO=1 双闸。错误 throw {exit}（2 用法／3 连接／4 构造或素材缺失／5 预检或防重／6 submit 异常／7 回查未见）。 */
 /** 程序化入口（cl-run4 runSubmitChain 消费；UI 退役后生产终点=本函数）：
- *  { port, bookName, namingCode, matIds, chainKey, strategyId, dry, tpl, products, autoPath, autoParams }
+ *  { port, bookName, namingCode, matIds, groupIds, groupNames, chainKey, strategyId, dry, tpl, products, autoPath, autoParams }
  *  strategyId=业务策略 ID（from_create_id，真发必传）；products=书的商品行 selectedProducts；
- *  autoPath/autoParams=启动两参（P4 空链接事故根治）；matIds=选素材人工闸产物（必给）。 */
-export async function submitChainApi({ port, bookName, namingCode, matIds, chainKey, strategyId, dry, tpl, products, autoPath, autoParams, awemes, config, acct, direct = false, requestId = '', platform = '', bid = '' }) {
+ *  autoPath/autoParams=启动两参（P4 空链接事故根治）；matIds=选素材人工闸产物；groupIds=图文组闸产物（P3，与 matIds 至少其一）。 */
+export async function submitChainApi({ port, bookName, namingCode, matIds, groupIds, groupNames, chainKey, strategyId, dry, tpl, products, autoPath, autoParams, awemes, config, acct, direct = false, requestId = '', platform = '', bid = '' }) {
   if (!port || !bookName) throw Object.assign(new Error('submitChainApi 缺 port/bookName'), { exit: 2 });
-  if (!Array.isArray(matIds) || !matIds.length) throw Object.assign(new Error('缺素材：须经「选素材」人工闸给 matIds（空素材禁提交，防模板原素材误上）'), { exit: 4 });
-  return chainCore({ port, bookName, namingCode, matIds, strategyId: strategyId || 0, go: !dry, chainKey: chainKey || '', tplKey: tpl || '', products, autoPath, autoParams, awemes, config, acct: acct || 'A', direct, requestId, platform, bid });
+  const hasMats = Array.isArray(matIds) && matIds.length, hasGroups = Array.isArray(groupIds) && groupIds.length;
+  if (!hasMats && !hasGroups) throw Object.assign(new Error('缺素材：须经「选素材」人工闸给 matIds 或 groupIds（空素材禁提交，防模板原素材误上）'), { exit: 4 });
+  return chainCore({ port, bookName, namingCode, matIds: hasMats ? matIds : [], groupIds: hasGroups ? groupIds : [], groupNames: groupNames || [], strategyId: strategyId || 0, go: !dry, chainKey: chainKey || '', tplKey: tpl || '', products, autoPath, autoParams, awemes, config, acct: acct || 'A', direct, requestId, platform, bid });
 }
 
 // CLI 网络档包装（退出码=文档契约；逻辑全在 chainCore）

@@ -420,7 +420,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
 </dialog>
 
 <script type="module">
-import { materialBookTitle, followPlatforms, followPlatform, seriesPlatform, followBookStatus, followTargetResult, followResultCopy, followResultSummary } from "./l8-material-title.mjs";
+import { materialBookTitle, followPlatforms, followPlatform, seriesPlatform, followQueueBookTitle, followBookStatus, followTargetResult, followResultCopy, followResultSummary } from "./l8-material-title.mjs";
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cell = v => esc(v === null || v === undefined || v === '' ? '—' : v);
@@ -468,7 +468,7 @@ function renderAutoFollow() {
   $('#autoStatus').textContent=autoError || (autoPlan
     ? `本轮 ${tasks.length} 本书 · ${submits.length} 个投放子任务 · 预计提交 ${submits.length} 次`
     : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本` +
-      (active ? ` · 当前《${active.book}》· ${activeTarget?.tier || ''}` : '') +
+      (active ? ` · 当前《${followQueueBookTitle(active.book)}》· ${activeTarget?.tier || ''}` : '') +
       (status==='running' && seconds && queued.length ? ` · ${nextLabel} ${seconds} 秒` : '') +
       (['running','failed'].includes(autoState.refresh?.status) ? ` · ${autoState.refresh.note}` : '')
       : '等待预览');
@@ -494,7 +494,7 @@ function renderAutoFollow() {
     const detailButton='<button type="button" class="mini af-result-toggle" aria-expanded="'+open+
       '" aria-controls="'+detailId+'">'+(open?'收起详情':'查看详情')+'</button>';
     const main='<tr class="af-book" data-af-key="'+esc(key)+'">'
-      +[task.book,task.platformName,task.targets.map(target=>target.tier).join('、'),followBookStatus(task)]
+      +[followQueueBookTitle(task.book),task.platformName,task.targets.map(target=>target.tier).join('、'),followBookStatus(task)]
       .map(value=>'<td>'+esc(value || '—')+'</td>').join('')
       +'<td><div class="af-result-summary">'+esc(followResultSummary(task.targets) || '—')+detailButton+'</div></td></tr>';
     const detail='<tr id="'+detailId+'" class="af-detail"'+(open?'':' hidden')+'><td colspan="5"><div class="af-targets">'
@@ -516,7 +516,7 @@ function renderAutoFollow() {
   }
   // 计划书 3：需要人工验证的档单独提示（不自动重提）
   const reviews=tasks.flatMap(task=>task.targets.filter(target=>target.status==='review')
-    .map(target=>`《${task.book}》· ${task.platformName} · ${followTargetResult(target)}`));
+    .map(target=>`《${followQueueBookTitle(task.book)}》· ${task.platformName} · ${followTargetResult(target)}`));
   const reviewEl=$('#autoReview');
   reviewEl.hidden=!reviews.length;
   reviewEl.textContent=reviews.length?'需人工核对（本条不自动重提）：'+reviews.join('；'):'';

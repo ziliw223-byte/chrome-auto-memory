@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { openAutoFollow, planAutoFollow } from './l8-auto-follow.mjs';
-import { materialBookTitle, followBookStatus, followTargetResult, followTargetStatus } from './panel/l8-material-title.mjs';
+import { materialBookTitle, followQueueBookTitle, followBookStatus, followTargetResult, followTargetStatus } from './panel/l8-material-title.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'l8-auto-follow-'));
 try {
@@ -21,6 +21,9 @@ try {
   assert.equal(plan.tasks.length,2);
   const retopNames = ['新-retop-测试甲书-261120', '新-654-retop-测试甲书-261120', '654-retop-测试甲书-261120'];
   for (const name of retopNames) assert.equal(materialBookTitle(name),'测试甲书');
+  assert.equal(followQueueBookTitle('新-retop-测试甲书'),'测试甲书');
+  assert.equal(followQueueBookTitle('新-654-retop-测试甲书'),'测试甲书');
+  assert.equal(followQueueBookTitle('测试甲书-2026'),'测试甲书-2026');
   const retopPlan=planAutoFollow({hits:retopNames.map(素材名称=>({剧集:'投放书-九州-抖小',素材名称,消耗:12})),
     account:'A',tiers:['bid-1'],eligible:()=>({}),accepted:new Map()});
   assert.deepEqual(retopPlan.tasks.map(task=>task.book),['测试甲书']);

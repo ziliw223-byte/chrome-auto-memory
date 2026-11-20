@@ -14,6 +14,10 @@ export function materialBookTitle(name) {
   return /\p{Script=Han}/u.test(title) && !/-\d{5,}\s*$/u.test(title) ? title : '';
 }
 
+export function followQueueBookTitle(book) {
+  return /^新\s*-\s*(?:\d+\s*-\s*)?retop\s*-/iu.test(book) ? materialBookTitle(book) || book : book;
+}
+
 export const followPlatforms = { 九州:'jz', 点众:'dz', 七猫:'qm', 知乎:'zh', 番茄:'fq', 边锋:'sw', 掌阅:'ga', 凤凰网:'fh', 宜阅:'yy' };
 export const seriesPlatform = series => String(series ?? '').trim().split(/[-－]/u).at(-2)?.trim();
 export function followPlatform(series) {

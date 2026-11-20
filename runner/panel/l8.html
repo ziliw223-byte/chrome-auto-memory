@@ -412,6 +412,7 @@ function materialBookTitle(name) {
 
 let materialsByBook = new Map();
 let followedByBook = new Map();
+let materialChecksByBook = new Map();
 const isNewFollowMaterial = (title, name) => followedByBook.has(title) && !followedByBook.get(title).has(String(name || '').trim());
 let followSelection = null;
 const followPlatforms = { 九州:'jz', 点众:'dz', 七猫:'qm', 知乎:'zh', 番茄:'fq', 边锋:'sw', 掌阅:'ga', 凤凰网:'fh', 宜阅:'yy' };
@@ -457,7 +458,10 @@ function materialBookCell(row, isHit = false) {
   const badges = followedByBook.has(title)
     ? ' <span class="tag ok">已跟投</span>' + (isHit && materialsByBook.get(title)?.some(item => isNewFollowMaterial(title, item.素材名称)) ? ' <span class="tag">新素材</span>' : '')
     : '';
-  return '<td><div class="l8-book-cell"><span>' + cell(title) + '</span>' + badges + button + '</div></td>';
+  const missing = materialsByBook.get(title)?.some(item =>
+    materialChecksByBook.get(title)?.has(String(item.素材名称 || '').trim()));
+  const availability = missing ? ' <span class="tag">有素材疑似已删除</span>' : '';
+  return '<td><div class="l8-book-cell"><span>' + cell(title) + '</span>' + badges + availability + button + '</div></td>';
 }
 
 function showMaterialGroup(title, platform) {
@@ -471,7 +475,11 @@ function showMaterialGroup(title, platform) {
     const key = materialKey(row);
     const repeated = seen.has(key);
     if (!repeated) { seen.add(key); distinct.push(row); }
-    const badges = (repeated ? ' <span class="tag">同素材重复记录</span>' : '') +
+    const unavailable = materialChecksByBook.get(title)?.get(String(row.素材名称 || '').trim()) || [];
+    const availability = unavailable.length
+      ? ' <span class="tag">疑似已删除 · ' + esc([...new Set(unavailable.map(check => check.account + ' ' + check.tier))].join('、')) + '</span>'
+      : '';
+    const badges = availability + (repeated ? ' <span class="tag">同素材重复记录</span>' : '') +
       (isNewFollowMaterial(title, row.素材名称) ? ' <span class="tag">新素材</span>' : '');
     return '<tr><td>' + cell(row.素材名称) + badges + '</td><td>' + cell(row.剧集) + '</td><td>' + cell(row.素材id) + '</td>'
       + numberCell(row.消耗) + numberCell(row.转化数) + numberCell(row.转化成本) + '</tr>';
@@ -563,6 +571,13 @@ function paint(j) {
   if (s.ok === false && s.alert) { al.textContent = '⚠ ' + s.alert; al.className = 'hint bad'; }
   else { al.textContent = ''; al.className = 'hint'; }
   followedByBook = new Map((j.followed || []).map(({ book, names }) => [book, new Set(names.map(name => name.trim()))]));
+  materialChecksByBook = new Map();
+  for (const check of j.materialChecks || []) {
+    if (!materialChecksByBook.has(check.book)) materialChecksByBook.set(check.book, new Map());
+    const byName = materialChecksByBook.get(check.book);
+    if (!byName.has(check.name)) byName.set(check.name, []);
+    byName.get(check.name).push(check);
+  }
   materialsByBook = groupMaterials(s.hits);
   paintHits(s.hits);
   paintUnp(s.unpriced);

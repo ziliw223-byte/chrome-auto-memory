@@ -61,6 +61,30 @@ const PANEL_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(PANEL_DIR, '..', '..');
 const L8_MANUAL_PORT = 9240;
 let l8Manual = { phase: 'idle', running: false, note: '' };
+const l8MaterialChecksFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-material-checks.json');
+function l8MaterialChecks() {
+  try {
+    const rows = JSON.parse(fs.readFileSync(l8MaterialChecksFile, 'utf8'));
+    return Array.isArray(rows) ? rows : [];
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error('[l8] 素材核验记录读取失败');
+    return [];
+  }
+}
+function recordL8MaterialCheck(scope, found) {
+  const rows = l8MaterialChecks();
+  const index = rows.findIndex(row => Object.keys(scope).every(field => row[field] === scope[field]));
+  if (found && index === -1) return;
+  if (found) rows.splice(index, 1);
+  else if (index === -1) rows.push(scope);
+  else return;
+  const tmp = l8MaterialChecksFile + '.write-' + randomUUID();
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(rows), { mode: 0o600 });
+    fs.renameSync(tmp, l8MaterialChecksFile);
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+
 
 async function runL8Manual(lease) {
   const port = L8_MANUAL_PORT;
@@ -5942,6 +5966,14 @@ const server = http.createServer((req, res) => {
             : `创意云要求登录（端口 ${port}），本次未取得素材结果`);
           const line = String(r.stdout || '').trim().split('\n').filter(Boolean).pop() || '';
           let j = null; try { j = JSON.parse(line); } catch {}
+          const book = typeof body.l8FollowBook === 'string' ? body.l8FollowBook.trim() : '';
+          if (mode === 'check' && entry && book && book.length <= 150 && r.exitCode === 0 && j?.ok === true &&
+              ((j.found === true && j.entry?.material_name === kw) || (j.found === false && j.exactLookupComplete === true))) {
+            try {
+              recordL8MaterialCheck({ book, name: kw, account: accM, tier: entry.id, chain, platform }, j.found);
+              j.l8MaterialMissing = j.found === false;
+            } catch { console.error('[l8] 素材核验记录保存失败'); }
+          }
           return r.exitCode === 0 && j ? j : fail('matsearch-failed', `exit=${r.exitCode} ${String(r.stderr || '').trim().slice(-200)}`);
         });
         return reply(result);
@@ -6084,7 +6116,7 @@ const server = http.createServer((req, res) => {
       const pid = +fs.readFileSync(pidFile, 'utf8').trim();
       if (pid) { try { process.kill(pid, 0); poller = { running: true, pid }; } catch { poller = { running: false, pid, dead: true }; } }
     } catch { /* 无 pid 文件 */ }
-    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, followed: L4_RECOVERY.followedMaterials(L4_ACC()) }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, followed: L4_RECOVERY.followedMaterials(L4_ACC()), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
   }
   if (req.method === 'POST' && url.pathname === '/api/l8/run') {
     if (l8Manual.running) return send(res, 200, JSON.stringify({ ok: true, started: false, manual: l8Manual }), MIME['.json']);

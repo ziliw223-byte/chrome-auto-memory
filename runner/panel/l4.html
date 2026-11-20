@@ -1561,9 +1561,11 @@ async function attachL8Materials(row) {
   const names = row.l8Follow?.names;
   if (row._queueState !== 'pending' || row.matIds?.length || !Array.isArray(names) || !names.length) return;
   const picked = new Map();
+  let missing = 0;
   try {
     for (const name of names.slice(0, MAT_LIMIT)) {
-      const result = await matApi('/api/l4/mat-check', { name }, materialScope(row));
+      const result = await matApi('/api/l4/mat-check', { name, l8FollowBook: row.l8Follow.book }, materialScope(row));
+      if (result.l8MaterialMissing) missing++;
       if (!result.ok) throw new Error(result.note || '素材核验失败');
       const id = Number(result.entry?.material_id);
       if (result.found && result.entry.material_name === name && Number.isSafeInteger(id) && id > 0) picked.set(id, name);
@@ -1572,7 +1574,7 @@ async function attachL8Materials(row) {
       const saved = await L4Queue.updateMaterials(row, [...picked.keys()], [...picked.values()], [], { onlyUnselected: true });
       Object.assign(row, saved);
     }
-    row.l8MaterialNote = picked.size === names.length ? '已匹配' : `匹配 ${picked.size}/${names.length}，请核对`;
+    row.l8MaterialNote = picked.size === names.length ? '已匹配' : `匹配 ${picked.size}/${names.length}` + (missing ? ` · ${missing} 个素材未找到，已标记到 L8` : '，请核对');
   } catch (error) {
     row.l8MaterialNote = error.message || '请核对素材';
   }

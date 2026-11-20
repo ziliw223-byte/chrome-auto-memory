@@ -1701,7 +1701,7 @@ for (const acct of order) {
     const fg = await findFG(NAME);
     if (!fg) { console.error(`[${acct}] 槽位 ${SLOT_DIGITS[acct]} 列表无「${NAME}」`); continue; }
     results.push({ acct, slot: SLOT_DIGITS[acct], fg: fg.fg });
-    console.log(JSON.stringify({ 书名: BOOK, 账号: acc(), 槽位: SLOT_DIGITS[acct], 渠道名称: NAME, 推广ID: fg.fg, 推广链接: fg.link, 启动页面: fg.launchPage, 启动参数: fg.launchParams, 回传规则: fg.rule, 充值模板: fg.tpl, 创建: fg.create }, null, 1));
+    console.log(JSON.stringify({ 书名: BOOK, 账号: acc(), 槽位键: acct, 槽位: SLOT_DIGITS[acct], 渠道名称: NAME, 推广ID: fg.fg, 推广链接: fg.link, 启动页面: fg.launchPage, 启动参数: fg.launchParams, 回传规则: fg.rule, 充值模板: fg.tpl, 创建: fg.create }, null, 1));
     slotT();
     if (TWO_SLOTS) continue;
     break;                                      // 2026-11-03 出链即停：本槽已出链 → 下一槽不跑
@@ -1752,7 +1752,7 @@ for (const acct of order) {
     const mark = diff >= 4 ? 1 : 2;
     console.error(`复用口径: bookId=${bookIdRe} 首个付费=${firstPaid} 总章节=${chapters} 差值=${diff} → 标号${mark}`);
     results.push({ acct, slot: SLOT_DIGITS[acct], fg: pre.fg, reused: true, launchPage: pre.launchPage, launchParams: pre.launchParams });
-    console.log(JSON.stringify({ 书名: BOOK, 账号: acc(), 槽位: SLOT_DIGITS[acct], 书籍id: bookIdRe, ...(gender ? { 男女频: gender } : {}), 章节数: chapters, 首个付费章: firstPaid, 差值: diff, 标号: mark, 渠道名称: NAME, 推广ID: pre.fg, 推广链接: pre.link, 启动页面: pre.launchPage, 启动参数: pre.launchParams, 回传规则: pre.rule, 充值模板: pre.tpl, 命名码: `【T${holder()}-B${ncBook(BOOK)}-P点众-PF中短-E${edan()}-FG${pre.fg}】`, 创建: pre.create, 复用: true }, null, 1));
+    console.log(JSON.stringify({ 书名: BOOK, 账号: acc(), 槽位键: acct, 槽位: SLOT_DIGITS[acct], 书籍id: bookIdRe, ...(gender ? { 男女频: gender } : {}), 章节数: chapters, 首个付费章: firstPaid, 差值: diff, 标号: mark, 渠道名称: NAME, 推广ID: pre.fg, 推广链接: pre.link, 启动页面: pre.launchPage, 启动参数: pre.launchParams, 回传规则: pre.rule, 充值模板: pre.tpl, 命名码: `【T${holder()}-B${ncBook(BOOK)}-P点众-PF中短-E${edan()}-FG${pre.fg}】`, 创建: pre.create, 复用: true }, null, 1));
     slotT();
     if (TWO_SLOTS) continue;
     break;                                 // 2026-11-03 出链即停：<12h 复用也算出链 → 下一槽不跑
@@ -1792,7 +1792,7 @@ for (const acct of order) {
     : await fillAndSubmit(b.id, mark, b);
   console.error(`[计时] 槽${acct} 建链提交 ${((Date.now() - _tSub) / 1000).toFixed(1)}s`);
   if (sub.dry) {
-    console.log(JSON.stringify({ 书名: BOOK, 账号: acc(), 槽位: SLOT_DIGITS[acct], 书籍id: b.id, 男女频: b.gender, 章节数: b.chapters, 首个付费章: fp.firstPaid, 差值: diff, 标号: mark, 渠道名称: NAME, 冒烟: true, 未提交: true }, null, 1));
+    console.log(JSON.stringify({ 书名: BOOK, 账号: acc(), 槽位键: acct, 槽位: SLOT_DIGITS[acct], 书籍id: b.id, 男女频: b.gender, 章节数: b.chapters, 首个付费章: fp.firstPaid, 差值: diff, 标号: mark, 渠道名称: NAME, 冒烟: true, 未提交: true }, null, 1));
     // 2026-10-30 根治：stdout=管道异步写，写完契约立即 exit(0) 会截断未刷出的缓冲 → 等排空再退（同 zh-api/jz-api 口径）
     // 2026-10-30 二次根治（batch-20261030-1545 RCA）：改走 exitFlush（排空+兜底退码），与出口三分支同口径
     exitFlush(0);
@@ -1805,7 +1805,7 @@ for (const acct of order) {
   if (isB() && (!fg.launchPage || !fg.launchParams)) { console.error('B 档列表未取到启动页面/启动参数两值，停下问用户: ' + JSON.stringify({ 启动页面: fg.launchPage, 启动参数: fg.launchParams })); process.exit(2); }
   const _ch = process.env.L1_CHAIN === 'nb' ? 'nb' : 'std'; // 2026-11-09 修（作者「显示名得修改」）：标签名按链取真源
   const TPL_LABEL = ((l1Recharge('点众', acc(), _ch, mark, acct) || {}).name) || (TPL_NAME ? TPL_NAME[acct] : (mark === 1 ? '抖大A-汪自立' : '抖大B-汪自立'));   // 2026-11-02 l1-params 优先；2026-11-09 改 acc()+按链（原 isB()?'B':'A' 致 C 拿 A 名、「ROI/抖大A-汪自立」串档实证）
-  console.log(JSON.stringify({ 书名: BOOK, 账号: acc(), 槽位: SLOT_DIGITS[acct], 书籍id: b.id, 男女频: b.gender, 章节数: b.chapters, 首个付费章: fp.firstPaid, 差值: diff, 标号: mark, 渠道名称: NAME, 回传规则: ((l1Callback('点众', acc(), _ch, acct) || {}).name) || (isB() ? (isT1() ? '卡50%' : 'ROI') : 'ROI'), 充值模板: TPL_LABEL, 推广ID: fg.fg, 推广链接: fg.link, 启动页面: fg.launchPage, 启动参数: fg.launchParams, 命名码: `【T${holder()}-B${ncBook(BOOK)}-P点众-PF中短-E${edan()}-FG${fg.fg}】`, 创建: fg.create }, null, 1));
+  console.log(JSON.stringify({ 书名: BOOK, 账号: acc(), 槽位键: acct, 槽位: SLOT_DIGITS[acct], 书籍id: b.id, 男女频: b.gender, 章节数: b.chapters, 首个付费章: fp.firstPaid, 差值: diff, 标号: mark, 渠道名称: NAME, 回传规则: ((l1Callback('点众', acc(), _ch, acct) || {}).name) || (isB() ? (isT1() ? '卡50%' : 'ROI') : 'ROI'), 充值模板: TPL_LABEL, 推广ID: fg.fg, 推广链接: fg.link, 启动页面: fg.launchPage, 启动参数: fg.launchParams, 命名码: `【T${holder()}-B${ncBook(BOOK)}-P点众-PF中短-E${edan()}-FG${fg.fg}】`, 创建: fg.create }, null, 1));
   results.push({ acct, slot: SLOT_DIGITS[acct], fg: fg.fg, launchPage: fg.launchPage, launchParams: fg.launchParams });
   const { spawnSync } = await import('node:child_process');
   if (!fg.link) { console.error('推广链接列值为空（td[2]），路径参数取不到，停下问用户'); process.exit(2); }

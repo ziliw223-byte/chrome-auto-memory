@@ -967,10 +967,19 @@ function updateMatEmptyActions(){
   $mat('matEmptyActions').hidden = !show;
   if (show) $mat('matDiscardBook').textContent = `清除同书待发（${matchingMaterialRows(row).length + 1} 行）`;
 }
+const materialKeywordKey = 'l4.material-filter-keywords.v1';
 function matchesMaterialName(name, text, keywords){
   const title = String(name || '').toLowerCase();
-  return title.includes(text.trim().toLowerCase()) && keywords.every(word =>
-    word === 'top-' ? /(?:^|[-_\s])top-/.test(title) : title.includes(word));
+  return [text, ...keywords].every(word => title.includes(word.trim().toLowerCase()));
+}
+function appendMaterialKeyword(word, checked = false){
+  $mat('matKeywords').insertAdjacentHTML('beforeend',
+    `<span class="tag"><label><input type="checkbox" value="${esc(word)}"${checked ? ' checked' : ''}> ${esc(word)}</label>
+      <button type="button" class="mini" data-remove-keyword aria-label="删除关键词 ${esc(word)}">✕</button></span>`);
+}
+function saveMaterialKeywords(){
+  const words = [...$mat('matKeywords').querySelectorAll('input')].map(input => input.value);
+  try { localStorage.setItem(materialKeywordKey, JSON.stringify(words)); } catch {}
 }
 function renderMatCandidates(){
   if (!MAT?.candidates) return;
@@ -991,6 +1000,30 @@ function renderMatCandidates(){
 }
 function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → 须 DOMContentLoaded 后注册（直接注册=null 炸全场）
   $mat('matFilter').addEventListener('input', renderMatCandidates);
+  try {
+    const words = JSON.parse(localStorage.getItem(materialKeywordKey) || '[]');
+    if (Array.isArray(words)) words.filter(word => typeof word === 'string' && word.trim()).forEach(word => appendMaterialKeyword(word));
+  } catch {}
+  $mat('matKeywordForm').addEventListener('submit', event => {
+    event.preventDefault();
+    const field = $mat('matKeywordInput');
+    const word = field.value.trim();
+    if (!word) return;
+    const existing = [...$mat('matKeywords').querySelectorAll('input')]
+      .find(input => input.value.toLowerCase() === word.toLowerCase());
+    if (existing) existing.checked = true;
+    else { appendMaterialKeyword(word, true); saveMaterialKeywords(); }
+    field.value = '';
+    renderMatCandidates();
+  });
+  $mat('matKeywords').addEventListener('click', event => {
+    const button = event.target.closest('[data-remove-keyword]');
+    if (!button) return;
+    button.closest('.tag').remove();
+    saveMaterialKeywords();
+    renderMatCandidates();
+    $mat('matKeywordInput').focus();
+  });
   $mat('matKeywords').addEventListener('change', renderMatCandidates);
   $mat('matKw').addEventListener('input', () => {
     if (!MAT) return;
@@ -1547,13 +1580,12 @@ setInterval(pollL4Progress, 2000);
     <button type="button" class="mini" id="matSearchBtn">检索</button>
   </div>
   <input id="matFilter" aria-label="筛选当前素材候选" placeholder="筛选当前候选：输入书名前几个字或素材前缀" style="width:100%;margin-bottom:8px">
-  <div id="matKeywords" class="bar" role="group" aria-label="素材快捷关键词">
-    <label><input type="checkbox" value="top-"> top-</label>
-    <label><input type="checkbox" value="retop-"> retop-</label>
-    <label><input type="checkbox" value="解压"> 解压</label>
-    <label><input type="checkbox" value="衍生"> 衍生</label>
-    <span id="matFilterCount" class="dim" role="status"></span>
-  </div>
+  <form id="matKeywordForm" class="bar">
+    <input id="matKeywordInput" aria-label="自定义素材关键词" placeholder="输入自定义关键词" maxlength="80">
+    <button type="submit" class="mini">添加关键词</button>
+  </form>
+  <div id="matKeywords" class="bar" role="group" aria-label="自定义素材关键词列表"></div>
+  <div id="matFilterCount" class="dim" role="status"></div>
   <label><input type="checkbox" id="matAll" disabled> 全选可见候选（每行最多 20 个）</label>
   <div id="matCands" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px"></div>
   <div style="display:flex;gap:8px;align-items:center;margin:12px 0 8px">

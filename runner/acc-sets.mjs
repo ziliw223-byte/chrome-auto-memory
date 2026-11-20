@@ -231,6 +231,13 @@ export function bSetLoginCred(plat, acc = process.env.ACCOUNT || 'B', slot = '')
 
 /** 凭据草稿读取（2026-11-16 作者令①）：顶层 `credDraft {平台:{account,password}}`——新建档表单预填、免重复输入；
  *  草稿由 accSetsSave 保存档时自动并入（至少一值非空才更新该平台、双空不抹旧）；无稿=空对象。 */
+export const LOGIN_ACCOUNT_KEYS = [
+  '巨量', '创量', ...ACC_SET_PLATS.filter(p => !['点众', '九州'].includes(p)), '点众:A', '点众:B',
+];
+export function loginAccountsRead(acc) {
+  return { ...credDraftRead(acc), ...accSetsRead().loginAccountsByAccount?.[acc] };
+}
+
 export function credDraftRead(acc = 'B') {
   const d = accSetsRead();
   const own = d.credDraftByAccount && d.credDraftByAccount[acc];
@@ -502,7 +509,7 @@ export function validateUnique(e, all) {
   return null;
 }
 /** 写盘（写前重读磁盘最新→校验→增量合并→原子写；红线 9 并行窗口纪律） */
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault } = {}) {
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, loginAccount } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -513,7 +520,18 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
   const raw = stat ? JSON.stringify(d) : '';
   if (!accSetsSupported(acc)) throw new Error('Unsupported account registry');
   const all = d.sets.filter(x => x && x.acc === acc);          // 唯一性/防撞按全量（跨链）
-  if (deleteId) {
+  if (loginAccount !== undefined) {
+    const { key, account, password } = loginAccount || {};
+    if (!LOGIN_ACCOUNT_KEYS.includes(key) || typeof account !== 'string' || typeof password !== 'string' ||
+        !account.trim() || !password || account.length > 256 || password.length > 512) {
+      throw new Error('login-account-invalid');
+    }
+    const own = d.loginAccountsByAccount?.[acc] || {};
+    d.loginAccountsByAccount = {
+      ...d.loginAccountsByAccount,
+      [acc]: { ...own, [key]: { account: account.trim(), password } },
+    };
+  } else if (deleteId) {
     const idx = d.sets.findIndex(x => x && x.id === deleteId && x.acc === acc);
     const original = deleteId === B_BUILTIN && !d.disabledBuiltins?.[acc];
     if (idx < 0 && !original) throw new Error(`档不存在：${deleteId}`);

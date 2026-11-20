@@ -89,6 +89,13 @@ try {
   });
   check('A filtered list', () => assert(sets.bSetsList('A', 'std').every(e => e.acc === 'A')));
   check('B filtered list', () => assert(sets.bSetsList('B', 'nb').every(e => e.acc === 'B')));
+  sets.accSetsSave(null, { acc:'A', loginAccount:{ key:'七猫', account:'fixture-catalog', password:'fixture-only' } });
+  check('separate login account save is scoped and leaves the existing tier unchanged', () => {
+    assert.equal(sets.loginAccountsRead('A')['七猫'].account, 'fixture-catalog');
+    assert.equal(sets.loginAccountsRead('B')['七猫'].account, 'fixture-B');
+    assert.equal(sets.credDraftRead('A')['七猫'].account, 'fixture-A');
+    assert.throws(() => sets.accSetsSave(null, {acc:'A',loginAccount:{key:'九州',account:'x',password:'y'}}), /login-account-invalid/);
+  });
   check('A draft scope', () => assert.equal(sets.credDraftRead('A')['七猫'].account, 'fixture-A'));
   check('B draft scope', () => assert.equal(sets.credDraftRead('B')['七猫'].account, 'fixture-B'));
   for (const acc of ['A', 'B']) {

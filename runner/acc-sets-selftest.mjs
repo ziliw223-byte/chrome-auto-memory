@@ -211,6 +211,22 @@ try {
   check('NB preview does not write ledger', () => { assert(rotate.preview('A', 'nbid-1')); assert(!fs.existsSync(process.env.CL_ACC_LEDGER)); });
   check('NB rotate consumes once', () => { assert(rotate.claim('fixture book', 'A', 'nbid-1')); assert.equal(rotate.preview('A', 'nbid-1'), null); });
   check('NB reuse loops within pool', () => { const a = rotate.claimCycle('fixture one', 'A', 'nbid-1'); const b = rotate.claimCycle('fixture two', 'A', 'nbid-1'); assert.equal(a.id, b.id); });
+  check('credential-only tiers can be selected but require platform initialization before execution', () => {
+    const draft = { ...entry('A','bid-90','std'), chanSfx:'-b90', loginName:'七猫主账号',
+      loginPlatforms:{ 七猫:{account:'fixture-saved',password:'fixture-secret'} } };
+    sets.accSetsSave(draft, { expectedRevision:'new', credentialsOnly:true });
+    const saved = sets.bSetOf(draft.id, 'A', 'std');
+    assert.equal(saved.loginName, '七猫主账号');
+    assert.deepEqual(saved.plats, {});
+    assert.equal(sets.platformLoginConfigured(saved,'七猫'),false);
+    assert.equal(sets.bSetOf(draft.id,'B','std'),null);
+    const initialized = { ...saved, plats:{ 七猫:{...draft.plats.七猫,...saved.loginPlatforms.七猫} } };
+    sets.accSetsSave(initialized, {expectedRevision:saved.revision});
+    const ready = sets.bSetOf(draft.id,'A','std');
+    assert.equal(sets.platformLoginConfigured(ready,'七猫'),true);
+    sets.accSetsSave({ ...ready, loginPlatforms:{ 七猫:{account:'other-fixture',password:'fixture-secret'} } }, {expectedRevision:ready.revision,credentialsOnly:true});
+    assert.equal(sets.platformLoginConfigured(sets.bSetOf(draft.id,'A','std'),'七猫'),false);
+  });
   console.log(JSON.stringify({ ok: true, checks, platform: process.platform, isolated: true, businessRequests: 0 }));
 } finally {
   if (originalAccount === undefined) delete process.env.ACCOUNT; else process.env.ACCOUNT = originalAccount;

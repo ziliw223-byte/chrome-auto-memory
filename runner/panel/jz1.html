@@ -572,21 +572,22 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <select id="chainSel" class="inp" style="min-width:240px" title="必须先选档位：选档后平台区才可用；切换只影响新备书的行"><option value="">请选择档位</option></select>
     <a class="mini" id="btnAccMgr" href="jz1.html?view=accounts">管理当前档</a>
   </div>
-  <section id="l1Delivery" hidden aria-label="投放设置">
+  <section id="l1Delivery" aria-label="投放设置">
     <div class="bar">
-      <label for="l1Edan">面板（E 段）</label><input id="l1Edan" class="inp" list="afEdanList">
-      <label class="ck"><input type="checkbox" id="l1Only"> 仅 L1</label>
+      <label for="l1Edan">面板（E 段）</label><input id="l1Edan" class="inp" list="afEdanList" disabled>
+      <label class="ck"><input type="checkbox" id="l1Only" disabled> 仅 L1</label>
       <label for="l1LibIn">入库</label>
-      <select id="l1LibIn" class="inp"><option value="1">是</option><option value="0">否</option></select>
-      <label for="l1LibId">商品库 ID</label><input id="l1LibId" class="inp" inputmode="numeric">
+      <select id="l1LibIn" class="inp" disabled><option value="1">是</option><option value="0">否</option></select>
+      <label for="l1LibId">商品库 ID</label><input id="l1LibId" class="inp" inputmode="numeric" disabled>
     </div>
-    <div class="bar" id="l1DeliverySystems">
+    <div class="bar" id="l1DeliverySystems" hidden>
       <button type="button" class="mini" data-systest="ocean">登录巨量</button><span class="hint" data-loginmsg="巨量" role="status"></span>
       <button type="button" class="mini" data-systest="cl">登录创量</button><span class="hint" data-loginmsg="创量" role="status"></span>
     </div>
     <div class="bar">
-      <button type="button" class="mini" id="btnDeliverySettings">模板与账户池</button>
-      <span class="hint" id="l1DeliveryStatus" role="status"></span>
+      <button type="button" class="mini" id="btnDeliverySettings" disabled>模板与投放账户池</button>
+      <span class="hint" id="l1DeliveryStatus" role="status">选自建档后可设置入库及商品库。</span>
+      <a class="mini" id="l1CopyBuiltin" href="jz1.html?view=accounts&amp;copyBid=bid-1" hidden>复制为自建档</a>
     </div>
   </section>
   <label class="field-label" for="books">书单草稿</label><textarea id="books" placeholder=""></textarea>
@@ -645,10 +646,10 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
           <span class="acc-lab">档类型</span>
           <label class="ck"><input type="radio" name="afChain" value="std" checked> 常规</label>
           <label class="ck"><input type="radio" name="afChain" value="nb"> NB</label>
-          <span class="acc-lab">档id</span><input class="inp" id="afId" style="width:82px" disabled>
+          <span class="acc-lab">档 ID</span><input class="inp" id="afId" style="width:110px" disabled>
           <span class="acc-lab">面板(E段)</span><input class="inp" id="afEdan" list="afEdanList" placeholder="抖小">
           <datalist id="afEdanList"><option value="抖大"></option><option value="抖小"></option><option value="抖超超小"></option><option value="微大"></option><option value="微小"></option></datalist>
-          <span class="acc-lab">档名</span><input class="inp" id="afName" style="width:160px" disabled>
+          <input type="hidden" id="afName">
           <span class="acc-lab">链名尾标</span><input class="inp" id="afSfx" style="width:64px" placeholder="-b2">
           <span class="acc-lab">用途</span><label class="ck"><input type="checkbox" id="afL1Only"> 仅 L1（只生成推广参数）</label>
           <span class="acc-lab">入库</span>
@@ -666,11 +667,11 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
         <div class="bar" id="afEnabledPlats" hidden></div>
         <div id="afPlats"></div>
         <div class="bar">
-          <span class="acc-lab">账户池</span>
+          <span class="acc-lab">投放账户池（广告账户 ID）</span>
           <span class="hint">三形态任写：<code>名称,广告ID</code>（写反自动换位）／<b>只写广告ID</b>（名称按平台昵称自动回填）／<b>只写名称</b>（按创量昵称精确解析，撞名停问列候选）；<b>≥1 即可</b>，保存时探针验证/正名</span>
           <span class="cnt" id="afPoolCnt">0</span>
         </div>
-        <textarea id="afPool" rows="6" placeholder="ROI-1,1234567890123&#10;1234567890123&#10;ROI-2"></textarea>
+        <textarea id="afPool" rows="6" aria-label="投放账户池广告账户 ID" placeholder="ROI-1,1234567890123&#10;1234567890123&#10;ROI-2"></textarea>
         <div class="bar" id="afNbModeBar" style="display:none">
           <span class="acc-lab">池用法</span>
           <label class="ck"><input type="radio" name="afNbMode" value="rotate" checked> 轮换（一策略一账户 · 用尽停问）</label>
@@ -931,9 +932,10 @@ async function loadAccSets(){
     if (j.ok) { ACC_SET_ACCOUNT = j.acc || ''; AF_RESERVED_IDS = j.reservedIds || []; AF_RESERVED_SUFFIXES = j.reservedSuffixes || []; if (Array.isArray(j.plats)) AF_PLATS.splice(0, AF_PLATS.length, ...j.plats); if (Array.isArray(j.templatePlats)) AF_TPL_PLATS.splice(0, AF_TPL_PLATS.length, ...j.templatePlats); B_SETS = j.sets; B_NB_SETS = j.nbSets || []; if (j.reservedIds) AF_RESERVED_IDS = j.reservedIds; if (j.reservedSuffixes) AF_RESERVED_SUFFIXES = j.reservedSuffixes; CRED_DRAFT = j.credDraft || {}; cidBarKey = ''; cidBarNbKey = ''; renderCidBar(); renderCidBarNb(); renderAccSetList(); afMemoryRender();
       if (!AF_MEMORY_BOOTED && accountWorkspace) {
         AF_MEMORY_BOOTED = true;
-        const target = new URLSearchParams(location.search).get('bid');
+        const params = new URLSearchParams(location.search);
+        const target = params.get('bid') || params.get('copyBid');
         const selected = [...B_SETS, ...B_NB_SETS].find(set => set.id === target);
-        if (selected) await openSetForm(selected.id);
+        if (selected) await openSetForm(selected.id, null, params.has('copyBid') || selected.builtin);
         else { const latest = afMemoryRows()[0]; if (latest) await openSetForm(null, null, false, latest.id); }
       }
       return true;
@@ -1006,11 +1008,11 @@ function renderAccSetList(){
   const box = document.getElementById('accSetList'); if (!box) return;
   if (!Array.isArray(B_SETS)) { box.innerHTML = '<span class="hint">注册表载入中…</span>'; return; }
   const rows = [...B_SETS, ...(Array.isArray(B_NB_SETS) ? B_NB_SETS : [])];
-  box.innerHTML = '<table class="af-tb"><tr><th>档</th><th>链</th><th>档名(链-面板)</th><th>面板</th><th>尾标</th><th>商品库ID</th><th>创量模板</th><th>池账户</th><th>操作</th></tr>' + rows.map(s => {
-    if (s.builtin) return `<tr><td>${esc(s.id)}（内置）</td><td>常规</td><td>—（原配置）</td><td>沿用本机</td><td>—</td><td>—</td><td>常规&lt;平台&gt;(现值)</td><td>模板预绑</td><td><button type="button" class="mini" data-edit="${esc(s.id)}">编辑</button> <button type="button" class="mini" data-del="${esc(s.id)}">删除</button></td></tr>`;
+  box.innerHTML = '<table class="af-tb"><tr><th>档</th><th>链</th><th>档名</th><th>面板</th><th>尾标</th><th>商品库ID</th><th>创量模板</th><th>池账户</th><th>操作</th></tr>' + rows.map(s => {
+    if (s.builtin) return `<tr><td>${esc(s.id)}（内置）</td><td>常规</td><td>—（原配置）</td><td>沿用本机</td><td>—</td><td>—</td><td>常规&lt;平台&gt;(现值)</td><td>模板预绑</td><td><button type="button" class="mini" data-copy="${esc(s.id)}">复制为自建档</button> <button type="button" class="mini" data-del="${esc(s.id)}">删除</button></td></tr>`;
     const pc = typeof s.poolCount === 'number' ? s.poolCount : ((s.pool || []).length);
     const ct = s.clTpl ? Object.keys(s.clTpl).length : 0;
-    return `<tr><td>${esc(s.id)}</td><td>${s.chain === 'nb' ? 'NB' : '常规'}</td><td>${esc(s.name || '')}</td><td>${esc(s.edan || '')}</td><td>${esc(s.chanSfx || '')}</td><td>${esc(s.libId || '✗缺')}</td><td>${ct}/8</td><td>${pc}</td><td><button type="button" class="mini" data-edit="${esc(s.id)}">编辑</button> <button type="button" class="mini" data-del="${esc(s.id)}">删除</button> <button type="button" class="mini" data-copy="${esc(s.id)}" title="复制所有配置，仅重新填写投放账户池；新档号与尾标自动生成">复制</button></td></tr>`;
+    return `<tr><td>${esc(s.id)}</td><td>${s.chain === 'nb' ? 'NB' : '常规'}</td><td>${esc(s.loginName || s.name || '')}</td><td>${esc(s.edan || '')}</td><td>${esc(s.chanSfx || '')}</td><td>${esc(s.libId || '✗缺')}</td><td>${ct}/8</td><td>${pc}</td><td><button type="button" class="mini" data-edit="${esc(s.id)}">编辑</button> <button type="button" class="mini" data-del="${esc(s.id)}">删除</button> <button type="button" class="mini" data-copy="${esc(s.id)}" title="复制所有配置，仅重新填写投放账户池；新档号与尾标自动生成">复制</button></td></tr>`;
   }).join('') + '</table>';
 }
 const afNormNode = n => { // 叶节点规整：recharge 标号键式 {1,2} → 单值平铺（v2 单充值，作者令5）；其余原样深拷
@@ -1432,13 +1434,13 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
   } else if (id) {
     const s = [...(B_SETS || []), ...(B_NB_SETS || [])].find(x => x.id === id);
     if (!s) { afMsg('✗ 注册表无此档'); return; }
-    if (copying && s.builtin) { afMsg('请先编辑并保存原配置，再复制完整账户档。'); return; }
+    if (s.builtin && !copying) { afMsg('内置档使用原配置，请复制为自建档后编辑。'); return; }
     if (s.builtin) {
       const base = afBasePlats('std', true);
       if (!base) { afMsg('✗ 原配置底稿未载入，请稍后重试'); return; }
       const edan = String(L1P.deploy?.edan?.[ACC_SET_ACCOUNT || acc()]?.default || L1_EFFECTIVE_DEPLOY?.edan?.[ACC_SET_ACCOUNT || acc()]?.default || '');
       AF_DRAFT = { id: s.id, acc: ACC_SET_ACCOUNT || acc(), chain: 'std', revision: s.revision, edan, name: `常规-${edan}`, chanSfx: '', libId: '', plats: base, clTpl: {}, pool: [] };
-      afMsg('编辑常规原配置：已载入本机回传/充值；请补齐面板、尾标、商品库、创量模板与账户池后保存，保存后按档配置执行。');
+      afMsg('已从内置档创建草稿，请保存本机平台账密。');
     } else AF_DRAFT = JSON.parse(JSON.stringify(s));
     delete AF_DRAFT.builtin;
     chain = AF_DRAFT.chain === 'nb' ? 'nb' : 'std';
@@ -1451,6 +1453,7 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
       AF_DRAFT.id = `${prefix}-${n}`;
       AF_DRAFT.chanSfx = `${suffix}${n}`;
       AF_DRAFT.pool = []; AF_DRAFT.revision = 'new';
+      delete AF_DRAFT.loginName;
       for (const key of ['poolCount', 'createdAt', 'updatedAt']) delete AF_DRAFT[key];
     }
     document.querySelectorAll('input[name=afChain]').forEach(r => { r.checked = r.value === chain; r.disabled = true; }); // 编辑锁档类型（同锁 id）
@@ -1478,7 +1481,8 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
   }
   AF_EDITING = editing;
   document.getElementById('afId').value = AF_DRAFT.id;
-  document.getElementById('afId').disabled = true;   // 2026-11-17 作者令⑥「新建档的档id编辑灰掉，用户不可编辑」（原仅编辑态锁，新建可改=实锤 bug；改 id=换档恒禁）
+  document.getElementById('afId').disabled = editing || !accountWorkspace;
+  document.getElementById('afId').title = editing ? '已保存档 ID 关联队列与台账。需要新 ID 时请复制为新档。' : '常规用 bid-N，NB 用 nbid-N';
   document.getElementById('afEdan').value = AF_DRAFT.edan || '';
   document.getElementById('afName').value = AF_DRAFT.name || '';
   document.getElementById('afSfx').value = AF_DRAFT.chanSfx || '';
@@ -1522,6 +1526,7 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
 function afCollectIntoDraft(){ // 表单 → AF_DRAFT（探针/重渲/保存前调用；不校验）
   if (!AF_DRAFT) return null;
   const e = AF_DRAFT;
+  if (accountWorkspace && !AF_EDITING) e.id = document.getElementById('afId').value.trim();
   applyDeliveryHeader(e);
   e.chain = afChain();
   e.edan = document.getElementById('afEdan').value.trim();
@@ -1620,7 +1625,7 @@ function renderSavedCredentialFields() {
       <input class="inp" type="password" autocomplete="new-password" aria-label="${esc(label)}密码" data-field="password" value="${esc(saved?.password || '')}" placeholder="密码">
     </div>`;
   };
-  box.innerHTML = `<label>档位显示名 <input id="afLoginName" class="inp" maxlength="30" value="${esc(AF_DRAFT.loginName || AF_DRAFT.name)}"></label>` +
+  box.innerHTML = `<label>档名 <input id="afLoginName" class="inp" maxlength="30" value="${esc(AF_DRAFT.loginName || AF_DRAFT.name)}"></label>` +
     row('巨量') + row('创量') + afPlatKeys().map(platform => platform === '九州'
     ? `<label class="ck"><input id="afEnableJz" type="checkbox"${planned.九州 ? ' checked' : ''}> 九州（书单出参时扫码）</label>`
     : platform === '点众' ? row(platform, 'A') + row(platform, 'B') : row(platform)).join('');
@@ -2603,12 +2608,15 @@ function currentDeliveryTier() {
 }
 function updateDeliveryControls(tier) {
   const only = $('#l1Only').checked, ingest = $('#l1LibIn').value === '1';
-  $('#l1LibIn').disabled = only;
-  $('#l1LibId').disabled = only;
-  $('#l1DeliverySystems').hidden = only;
+  $('#l1Edan').disabled = !tier;
+  $('#l1Only').disabled = !tier;
+  $('#l1LibIn').disabled = !tier || only;
+  $('#l1LibId').disabled = !tier || only;
+  $('#btnDeliverySettings').disabled = !tier;
+  $('#l1DeliverySystems').hidden = !tier || only;
   $('#l1DeliverySystems [data-systest=ocean]').hidden = !ingest;
   $('#l1DeliverySystems [data-loginmsg="巨量"]').hidden = !ingest;
-  $('#btnDeliverySettings').textContent = only ? '保存投放设置' : '配置模板与账户池';
+  $('#btnDeliverySettings').textContent = only ? '保存投放设置' : '配置模板与投放账户池';
   for (const button of document.querySelectorAll('#l1DeliverySystems [data-systest]')) {
     const pair = tier?.loginSystems?.[button.dataset.systest] || tier?.sysCred?.[button.dataset.systest];
     if (!button.dataset.inFlight) button.disabled = !pair?.account || !pair?.password;
@@ -2617,18 +2625,20 @@ function updateDeliveryControls(tier) {
 }
 function syncDeliveryHeader() {
   const panel = $('#l1Delivery'), tier = accountWorkspace ? null : currentDeliveryTier();
-  panel.hidden = !tier;
-  const key = tier ? tier.id + ':' + tier.revision : '';
+  panel.hidden = accountWorkspace;
+  const builtin = !accountWorkspace && [...(B_SETS || [])].find(row => row.builtin && row.id === tierGateNow().setId);
+  $('#l1CopyBuiltin').hidden = !builtin;
+  const key = tier ? tier.id + ':' + tier.revision : builtin ? 'builtin' : 'empty';
   if (panel.dataset.tier !== key) {
     panel.dataset.tier = key;
     $('#l1Edan').value = tier?.edan || '';
     $('#l1Only').checked = tier?.l1Only === true;
     $('#l1LibIn').value = tier?.libIn === false ? '0' : '1';
     $('#l1LibId').value = tier?.libId || '';
-    $('#l1DeliveryStatus').textContent = '';
+    $('#l1DeliveryStatus').textContent = builtin ? '内置档沿用原配置，复制为自建档后可设置。' : tier ? '' : '选自建档后可设置入库及商品库。';
     for (const status of panel.querySelectorAll('[data-loginmsg]')) status.textContent = '';
   }
-  if (tier) updateDeliveryControls(tier);
+  updateDeliveryControls(tier);
 }
 function applyDeliveryHeader(draft) {
   if (accountWorkspace || currentDeliveryTier()?.id !== draft.id) return;

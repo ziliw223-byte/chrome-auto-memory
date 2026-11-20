@@ -567,7 +567,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const shell = { id: e.id, acc, chain: e.chain, name: e.name, label: e.label, edan: e.edan,
       chanSfx: e.chanSfx, l1Only: true, libIn: false, libId: '', plats: {}, clTpl: {}, pool: [] };
     if (previous && previous.chain !== e.chain) throw Error('编辑已保存的档不能更换链类型');
-    if (!previous && (d.retiredSets?.[acc] || []).some(row => row.id === e.id || row.chanSfx === e.chanSfx)) throw Error('档 ID 或尾标已退役');
+    if (!previous && !/^(?:bid|nbid)-[1-9]\d*$/.test(e.id)) throw Error('档 ID 须为 bid-N 或 nbid-N，数字不能带前导零');
+    if ((d.retiredSets?.[acc] || []).some(row => (!previous && row.id === e.id) || row.chanSfx === e.chanSfx)) throw Error('档 ID 或尾标已退役');
     const others = all.filter(x => x.id !== e.id);
     const error = validateBSet(shell, others.map(x => x.id)) || validateUnique(shell, all);
     if (error) throw Error(error);
@@ -580,7 +581,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const loginName = typeof e.loginName === 'string' ? e.loginName.trim() : '';
     if (!loginName || loginName.length > 30) throw Error('档位显示名须为 1~30 字');
     if (all.some(row => row.id !== e.id && (row.loginName || row.name) === loginName)) throw Error('档位显示名已使用');
-    const saved = { ...(previous || shell), loginPlatforms, loginSystems, loginName, revision: randomUUID() };
+    const saved = { ...(previous || shell), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
     if (previous) d.sets[d.sets.indexOf(previous)] = saved;
     else d.sets.push(saved);
   } else if (deleteId) {

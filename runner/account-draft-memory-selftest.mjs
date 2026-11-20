@@ -65,6 +65,9 @@ async function page(saved = [], strictHandoff = false, bookView = false, initial
 try {
   const accountPage = await page();
   await accountPage.w.openSetForm(null);
+  assert(!accountPage.w.document.getElementById('afId').disabled);
+  accountPage.input('#afId', 'bid-25');
+  accountPage.input('#afSfx', '-custom25');
   accountPage.input('#afLoginName', '七猫主账号');
   accountPage.input('[data-saved-platform="七猫"] [data-field=account]', 'saved-qm');
   accountPage.input('[data-saved-platform="七猫"] [data-field=password]', 'saved-password');
@@ -75,6 +78,8 @@ try {
   await accountPage.w.savePlatformCredentials();
   const saved = accountPage.requests.find(r => r.body?.op === 'save-credentials').body.entry;
   checked('saving a named tier sends credentials only', () => {
+    assert.equal(saved.id, 'bid-25');
+    assert.equal(saved.chanSfx, '-custom25');
     assert.equal(saved.loginName, '七猫主账号');
     assert.equal(saved.plats, undefined);
     assert.equal(saved.loginSystems.ocean.account, 'saved-ocean');
@@ -83,6 +88,13 @@ try {
   });
   const tier = { ...saved, plats:{}, l1Only:true, revision:'fixture-credential-save' };
   const book = await page([], true, true, [...baseSets,tier]);
+  checked('delivery fields remain visible before selection and on the built-in tier', () => {
+    assert(!book.w.document.getElementById('l1Delivery').hidden);
+    assert(book.w.document.getElementById('l1LibIn').disabled);
+    book.change('#chainSel', 'std:bid-1');
+    assert(!book.w.document.getElementById('l1CopyBuiltin').hidden);
+    assert(book.w.document.getElementById('l1LibId').disabled);
+  });
   const option = book.change('#chainSel', 'std:' + tier.id).selectedOptions[0];
   checked('the existing tier dropdown shows the saved name', () => assert.match(option.textContent, /七猫主账号/));
   checked('book header hides system login for L1 and skips only Ocean when ingest is off', () => {

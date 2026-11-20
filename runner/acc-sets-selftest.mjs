@@ -228,8 +228,11 @@ try {
     assert.equal(sets.platformLoginConfigured(ready,'七猫'),true);
     assert.equal(ready.l1Only,true);
     assert.equal(ready.loginSystems.cl.account,'fixture-cl-plan');
-    sets.accSetsSave({ ...ready, loginPlatforms:{ 七猫:{account:'other-fixture',password:'fixture-secret'} } }, {expectedRevision:ready.revision,credentialsOnly:true});
-    assert.equal(sets.platformLoginConfigured(sets.bSetOf(draft.id,'A','std'),'七猫'),false);
+    sets.accSetsSave({ ...ready, chanSfx:'-renamed90', loginName:'七猫新名称', loginPlatforms:{ 七猫:{account:'other-fixture',password:'fixture-secret'} } }, {expectedRevision:ready.revision,credentialsOnly:true});
+    const updated = sets.bSetOf(draft.id,'A','std');
+    assert.equal(updated.chanSfx,'-renamed90');
+    assert.equal(updated.loginName,'七猫新名称');
+    assert.equal(sets.platformLoginConfigured(updated,'七猫'),false);
   });
   console.log(JSON.stringify({ ok: true, checks, platform: process.platform, isolated: true, businessRequests: 0 }));
 } finally {

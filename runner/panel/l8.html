@@ -296,7 +296,8 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 .atelier #hits th:nth-child(1){width:210px}
 .atelier #hits th:nth-child(4){width:235px}
 .atelier #hits th:nth-child(5){width:250px}
-.atelier #hits th:nth-child(6){width:115px}
+.atelier #hits th:nth-child(6){width:190px}
+.atelier #hits td.l8-material-id{white-space:normal;overflow-wrap:anywhere}
 .atelier #hits :is(td:nth-child(1),td:nth-child(4),td:nth-child(5),td:nth-child(13),td:nth-child(14)),
 .atelier #unp :is(td:nth-child(1),td:nth-child(3),td:nth-child(4)){white-space:normal;overflow-wrap:anywhere}
 .atelier #hits th:nth-child(6){white-space:normal}
@@ -497,7 +498,7 @@ function paintHits(rows) {
   if (!rows.length) { tb.innerHTML = '<tr><td colspan="14" class="empty">本轮无命中（或命中行消耗均 ≥ 50）</td></tr>'; return; }
   tb.innerHTML = rows.map(h => '<tr class="hit">'
     + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td>' + numberCell(h.客单价)
-    + materialBookCell(h, true) + '<td>' + cell(h.素材名称) + '</td><td>' + cell(h.素材id) + '</td>' + numberCell(h.消耗)
+    + materialBookCell(h, true) + '<td>' + cell(h.素材名称) + '</td><td class="l8-material-id">' + cell(h.素材id) + '</td>' + numberCell(h.消耗)
     + numberCell(h.转化数) + numberCell(h.转化成本) + numberCell(h.时速)
     + numberCell(h.激活数) + numberCell(h.激活成本)
     + '<td>' + cell(h.剪辑) + '</td><td>' + cell(h.剪辑分组) + '</td></tr>').join('');

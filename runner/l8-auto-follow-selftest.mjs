@@ -44,6 +44,15 @@ try {
     account:'A',tiers:['bid-1'],eligible:()=>({}),accepted:new Map()});
   assert.deepEqual(retopPlan.tasks.map(task=>task.book),['测试甲书']);
   assert.deepEqual(retopPlan.tasks[0].targets[0].names,retopNames);
+  const creatorNames = ['谭善雪02-风声吹响了月亮-X喆01-0523-滚屏', '文海燕02-风声吹响了月亮-261112-滚屏'];
+  const creatorPlan = planAutoFollow({hits:creatorNames.map(素材名称=>({剧集:'投放书-点众-抖小',素材名称,消耗:12})),
+    account:'A',tiers:['bid-2','bid-3'],eligible:()=>({contextDigest:'fixture'}),accepted:new Map()});
+  assert.deepEqual(creatorPlan.tasks.map(task=>task.book),['风声吹响了月亮']);
+  for (const target of creatorPlan.tasks[0].targets) assert.deepEqual(target.names,creatorNames);
+  assert.equal(followQueueBookTitle('谭善雪02-风声吹响了月亮',[{names:[creatorNames[0]]}]),'风声吹响了月亮');
+  const realTitle = '档案02-张三的故事';
+  assert.equal(materialBookTitle('top-'+realTitle+'-261120'),realTitle);
+  assert.equal(followQueueBookTitle(realTitle,[{names:['top-'+realTitle+'-261120']}]),realTitle);
   const repotBook = '远山风雨终有情';
   const repotName = '161-repot-远山风雨终有情-261119';
   const staleRepotBook = '161-repot-远山风雨终有情';

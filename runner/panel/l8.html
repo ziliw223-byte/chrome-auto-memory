@@ -531,7 +531,7 @@ function renderAutoReport() {
     .sort((a,b)=>acceptedAt(b.targets[0])-acceptedAt(a.targets[0]));
   const count = books.reduce((sum, {targets})=>sum+targets.length,0);
   const summary = '已受理 '+books.length+' 本书 · '+count+' 条受理记录';
-  const rows = books.map(({task,targets})=>'<tr><td>'+esc(followQueueBookTitle(task.book))+'</td><td>'+
+  const rows = books.map(({task,targets})=>'<tr><td>'+esc(followQueueBookTitle(task.book,task.targets))+'</td><td>'+
     esc(task.platformName)+'</td><td>'+targets.map(target=>'<div class="af-report-receipt"><span>'+
       esc(target.tier)+'</span>'+renderAcceptedTime(target)+'</div>').join('')+'</td></tr>').join('');
   const countNode = $('#autoReportCount');
@@ -566,7 +566,7 @@ function renderAutoFollow() {
     ? (submits.length ? `本轮 ${tasks.length} 本书 · 预计提交 ${submits.length} 次 · 派发间隔 ${autoPlan.intervalSeconds} 秒` : '本轮没有可跟投的书') +
       (excluded.length ? ' · 缺配置已排除：'+excluded.map(({platform,tiers})=>platform+'（'+tiers.join('、')+'）').join('、') : '')
     : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本 · 派发间隔 ${autoState.intervalSeconds} 秒` +
-      (active ? ` · 当前《${followQueueBookTitle(active.book)}》· ${activeTarget?.tier || ''}` : '') +
+      (active ? ` · 当前《${followQueueBookTitle(active.book,active.targets)}》· ${activeTarget?.tier || ''}` : '') +
       nextDispatch +
       (refreshNote ? ` · ${refreshNote}` : '')
       : '等待预览');
@@ -604,10 +604,10 @@ function renderAutoFollow() {
     const materials=names.length
       ? '<ul class="af-material-list" role="list">'+names.map(name=>'<li>'+esc(name)+'</li>').join('')+'</ul>'+
         '<button type="button" class="mini af-copy-materials" aria-label="复制《'+
-        esc(followQueueBookTitle(task.book))+'》的素材名">复制</button>'
+        esc(followQueueBookTitle(task.book,task.targets))+'》的素材名">复制</button>'
       : '—';
     const main='<tr class="af-book" data-af-key="'+esc(key)+'" data-af-state="'+resultState+'">'
-      +[followQueueBookTitle(task.book),task.platformName,[...new Set(task.targets.map(target=>target.tier))].join('、')]
+      +[followQueueBookTitle(task.book,task.targets),task.platformName,[...new Set(task.targets.map(target=>target.tier))].join('、')]
       .map(value=>'<td>'+esc(value || '—')+'</td>').join('')
       +'<td class="af-materials">'+materials+'</td><td>'+esc(bookStatus)+'</td>'
       +'<td class="af-result"><div class="af-result-summary">'+esc(followResultSummary(task.targets,task.book) || '—')+time+detailButton+'</div></td></tr>';
@@ -632,7 +632,7 @@ function renderAutoFollow() {
   }
   // 计划书 3：需要人工验证的档单独提示（不自动重提）
   const reviews=tasks.flatMap(task=>task.targets.filter(target=>target.status==='review')
-    .map(target=>`《${followQueueBookTitle(task.book)}》· ${task.platformName} · ${followTargetResult(target)}`));
+    .map(target=>`《${followQueueBookTitle(task.book,task.targets)}》· ${task.platformName} · ${followTargetResult(target)}`));
   const reviewEl=$('#autoReview');
   reviewEl.hidden=!reviews.length;
   reviewEl.textContent=reviews.length?'需人工核对（本条不自动重提）：'+reviews.join('；'):'';

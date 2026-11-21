@@ -2575,6 +2575,18 @@ function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excl
   const { hits } = snapshot;
   const previous = L8_AUTO.view();
   const accepted = new Map();
+  const followedBooks = new Set();
+  function markFollowed(account,tier,platform,book) {
+    if (account === 'A' && tiers.includes(tier) && platform && book) followedBooks.add(JSON.stringify([platform,book]));
+  }
+  for (const row of l8Appends.rows()) {
+    if (['accepted','review'].includes(row.status)) markFollowed(row.account,row.tier,row.platform,row.book);
+  }
+  for (const task of previous?.tasks || []) {
+    for (const target of task.targets) {
+      if (target.status === 'accepted') markFollowed(previous.account,target.tier,task.platform,task.book);
+    }
+  }
   function excludeMaterials(account,tier,platform,book,names) {
     const key = JSON.stringify([account,tier,platform,book]);
     if (!accepted.has(key)) accepted.set(key,new Set());
@@ -2590,6 +2602,9 @@ function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excl
     const result = record.result || {};
     const submission = result.submitState || {};
     if (record.status === 'settled' && result.saveState === 'not-sent' && l8FollowResult(result).status === 'failed') continue;
+    if (opt?.acc === 'A' && row && ['accepted','verified'].includes(submission.status)) {
+      markFollowed(opt.acc,opt.accSet || 'bid-1',row.platform,receiptBook(row));
+    }
     if (opt?.acc !== 'A' || !row?.matNames?.length ||
         !(['pending','accepted','verified','unknown'].includes(submission.status) ||
           (opt.autoSubmit && (record.status === 'running' || result.saveState === 'unknown')))) continue;
@@ -2610,7 +2625,7 @@ function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excl
     if (receipt?.status==='settled' && l8FollowResult(receipt.result,receipt.updatedAt).status==='failed') continue;
     excludeMaterials('A',target.tier,platform,book,target.checkedNames || target.names);
   }
-  const plan = planAutoFollow({hits,forRefresh:excludeRoundAttempts,dadui:snapshot.dadui,account:'A',tiers,accepted,intervalSeconds,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
+  const plan = planAutoFollow({hits,forRefresh:excludeRoundAttempts,dadui:snapshot.dadui,account:'A',tiers,accepted,followedBooks,intervalSeconds,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
   return {...plan,snapshotAt:Date.parse(snapshot.ts) || 0};
 }
 async function l8FollowPost(route,body) {

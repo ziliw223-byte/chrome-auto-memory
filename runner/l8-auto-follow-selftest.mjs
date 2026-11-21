@@ -431,8 +431,15 @@ try {
   }},result:{submitState:{status:'accepted',taskId:'1'}}};
   intervalFixture.fs={existsSync:()=>true,readdirSync:()=>['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.json']};
   intervalFixture.L4_RECOVERY={read:()=>receipt};
+  intervalFixture.L8_AUTO={view:()=>null};
   const filteredPreview=intervalRequest({action:'preview',intervalSeconds:45}).data.plan;
-  assert.deepEqual(filteredPreview.tasks.map(task=>task.platform),['jz','fh']);
+  assert.deepEqual(filteredPreview.tasks.map(task=>task.platform),['fh','jz']);
+  const rankedHits = [...hits,...['丙','丁'].map((suffix,i)=>({...hits[0],素材名称:'top-测试'+suffix+'书-261120',消耗:7-i}))];
+  const rankedSnapshot = {ok:true,hits:rankedHits};
+  assert.deepEqual(intervalFixture.l8FollowPlan(intervalOptions.tiers,rankedSnapshot,45).tasks.map(t=>t.book),
+    ['测试乙书','测试丙书','测试丁书']);
+  assert.deepEqual(intervalFixture.l8FollowPlan(intervalOptions.tiers,rankedSnapshot,45,{excludeRoundAttempts:true}).tasks.map(t=>t.book),
+    ['测试乙书','测试丙书','测试丁书','测试甲书']);
   const oldAndNew={ok:true,hits:[hits[0],{...hits[0],素材名称:newName}]};
   const newOnly=intervalFixture.l8FollowPlan(intervalOptions.tiers,oldAndNew,45);
   assert.deepEqual(newOnly.tasks[0].targets.map(target=>target.names),[[oldName,newName],[oldName,newName]]);
@@ -441,7 +448,7 @@ try {
     {tier:'bid-2',status:'queued',names:[oldName]},
   ]}]})};
   const sameRound=intervalFixture.l8FollowPlan(intervalOptions.tiers,{ok:true,hits},45,{excludeRoundAttempts:true});
-  assert.deepEqual(sameRound.tasks[0].targets.map(target=>target.names),[[],[oldName]]);
+  assert.deepEqual(sameRound.tasks.find(task=>task.platform==='jz').targets.map(target=>target.names),[[],[oldName]]);
   intervalFixture.fs={existsSync:()=>false};
 
   const seenNames=Array.from({length:20},(_,i)=>`top-测试甲书-261121-${i}`);

@@ -71,7 +71,7 @@ function confirmedNoBook(platform, target, result) {
     /^(?:内容库无此书|双账号均无此书|书库查询空态已渲染（真无书）)/u.test(reason);
 }
 
-export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, accepted,
+export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, accepted, followedBooks = new Set(),
   forRefresh = false, intervalSeconds = DEFAULT_FOLLOW_INTERVAL_SECONDS, materialChecks = readMaterialChecks(materialChecksPath) }) {
   if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 86400) {
     throw Error('跟投派发间隔须为 1 到 86400 秒的整数');
@@ -102,7 +102,8 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
     if (!materials.has(name) || (id && !materials.get(name))) materials.set(name, id);
   }
   const checksByPlatform = new Map();
-  const tasks = [];
+  const firstLaunches = [];
+  const supplements = [];
   for (const { materials, ...group } of groups.values()) {
     if (!checksByPlatform.has(group.platformName)) {
       checksByPlatform.set(group.platformName, tiers.map(tier => ({ tier, ...eligible(tier, group.platformName) })));
@@ -135,8 +136,11 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
       return { tier, dadui, names: pending, contextDigest: contextDigest || '', status: reason ? 'skipped' : 'queued', reason };
     });
     if (!targets.some(target=>target.status === 'queued')) continue;
-    if (forRefresh || tasks.length < FOLLOW_POOL_SIZE) tasks.push({ ...group, targets });
+    const bucket = followedBooks.has(taskKey(group)) ? supplements : firstLaunches;
+    bucket.push({ ...group, targets });
   }
+  const ranked = [...firstLaunches, ...supplements];
+  const tasks = forRefresh ? ranked : ranked.slice(0, FOLLOW_POOL_SIZE);
   const excludedPlatforms = [...checksByPlatform].flatMap(([platform, checks]) => {
     const missing = checks.filter(check => check.reason).map(check => check.tier);
     return missing.length ? [{ platform, tiers: missing }] : [];

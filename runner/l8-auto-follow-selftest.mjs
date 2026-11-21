@@ -602,12 +602,14 @@ try {
   assert.match((await appendRun()).reason,/已删除 1 个未启用项目，本档无启用项目/);
   assert.equal(clicks,2);
   const mediaProject={project_id:'10',project_name:'book'};
+  let materialReads=0;
   const read=async(route,body)=>{
     if (route.endsWith('/detail')) return {project_id:'10'};
-    if (route.endsWith('/projects/list')) return {rows:[{...mediaProject,promotion_id:'20'}]};
+    if (route.endsWith('/projects/list')) return {rows:['20','21'].map(promotion_id=>({...mediaProject,promotion_id}))};
     assert.equal(body.filter.materialFilter.type,3);
     assert.deepEqual(body.filter.promotion.promotionIds,['20']);
-    return {rows:[{material_name:asset}]};
+    assert.equal(++materialReads,1);
+    return {rows:Array.from({length:100},()=>({material_name:asset}))};
   };
   assert((await readAdAssets(read,[mediaProject],[{material_type:'video',material_name:asset}])).get('10').has(asset));
   await assert.rejects(()=>readAdAssets(async()=>({rows:[]}),[mediaProject],[]),/未查到/);

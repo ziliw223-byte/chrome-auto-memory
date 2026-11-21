@@ -2635,6 +2635,7 @@ async function executeL8Follow(account,task,target,stage) {
     }
   }
   if (!matIds.length) return {status:'failed',reason:'创意云未找到本书的跟投素材'};
+  stage('projects',matNames);
   const append = await withAccountWork(account,'l4-material',async () => {
     const entry=bSetOf(target.tier,account,'std');
     assertExecutionContext(entry,context,{id:target.tier,acc:account,chain:'std',platform:platformName},{requireIngest:false});
@@ -2669,8 +2670,8 @@ async function executeL8Follow(account,task,target,stage) {
         try { await page.removeDisabled(disabled); }
         catch (error) { return {status:error.rejected?'failed':'review',reason:error.message}; }
         if (!projects.length) return {status:'skipped',reason:'已删除 '+disabled.length+' 个未启用项目，本档无启用项目可补素材'};
-        stage('materials',matNames);
       }
+      stage('ad-check',matNames);
       const detail=await readRecoveryStrategy(session.port,binding.strategyId);
       if (!detail?.configAreaData || (detail.strategyName && detail.strategyName!==binding.name)) throw Error('本档 L4 模板已变更');
       const org=detail.configAreaData.advertiserId;

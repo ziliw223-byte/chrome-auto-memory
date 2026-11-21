@@ -12,8 +12,8 @@ async function pages(read, visit) {
   for (let offset=0; offset<50000; offset+=pageSize) {
     const data = await read(offset);
     if (!Array.isArray(data?.rows) || data.rows.length>pageSize) throw Error('巨量广告清单未完整返回');
-    visit(data.rows);
-    if (data.rows.length<pageSize) return;
+    const complete = visit(data.rows);
+    if (complete === true || data.rows.length<pageSize) return;
   }
   throw Error('巨量广告分页未结束');
 }
@@ -44,6 +44,9 @@ export async function readAdAssets(post, projects, entries) {
         MaterialOptions:{Limit:800,LastIndex:0,Need:{NeedMaster:true},Filter:{AutoMaterialSources:[0]}}});
       if (!info || typeof info!=='object' || Array.isArray(info)) throw Error('巨量项目详情缺失');
       for (const type of new Set(entries.map(m=>m.material_type==='carousel'?15:3))) {
+        const wanted=entries.filter(m=>(m.material_type==='carousel'?15:3)===type);
+        const foundAll=()=>wanted.every(m=>names.has(m.material_name));
+        if (foundAll()) continue;
         const body=structuredClone(materialTemplate);
         Object.assign(body.parameter,{startTime,endTime,limit:pageSize});
         Object.assign(body.filter,{projectInfo:info,stdProject:{projectIds:[id]},promotion:{promotionIds:[promotion]}});
@@ -54,12 +57,14 @@ export async function readAdAssets(post, projects, entries) {
         },rows=>{
           for (const row of rows) {
             if (typeof row.material_name!=='string' || !row.material_name.trim() || row.material_name==='--') throw Error('广告返回未命名素材，无法确认是否重复');
-            for (const m of entries) {
-              if ((m.material_type==='carousel'?15:3)===type && materialNameMatches(m,row.material_name)) names.add(m.material_name);
+            for (const m of wanted) {
+              if (materialNameMatches(m,row.material_name)) names.add(m.material_name);
             }
           }
+          return foundAll();
         });
       }
+      if (entries.every(m=>names.has(m.material_name))) break;
     }
     present.set(id,names);
   }

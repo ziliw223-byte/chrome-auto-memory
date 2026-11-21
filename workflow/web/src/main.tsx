@@ -8,7 +8,7 @@ import '@xyflow/react/dist/style.css';
 import './style.css';
 import { catalog, groups } from './catalog';
 import { BusinessNode, type Business } from './canvas/BusinessNode';
-import { previewGraph, type Task } from './execution/preview';
+import { Archive, Live, label, useLive } from './execution/live';
 import standard from './presets/standard.json';
 import automatic from './presets/automatic.json';
 import placement from './presets/placement.json';
@@ -24,12 +24,12 @@ function App() {
   const [preset, setPreset] = useState(initial.title);
   const [open, setOpen] = useState(true);
   const [concurrency, setConcurrency] = useState(3);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [running, setRunning] = useState(false);
+  const live=useLive(), running=live.busy;
+  const tasks=(live.snap?.nodes||[]).map(s=>({id:s.id,title:catalog[s.kind]?.title||s.kind,state:label(s),detail:s.errors[0]?.error}));
   const sequence = useRef(0);
   const { screenToFlowPosition, fitView } = useReactFlow();
   const canvas = useRef<HTMLElement>(null);
-  const completed = tasks.filter(task => !['排队中', '预演中'].includes(task.state)).length;
+  const completed = tasks.filter(task => ['完成','异常'].includes(task.state)).length;
 
   function loadPreset(title: string) {
     const template = presets.find(item => item.title === title);
@@ -38,7 +38,7 @@ function App() {
     setNodes(template.nodes as Business[]);
     setEdges(template.edges);
     setPreset(title);
-    setTasks([]);
+    live.reset();
     requestAnimationFrame(() => void fitView({ padding: fitPadding, duration: 240 }));
   }
 
@@ -80,14 +80,11 @@ function App() {
   }
 
   async function run() {
-    setRunning(true);
-    setOpen(true);
-    try { await previewGraph(nodes, edges, concurrency, setTasks); }
-    finally { setRunning(false); }
+    await live.start(nodes,edges,concurrency);
   }
 
   return (
-    <div className="workspace">
+    <Live.Provider value={live}><div className="workspace">
       <header className="topbar">
         <div className="brand"><div className="brand-mark">⌘</div><div><strong>工作流画布</strong><small>一分传媒</small></div></div>
         <div className="preset-bar">
@@ -120,7 +117,7 @@ function App() {
       <main className="canvas" ref={canvas} onDrop={drop} onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }}>
         <div className="canvas-label"><span className="dot" />{preset || '自定义流程'}<small>{nodes.length} 个节点 · {edges.length} 条连线</small></div>
         <ReactFlow
-          nodes={nodes} edges={edges} nodeTypes={nodeTypes}
+          nodes={nodes} edges={edges.map(e=>({...e,animated:live.snap?.nodes.some(n=>n.id===e.target && n.state==='running') && live.snap.nodes.some(n=>n.id===e.source && n.succeeded>0)}))} nodeTypes={nodeTypes}
           onNodesChange={changes => {
             if (running) return;
             if (changes.some(change => change.type === 'remove')) setPreset('');
@@ -144,12 +141,12 @@ function App() {
       </main>
       <section className="console">
         <button className="console-heading" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <span>执行控制台</span><span className="preview-tag">预演模式</span><span className="chevron">{open ? '−' : '+'}</span>
+          <span>执行控制台</span><span className="preview-tag">平台执行</span><span className="chevron">{open ? '−' : '+'}</span>
         </button>
         {open && <div className="console-body">
-          <p>预演检查连线与队列顺序。</p>
+          <p>{live.message}</p>
           <label>批量并发数<input type="number" min={1} max={8} value={concurrency} disabled={running} onChange={event => setConcurrency(Math.max(1, Math.min(8, Math.trunc(Number(event.target.value)) || 1)))} /></label>
-          <button className="run-button" disabled={running || !nodes.length} onClick={() => void run()}>▷　{running ? '正在预演…' : '一键执行当前工作流'}</button>
+          <button className="run-button" disabled={running || !nodes.length} onClick={() => void run()}>▷　{running ? '正在执行…' : '一键执行当前工作流'}</button>
           <div className="queue-heading"><strong>任务队列</strong><span aria-live="polite">{completed} / {tasks.length}</span></div>
           <progress max={tasks.length || 1} value={completed} aria-label="任务队列进度" />
           <div className="task-list">
@@ -157,8 +154,8 @@ function App() {
             {tasks.map(task => <div className="task" key={task.id}><span title={task.detail}>{task.title}{task.detail && <small>{task.detail}</small>}</span><span data-state={task.state}>{task.state}</span></div>)}
           </div>
         </div>}
-      </section>
-    </div>
+      </section><Archive items={live.rows}/>
+    </div></Live.Provider>
   );
 }
 

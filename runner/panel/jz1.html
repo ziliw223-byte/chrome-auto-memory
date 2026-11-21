@@ -3426,7 +3426,24 @@ if (!accountWorkspace) {
   window.addEventListener('pageshow', event => { if (event.persisted) loadAccSets().then(authRefreshAll); });
 }
 renderAccRadios();   // 账号单选按本机服务集渲染（ACCS_KNOWN=false 时回退 A+B 显示）
-loadAccSets();       // 2026-11-14 B·投放账户档：注册表拉取（bid-1..bid-N 单选条 + 档管理列表；失败=列表留「载入中」，生成时由服务端白名单兜底）
+loadAccSets().then(async loaded => {
+  const match = location.hash.match(/^#flow-login=([a-f0-9-]{36})$/);
+  if (!loaded || !match) return;
+  const key = 'flow-login-' + match[1];
+  const request = JSON.parse(localStorage.getItem(key) || 'null');
+  localStorage.removeItem(key);
+  if (!request || Date.now()-request.at > 60000 || request.tier.acc !== ACC_SET_ACCOUNT) return;
+  const entry = [...B_SETS,...B_NB_SETS].find(t=>t.id===request.tier.id && t.chain===request.tier.chain);
+  const cell = Object.hasOwn(PLAT_NAMES, request.platform) && authCell(request.platform);
+  if (!entry || !cell) return;
+  chainSelEl().value = entry.chain + ':' + entry.id;
+  chainSelEl().dispatchEvent(new Event('change',{bubbles:true}));
+  cell.scrollIntoView({block:'center'});
+  const button=document.createElement('button'), state=document.createElement('span');
+  button.textContent='重新登录'; cell.append(button,state);
+  button.onclick=()=>initializeL1Platform(request.platform,entry,false,button,state);
+  button.click();
+});       // 2026-11-14 B·投放账户档：注册表拉取（bid-1..bid-N 单选条 + 档管理列表；失败=列表留「载入中」，生成时由服务端白名单兜底）
 refreshState();
 renderDraftPrev();
 renderQueue();

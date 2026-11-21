@@ -1,14 +1,27 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { catalog, groups } from '../catalog';
 
+import { useContext } from 'react';
+import { Live, label } from '../execution/live';
 export type Business = Node<{ kind: string }, 'business'>;
 
-export function BusinessNode({ data, selected }: NodeProps<Business>) {
+export function BusinessNode({ id, data, selected }: NodeProps<Business>) {
+  const live=useContext(Live)!;
+  const status=live.snap?.nodes.find(n=>n.id===id);
+  const wait=live.snap?.waiting.find(w=>w.nodeId===id);
+  const loginTiers=new Set(status?.errors.filter(e=>/session|login|identity|ticket|会话|登录/.test(e.error)).map(e=>e.tier));
+  if(wait)loginTiers.add(wait.unit.tier.id);
   const spec = catalog[data.kind];
   const group = groups.find(item => item.id === spec.group)!;
   return (
-    <article className={selected ? 'node selected' : 'node'} style={{ '--node-color': group.color } as React.CSSProperties}>
-      <header><span>{group.icon}</span>{spec.title}</header>
+    <article data-state={status?.state} className={selected ? 'node selected' : 'node'} style={{ '--node-color': group.color } as React.CSSProperties}>
+      <header><span>{group.icon}</span>{spec.title}<small className="capsule">{label(status)}</small></header>
+      <div className="node-form nodrag nopan nowheel">
+      {data.kind==='tier' && <select aria-label="投放档位" multiple value={live.picked} disabled={live.busy} onChange={e=>live.select(Array.from(e.target.selectedOptions,o=>o.value))}>{live.tiers.map(t=><option key={t.id} value={t.id}>{t.name} · {t.id}</option>)}</select>}
+      {data.kind==='books' && <textarea aria-label="待推书单" placeholder="每行一本书" value={live.books} disabled={live.busy} onChange={e=>live.write(e.target.value)} />}
+      {[...loginTiers].map(t=><button className="login" key={t} onClick={()=>live.login(id,t)}>重新登录/扫码 · {t}</button>)}
+      {(wait || (!live.busy && status?.failed && status.errors.some(e=>!e.uncertain))) ? <button onClick={()=>void live.retry(id)}>仅重跑此节点及下游</button>:null}
+      </div>
       <div className="ports">
         <div>{spec.inputs.map(port => (
           <div className="port" key={port.id}>

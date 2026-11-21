@@ -78,6 +78,10 @@ textarea{width:100%;min-height:130px;resize:vertical;background:rgba(8,7,12,.72)
 textarea:focus{border-color:var(--violet-line);box-shadow:0 0 0 3px rgba(147,18,255,.18)}
 input[type=text]{width:110px;background:rgba(8,7,12,.72);color:var(--text);border:1px solid var(--line);
   border-radius:10px;padding:7px 11px;font-family:var(--font-mono);font-size:12.5px;outline:none}
+select#setSel{width:100%;background:rgba(8,7,12,.72);color:var(--text);border:1px solid var(--line);
+  border-radius:10px;padding:8px 11px;font-family:var(--font-mono);font-size:12.5px;outline:none}
+#setInfo{margin-top:7px;font-family:var(--font-mono);font-size:11.5px;line-height:1.7;color:var(--text-2)}
+#setInfo.g{color:var(--green)}#setInfo.r{color:var(--red)}
 .opts{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:14px}
 .opt{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2);cursor:pointer;user-select:none}
 .opt input{accent-color:var(--violet-hi);width:15px;height:15px;cursor:pointer}
@@ -336,10 +340,11 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 <div class="wrap">
   <div class="pane">
     <div class="pt">任务输入</div>
-    <label class="fl">账户（批量 · 名称 / ID / 名称=ID）</label>
-    <textarea id="targets" spellcheck="false" placeholder="董栗鹏-短剧TVE-14&#10;1880712732523780&#10;名称=1880xxxxxxxxxxx"></textarea>
-    <label class="fl" id="portlb">巨量端口</label>
-    <input type="text" id="port" value="9288">
+    <label class="fl" for="targets">账户（批量 · 名称 / ID / 名称=ID / 名称,ID）</label>
+    <textarea id="targets" spellcheck="false" placeholder="董栗鹏-短剧TVE-14&#10;1880712732523780&#10;名称=1880xxxxxxxxxxx&#10;名称,1880xxxxxxxxxxx"></textarea>
+    <label class="fl" for="setSel">投放账户档（L1 巨量会话）</label>
+    <select id="setSel" aria-describedby="setInfo"><option value="">正在读取账户档…</option></select>
+    <div id="setInfo" role="status">正在核验 L1 巨量会话。</div>
     <div class="opts">
       <label class="opt"><input type="checkbox" id="delUnplayed" checked>未投放项目整体删除</label>
       <label class="opt"><input type="checkbox" id="delStuck">投放中残留整删</label>
@@ -350,7 +355,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
       <button class="btn-go" id="go">开 始 清 理</button>
       <button class="btn-stop" id="stop" style="display:none">停 止</button>
     </div>
-    <div id="msg"></div>
+    <div id="msg" role="status"></div>
   </div>
 
   <div class="pane">
@@ -426,13 +431,21 @@ function handleEv(o) {
     else if (o.status === 'done') {
       setStage(o.stage, 'done', o.stage === 'scan' ? `${o.diag ?? 0} 条诊断`
         : o.stage === 'verify' ? `残留 ${o.remain ?? 0}` : '完成');
-    } else if (o.status === 'fail') setStage(o.stage, 'fail', `未解析 ${o.unresolved ?? ''}`);
+    } else if (o.status === 'fail') setStage(o.stage, 'fail', o.unresolved ? `未解析 ${o.unresolved}` : `失败 ${o.failures ?? ''}`);
     if (o.status === 'start') logLine(`▸ ${nm}`, 'ev');
     return;
   }
   if (e === 'acc' && o.phase === 'resolve') {
     if (o.ok) { logLine(`✓ 账户 ${o.name}（${o.aadvid}）· ${o.input}`, 'ok'); accRow(o.aadvid).querySelector('.nm').textContent = o.name || '—'; }
     else { logLine(`✗ 解析失败「${o.input}」${o.note ? '：' + o.note : ''}`, 'error'); bump('#s-fail', 1); }
+    return;
+  }
+  if (e === 'acc' && o.phase === 'projects-failed') {
+    const st = accRow(a).querySelector('.pill');
+    st.className = 'pill fail';
+    st.textContent = '读取失败';
+    bump('#s-fail', 1);
+    logLine(`✗ ${o.name || a} · ${o.note}`, 'error');
     return;
   }
   if (e === 'acc' && o.phase === 'projects') {
@@ -457,10 +470,15 @@ function handleEv(o) {
       bump('#s-del', o.deleted); bump('#s-keep', o.kept);
       if (tr) { tr.querySelector('.dl').textContent = String(Number(tr.querySelector('.dl').textContent) + (o.deleted || 0)); tr.querySelector('.kp').textContent = String(Number(tr.querySelector('.kp').textContent) + (o.kept || 0)); }
       logLine(`⚠ 边界保留 ${o.kept} 条 · ${o.name || o.pid}`, 'warn');
-    } else if (o.action === 'fail' || o.action === 'detail-fail') {
+    } else if (o.action === 'fail' || o.action === 'scan-fail') {
       bump('#s-fail', 1); if (tr) tr.querySelector('.rm').textContent = String(Number(tr.querySelector('.rm').textContent) + (o.kept || o.diag || 0));
       logLine(`✗ ${o.action} ${o.name || o.pid} code=${o.code ?? ''} ${o.note || ''}`, 'error');
     }
+    return;
+  }
+  if (e === 'verify-failed') {
+    bump('#s-fail', 1);
+    logLine(`✗ 回读未通过 · ${o.name || o.pid} · ${o.note}`, 'error');
     return;
   }
   if (e === 'verify') {
@@ -474,42 +492,96 @@ function handleEv(o) {
       const st = tr.querySelector('.pill');
       if (o.fails || o.remain) { st.className = 'pill fail'; st.textContent = o.fails ? `失败 ${o.fails}` : `残留 ${o.remain}`; }
       else if (o.kept) { st.className = 'pill warn'; st.textContent = `保留 ${o.kept}`; }
-      else { st.className = 'pill ok'; st.textContent = '已清零'; }
+      else { st.className = 'pill ok'; st.textContent = $('#dry').checked ? '已预演' : '已清零'; }
     }
     logLine(`■ 账户收口 ${o.name || a}：诊断 ${o.diag} · 删 ${o.deleted} · 整删 ${o.projDeleted} · 保留 ${o.kept} · 残留 ${o.remain}`, 'ev');
     return;
   }
   if (e === 'done') {
     const t = o.totals || {};
-    setStage('summary', o.ok ? 'done' : 'fail', o.ok ? '全清' : '有待裁决');
-    logLine(`■ 全部收口 ok=${o.ok} · 账户 ${t.accounts} · 项目 ${t.projects} · 诊断 ${t.diag} · 删 ${t.deleted} · 整删 ${t.projDeleted} · 保留 ${t.kept} · 残留 ${t.remain}`, o.ok ? 'ok' : 'warn');
+    setStage('summary', o.ok ? 'done' : 'fail', o.ok ? (o.dry ? '预演完成' : '全清') : '未通过');
+    if (o.totals) logLine(`■ 全部收口 ok=${o.ok} · 账户 ${t.accounts} · 项目 ${t.projects} · 诊断 ${t.diag} · 删 ${t.deleted} · 整删 ${t.projDeleted} · 保留 ${t.kept} · 残留 ${t.remain}`, o.ok ? 'ok' : 'warn');
     if (o.ledger) logLine(`台账：${o.ledger}`, 'ev');
-    $('#msg').textContent = o.ok ? '完成 · 全部清零' : '完成 · 有待裁决（见台账）';
+    $('#msg').textContent = o.ok ? (o.dry ? '预演完成，未执行删除' : '完成 · 全部清零') : (o.note || '任务未通过，见执行日志。');
     return;
   }
   logLine(JSON.stringify(o), 'ev');
 }
 
+// ── 投放账户档选择：复用 L1「投放账户」已验证的巨量会话（/api/scql/sessions）──
+let SCQL_SETS = [];
+let activeRun = null;
+function showSetInfo(message, ready = false) {
+  const box = $('#setInfo');
+  box.className = ready ? 'g' : 'r';
+  box.textContent = message;
+}
+function scqlSetInfo() {
+  const value = $('#setSel').value;
+  const s = value === '' ? null : SCQL_SETS[Number(value)];
+  if (!s) {
+    showSetInfo('请选择要清理的投放账户档。');
+    return null;
+  }
+  if (s.port) showSetInfo(`${s.label} · 端口 ${s.port} · L1 巨量会话已就绪`, true);
+  else if (['port-busy', 'accset-busy'].includes(s.error)) showSetInfo(`${s.label} · 巨量会话正在使用，请等当前操作结束后刷新本页。`);
+  else showSetInfo(`${s.label} · 请到 L1「投放账户」对应档重新登录巨量，再刷新本页。`);
+  return s;
+}
+async function scqlLoadSets() {
+  const sel = $('#setSel');
+  try {
+    const r = await fetch('/api/scql/sessions');
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok || !Array.isArray(j.sets)) throw new Error(j.note || j.error || ('HTTP ' + r.status));
+    SCQL_SETS = j.sets;
+    sel.replaceChildren();
+    if (!SCQL_SETS.length) {
+      sel.appendChild(new Option('无可用账户档', ''));
+      showSetInfo('请先在 L1「投放账户」建档并登录巨量。');
+      return;
+    }
+    if (SCQL_SETS.length > 1) sel.appendChild(new Option('请选择账户档', ''));
+    SCQL_SETS.forEach((s, i) => {
+      sel.appendChild(new Option(s.label + (s.port ? '' : '（会话未就绪）'), String(i)));
+    });
+    sel.value = SCQL_SETS.length === 1 ? '0' : '';
+    scqlSetInfo();
+  } catch (e) {
+    sel.replaceChildren(new Option('账户档读取失败', ''));
+    showSetInfo(`读取账户档失败：${e.message}`);
+  }
+}
+$('#setSel').addEventListener('change', scqlSetInfo);
+scqlLoadSets();
+
 $('#go').addEventListener('click', async () => {
   const targets = $('#targets').value.split('\n').map(s => s.trim()).filter(Boolean);
   if (!targets.length) { $('#msg').textContent = '先填账户'; return; }
+  const set = scqlSetInfo();
+  if (!set) { $('#msg').textContent = '先选择 L1 投放账户档'; return; }
+  if (!set.port) { $('#msg').textContent = '该账户档的 L1 巨量会话未就绪，请先在 L1「投放账户」对应档重新登录'; return; }
   const dry = $('#dry').checked;
   if (!dry && !$('#confirm').checked) { $('#msg').textContent = '真删须勾「我确认真删」'; return; }
   const body = {
     targets, dry,
-    port: Number($('#port').value) || 9288,
+    acc: set.acc, chain: set.chain, set: set.set, revision: set.revision,
     delUnplayed: $('#delUnplayed').checked,
     delStuck: $('#delStuck').checked,
     confirmReal: $('#confirm').checked,
   };
+  const controller = new AbortController();
+  activeRun = controller;
   running = true;
   $('#go').disabled = true; $('#stop').style.display = '';
+  $('#setSel').disabled = true;
+  $('#dry').disabled = true;
   $('#tbody').innerHTML = '';
   $('#log').innerHTML = '';
   for (const k of Object.keys(stages)) setStage(k, 'idle', '—');
   $('#msg').textContent = dry ? 'DRY 预演执行中…' : '★真删执行中…';
   try {
-    const resp = await fetch('/api/scql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const resp = await fetch('/api/scql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal });
     if (!resp.ok) {
       const j = await resp.json().catch(() => ({}));
       $('#msg').textContent = `被拒：${j.error || resp.status} ${j.note || ''}`;
@@ -517,7 +589,7 @@ $('#go').addEventListener('click', async () => {
       return;
     }
     const rd = resp.body.getReader(); const dec = new TextDecoder();
-    let buf = '';
+    let buf = '', summary, exit, streamError;
     for (;;) {
       const { done, value } = await rd.read();
       if (done) break;
@@ -527,24 +599,41 @@ $('#go').addEventListener('click', async () => {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
         if (!line) continue;
         let m; try { m = JSON.parse(line); } catch { continue; }
-        if (m.type === 'ev') handleEv(m.data);
-        else if (m.type === 'log') logLine(m.data);
+        if (m.type === 'ev') {
+          if (m.data.ev === 'done') summary = m.data;
+          else handleEv(m.data);
+        } else if (m.type === 'log') logLine(m.data);
         else if (m.type === 'warn') logLine(m.data, 'warn');
-        else if (m.type === 'error') logLine(m.data, 'error');
-        else if (m.type === 'exit') logLine(`进程退出码 ${m.data.code}`, 'exit');
+        else if (m.type === 'error') {
+          streamError = m.data;
+          logLine(m.data, 'error');
+        } else if (m.type === 'exit') {
+          exit = m.data;
+          logLine(`进程退出码 ${exit.code}`, 'exit');
+        }
       }
     }
+    if (summary && !streamError && exit?.code === 0 && summary.ok) handleEv(summary);
+    else handleEv({ ...summary, ev: 'done', ok: false,
+      note: streamError || summary?.note || (exit && exit.code !== 0 ? `任务失败（退出码 ${exit.code}），见执行日志。` : '未收到完整执行结果，见执行日志。') });
   } catch (err) {
-    $('#msg').textContent = '请求失败：' + String(err);
+    if (controller.signal.aborted) {
+      setStage('summary', 'fail', '已请求停止');
+      $('#msg').textContent = '已请求停止本次清理，已发出的删除可能已生效。';
+    } else {
+      setStage('summary', 'fail', '连接中断');
+      $('#msg').textContent = '请求失败：' + String(err);
+    }
   } finally {
+    activeRun = null;
     running = false;
     $('#go').disabled = false; $('#stop').style.display = 'none';
+    $('#setSel').disabled = false;
+    $('#dry').disabled = false;
   }
 });
 
-$('#stop').addEventListener('click', () => {
-  fetch('/api/stop', { method: 'POST' }).then(() => logLine('已发停止', 'warn'));
-});
+$('#stop').addEventListener('click', () => activeRun?.abort());
 </script>
 <footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">素材清理 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>按页面说明准备输入与配置。</li><li>核对预览、确认项与目标，再执行页面提供的操作。</li><li>查看原有结果区与错误提示；需要时展开页面使用说明。</li></ol><p>具体选项、执行权限和失败处理以本页现有业务提示为准。</p></div></dialog>
 <script data-suite-controller>

@@ -7,12 +7,16 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { openSessionStore, readSessionReceipts } from './verified-session-store.mjs';
+import { readReceipts as readGcReceipts } from './gc-exempt.mjs';
 import { beginAccsetDiagnostic, diagnosticStage } from './accset-diagnostics.mjs';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verified-sessions-'));
 const file = path.join(dir, 'receipts.json');
 const panel = fs.readFileSync(new URL('./panel/panel.mjs', import.meta.url), 'utf8');
 const section = (from, to) => { const a = panel.indexOf(from), b = panel.indexOf(to, a + from.length); assert(a >= 0 && b > a); return panel.slice(a, b); };
-const loginTestKey = vm.runInNewContext(section('const loginTestKey =', 'const loginTestAlive =') + 'loginTestKey', { createHash });
+const { loginTestKey, resolveLoginTestKey } = vm.runInNewContext(
+  section('const loginTestKey =', 'const loginTestAlive =') + '({ loginTestKey, resolveLoginTestKey })',
+  { createHash, CUSTOMER_PANEL: false },
+);
 const route = section("} else if (op === 'testlogin') {", "} else if (op === 'probe') {");
 const routeBody = route.slice(route.indexOf('{') + 1);
 let checks = 0;
@@ -30,11 +34,11 @@ try {
       const diagnostic = beginAccsetDiagnostic(dir, { account: 'A', op: 'testlogin', plat: platform, slot }, { write: row => diagnosticRows.push(row) });
       const context = {
         net:{createServer:()=>({on(){},listen(a,b,done){done()},address:()=>({port:39000}),close(done){done()}})},requestWork:scope,
-        automaticSession:()=>false,refreshSessionReferences:()=>{},
+        CUSTOMER_PANEL: false, automaticSession:()=>false,refreshSessionReferences:()=>{},
         body: { op: 'testlogin', plat: platform, account: user, password, ownerDraft: 'fixture-draft', slot }, account: 'A', res: {}, MIME: { '.json': 'application/json' },
         diagnostic, diagnosticStage,
         send: (_res, status, body) => { reply = JSON.parse(body); diagnostic.finish(reply, status); }, accSetPlatforms: () => platforms,
-        LOGIN_TEST_SESSIONS: sessions, LOGIN_TEST_ACTIVE: new Set(), LOGIN_TEST_USES: new Map(), loginTestKey,
+        LOGIN_TEST_SESSIONS: sessions, LOGIN_TEST_ACTIVE: new Set(), LOGIN_TEST_USES: new Map(), resolveLoginTestKey,
         loginTestAlive: async () => true, getCurrentSessionVersion: () => version,
         sessionReusable: (record, current) => record.sessionVersion === current, sessionResultReady: result => result.retained === true && result.sessionVersion === version,
         loginTestProcess: async () => 3456, ownsLoginTestProcess: async () => true, verifiedLoginTestSession: async () => ({ ok: true }),
@@ -68,7 +72,7 @@ try {
     if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   });
   const platform = '番茄', key = loginTestKey(platform, '', user, password, 'A');
-  const base = { automaticSession:()=>false,holdWorkPort:()=>{},ACCOUNT_WORK:{getStore:()=>({ports:new Map(),releases:[]})}, process: { env: { L1_PROBE_ALLOW: '1' } }, AF_LOGIN_PLATS: new Set(platforms), LOGIN_TEST_SESSIONS: sessions, loginTestKey,
+  const base = { automaticSession:()=>false,holdWorkPort:()=>{},ACCOUNT_WORK:{getStore:()=>({ports:new Map(),releases:[]})}, process: { env: { L1_PROBE_ALLOW: '1' } }, AF_LOGIN_PLATS: new Set(platforms), LOGIN_TEST_SESSIONS: sessions, resolveLoginTestKey,
     loginTestAlive: async () => true, sessionReusable: (record, current) => record.sessionVersion === current, getCurrentSessionVersion: () => version,
     ownsLoginTestProcess: async () => true, verifiedLoginTestSession: async () => ({ ok: true }), console: { log() {} }, platform, account: 'A', credentials: { account: user, password } };
   const consumer = section('async function accSetProbeLogin(', 'async function accSetProbePlat(') + ';accSetProbeLogin(platform,account,credentials,null)';
@@ -92,6 +96,57 @@ try {
   check('foreign legacy schema cannot stop startup or be overwritten', () => { assert.equal(ignored.size, 0); assert.equal(JSON.parse(fs.readFileSync(foreignFile, 'utf8')).schema, 'old-customer-format'); });
   const before = fs.readFileSync(file, 'utf8');
   check('malformed receipt cannot replace the store', () => { assert.throws(() => sessions.set('bad', {})); assert.equal(fs.readFileSync(file, 'utf8'), before); });
+  const mixedFile = path.join(dir, 'mixed-receipts.json');
+  const mixedDoc = JSON.parse(before);
+  const first = mixedDoc.records[0], invalid = mixedDoc.records.at(-1);
+  const [invalidKey, validReplacement] = invalid;
+  invalid[1] = { ...validReplacement, profile: '.legacy-profile' };
+  const mixedBytes = JSON.stringify(mixedDoc);
+  fs.writeFileSync(mixedFile, mixedBytes);
+  const rejectedCounts = [];
+  const recover = () => openSessionStore(mixedFile, { onRejected: count => rejectedCounts.push(count) });
+  const restored = recover();
+  check('startup restores valid receipts and preserves rejected disk data', () => {
+    assert.throws(() => readSessionReceipts(mixedFile), /verified-session-receipt-invalid/);
+    assert.equal(restored.size, sessions.size - 1);
+    assert.equal(restored.has(invalidKey), false);
+    assert.deepEqual(rejectedCounts, [1]);
+    assert.equal(fs.readFileSync(mixedFile, 'utf8'), mixedBytes);
+  });
+  const ignoredMixed = openSessionStore(path.join(dir, 'mixed-migration-target.json'), {
+    legacyFile: mixedFile, onRejected: count => rejectedCounts.push(count),
+  });
+  check('legacy import stays strict when startup recovery is enabled', () => {
+    assert.equal(ignoredMixed.size, 0);
+    assert.deepEqual(rejectedCounts, [1]);
+  });
+  restored.set(first[0], { ...restored.get(first[0]), shared: true });
+  const reopened = recover();
+  check('unrelated writes retain rejected data and persist the valid update', () => {
+    assert.equal(reopened.get(first[0]).shared, true);
+    assert.equal(reopened.has(invalidKey), false);
+    assert.deepEqual(rejectedCounts, [1, 1]);
+    const stored = JSON.parse(fs.readFileSync(mixedFile, 'utf8'));
+    assert.deepEqual(stored.rejectedRecords, [invalid]);
+    assert.equal(readSessionReceipts(mixedFile).length, sessions.size - 1);
+    assert.equal(readGcReceipts([mixedFile]).receipts.some(({ key }) => key === invalidKey), false);
+  });
+  reopened.set(invalidKey, validReplacement);
+  check('validated same-key renewal replaces the rejected entry', () => {
+    assert.equal(readSessionReceipts(mixedFile).length, sessions.size);
+    assert.deepEqual(recover().get(invalidKey), validReplacement);
+    assert.equal(JSON.parse(fs.readFileSync(mixedFile, 'utf8')).rejectedRecords, undefined);
+    assert.deepEqual(rejectedCounts, [1, 1]);
+  });
+  mixedDoc.records.push(invalid);
+  fs.writeFileSync(mixedFile, JSON.stringify(mixedDoc));
+  check('startup recovery rejects duplicate keys even when the receipts are invalid', () => {
+    assert.throws(recover, /verified-session-store-duplicate/);
+  });
+  fs.writeFileSync(mixedFile, JSON.stringify({ version: 1, records: [null] }));
+  check('startup recovery rejects malformed entries', () => {
+    assert.throws(recover, /verified-session-store-invalid/);
+  });
   fs.writeFileSync(file, '{broken');
   check('damaged receipt file fails explicitly without clearing it', () => { assert.throws(() => openSessionStore(file), /unreadable/); assert.equal(fs.readFileSync(file, 'utf8'), '{broken'); });
   console.log(`verified-session-store: ${checks}/${checks} scenarios passed; real route, persistence and direct consumers; synthetic authentication only`);

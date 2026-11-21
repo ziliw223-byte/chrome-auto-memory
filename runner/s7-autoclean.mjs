@@ -41,7 +41,15 @@ import { customerMode } from './account-params.mjs'; // 2026-11-14 作者令：�
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
-const TPL = JSON.parse(fs.readFileSync(path.join(HERE, 'assets', 's7-listbody.json'), 'utf8'));
+// 契约资产随 Git 分发（2026-11-21 白名单入库）；缺失=清晰报错 exit 2，替代裸 ENOENT 堆栈
+let TPL;
+try {
+  TPL = JSON.parse(fs.readFileSync(path.join(HERE, 'assets', 's7-listbody.json'), 'utf8'));
+} catch (e) {
+  console.error('[s7ac] 缺少契约资产 runner/assets/s7-listbody.json（素材清单 POST 模板体，2026-11-08 抓包件）。' +
+    '请核对部署是否包含该公共资产。原始错误：' + e.message);
+  process.exit(2);
+}
 const TYPES = [3, 2, 1, 4, 15];
 // 清理判据（真源）：① 素材诊断 rt==1 ② 重复投放 label_text 含「高度重复」（rt 为 0）
 const isBadRow = x => x.material_reject_reason_type == 1 || /高度重复/.test(String(x.material_label_text || ''));
@@ -56,8 +64,12 @@ const taskFile = process.argv[2];
 if (!taskFile || !fs.existsSync(taskFile)) { console.error('用法: node s7-autoclean.mjs <task.json>'); process.exit(2); }
 let TASK;
 try { TASK = JSON.parse(fs.readFileSync(taskFile, 'utf8')); } catch { console.error('task.json 不可解析'); process.exit(2); }
-const PORT = Number(process.env.S7_PORT || TASK.port || (customerMode() ? 9224 : 9288)); // 2026-11-14 作者令：客户机 scql 缺省口=9224（原二类巨量口改任）；执行机维持 9288 零变化
-const DRY = process.env.S7_DRY === '0' ? false : (TASK.dry !== false);
+const TARGET_ID = typeof TASK.targetId === 'string' ? TASK.targetId : '';
+const PORT = Number(TARGET_ID ? TASK.port : process.env.S7_PORT || TASK.port || (customerMode() ? 9224 : 9288));
+const DRY = TASK.dry !== false && (Boolean(TARGET_ID) || process.env.S7_DRY !== '0');
+const ACCOUNT_POOL = Array.isArray(TASK.accountPool) ? TASK.accountPool : [];
+const AD_ORIGIN = 'https://ad.oceanengine.com';
+const ID_PATTERN = /^\d{6,20}$/;
 const DEL_UNPLAYED = TASK.delUnplayed !== false;   // 未投放项目整删（缺省开）
 const DEL_STUCK = TASK.delStuck === true;          // 投放中撞边界也整删（缺省关，作者 A 案可开）
 const TARGETS = Array.isArray(TASK.targets) ? TASK.targets.map(s => String(s || '').trim()).filter(Boolean) : [];
@@ -76,8 +88,9 @@ async function connect() {
     const r = await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(5000) });
     pages = (await r.json()).filter(x => x.type === 'page');
   } catch { console.error(`[s7ac] ${PORT} DOWN → DISPLAY=:0 node runner/ensure-port.mjs ${PORT}`); process.exit(2); }
-  const t = pages.find(x => /ad\.oceanengine\.com/.test(x.url || '')) || pages[0];
-  if (!t) { console.error('[s7ac] 无页面目标'); process.exit(2); }
+  const t = TARGET_ID ? pages.find(page => page.id === TARGET_ID && page.url === 'about:blank')
+    : pages.find(x => /ad\.oceanengine\.com/.test(x.url || '')) || pages[0];
+  if (!t) { console.error('[s7ac] 清理标签页不可用'); process.exit(2); }
   const ws = new WebSocket(t.webSocketDebuggerUrl);
   let id = 0; const pend = new Map();
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws 连接失败')); });
@@ -104,6 +117,7 @@ function makePost(shot, aadvid) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const raw = await shot(`(async () => {
       try {
+        if (location.origin !== ${JSON.stringify(AD_ORIGIN)}) return JSON.stringify({ code: -995, msg: 'account-page-unavailable' });
         const csrf = (document.cookie.match(/(?:^|;\\s*)csrftoken=([^;]+)/)||[])[1] || '';
         const resp = await fetch(${JSON.stringify(p + '?aadvid=' + aadvid)}, {
           method: 'POST', headers: {'Content-Type':'application/json;charset=UTF-8','X-CSRFToken': csrf},
@@ -127,6 +141,7 @@ function makeBatch(shot, aadvid) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const raw = await shot(`(async () => {
       try {
+        if (location.origin !== ${JSON.stringify(AD_ORIGIN)}) return null;
         const csrf = (document.cookie.match(/(?:^|;\\s*)csrftoken=([^;]+)/)||[])[1] || '';
         const reqs = ${JSON.stringify(items)};
         const out = await Promise.all(reqs.map(async r => {
@@ -160,29 +175,52 @@ async function pool(items, n, fn) {
   return ret;
 }
 
-// ── 5 类型素材清单合并单批 → 清理判据行（detail 的 data 由调用方传入）────────────────────
+function readRows(result, operation) {
+  if (result?.code !== 0 || !Array.isArray(result?.data?.rows)) {
+    throw new Error(operation + '失败（code=' + (result?.code ?? '无有效响应') + '）');
+  }
+  return result.data.rows;
+}
+
+// 合并查询尚有下一页的素材类型。任一类型失败都不能据此判断素材清零。
 async function fetchBad(batch, it, projInfo) {
-  const reqs = TYPES.map(type => {
-    const b = JSON.parse(JSON.stringify(TPL));
-    b.parameter.startTime = Date.now() - 30 * 86400000;
-    b.parameter.endTime = Date.now();
-    b.parameter.limit = 100;
-    b.filter.materialFilter.type = type;
-    b.filter.projectInfo = projInfo;
-    b.filter.stdProject = Object.assign({}, b.filter.stdProject, { projectIds: [it.projectId] });
-    b.filter.promotion = Object.assign({}, b.filter.promotion, { promotionIds: [it.promotionId] });
-    return { p: '/ad/api/std/promotion/materials/list', b };
-  });
-  const rs = await batch(reqs);
   const diag = [];
-  rs.forEach((j, i) => {
-    if (j && j.code === 0) {
-      for (const x of (j.data && j.data.rows) || []) {
-        if (isBadRow(x)) diag.push({ cdp: String(x.cdp_material_id), mid: String(x.material_id), type: TYPES[i], st: String(x.material_status_name || ''), kind: badKind(x) });
+  let types = TYPES;
+  for (let offset = 0; offset < 800 && types.length; offset += 100) {
+    const reqs = types.map(type => {
+      const b = JSON.parse(JSON.stringify(TPL));
+      b.parameter.startTime = Date.now() - 30 * 86400000;
+      b.parameter.endTime = Date.now();
+      b.parameter.limit = 100;
+      b.parameter.offset = offset;
+      b.filter.materialFilter.type = type;
+      b.filter.projectInfo = projInfo;
+      b.filter.stdProject = { ...b.filter.stdProject, projectIds: [it.projectId] };
+      b.filter.promotion = { ...b.filter.promotion, promotionIds: [it.promotionId] };
+      return { p: '/ad/api/std/promotion/materials/list', b };
+    });
+    const results = await batch(reqs);
+    types = types.filter((type, i) => {
+      const rows = readRows(results?.[i], '素材类型 ' + type + ' 查询');
+      for (const x of rows) {
+        if (isBadRow(x)) diag.push({ cdp: String(x.cdp_material_id), mid: String(x.material_id), type, st: String(x.material_status_name || ''), kind: badKind(x) });
       }
-    }
-  });
+      return rows.length >= 100;
+    });
+  }
+  if (types.length) throw new Error('素材列表超过扫描范围，无法确认完整结果');
   return diag;
+}
+
+async function projectDetail(post, it) {
+  const result = await post('/superior/api/v2/std/project/detail', {
+    ProjectId: it.projectId, PromotionId: it.promotionId, NeedMaster: true, NeedIsDel: true,
+    MaterialOptions: { Limit: 800, LastIndex: 0, Need: { NeedMaster: true }, Filter: { AutoMaterialSources: [0] } },
+  });
+  if (result?.code !== 0 || !result.data || typeof result.data !== 'object' || Array.isArray(result.data)) {
+    throw new Error('读取项目详情失败（code=' + (result?.code ?? '无有效响应') + '）');
+  }
+  return result.data;
 }
 
 // ── 账户解析：名称 / aadvid / 名称=aadvid ─────────────────────────────────────
@@ -192,7 +230,7 @@ function writeAccMap(m) { try { fs.mkdirSync(path.dirname(ACCMAP_PATH), { recurs
 async function resolveTarget(input, ctx) {
   const s = String(input).trim();
   let name = null, id = null;
-  if (s === '@' || s === '当前') {
+  if (!TARGET_ID && (s === '@' || s === '当前')) {
     // 当前页账户（页头锚点「<名称> ID：<aadvid>」，只看前 1200 字防撞项目行）
     const t = (await ctx.shot(`((document.body&&document.body.innerText)||'').slice(0, 1200)`)) || '';
     const m = t.match(/ID[：:]\s*(\d{8,20})/);
@@ -202,35 +240,44 @@ async function resolveTarget(input, ctx) {
     const map = readAccMap(); if (nm) map[nm] = m[1]; writeAccMap(map);
     return { ok: true, input: s, aadvid: m[1], name: nm, via: 'current' };
   }
-  if (/^\d{8,20}$/.test(s)) id = s;
-  else if (/^[^=|]{1,40}[=|]\d{8,20}$/.test(s)) { const [n, i] = s.split(/[=|]/); name = n.trim(); id = i.trim(); }
-  else if (/^[\u4e00-\u9fa5A-Za-z0-9_\-·（）()]{1,40}$/.test(s)) name = s;
-  else return { ok: false, input: s, note: '格式不认（名称 / aadvid / 名称=aadvid）' };
+  const pair = s.match(/^([^=|,，]{1,100})[=|,，]\s*(\d{6,20})$/);
+  if (ID_PATTERN.test(s)) id = s;
+  else if (pair) { name = pair[1].trim(); id = pair[2]; }
+  else if (!/[=|,，]/.test(s)) name = s;
+  else return { ok: false, input: s, note: '格式不认（名称 / ID / 名称=ID / 名称,ID）' };
   if (!id && name) {
-    const map = readAccMap();
-    if (map[name]) id = String(map[name]);
+    if (TARGET_ID) {
+      const matches = ACCOUNT_POOL.filter(item => item?.name === name && ID_PATTERN.test(String(item.id)));
+      if (matches.length !== 1) return { ok: false, input: s, note: '该名称在所选账户档的投放账户池中无法唯一匹配，请填写广告账户 ID。' };
+      id = String(matches[0].id);
+    } else {
+      const saved = String(readAccMap()[name] || '');
+      if (ID_PATTERN.test(saved)) id = saved;
+    }
   }
   // 归位账户页 + 页头核对/取名（页头锚点：「<名称> ID：<aadvid>」）
   if (id) {
-    await ctx.send('Page.navigate', { url: `https://ad.oceanengine.com/ad/web/std/manage?aadvid=${id}` });
+    await ctx.send('Page.navigate', { url: `${AD_ORIGIN}/ad/web/std/manage?aadvid=${id}` });
     let headerName = null;
     for (let k = 0; k < 12; k++) {
       await sleep(2500);
       headerName = await ctx.shot(`(() => {
-        const t = (document.body && document.body.innerText) || '';
-        const m = t.match(/ID[：:]\\s*${id}/);
+        if (location.origin !== ${JSON.stringify(AD_ORIGIN)} ||
+            new URL(location.href).searchParams.get('aadvid') !== ${JSON.stringify(id)}) return null;
+        const t = ((document.body && document.body.innerText) || '').slice(0, 1200);
+        const m = t.match(/ID[：:]\\s*${id}(?!\\d)/);
         if (!m) return null;
         const seg = t.slice(Math.max(0, m.index - 60), m.index);
         const nl = seg.trim().split(/\\n+/);
-        return nl.length ? nl[nl.length - 1].trim().slice(0, 40) : null;
+        return nl.length ? nl[nl.length - 1].trim() : null;
       })()`);
       if (headerName) break;
     }
     if (!headerName) return { ok: false, input: s, aadvid: id, note: '页面未见该账户 ID（登录不含此广告主?）' };
-    if (name && !headerName.includes(name) && !name.includes(headerName)) {
+    if (name && (TARGET_ID ? headerName !== name : !headerName.includes(name) && !name.includes(headerName))) {
       return { ok: false, input: s, aadvid: id, name: headerName, note: `账户核对不符：页面「${headerName}」≠ 输入「${name}」` };
     }
-    const map = readAccMap(); if (headerName && !map[headerName]) { map[headerName] = id; writeAccMap(map); }
+    if (!TARGET_ID) { const map = readAccMap(); if (headerName && !map[headerName]) { map[headerName] = id; writeAccMap(map); } }
     return { ok: true, input: s, aadvid: id, name: headerName, via: name ? 'id+name' : 'id' };
   }
   // 纯名称 → 页头匹配当前页（只看前 1200 字防撞项目行）
@@ -258,10 +305,14 @@ async function main() {
     const r = await resolveTarget(input, ctx);
     emit({ ev: 'acc', phase: 'resolve', ...r });
     ledger({ ev: 'resolve', ...r });
-    if (r.ok) accs.push(r); else unresolved++;
+    if (!r.ok) unresolved++;
+    else if (!accs.some(acc => acc.aadvid === r.aadvid)) accs.push(r);
   }
   emit({ ev: 'stage', stage: 'resolve', status: unresolved ? 'fail' : 'done', resolved: accs.length, unresolved });
-  if (!accs.length) { emit({ ev: 'done', ok: false, totals, note: '无可用账户' }); process.exit(4); }
+  if (!accs.length || (TARGET_ID && !DRY && unresolved)) {
+    emit({ ev: 'done', ok: false, totals, unresolved, note: accs.length ? '有账户未通过核对，本批未删除。' : '无可用账户。' });
+    process.exit(4);
+  }
 
   for (const acc of accs) {
     const post = makePost(ctx.shot, acc.aadvid);
@@ -271,22 +322,23 @@ async function main() {
     // 阶段② 扫描诊断
     emit({ ev: 'stage', stage: 'scan', status: 'start', aadvid: acc.aadvid, name: acc.name });
     const projs = [];
-    for (let off = 0; off < 800; off += 100) {
-      const j = await post('/ad/api/agw/promotion/std/projects/list', {
-        parameter: {
-          cascadeMetrics: ['project_id', 'promotion_id', 'project_name', 'landing_type'],
-          startTime: Date.now() - 30 * 86400000, endTime: Date.now(),
-          fields: [], limit: 100, offset: off, orderType: 1, orderField: 'create_time',
-          oneCampaignMode: 1, needProjectBasicStats: false, needTransToLocal: true,
-        },
-        filter: { stdProject: { campaignType: [1], ocProjectStatusFirst: [-1] } },
-      });
-      const rows = (j && j.data && j.data.rows) || [];
-      for (const x of rows) projs.push({
-        projectId: String(x.project_id), promotionId: String(x.promotion_id || ''),
-        name: String(x.project_name || '').slice(0, 40), status: String(x.oc_project_status_first_name || ''),
-      });
-      if (rows.length < 100) break;
+    try {
+      for (let off = 0; ; off += 100) {
+        const rows = await projectRows(post, off, ['project_id', 'promotion_id', 'project_name', 'landing_type']);
+        for (const x of rows) projs.push({
+          projectId: String(x.project_id), promotionId: String(x.promotion_id || ''),
+          name: String(x.project_name || '').slice(0, 40), status: String(x.oc_project_status_first_name || ''),
+        });
+        if (rows.length < 100) break;
+        if (off === 700) throw new Error('项目列表达到扫描上限，无法确认完整结果');
+      }
+    } catch (error) {
+      const failure = { ev: 'acc', phase: 'projects-failed', aadvid: acc.aadvid, name: acc.name, note: error.message };
+      emit(failure);
+      ledger(failure);
+      emit({ ev: 'stage', stage: 'scan', status: 'fail', aadvid: acc.aadvid, failures: 1 });
+      totals.fails++;
+      break;
     }
     aSum.projects = projs.length;
     emit({ ev: 'acc', phase: 'projects', aadvid: acc.aadvid, projects: projs.length });
@@ -294,14 +346,17 @@ async function main() {
     const touched = [];
     let scanned = 0;
     await pool(projs, CONC, async it => {
-      // projectInfo（1 次往返）
-      const d = await post('/superior/api/v2/std/project/detail', {
-        ProjectId: it.projectId, PromotionId: it.promotionId, NeedMaster: true, NeedIsDel: true,
-        MaterialOptions: { Limit: 800, LastIndex: 0, Need: { NeedMaster: true }, Filter: { AutoMaterialSources: [0] } },
-      });
-      if (!d || d.code !== 0 || !d.data) { emit({ ev: 'proj', aadvid: acc.aadvid, pid: it.projectId, name: it.name, action: 'detail-fail', code: d && d.code }); aSum.fails++; totals.fails++; return; }
-      // 全 type 素材清单 → 清理判据行（5 类型合并单批，1 次往返）
-      const diag = await fetchBad(batch, it, d.data);
+      let diag;
+      try {
+        diag = await fetchBad(batch, it, await projectDetail(post, it));
+      } catch (error) {
+        const failure = { ev: 'proj', aadvid: acc.aadvid, pid: it.projectId, name: it.name, action: 'scan-fail', note: error.message };
+        emit(failure);
+        ledger(failure);
+        aSum.fails++;
+        totals.fails++;
+        return;
+      }
       scanned++;
       if (scanned % 25 === 0) emit({ ev: 'progress', phase: 'scan', aadvid: acc.aadvid, at: scanned, total: projs.length });
       if (!diag.length) return;
@@ -309,7 +364,11 @@ async function main() {
       touched.push({ it, diag });
       emit({ ev: 'proj', aadvid: acc.aadvid, pid: it.projectId, name: it.name, status: it.status, diag: diag.length, action: 'scan' });
     });
-    emit({ ev: 'stage', stage: 'scan', status: 'done', aadvid: acc.aadvid, projects: projs.length, diag: aSum.diag });
+    emit({ ev: 'stage', stage: 'scan', status: aSum.fails ? 'fail' : 'done', aadvid: acc.aadvid, projects: projs.length, diag: aSum.diag, failures: aSum.fails });
+    if (aSum.fails) {
+      emit({ ev: 'acc-done', aadvid: acc.aadvid, name: acc.name, ...aSum });
+      break;
+    }
 
     // 阶段③ 清理执行
     emit({ ev: 'stage', stage: 'clean', status: DRY ? 'dry' : 'start', aadvid: acc.aadvid, items: touched.length });
@@ -325,24 +384,34 @@ async function main() {
       ledger({ ev: 'clean', aadvid: acc.aadvid, pid: it.projectId, name: it.name, ...rec });
       aSum.deleted += rec.deleted || 0; aSum.projDeleted += rec.action === 'del-project' ? 1 : 0;
       aSum.kept += rec.kept || 0;
-      if (rec.action === 'fail') { aSum.fails++; totals.fails++; }
+      if (rec.action === 'fail') { aSum.fails++; totals.fails++; break; }
     }
 
     // 阶段④ 回读验证（只验动过的项目；并发池+合并批）
-    if (!DRY && touched.length) {
-      emit({ ev: 'stage', stage: 'verify', status: 'start', aadvid: acc.aadvid, items: touched.length });
-      await pool(touched, CONC, async ent => {
+    const attempted = touched.filter(ent => ent.rec);
+    if (attempted.length) {
+      emit({ ev: 'stage', stage: 'verify', status: 'start', aadvid: acc.aadvid, items: attempted.length });
+      let verifyFailures = 0;
+      await pool(attempted, CONC, async ent => {
         const it = ent.it;
-        // 2026-11-08 假阳性根治：整删项目后 detail(NeedIsDel) 仍回幽灵素材行 → 先查项目是否还在；
-        //   已删=残留 0；还在才回读素材行
-        let remain = 0;
-        const gone = ent.rec && ent.rec.action === 'del-project' && await projectGone(post, it.projectId);
-        if (!gone) remain = await countDiag(post, batch, it);
-        aSum.remain += remain;
-        emit({ ev: 'verify', aadvid: acc.aadvid, pid: it.projectId, name: it.name, remain, gone: !!gone });
-        ledger({ ev: 'verify', aadvid: acc.aadvid, pid: it.projectId, remain, gone: !!gone });
+        try {
+          const gone = ent.rec.action === 'del-project' && await projectGone(post, it.projectId);
+          if (ent.rec.action === 'del-project' && !gone) throw new Error('项目仍在列表中，未确认整删');
+          const remain = gone ? 0 : await countDiag(post, batch, it);
+          aSum.remain += remain;
+          const result = { ev: 'verify', aadvid: acc.aadvid, pid: it.projectId, name: it.name, remain, gone };
+          emit(result);
+          ledger(result);
+        } catch (error) {
+          const failure = { ev: 'verify-failed', aadvid: acc.aadvid, pid: it.projectId, name: it.name, note: error.message };
+          emit(failure);
+          ledger(failure);
+          verifyFailures++;
+          aSum.fails++;
+          totals.fails++;
+        }
       });
-      emit({ ev: 'stage', stage: 'verify', status: 'done', aadvid: acc.aadvid, remain: aSum.remain });
+      emit({ ev: 'stage', stage: 'verify', status: verifyFailures ? 'fail' : 'done', aadvid: acc.aadvid, remain: aSum.remain, failures: verifyFailures });
     }
 
     totals.accounts++; totals.projects += aSum.projects; totals.diag += aSum.diag;
@@ -350,12 +419,12 @@ async function main() {
     totals.kept += aSum.kept; totals.remain += aSum.remain;
     emit({ ev: 'acc-done', aadvid: acc.aadvid, name: acc.name, ...aSum });
     ledger({ ev: 'acc-done', aadvid: acc.aadvid, name: acc.name, ...aSum });
+    if (aSum.fails) break;
   }
 
   // 阶段⑤ 汇总
-  emit({ ev: 'stage', stage: 'summary', status: 'done' });
   const ok = unresolved === 0 && totals.fails === 0 && (DRY || totals.remain === 0);
-  emit({ ev: 'done', ok, totals, ledger: path.relative(ROOT, OUT_LEDGER), unresolved });
+  emit({ ev: 'done', ok, dry: DRY, totals, ledger: path.relative(ROOT, OUT_LEDGER), unresolved });
   log(`收口 ok=${ok}`, J(totals));
   process.exit(ok ? 0 : 1);
 }
@@ -391,32 +460,29 @@ async function cleanProject(post, it, diag, opt) {
   return { action: 'keep-boundary', deleted, kept, code: 1064720043, note: '删空保护边界，保留待裁决' };
 }
 
-// 项目是否已不在列表（整删核验；分页全扫）
-async function projectGone(post, pid) {
-  for (let off = 0; off < 800; off += 100) {
-    const j = await post('/ad/api/agw/promotion/std/projects/list', {
-      parameter: {
-        cascadeMetrics: ['project_id'], startTime: Date.now() - 30 * 86400000, endTime: Date.now(),
-        fields: [], limit: 100, offset: off, orderType: 1, orderField: 'create_time',
-        oneCampaignMode: 1, needProjectBasicStats: false, needTransToLocal: true,
-      },
-      filter: { stdProject: { campaignType: [1], ocProjectStatusFirst: [-1] } },
-    });
-    const rows = (j && j.data && j.data.rows) || [];
-    if (rows.some(x => String(x.project_id) === pid)) return false;
-    if (rows.length < 100) break;
-  }
-  return true;
+async function projectRows(post, offset, cascadeMetrics) {
+  const result = await post('/ad/api/agw/promotion/std/projects/list', {
+    parameter: {
+      cascadeMetrics, startTime: Date.now() - 30 * 86400000, endTime: Date.now(),
+      fields: [], limit: 100, offset, orderType: 1, orderField: 'create_time',
+      oneCampaignMode: 1, needProjectBasicStats: false, needTransToLocal: true,
+    },
+    filter: { stdProject: { campaignType: [1], ocProjectStatusFirst: [-1] } },
+  });
+  return readRows(result, '读取项目列表');
 }
 
-// 回读某项目清理判据残留（detail + 5 类型合并批，2 次往返）
+async function projectGone(post, pid) {
+  for (let offset = 0; offset < 800; offset += 100) {
+    const rows = await projectRows(post, offset, ['project_id']);
+    if (rows.some(x => String(x.project_id) === pid)) return false;
+    if (rows.length < 100) return true;
+  }
+  throw new Error('项目列表达到回读上限，无法确认整删');
+}
+
 async function countDiag(post, batch, it) {
-  const d = await post('/superior/api/v2/std/project/detail', {
-    ProjectId: it.projectId, PromotionId: it.promotionId, NeedMaster: true, NeedIsDel: true,
-    MaterialOptions: { Limit: 800, LastIndex: 0, Need: { NeedMaster: true }, Filter: { AutoMaterialSources: [0] } },
-  });
-  if (!d || d.code !== 0 || !d.data) return 0; // 项目已删 → 无残留
-  return (await fetchBad(batch, it, d.data)).length;
+  return (await fetchBad(batch, it, await projectDetail(post, it))).length;
 }
 
 main().catch(e => { console.error('[s7ac] 异常:', e && (e.stack || e.message)); emit({ ev: 'done', ok: false, note: String(e && e.message).slice(0, 120) }); process.exit(1); });

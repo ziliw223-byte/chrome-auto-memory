@@ -1,13 +1,61 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { accSetConfiguredPlatforms, bSetOf } from './acc-sets.mjs';
 import { materialBookTitle, followPlatforms, followPlatform } from './panel/l8-material-title.mjs';
 
-const WAIT = 120000;
+export const DEFAULT_FOLLOW_INTERVAL_SECONDS = 120;
 const SHORT_WAIT = 5000;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const noBookExit5 = new Set(['dz', 'qm', 'zh', 'fq', 'sw', 'fh']);
+const materialChecksPath = fileURLToPath(new URL('./tmp/l8-material-checks.json', import.meta.url));
 
-export function planAutoFollow({ hits, account, tiers, eligible, accepted }) {
+function platformConfigured(account, tier, platform) {
+  const entry = bSetOf(tier, account, 'std');
+  if (!entry || entry.builtin || entry.l1Only || entry.libIn !== false ||
+    !accSetConfiguredPlatforms(entry.plats, account, 'std').includes(platform) || !entry.clTpl?.[platform] ||
+    !entry.sysCred?.cl?.account || !entry.sysCred?.cl?.password) return false;
+  const node = entry.plats[platform];
+  if (platform === '九州') return !!node?.sessionKey && !!node?.idAnchor;
+  if (platform === '点众') {
+    return ['A','B'].every(slot=>/^\d+$/.test(String(node?.slots?.[slot]?.idAnchor || node?.idAnchor?.[slot] || '').trim()));
+  }
+  return !['七猫','知乎','宜阅'].includes(platform) || !!node?.idAnchor;
+}
+
+function readMaterialChecks(file) {
+  try {
+    const checks = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Array.isArray(checks) ? checks : [];
+  } catch {
+    return [];
+  }
+}
+
+function missingNames(checks, account, task, tier) {
+  return new Set(checks.filter(row => row?.account === account && row.chain === 'std' &&
+    row.tier === tier && row.platform === task.platform && row.book === task.book).map(row => row.name));
+}
+
+function materialMissing(file, account, task, target) {
+  if (!target.names.length) return false;
+  const names = missingNames(readMaterialChecks(file),account,task,target.tier);
+  return target.names.every(name=>names.has(name));
+}
+
+function confirmedNoBook(platform, target, result) {
+  if (target.stage !== 'l1' || result.status !== 'failed' || result.sessionError) return false;
+  const reason = String(result.reason || '').trim();
+  return (noBookExit5.has(platform) && reason === 'L1 跑手退出码 5') ||
+    /^(?:内容库无此书|双账号均无此书|书库查询空态已渲染（真无书）)/u.test(reason);
+}
+
+export function planAutoFollow({ hits, account, tiers, eligible, accepted,
+  intervalSeconds = DEFAULT_FOLLOW_INTERVAL_SECONDS, materialChecks = readMaterialChecks(materialChecksPath) }) {
+  if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 86400) {
+    throw Error('跟投派发间隔须为 1 到 86400 秒的整数');
+  }
   const groups = new Map();
   for (const row of [...hits].sort((a,b) => Number(b.消耗) - Number(a.消耗))) {
     const spend = Number(row.消耗);
@@ -20,21 +68,38 @@ export function planAutoFollow({ hits, account, tiers, eligible, accepted }) {
     if (!groups.has(key)) groups.set(key, { book, platform, platformName, names: new Set() });
     groups.get(key).names.add(name);
   }
-  const tasks = [...groups.values()].map(({ names, ...group }) => ({
-    ...group, targets: tiers.map(tier => {
-      const check = eligible(tier, group.platformName);
+  const checksByPlatform = new Map();
+  const tasks = [];
+  for (const { names, ...group } of groups.values()) {
+    if (!checksByPlatform.has(group.platformName)) {
+      checksByPlatform.set(group.platformName, tiers.map(tier => ({ tier, ...eligible(tier, group.platformName) })));
+    }
+    const checks = checksByPlatform.get(group.platformName);
+    if (checks.some(check => check.reason)) continue;
+    const targets = checks.map(({ tier, contextDigest }) => {
       const prior = accepted.get(JSON.stringify([account,tier,group.platform,group.book]));
-      const pending = [...names].filter(name => !prior?.has(name)).slice(0,20);
-      const reason = check.reason || (pending.length ? '' : '本档已有提交或待核对记录');
-      return { tier, names: pending, contextDigest: check.contextDigest || '', status: reason ? 'skipped' : 'queued', reason };
-    }),
-  }));
-  return { account, tasks, token: digest([account,tasks]) };
+      const missing = missingNames(materialChecks,account,group,tier);
+      const unsubmitted = [...names].filter(name => !prior?.has(name));
+      const pending = unsubmitted.filter(name=>!missing.has(name)).slice(0,20);
+      const reason = pending.length ? '' : unsubmitted.length ? '创意云无素材（精确核验未命中）' : '本档已有提交或待核对记录';
+      return { tier, names: pending, contextDigest: contextDigest || '', status: reason ? 'skipped' : 'queued', reason };
+    });
+    if (targets.every(target=>target.reason.startsWith('创意云无素材'))) continue;
+    tasks.push({ ...group, targets });
+  }
+  const excludedPlatforms = [...checksByPlatform].flatMap(([platform, checks]) => {
+    const missing = checks.filter(check => check.reason).map(check => check.tier);
+    return missing.length ? [{ platform, tiers: missing }] : [];
+  });
+  return { account, tiers, tasks, excludedPlatforms, intervalSeconds, token: digest([account,tiers,tasks,excludedPlatforms,intervalSeconds]) };
 }
 
-export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.now, enabled = () => true }) {
+export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, now = Date.now, enabled = () => true,
+  configured = platformConfigured }) {
+  const materialChecksFile = path.join(path.dirname(file), 'l8-material-checks.json');
   let state = null;
   let active = false;
+  let collection = null;
   let lastReviewCheck = -Infinity;
   try { state = JSON.parse(fs.readFileSync(file,'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -47,7 +112,106 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
     } finally { fs.rmSync(tmp,{force:true}); }
     state = next;
   }
+  if (state) {
+    state.intervalSeconds ??= DEFAULT_FOLLOW_INTERVAL_SECONDS;
+    state.snapshotAt ??= 0;
+    state.collectRequested ??= !!collect && state.recheck === true;
+    if (collect && ['running','waiting'].includes(state.refresh?.status)) state.collectRequested = true;
+  }
   const view = () => state && structuredClone(state);
+  function deferDispatch(result, intervalSeconds = state.intervalSeconds) {
+    const delay = result.status === 'accepted' || result.status === 'review' ? intervalSeconds * 1000 : SHORT_WAIT;
+    state.nextAt = Math.max(state.nextAt, (result.at || now()) + delay);
+  }
+  const taskKey = task => JSON.stringify([task.platform,task.book]);
+  const scopeKey = (task,target) => JSON.stringify([task.platform,target.tier]);
+  function rememberContexts(contexts, tasks) {
+    for (const task of tasks) {
+      for (const target of task.targets) contexts[scopeKey(task,target)] ??= target.contextDigest;
+    }
+    return contexts;
+  }
+  function applyLatestSnapshot() {
+    if (!readUpdate) return;
+    let update;
+    try { update = readUpdate(state.snapshotAt, selectedTiers()); }
+    catch (error) {
+      if (state.refresh?.note !== error.message) {
+        state.refresh = {status:'failed',note:error.message};
+        save(state);
+      }
+      return;
+    }
+    if (!update || update.at <= state.snapshotAt) return;
+
+    const contexts = rememberContexts(state.contexts || {}, state.tasks);
+    const history = new Map(state.tasks.map(task => [taskKey(task), {
+      ...task, targets:task.targets.filter(target=>target.status !== 'queued'),
+    }]));
+    const failures = new Map();
+    const pausedScopes = new Set();
+    for (const task of history.values()) {
+      for (const target of task.targets) {
+        if (!target.sessionError || target.status !== 'failed') continue;
+        const scope = scopeKey(task,target);
+        const key = JSON.stringify([scope,target.sessionError]);
+        const count = (failures.get(key) || 0)+1;
+        failures.set(key,count);
+        if (count >= 2) pausedScopes.add(scope);
+      }
+    }
+
+    const tasks = [];
+    for (const fresh of update.plan.tasks) {
+      const key = taskKey(fresh);
+      const task = history.get(key) || {...fresh,targets:[]};
+      for (const candidate of fresh.targets) {
+        if (candidate.status !== 'queued') continue;
+        const scope = scopeKey(fresh,candidate);
+        if (pausedScopes.has(scope)) continue;
+        if (Object.hasOwn(contexts,scope) && contexts[scope] !== candidate.contextDigest) continue;
+        const prior = task.targets.filter(target=>target.tier === candidate.tier);
+        if (prior.some(target=>target.reason === '平台无书')) continue;
+        const attempted = new Set(prior.flatMap(target=>target.names));
+        const names = candidate.names.filter(name=>!attempted.has(name));
+        if (names.length) task.targets.push({...candidate,names});
+      }
+      if (task.targets.length) tasks.push(task);
+      history.delete(key);
+    }
+    tasks.push(...[...history.values()].filter(task=>task.targets.length));
+    save({...state,tasks,snapshotAt:update.at,collectRequested:false,
+      contexts:rememberContexts(contexts,tasks),
+      refresh:{status:'done',note:'已切换到最新起量素材'}});
+  }
+  function requestCollection(task) {
+    if (collect && !collection && !task.targets.some(target=>target.status === 'queued')) {
+      state.collectRequested = true;
+    }
+  }
+  function startCollection() {
+    if (!collect || collection || !state.collectRequested) return;
+    let job;
+    try { job = collect(); }
+    catch (error) { job = Promise.reject(error); }
+    if (!job) {
+      if (state.refresh?.status !== 'waiting') {
+        state.refresh = {status:'waiting',note:'等待采集端口空闲'};
+        save(state);
+      }
+      return;
+    }
+    const {id,snapshotAt} = state;
+    collection = job.catch(error => {
+      if (state.id !== id || state.snapshotAt !== snapshotAt || !['running','paused'].includes(state.status)) return;
+      state.refresh = {status:'failed',note:'新一轮采集失败，保留现有素材。'+error.message};
+      save(state);
+    }).finally(()=>{ collection=null; });
+    state.collectRequested = false;
+    state.refresh = {status:'running',note:'正在后台采集新素材'};
+    save(state);
+  }
+  const selectedTiers = () => state.tiers || [...new Set(state.tasks.flatMap(task=>task.targets.map(target=>target.tier)))];
   function start(plan) {
     if (!enabled()) throw Error('本机未开放自动跟投');
     if (active || (state && ['running','paused','stopping'].includes(state.status))) throw Error('已有一轮自动跟投');
@@ -56,16 +220,22 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
     for (const task of state?.tasks || []) {
       for (const target of task.targets) {
         if (target.status !== 'review' || !target.runId) continue;
-        reviewHolds.push({book:task.book,platform:task.platform,target});
+        reviewHolds.push({book:task.book,platform:task.platform,target,intervalSeconds:state.intervalSeconds});
       }
     }
-    save({id:randomUUID(),account:plan.account,status:'running',recheck:false,nextAt:Math.max(now(),state?.nextAt || 0),tasks:structuredClone(plan.tasks),reviewHolds});
+    save({id:randomUUID(),account:plan.account,status:'running',snapshotAt:plan.snapshotAt ?? 0,
+      collectRequested:false,contexts:rememberContexts({},plan.tasks),nextAt:Math.max(now(),state?.nextAt || 0),
+      intervalSeconds:plan.intervalSeconds ?? DEFAULT_FOLLOW_INTERVAL_SECONDS,
+      tiers:plan.tiers, tasks:structuredClone(plan.tasks),reviewHolds});
     return view();
   }
   function control(action) {
     if (!state || !['running','paused','stopping'].includes(state.status)) throw Error('当前没有运行中的队列');
     if (action === 'pause' && state.status === 'running') state.status='paused';
-    else if (action === 'continue' && state.status === 'paused' && enabled()) state.status='running';
+    else if (action === 'continue' && state.status === 'paused' && enabled()) {
+      state.status = 'running';
+      if (state.refresh?.status === 'failed') delete state.refresh;
+    }
     else if (action === 'stop') state.status=active ? 'stopping' : 'stopped';
     else throw Error('该操作与当前队列状态不符');
     save(state);
@@ -79,21 +249,21 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
         const result = reconcile(target);
         if (result.running) return;
         Object.assign(target,result);
-        if (refresh) state.recheck = true;
-        const delay = result.status === 'accepted' || result.status === 'review' ? WAIT : SHORT_WAIT;
-        state.nextAt = Math.max(state.nextAt,(result.at || now()) + delay);
+        requestCollection(task);
+        deferDispatch(result);
         save(state);
       }
     }
     if (now() - lastReviewCheck >= 30000) {
       lastReviewCheck = now();
       let changed = false;
-      for (const target of [...state.tasks.flatMap(task => task.targets), ...(state.reviewHolds || []).map(hold => hold.target)]) {
+      const targets = state.tasks.flatMap(task => task.targets.map(target => ({target,intervalSeconds:state.intervalSeconds})));
+      for (const {target, intervalSeconds = DEFAULT_FOLLOW_INTERVAL_SECONDS} of [...targets, ...(state.reviewHolds || [])]) {
         if (target.status !== 'review') continue;
         const result = reconcile(target);
         if (!result || !['accepted','failed'].includes(result.status)) continue;
         Object.assign(target,result);
-        if (result.status === 'accepted') state.nextAt = Math.max(state.nextAt,(result.at || now()) + WAIT);
+        if (result.status === 'accepted') deferDispatch(result, intervalSeconds);
         changed = true;
       }
       if (changed) {
@@ -103,44 +273,38 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
     }
     if (state.status === 'stopping') { state.status='stopped';save(state);return; }
     if (!enabled() || state.status !== 'running') return;
-    const queued = () => state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
-    if (!queued()) { state.status='finished';save(state);return; }
-    if (refresh && state.recheck !== false) {
-      active = true;
-      state.refresh = { status:'running', note:'正在更新起量素材并重新筛选剩余书单' };
-      save(state);
-      try {
-        const tiers = [...new Set(state.tasks.flatMap(task=>task.targets.map(target=>target.tier)))];
-        const plan = await refresh(tiers);
-        const fresh = new Map(plan.tasks.map(task=>[JSON.stringify([task.platform,task.book]),task]));
-        for (const task of state.tasks) {
-          const current = fresh.get(JSON.stringify([task.platform,task.book]));
-          for (const target of task.targets.filter(item=>item.status==='queued')) {
-            const candidate = current?.targets.find(item=>item.tier===target.tier);
-            const names = target.names.filter(name=>candidate?.names.includes(name));
-            if (candidate?.status === 'queued' && names.length && candidate.contextDigest === target.contextDigest) {
-              target.names = names;
-            } else {
-              Object.assign(target,{status:'skipped',reason:candidate?.reason ||
-                (candidate?.contextDigest && candidate.contextDigest !== target.contextDigest ? '账户档配置已变化，请重新预览' : '最新起量清单中已无符合条件的原预览素材')});
-            }
-          }
-        }
-        state.recheck = false;
-        state.refresh = {status:'done', note:'已按最新起量数据筛选剩余书单'};
-      } catch (error) {
-        if (state.status === 'running') state.status = 'paused';
-        state.refresh = {status:'failed', note:'起量数据未更新，已暂停派发。'+error.message};
-      } finally {
-        active = false;
-        if (state.status === 'stopping') state.status = 'stopped';
-        save(state);
-      }
+    applyLatestSnapshot();
+    startCollection();
+    const task = state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
+    if (!task) {
+      if (!collection && !state.collectRequested) { state.status='finished';save(state); }
       return;
     }
-    const task = queued();
     if (now() < state.nextAt) return;
     const target = task.targets.find(item => item.status === 'queued');
+    let missingTiers;
+    try {
+      missingTiers = selectedTiers().filter(tier=>!configured(state.account,tier,task.platformName));
+    } catch {
+      state.status = 'paused';
+      state.refresh = {status:'failed',note:'无法读取投放账户档，已暂停派发'};
+      save(state);
+      return;
+    }
+    if (missingTiers.length) {
+      for (const item of state.tasks.filter(item=>item.platform === task.platform)) {
+        for (const pending of item.targets.filter(item=>item.status === 'queued')) {
+          Object.assign(pending,{status:'skipped',reason:'平台配置未齐：'+missingTiers.join('、')});
+        }
+      }
+      save(state);
+      return;
+    }
+    if (materialMissing(materialChecksFile,state.account,task,target)) {
+      Object.assign(target,{status:'skipped',reason:'创意云无素材（精确核验未命中）'});
+      save(state);
+      return;
+    }
     active = true;
     try {
       const stage = (value, matNames) => {
@@ -157,8 +321,14 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
           ? { status: 'review', reason: '提交结果待核对' }
           : { status: 'failed', reason: '执行中断，请核对本档状态' };
       }
+      if (confirmedNoBook(task.platform,target,result)) {
+        result = {status:'skipped',reason:'平台无书'};
+      } else if (target.stage === 'materials' && result.reason === '创意云未找到本书的跟投素材' &&
+        materialMissing(materialChecksFile,state.account,task,target)) {
+        result = {status:'skipped',reason:'创意云无素材（精确核验未命中）'};
+      }
       Object.assign(target, result);
-      if (refresh) state.recheck = true;
+      requestCollection(task);
       if (result.sessionError) {
         const failures = state.tasks.filter(item => item.platform === task.platform)
           .flatMap(item => item.targets)
@@ -171,8 +341,7 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
           }
         }
       }
-      const delay = result.status === 'accepted' || result.status === 'review' ? WAIT : SHORT_WAIT;
-      state.nextAt = Math.max(state.nextAt, (result.at || now()) + delay);
+      deferDispatch(result);
       if (state.status === 'stopping') state.status = 'stopped';
       save(state);
     } finally { active=false; }

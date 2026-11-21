@@ -15,6 +15,7 @@ check(sessionWorkerProfile('A','七猫')===sessionWorkerProfile('A','七猫'),'s
 check(sessionWorkerProfile('A','点众','A')!==sessionWorkerProfile('A','点众','B'),'dual slots independent');
 check(sessionWorkerProfile('A','创量','','9225')!==sessionWorkerProfile('A','创量','','9236'),'bounded L4 lanes');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'account-session-policy-'));
+const snapshotDirectory=path.join(root,'runner','tmp',process.platform==='win32'?'account-session-win-v1':'account-session-v1');
 const keyA='a'.repeat(64),keyB='b'.repeat(64),humanKey='c'.repeat(64);
 const records=openSessionStore(path.join(root,'receipts.json'));
 const base={servedAccount:'A',plat:'七猫',slot:'',port:31000,profile:'credtest-七猫-'+keyA.slice(0,12)+'-fixture',chromePid:123,identity:'native-A',authProof:'proof-A',authFingerprint:'native-A',sessionVersion:'v1',createdAt:Date.now(),mode:'automatic'};
@@ -33,8 +34,10 @@ try{
  s=scope();selected=await manager.load(keyB,{account:'native-B',password:'fixture-secret'},s);check(starts===1&&auths===2,'second identity reuses same process');await finish(s);
  s=scope();await manager.load(keyA,{account:'native-A',password:'fixture-secret'},s);check(current==='native-A'&&auths===2&&restores===1,'first identity restores its own state');await finish(s);
  const restarted=createAccountSessionManager({...dependencies,records:openSessionStore(path.join(root,'receipts.json'))});s=scope();await restarted.load(keyB,{account:'native-B',password:'fixture-secret'},s);check(starts===1&&auths===2&&current==='native-B','panel restart restores same worker and private snapshot');await finish(s);
- fs.rmSync(path.join(root,'runner/tmp/account-session-v1',keyA+'.json'));rejectAuth=true;s=scope();await assert.rejects(()=>manager.load(keyA,{account:'native-A',password:'fixture-secret'},s),/fixture-auth-failed/);checks++;await finish(s);check(locks.size===0,'failed authentication releases lease');rejectAuth=false;
- const snapshot=readBrowserSnapshot(root,keyB);check((fs.statSync(path.join(root,'runner/tmp/account-session-v1',keyB+'.json')).mode&0o077)===0,'snapshot mode 0600');
+ fs.rmSync(path.join(snapshotDirectory,keyA+'.json'));rejectAuth=true;s=scope();await assert.rejects(()=>manager.load(keyA,{account:'native-A',password:'fixture-secret'},s),/fixture-auth-failed/);checks++;await finish(s);check(locks.size===0,'failed authentication releases lease');rejectAuth=false;
+ const snapshot=readBrowserSnapshot(root,keyB);
+ if(process.platform==='win32')check(fs.existsSync(path.join(snapshotDirectory,keyB+'.json')),'snapshot restored from Windows private directory');
+ else check((fs.statSync(path.join(snapshotDirectory,keyB+'.json')).mode&0o077)===0,'snapshot mode 0600');
  const saved=fs.readFileSync(path.join(root,'receipts.json'),'utf8');check(!saved.includes('fixture-secret')&&!saved.includes('cookies'),'receipt excludes password and cookies');
  const tokenOnly=await captureBrowserState({ev:async expression=>expression.startsWith('({url:')?{url:'https://gaia.zhangyue.com/home',origin:'https://gaia.zhangyue.com',local:{token:'fixture-token'},session:{}}:expression.includes('path:location.pathname')?{origin:'https://gaia.zhangyue.com',path:'/home'}:expression.includes('token:localStorage.getItem')?{origin:'https://gaia.zhangyue.com',token:'fixture-token'}:'fixture-gaia-agent',send:async()=>({cookies:[]})});check(tokenOnly.cookies.length===0&&tokenOnly.gaiaAuth?.identity==='fixture-gaia-agent','Gaia token-only snapshot requires native identity proof');
  const calls=[];const ctx={page:{id:'one'},pages:[{id:'one',type:'page',url:'https://old.invalid/'},{id:'two',type:'page',url:'https://old.invalid/tab'}],send:async(method,params)=>{calls.push({method,params});return method==='Page.addScriptToEvaluateOnNewDocument'?{identifier:'fixture'}:{}},ev:async expr=>expr==='location.origin'?'https://old.invalid':true};

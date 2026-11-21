@@ -89,7 +89,7 @@ export function loadMachine(baseDir = PROJECT_ROOT) {
   const file = machineFile(baseDir);
   if (!fs.existsSync(file)) return { machine: null, error: null, file };
   try {
-    const machine = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const machine = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
     const v = validateMachine(machine);
     if (!v.ok) return { machine: null, error: 'machine.json 非法: ' + v.errors.join('; '), file };
     return { machine, error: null, file };

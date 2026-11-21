@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { openAutoFollow, planAutoFollow } from './l8-auto-follow.mjs';
-import { followBookStatus, followTargetResult, followTargetStatus } from './panel/l8-material-title.mjs';
+import { openAutoFollow, planAutoFollow as buildPlan } from './l8-auto-follow.mjs';
+import { materialBookTitle, followQueueBookTitle, followBookStatus, followTargetResult, followTargetStatus } from './panel/l8-material-title.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'l8-auto-follow-'));
+const planAutoFollow = options => buildPlan({materialChecks:[], ...options});
 try {
   const hits = [
     { 剧集:'投放书-九州-抖小',素材名称:'top-测试甲书-261120',消耗:12 },
@@ -19,6 +20,27 @@ try {
     eligible:()=>({contextDigest:'fixture'}),accepted:new Map()});
   const initialPlan=structuredClone(plan);
   assert.equal(plan.tasks.length,2);
+  const mixedHits=[...hits,{剧集:'投放书-知乎-抖小',素材名称:'top-测试知乎书-261120',消耗:10}];
+  const configurationPlan=planAutoFollow({hits:mixedHits,account:'A',tiers:['bid-1','bid-2'],
+    eligible:(tier,platform)=>tier==='bid-2' && platform==='知乎' ? {reason:'知乎缺配置'} : {contextDigest:'fixture'},
+    accepted:new Map()});
+  assert.deepEqual(configurationPlan.excludedPlatforms,[{platform:'知乎',tiers:['bid-2']}]);
+  assert(!configurationPlan.tasks.some(task=>task.platform==='zh'));
+  const exactMiss={account:'A',chain:'std',tier:'bid-1',platform:'jz',book:'测试甲书',name:'top-测试甲书-261120'};
+  const materialPlan=planAutoFollow({hits,account:'A',tiers:['bid-1'],eligible:()=>({}),accepted:new Map(),
+    materialChecks:[exactMiss]});
+  assert.deepEqual(materialPlan.tasks.map(task=>task.platform),['fh']);
+  assert(planAutoFollow({hits,account:'A',tiers:['bid-2'],eligible:()=>({}),accepted:new Map(),
+    materialChecks:[exactMiss]}).tasks.some(task=>task.platform==='jz'));
+  const retopNames = ['新-retop-测试甲书-261120', '新-654-retop-测试甲书-261120', '654-retop-测试甲书-261120'];
+  for (const name of retopNames) assert.equal(materialBookTitle(name),'测试甲书');
+  assert.equal(followQueueBookTitle('新-retop-测试甲书'),'测试甲书');
+  assert.equal(followQueueBookTitle('新-654-retop-测试甲书'),'测试甲书');
+  assert.equal(followQueueBookTitle('测试甲书-2026'),'测试甲书-2026');
+  const retopPlan=planAutoFollow({hits:retopNames.map(素材名称=>({剧集:'投放书-九州-抖小',素材名称,消耗:12})),
+    account:'A',tiers:['bid-1'],eligible:()=>({}),accepted:new Map()});
+  assert.deepEqual(retopPlan.tasks.map(task=>task.book),['测试甲书']);
+  assert.deepEqual(retopPlan.tasks[0].targets[0].names,retopNames);
   assert.equal(plan.tasks[0].targets[0].names.length,1);
   assert.equal(planAutoFollow({hits,account:'A',tiers:['bid-1'],
     eligible:()=>({}),accepted:new Map([[JSON.stringify(['A','bid-1','jz','测试甲书']),new Set(['top-测试甲书-261120'])]])})
@@ -49,6 +71,7 @@ try {
   const filename=path.join(root,'queue.json');
   const options={
     now:()=>now,
+    configured:()=>true,
     execute:async (_account,task,target,stage)=>{
       calls.push([task.book,target.tier,now]);
       if (task.book==='测试甲书' && target.tier==='bid-1') return {status:'failed',reason:'fixture'};
@@ -59,6 +82,43 @@ try {
     reconcile:()=>({status:'review',reason:'fixture unknown',at:now}),
   };
   const queue=openAutoFollow(filename,options);
+  const preflightFile=path.join(root,'preflight.json');
+  fs.writeFileSync(preflightFile,JSON.stringify({ ...initialPlan,status:'running',nextAt:0 }));
+  let dispatches=0;
+  const preflightOptions={...options,configured:(_account,tier,platform)=>tier!=='bid-2' || platform!=='九州',
+    execute:async()=>{ dispatches++; return {status:'failed',reason:'fixture'}; }};
+  const legacyState=JSON.parse(fs.readFileSync(preflightFile,'utf8'));
+  delete legacyState.tiers;
+  delete legacyState.intervalSeconds;
+  fs.writeFileSync(preflightFile,JSON.stringify(legacyState));
+  const preflight=openAutoFollow(preflightFile,preflightOptions);
+  assert.equal(preflight.view().intervalSeconds,120);
+  await preflight.tick();
+  assert.equal(dispatches,0);
+  assert.deepEqual(preflight.view().tasks[0].targets.map(target=>target.status),['skipped','skipped']);
+  assert.equal(preflight.view().tasks[1].targets[0].status,'queued');
+
+  const missesFile=path.join(root,'misses.json');
+  const materialFile=path.join(root,'l8-material-checks.json');
+  fs.writeFileSync(materialFile,JSON.stringify([exactMiss]));
+  const misses=openAutoFollow(missesFile,{...options,execute:async(_account,_task,target,stage)=>{
+    dispatches++;
+    if (target.tier==='bid-2') {stage('l1'); return {status:'failed',reason:'内容库无此书'};}
+    return {status:'failed',reason:'创意云未找到本书的跟投素材'};
+  }});
+  misses.start(initialPlan);
+  await misses.tick();
+  assert.equal(dispatches,0);
+  assert.equal(misses.view().tasks[0].targets[0].status,'skipped');
+  await misses.tick();
+  assert.equal(misses.view().tasks[0].targets[1].reason,'平台无书');
+  await misses.tick();
+  const beforeTest=now;
+  now=misses.view().nextAt;
+  await misses.tick();
+  assert.equal(misses.view().tasks[1].targets[0].status,'failed');
+  now=beforeTest;
+  fs.rmSync(materialFile);
   queue.start(plan);
   assert.throws(()=>queue.start(plan),/已有/);
   await queue.tick();
@@ -75,6 +135,7 @@ try {
   assert.equal(followTargetStatus({status:'running',stage:'submit'}),'提交中');
   const book = targets => followBookStatus({targets});
   assert.equal(book([{status:'accepted'},{status:'accepted'}]),'已跟投');
+  assert.equal(book([{status:'accepted'},{status:'queued'}]),'排队中');
   assert.equal(book([{status:'skipped'},{status:'failed',stage:'materials'}]),'跳过');   // 两档都无可用素材 → 跳过这本
   assert.equal(book([{status:'failed',stage:'materials'},{status:'failed',stage:'materials'}]),'跳过');
   assert.equal(book([{status:'queued'},{status:'skipped'}]),'排队中');
@@ -122,6 +183,97 @@ try {
     assert(first >= 0 && last > first);
     return panel.slice(first, last);
   };
+  const intervalOptions = {hits,account:'A',tiers:['bid-1','bid-2'],eligible:()=>({contextDigest:'fixture'}),accepted:new Map()};
+  const customFile = path.join(root,'custom-interval.json');
+  let customNow = 1_000_000, submissions = 0;
+  const customOptions = {...options, now:()=>customNow, execute:async () => {
+    submissions++;
+    return submissions === 1 ? {status:'failed',at:customNow} : {status:'accepted',at:customNow};
+  }};
+  const intervalQueue = openAutoFollow(customFile,customOptions);
+  const intervalFixture = {
+    L8_AUTO:intervalQueue, l8AutoEnabled:()=>true, DEFAULT_FOLLOW_INTERVAL_SECONDS:120,
+    path, PROJECT_ROOT:root, fs:{existsSync:()=>false}, readL8Snapshot:()=>({ok:true,hits}),
+    l8FollowContext:intervalOptions.eligible, planAutoFollow,
+    send:(res,status,data)=>{res.reply={status,data:JSON.parse(data)};}, MIME:{'.json':'application/json'},
+  };
+  vm.createContext(intervalFixture);
+  const handler=section("  if (url.pathname === '/api/l8/auto-follow') {","  if (req.method === 'POST' && url.pathname === '/api/l8/run')");
+  const planSection=section('function l8FollowPlan(', 'async function l8FollowPost(');
+  vm.runInContext(planSection+'globalThis.handle=(req,res,url)=>{'+handler+'}',intervalFixture);
+  const intervalRequest = body => {
+    const url = new URL('http://fixture/api/l8/auto-follow');
+    const res = {};
+    if (!body) {
+      intervalFixture.handle({method:'GET'},res,url);
+    } else {
+      const listeners = {};
+      intervalFixture.handle({method:'POST',headers:{'content-type':'application/json'},on:(event,fn)=>{listeners[event]=fn;}},res,url);
+      listeners.data(JSON.stringify({tiers:intervalOptions.tiers,...body}));
+      listeners.end();
+    }
+    return res.reply;
+  };
+  assert.equal(intervalRequest().data.intervalSeconds,120);
+  for (const intervalSeconds of [null,0,-1,1.5,'45',86401]) {
+    assert.match(intervalRequest({action:'preview',intervalSeconds}).data.error,/1 到 86400 秒/);
+  }
+  for (const intervalSeconds of [1,86400]) {
+    assert.equal(intervalRequest({action:'preview',intervalSeconds}).data.plan.intervalSeconds,intervalSeconds);
+  }
+  const preview=intervalRequest({action:'preview',intervalSeconds:45}).data.plan;
+  assert.equal(preview.intervalSeconds,45);
+  assert.equal(intervalRequest().data.intervalSeconds,120);
+  const start={action:'start',token:preview.token,confirmReal:true};
+  assert.equal(intervalRequest({...start,intervalSeconds:46}).status,400);
+  assert.equal(intervalQueue.view(),null);
+  assert.equal(intervalRequest({...start,intervalSeconds:45}).data.state.intervalSeconds,45);
+  await intervalQueue.tick();
+  assert.equal(intervalQueue.view().nextAt,customNow+5000);
+  customNow+=5000;
+  await intervalQueue.tick();
+  assert.equal(intervalQueue.view().nextAt,customNow+45000);
+  assert.equal(intervalRequest({action:'pause'}).data.state.intervalSeconds,45);
+  const customReloaded=openAutoFollow(customFile,customOptions);
+  assert.equal(customReloaded.view().intervalSeconds,45);
+  customReloaded.control('continue');
+  customNow+=44999;
+  await customReloaded.tick();
+  assert.equal(submissions,2);
+  customNow++;
+  await customReloaded.tick();
+  assert.equal(submissions,3);
+  customReloaded.control('stop');
+  intervalFixture.L8_AUTO=openAutoFollow(customFile,customOptions);
+  assert.equal(intervalRequest().data.intervalSeconds,45);
+  const seenNames=Array.from({length:20},(_,i)=>`top-测试甲书-261121-${i}`);
+  const availableNames=[...seenNames,'top-测试甲书-261121-20'];
+  intervalFixture.L8_AUTO={view:()=>({account:'A',tasks:[{book:'测试甲书',platform:'jz',targets:[
+    {tier:'bid-1',status:'failed',names:seenNames},
+  ]}]})};
+  const replayPlan=intervalFixture.l8FollowPlan(['bid-1'],{ok:true,hits:availableNames.map((素材名称,i)=>({
+    素材名称,剧集:'投放书-九州-抖小',消耗:40-i,
+  }))},45,{excludeRoundAttempts:true});
+  assert.deepEqual(replayPlan.tasks[0].targets[0].names,[availableNames.at(-1)]);
+
+  const holdPlan=planAutoFollow({...intervalOptions,tiers:['bid-1'],hits:[hits[0]],intervalSeconds:45});
+  let settled=false;
+  const holdQueue=openAutoFollow(path.join(root,'review-interval.json'),{
+    ...customOptions,
+    execute:async()=>({status:'review',at:customNow}),
+    reconcile:()=>settled ? {status:'accepted',at:customNow} : null,
+  });
+  holdQueue.start(holdPlan);
+  await holdQueue.tick();
+  assert.equal(holdQueue.view().nextAt,customNow+45000);
+  await holdQueue.tick();
+  holdQueue.start(planAutoFollow({...intervalOptions,intervalSeconds:10}));
+  customNow+=45000;
+  settled=true;
+  await holdQueue.tick();
+  assert.equal(holdQueue.view().nextAt,customNow+45000);
+  assert.equal(holdQueue.view().reviewHolds.length,0);
+
   const context = { executionDigest:'fixture', digest:'l1-fixture', libIn:false };
   const entry = { plats:{ 七猫:{ idAnchor:'fixture' } }, libIn:false, sysCred:{ cl:{ account:'fixture', password:'fixture' } }, clTpl:{ 七猫:'fixture' } };
   const conflict = { ledger:'conflict', exitCode:6, saveState:'not-sent', saveStage:'direct-submit', submitState:{ reason:'unique-rejected' } };
@@ -131,7 +283,7 @@ try {
   const routes = [];
   let attempts = 0, outcomes = [], returnedContext = context;
   const fixture = {
-    followContract, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫'], makeRunContext:()=>({ public:context }),
+    followContract, materialBookTitle, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫'], makeRunContext:()=>({ public:context }),
     l4Run:async(_row,opt)=>opt.preflightOnly?{ok:true}:outcomes[attempts++],
     l4TakePort:async()=>1234, l4Busy:new Set(), l4PortLeases:new Map(), releaseLease:()=>{}, l4ArmIdle:()=>{},
     l8FollowPost:async (route, body) => {
@@ -150,10 +302,15 @@ try {
     section('async function l4RunGatedOnce(', '// Recovery permissions'),
     section('function l8FollowContext(', 'function l8FollowPlan('),
     section('function l8FollowResult(', 'const L8_AUTO ='),
-    'globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext;',
+    'globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext; globalThis.readUpdate = readL8FollowUpdate; globalThis.collectSnapshot = collectL8FollowSnapshot;',
   ].join('\n'), fixture);
   const runFollow = () => fixture.runFollow('A', {book:'夹具书',platform:'qm',platformName:'七猫'},
-    {tier:'bid-2',contextDigest:'fixture',names:['夹具素材'],runId:'fixture'}, ()=>{});
+    {tier:'bid-2',contextDigest:'fixture',names:['新-retop-夹具书-261120'],runId:'fixture'}, ()=>{});
+  const staleTitle = await fixture.runFollow('A', {book:'新-retop-夹具书',platform:'qm',platformName:'七猫'},
+    {tier:'bid-2',contextDigest:'fixture',names:['新-retop-夹具书-261120'],runId:'fixture'}, ()=>{});
+  assert.equal(staleTitle.status,'skipped');
+  assert.match(staleTitle.reason,/重新预览/);
+  assert.equal(routes.length,0);
   for (const libIn of [true, undefined]) {
     entry.libIn=libIn;
     assert.match(fixture.checkTier('A','bid-2','七猫').reason,/需要入库/);
@@ -173,41 +330,154 @@ try {
     assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
     if (status==='failed') assert.match(result.reason,/456、789/);
   }
-  const freshPlan=structuredClone(initialPlan);
-  freshPlan.tasks[1].targets[0].names.push('新出现的素材');
-  freshPlan.tasks[1].targets[1].names=['新出现的素材'];
-  let collectFails=true;
-  let refreshCalls=0;
-  const freshFile=path.join(root,'refresh.json');
-  const refreshing={
-    ...options,
-    refresh:async ()=>{
-      refreshCalls++;
-      if (collectFails) throw Error('采集失败');
+  let snapshot = {ok:true,ts:new Date(now).toISOString()};
+  let freshPlan;
+  let leaseHeld = false, portBusy = false, collections = 0;
+  let finishCollection;
+  const publish = plan => {
+    freshPlan = plan;
+    snapshot = {ok:true,ts:new Date(++now).toISOString(),hits:[]};
+  };
+  Object.assign(fixture, {
+    Date: {now:()=>now,parse:Date.parse},
+    L8_MANUAL_PORT: 9240,
+    l8Manual: {phase:'idle',running:false},
+    l8StateFile: 'fixture-snapshot',
+    fs:{readFileSync:()=>JSON.stringify(snapshot)},
+    acquireLease: () => {
+      if (portBusy) return null;
+      assert.equal(leaseHeld,false);
+      leaseHeld=true;
+      return {port:9240};
+    },
+    releaseLease: () => { leaseHeld=false; },
+    runL8Manual: async (_lease, {automatic}) => {
+      assert(leaseHeld);
+      assert.equal(automatic,true);
+      collections++;
+      await new Promise(resolve=>{ finishCollection=resolve; });
+    },
+    l8FollowPlan: (_tiers,data) => {
+      assert.equal(data.ok,true);
+      assert.equal(data.ts,snapshot.ok ? snapshot.ts : snapshot.lastSuccessAt);
       return freshPlan;
     },
+    readL8Snapshot: () => snapshot,
+  });
+  const refreshHits = [
+    ...hits,
+    {剧集:'投放书-凤凰网-抖小',素材名称:'retop-测试乙书-261121',消耗:26},
+    {剧集:'投放书-九州-抖小',素材名称:'top-测试新书-261121',消耗:20},
+  ];
+  const freshStatus = rows => planAutoFollow({
+    hits:rows,account:'A',tiers:initialPlan.tiers,eligible:()=>({contextDigest:'fixture'}),accepted:new Map(),
+  });
+  const refreshFile=path.join(root,'refresh.json');
+  const dispatched=[];
+  let finishDispatch;
+  const background = {
+    ...options,
+    execute:async (_account,task,target,stage)=>{
+      dispatched.push([task.book,target.tier,...target.names]);
+      stage('submit');
+      if (task.book==='测试乙书' && target.tier==='bid-1') {
+        await new Promise(resolve=>{ finishDispatch=resolve; });
+      }
+      return {status:'accepted',at:now};
+    },
+    readUpdate:fixture.readUpdate,
+    collect:fixture.collectSnapshot,
   };
-  const refreshed=openAutoFollow(freshFile,refreshing);
-  refreshed.start(initialPlan);
-  const before=calls.length;
-  await refreshed.tick();
-  assert.equal(calls.length,before+1);
-  await refreshed.tick();
-  assert.equal(refreshed.view().status,'paused');
-  assert.equal(refreshed.view().tasks[1].targets[0].status,'queued');
-  assert.equal(calls.length,before+1);
-  collectFails=false;
-  const afterRestart=openAutoFollow(freshFile,refreshing);
-  afterRestart.control('continue');
-  await afterRestart.tick();
-  assert.equal(refreshCalls,2);
-  assert.deepEqual(afterRestart.view().tasks[1].targets[0].names,initialPlan.tasks[1].targets[0].names);
-  assert.equal(afterRestart.view().tasks[1].targets[1].status,'skipped');
-  now=afterRestart.view().nextAt-1;
-  await afterRestart.tick();
-  assert.equal(calls.length,before+1);
+  const backgroundPool=openAutoFollow(refreshFile,background);
+  backgroundPool.start({...initialPlan,snapshotAt:Date.parse(snapshot.ts)});
+  await backgroundPool.tick();
+  now=backgroundPool.view().nextAt;
+  await backgroundPool.tick(); // 同书两档用旧清单提交；随后后台补采。
+  portBusy=true;
+  await backgroundPool.tick();
+  assert.equal(backgroundPool.view().refresh.status,'waiting');
+  assert.equal(collections,0);
+  now=backgroundPool.view().nextAt;
+  const inFlight=backgroundPool.tick(); // 采集端口仍忙，也会继续派发旧清单。
+  assert.equal(dispatched.length,3);
+  assert.equal(backgroundPool.inFlight(),true);
+  finishDispatch();
+  await inFlight;
+  portBusy=false;
+  await backgroundPool.tick(); // 有剩余间隔，后台采集启动。
+  assert.equal(backgroundPool.view().refresh.status,'running');
+  assert(leaseHeld);
+  now=backgroundPool.view().nextAt;
+  await backgroundPool.tick(); // 采集仍未完成，旧清单下一档照常派发。
+  assert.equal(dispatched.length,4);
+  assert.deepEqual(dispatched[3].slice(0,2),['测试乙书','bid-2']);
+  assert.equal(collections,1);
+  const unchangedDeadline=backgroundPool.view().nextAt;
+  await backgroundPool.tick(); // 旧清单消耗完，继续等已经在途的采集。
+  assert.equal(backgroundPool.view().status,'running');
+  publish(freshStatus(refreshHits));
+  fixture.l8Manual={phase:'done',running:false};
+  finishCollection();
+  await new Promise(setImmediate);
+  assert.equal(leaseHeld,false);
+  await backgroundPool.tick(); // 等待间隔时立即更新，保留原倒计时。
+  assert.equal(backgroundPool.view().nextAt,unchangedDeadline);
+  assert.equal(backgroundPool.view().refresh.status,'done');
+  const updated=backgroundPool.view();
+  const beta=updated.tasks.find(task=>task.book==='测试乙书');
+  assert.deepEqual(beta.targets.filter(target=>target.status==='queued').map(target=>target.names),
+    [['retop-测试乙书-261121'],['retop-测试乙书-261121']]);
+  assert(updated.tasks.find(task=>task.book==='测试新书').targets.some(target=>target.status==='queued'));
+  assert.equal(dispatched.length,4);
+
+  const resumedPool=openAutoFollow(refreshFile,background);
+  now=unchangedDeadline-1;
+  await resumedPool.tick();
+  assert.equal(dispatched.length,4);
   now++;
-  await afterRestart.tick();
-  assert.equal(calls.length,before+2);
-  console.log('L8 自动跟投模拟通过（选书、按档去重、部分失败、120 秒、暂停、重启防重、总表状态词）');
+  const nextDispatch=resumedPool.tick();
+  assert.equal(dispatched.length,5);
+  assert.deepEqual(dispatched[4],['测试乙书','bid-1','retop-测试乙书-261121']);
+  publish(freshStatus([refreshHits[5]])); // 手工采集或轮询的成功快照到达时，当前任务保持不变。
+  const latestSuccessAt=snapshot.ts;
+  snapshot={...snapshot,ok:false,ts:new Date(++now).toISOString(),lastSuccessAt:latestSuccessAt};
+  const priorSnapshot=resumedPool.view().snapshotAt;
+  await resumedPool.tick();
+  assert.equal(resumedPool.view().snapshotAt,priorSnapshot);
+  assert.deepEqual(resumedPool.view().tasks[0].targets.find(target=>target.status==='running').names,
+    ['retop-测试乙书-261121']);
+  finishDispatch();
+  await nextDispatch;
+  assert.equal(resumedPool.view().nextAt,now+120000);
+  await resumedPool.tick();
+  assert.equal(resumedPool.view().snapshotAt,Date.parse(latestSuccessAt));
+  assert.equal(resumedPool.view().tasks[0].book,'测试新书');
+  assert.equal(resumedPool.view().tasks.find(task=>task.book==='测试乙书').targets.some(target=>target.status==='queued'),false);
+  assert.equal(dispatched.length,5);
+  now=resumedPool.view().nextAt;
+  await resumedPool.tick();
+  assert.deepEqual(dispatched[5].slice(0,2),['测试新书','bid-1']);
+
+  // 采集失败只报状态，队列照常派发。新一轮成功信号仍可接管。
+  const failurePool=openAutoFollow(path.join(root,'background-failure.json'),{
+    ...background,
+    execute:async (_acc,task,target)=>{dispatched.push([task.book,target.tier]);return {status:'accepted',at:now};},
+  });
+  failurePool.start({...initialPlan,snapshotAt:Date.parse(snapshot.ts)});
+  await failurePool.tick();
+  now=failurePool.view().nextAt;
+  await failurePool.tick();
+  await failurePool.tick();
+  fixture.l8Manual={phase:'failed',running:false,note:'合成采集失败'};
+  snapshot={ok:false,ts:new Date(++now).toISOString()};
+  finishCollection();
+  await new Promise(setImmediate);
+  assert.equal(failurePool.view().status,'running');
+  assert.match(failurePool.view().refresh.note,/合成采集失败/);
+  now=failurePool.view().nextAt;
+  await failurePool.tick();
+  assert.deepEqual(dispatched.at(-1),['测试乙书','bid-1']);
+  assert.equal(leaseHeld,false);
+
+  console.log('L8 自动跟投模拟通过（原间隔派发、后台采集、切换队列、在途保护、失败继续、重启恢复）');
 } finally { fs.rmSync(root,{recursive:true,force:true}); }

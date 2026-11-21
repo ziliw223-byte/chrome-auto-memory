@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
+import { DEFAULT_FOLLOW_INTERVAL_SECONDS, openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
 import { followContract } from './l1-l4-contract.mjs';
+import { materialBookTitle } from './l8-material-title.mjs';
 // 跑书工作台 · 零依赖本地服务（Node ≥ 22）
 // 用法：node runner/panel/panel.mjs [端口=19223]
 // 安全：只绑 127.0.0.1；/api/run 仅接受白名单脚本（platforms.js 内 script 字段）；
@@ -45,6 +46,7 @@ import { parseFolder } from '../tt-fold.mjs'; // 2026-11-10 项7 文件夹即画
 import { readQueue, writeQueue, enqueue, nextGroup, markStatus, settleRunning, gateOnFailure, gateReset, gateResume, summarize, HARD_PAUSE_CODES } from '../l5-queue.mjs'; // 2026-11-10 项8 队列化（P2，作者拍板四点）：追加入队/查重/自动接续/根因全停闸
 import { readFreeQueue, writeFreeQueue, enqueueFree, nextFreeGroup, nextFreeUnit, markFree, markSubmitted, freeHasWork, freeGateOn, freeGateClear, freeGateResume, freeFailReason, reconcileFreeQueue, summarizeFree, freeSig } from '../l5-free-queue.mjs'; // 2026-11-12 free 批量书单队列（spec docs/superpowers/specs/2026-11-12-L5-free批量书单队列-design.md）；两段式提速（spec 2026-11-12-L5-free两段式提交提速）
 import { loadMachine, resolveAccounts, resolveAsset, resolveL4Ports, resolveRole } from '../machine.mjs'; // 2026-01-08 PACKAGE-DESIGN T2：机器档案供数（缺档案=原行为）；2026-11-10 作者令 1+2：resolveRole=机器性质（customer/executor）供 AI 认机
+import { checkLocalAccountArchives } from '../account-compat.mjs';
 import { customerMode, apNode, AP_FILE, AP_KEYS, apReload } from '../account-params.mjs'; // 2026-11-09 客户机 L4 接线（作者拍板「走推荐」）：客户 NB 走智擎 cl-run4、模板名走 clTplOf（禁用作者写死值）；apNode=账号名称/小程序名客户化（2026-11-09）；AP_FILE/AP_KEYS/apReload=2026-11-13 客户机配置自服务写路径
 import { l1DeployValidate, l1DeployEffective, l1Reload } from '../l1-params.mjs'; // 2026-11-13 L1 配置自服务：deploy 段校验（与 --selftest 同源 DEPLOY_SCHEMA）+ effective（页面 placeholder 真源）；l1Reload=panel 直写文件后弃缓存防 stale
 import { bSetsList, bSetOf, accSetsSave, platformLoginConfigured, systemLoginConfigured, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, credDraftRead, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision, accSetReservations } from '../acc-sets.mjs'; // 账户档与退休身份元数据
@@ -90,7 +92,9 @@ function recordL8MaterialCheck(scope, found) {
 
 async function runL8Manual(lease, { automatic = false } = {}) {
   const port = L8_MANUAL_PORT;
-  const set = (phase, note, running = true) => { l8Manual = { phase, running, note, port }; };
+  const set = (phase, note, running = true) => {
+    l8Manual = { phase, running, note, port, ...(running ? {} : { finishedAt: Date.now() }) };
+  };
   try {
     const status = await portForm(port);
     if (status.up && !(await findOwnedSessionProcess({ profilePath: chromeCtl.profilePath('.central-profile'), port }))) {
@@ -124,11 +128,9 @@ async function runL8Manual(lease, { automatic = false } = {}) {
     });
     if (exit.timedOut) throw new Error('采集超时，请检查小说后台后再试');
     if (exit.code !== 0) throw new Error(exit.code === 3 ? '登录未就绪，请在专用窗口登录后再试' : `本轮未完成（退出码 ${exit.code ?? '未知'}），请查看采集提示`);
-    set('done', '本轮采集完成。', false);
+    set('done', '上次单轮采集已完成。', false);
   } catch (error) {
     set('failed', String(error.message || error).slice(0, 220), false);
-  } finally {
-    releaseLease(lease);
   }
 }
 const PORT = +(process.argv[2] || 19223);
@@ -163,7 +165,10 @@ const runProgress = new Map();
 const L1C = { active: false, plats: new Set() };
 const L1_MANUAL = new Set();   // 2026-11-19 manual 登录单飞（平台维）：同平台同时只允许一个 manual 登录 watcher
 // 账户档登录测试会话：同一平台/槽的同一组账密复用已验证的 scratch 端口；更换账号时关闭旧会话。
-const LOGIN_TEST_SESSIONS = openSessionStore(path.join(PROJECT_ROOT, 'runner/tmp/accset-session-receipts-v1.json'), { legacyFile: path.join(PROJECT_ROOT, 'runner/tmp/verified-login-sessions.json') });
+const LOGIN_TEST_SESSIONS = openSessionStore(path.join(PROJECT_ROOT, 'runner/tmp/accset-session-receipts-v1.json'), {
+  legacyFile: path.join(PROJECT_ROOT, 'runner/tmp/verified-login-sessions.json'),
+  onRejected: count => console.warn(`[panel] 已保留 ${count} 条无法恢复的会话回执，相关账户需重新测试登录`),
+});
 const LOGIN_TEST_ACTIVE = new Set();
 const LOGIN_TEST_USES = new Map();
 // All start/mutation entry points share a short account gate and persistent active-work lease.
@@ -643,7 +648,7 @@ function l1ParamsRead() {
     }
     return { ok: true, exists: false, source: 'account.json', params: null, note: '客户参数未配置（account.json 缺 l1.platforms）——setup-params 配好后此处显示客户小程序名', ..._ident };
   }
-  try { l1Reload(); return { ok: true, exists: true, params: JSON.parse(fs.readFileSync(L1_PARAMS_FILE, 'utf8')), ..._ident, effective: l1DeployEffective() }; }
+  try { l1Reload(); return { ok: true, exists: true, params: JSON.parse(fs.readFileSync(L1_PARAMS_FILE, 'utf8').replace(/^\uFEFF/, '')), ..._ident, effective: l1DeployEffective() }; }
   catch { return { ok: true, exists: false, params: null, note: 'l1-params.json 缺失（跑手回落硬编码缺省，行为零变化）', ..._ident, effective: l1DeployEffective() }; }
 }
 function l1ParamsValidate(p, needMeta = true) {
@@ -737,9 +742,9 @@ function l1ApWrite(body) {
   // ① 读盘最新（禁用缓存，写前重读纪律）
   let raw0;
   try { raw0 = fs.readFileSync(AP_FILE, 'utf8'); } catch (e) { return { error: 'account-unreadable', detail: 'account.json 读不到（未建档？先跑 setup-params）：' + String(e.message) }; }
-  let before; try { before = JSON.parse(raw0); } catch (e) { return { error: 'account-json-corrupt', detail: String(e.message) }; }
+  let before; try { before = JSON.parse(raw0.replace(/^\uFEFF/, '')); } catch { return { error: 'account-json-corrupt' }; }
   if (!before || typeof before !== 'object' || Array.isArray(before)) return { error: 'account-json-corrupt', detail: '根不是对象' };
-  const merged = JSON.parse(raw0);
+  const merged = structuredClone(before);
   // ② 合并（只碰两处）：l1.platforms 整替 + ap 顶层键覆盖。HOLDER/EDAN_DEFAULT 子键合并（页面只带本机服务集账号，防丢其它账号键）；表整替；标量覆盖
   merged.l1 = (merged.l1 && typeof merged.l1 === 'object') ? merged.l1 : {};
   merged.l1.platforms = p.platforms;
@@ -1896,7 +1901,7 @@ function accLabels() {
 //   缺档案 = 与旧硬编码逐字段一致（三机零扰动）；客户机以 machine.json 配自己的账号/口池/资产。
 const MACH = loadMachine();
 const CUSTOMER_PANEL = resolveRole({ machine: MACH.machine }) === 'customer';
-if (MACH.error) console.error('[machine] ' + MACH.error + '（回退内置缺省）');
+const accountArchiveReport = (inspectRegistry = true) => checkLocalAccountArchives({ machine: MACH, requireMachine: CUSTOMER_PANEL, inspectRegistry });
 const L4_ACCS = resolveAccounts({ machine: MACH.machine }); // 本机服务的 L4 账号集（A/B/C）
 const L4_ACC = () => (L4_ACCS.length ? L4_ACCS : ['A']);
 const L4_CFG = {
@@ -2508,11 +2513,22 @@ function l8FollowContext(account, tier, platform) {
     return { context,contextDigest:context.executionDigest };
   } catch { return { reason:'账户档配置无法用于投放' }; }
 }
-function l8FollowPlan(tiers, snapshot) {
-  let hits;
-  try { hits = (snapshot ?? JSON.parse(fs.readFileSync(l8StateFile,'utf8'))).hits; }
-  catch { throw Error('尚无可读取的 L8 起量素材'); }
+function readL8Snapshot() {
+  try { return JSON.parse(fs.readFileSync(l8StateFile, 'utf8')); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw Error('无法读取 L8 起量数据');
+    return null;
+  }
+}
+function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excludeRoundAttempts = false} = {}) {
+  if (snapshot?.ok !== true || !Array.isArray(snapshot.hits)) throw Error('请先成功采集一轮 L8 起量素材');
+  const { hits } = snapshot;
   const accepted = new Map();
+  function excludeMaterials(account,tier,platform,book,names) {
+    const key = JSON.stringify([account,tier,platform,book]);
+    if (!accepted.has(key)) accepted.set(key,new Set());
+    for (const name of names) accepted.get(key).add(name);
+  }
   const dir = path.join(PROJECT_ROOT,'runner','tmp','l4-recovery');
   for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
     if (!/^[a-f0-9-]{36}[.]json$/.test(name)) continue;
@@ -2523,21 +2539,25 @@ function l8FollowPlan(tiers, snapshot) {
     if (opt?.acc !== 'A' || !row?.matNames?.length ||
         !(['pending','accepted','verified','unknown'].includes(submission.status) ||
           (opt.autoSubmit && (record.status === 'running' || result.saveState === 'unknown')))) continue;
-    const key = JSON.stringify([opt.acc,opt.accSet || 'bid-1',row.platform,row.book]);
-    if (!accepted.has(key)) accepted.set(key,new Set());
-    for (const material of row.matNames) accepted.get(key).add(material);
+    excludeMaterials(opt.acc,opt.accSet || 'bid-1',row.platform,row.book,row.matNames);
   }
   const previous = L8_AUTO.view();
+  if (excludeRoundAttempts) {
+    for (const task of previous?.tasks || []) {
+      for (const target of task.targets) {
+        if (target.status !== 'queued') excludeMaterials(previous.account,target.tier,task.platform,task.book,target.names);
+      }
+    }
+  }
   const reviews = [...(previous?.reviewHolds || []), ...(previous?.tasks || []).flatMap(task =>
     task.targets.filter(target=>target.status==='review').map(target=>({book:task.book,platform:task.platform,target})))];
   for (const {book,platform,target} of reviews) {
     const receipt = L4_RECOVERY.findClient('l8-l4-'+target.runId);
     if (receipt?.status==='settled' && l8FollowResult(receipt.result,receipt.updatedAt).status==='failed') continue;
-    const key = JSON.stringify(['A',target.tier,platform,book]);
-    if (!accepted.has(key)) accepted.set(key,new Set());
-    for (const name of target.checkedNames || target.names) accepted.get(key).add(name);
+    excludeMaterials('A',target.tier,platform,book,target.checkedNames || target.names);
   }
-  return planAutoFollow({hits:Array.isArray(hits)?hits:[],account:'A',tiers,accepted,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
+  const plan = planAutoFollow({hits,account:'A',tiers,accepted,intervalSeconds,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
+  return {...plan,snapshotAt:Date.parse(snapshot.ts) || 0};
 }
 async function l8FollowPost(route,body) {
   const host = HOST === '0.0.0.0' ? '127.0.0.1' : HOST === '::' ? '[::1]' : HOST;
@@ -2556,6 +2576,9 @@ function l8FollowResult(result, at) {
 }
 async function executeL8Follow(account,task,target,stage) {
   const {book,platform,platformName}=task;
+  if (target.names.some(name=>materialBookTitle(name)!==book)) {
+    return {status:'skipped',reason:'书籍身份待核对：素材解析书名已变化，请重新预览'};
+  }
   const scope = {acc:account,chain:'std',platform,accSet:target.tier};
   const {context,contextDigest,reason}=l8FollowContext(account,target.tier,platformName);
   if (!context || contextDigest!==target.contextDigest) return {status:'failed',reason:reason || '预览后账户档配置有变更'};
@@ -2582,20 +2605,29 @@ async function executeL8Follow(account,task,target,stage) {
     confirmReal:true,autoSubmit:true,clientRunId:'l8-l4-'+target.runId});
   return l8FollowResult(l4,Date.now());
 }
-async function refreshL8FollowPlan(tiers) {
-  if (l8Manual.running) throw Error('L8 正在采集，请完成后继续');
-  const lease = acquireLease('port:' + L8_MANUAL_PORT, { purpose: 'l8-auto-refresh' });
-  if (!lease) throw Error('L8 采集端口正在使用，请稍后继续');
+function readL8FollowUpdate(after, tiers) {
+  const snapshot = readL8Snapshot();
+  // A failed collection preserves the previous successful payload on disk.
+  const ts = snapshot?.ok === true ? snapshot.ts : snapshot?.lastSuccessAt;
+  const at = Date.parse(ts) || 0;
+  if (at <= after || !Array.isArray(snapshot?.hits)) return null;
+  return {at, plan:l8FollowPlan(tiers,{...snapshot,ok:true,ts},undefined,{excludeRoundAttempts:true})};
+}
+function collectL8FollowSnapshot() {
+  if (l8Manual.running) return null;
+  const lease = acquireLease('port:' + L8_MANUAL_PORT, { purpose:'l8-auto-refresh' });
+  if (!lease) return null;
   const started = Date.now();
-  l8Manual = { phase:'opening',running:true,port:L8_MANUAL_PORT,note:'自动跟投正在更新起量数据…' };
-  await runL8Manual(lease, { automatic:true });
-  if (l8Manual.phase !== 'done') throw Error(l8Manual.note);
-  const latest = JSON.parse(fs.readFileSync(l8StateFile,'utf8'));
-  if (latest.ok !== true || !(Date.parse(latest.ts) >= started)) throw Error('未取得本次成功采集的清单');
-  return l8FollowPlan(tiers, latest);
+  l8Manual = {phase:'opening',running:true,port:L8_MANUAL_PORT,note:'正在为自动跟投采集新素材…'};
+  return runL8Manual(lease,{automatic:true}).then(()=>{
+    if (l8Manual.phase !== 'done') throw Error(l8Manual.note);
+    const snapshot = readL8Snapshot();
+    if (snapshot?.ok !== true || !(Date.parse(snapshot.ts) >= started)) throw Error('未取得本次成功采集的清单');
+  }).finally(()=>releaseLease(lease));
 }
 const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-follow.json'),{
-  enabled:l8AutoEnabled,execute:executeL8Follow,refresh:refreshL8FollowPlan,reconcile:target=>{
+  enabled:l8AutoEnabled,execute:executeL8Follow,readUpdate:readL8FollowUpdate,
+  collect:collectL8FollowSnapshot,reconcile:target=>{
     if (target.stage!=='submit') return {status:'failed',reason:'Panel 重启时中断，未进入 L4 提交'};
     const record=L4_RECOVERY.findClient('l8-l4-'+target.runId);
     if (record && L4_RECOVERY.view(record).running) return {running:true};
@@ -2949,29 +2981,8 @@ async function pageOp(page, op) {
 
     // ── open ──
     const url = spec.url || await nbwatchUrl();
-    // 2026-11-14 作者令「scql开启即9224拉起执行」：客户机开 scql 窗口 → 顺带 ensure 9224（SCQL 清理口），
-    //   DOWN 才拉、UP 直接放行；拉不起来不挡开窗（窗口照开，note 里如实带出，真正跑清理时 handleScql 还有硬闸）。
-    //   用不登记 current/live 的本地 spawn——预热不是任务，别占用 /api/stop 的停止槽。
-    const scqlWarm = async () => {
-      if (page !== 'scql' || !customerMode()) return '';
-      const ep = path.join(PROJECT_ROOT, 'runner', 'ensure-port.mjs');
-      if (!fs.existsSync(ep)) return '';
-      try {
-        const code = await new Promise(resolve => {
-          const c = spawn(process.execPath, [ep, '9224'], {
-            cwd: PROJECT_ROOT,
-            env: { ...process.env, PATH: `${process.env.HOME}/.local/node25/bin:${process.env.PATH}`, DISPLAY: process.env.DISPLAY || ':0' },
-            stdio: ['ignore', 'ignore', 'ignore'],
-          });
-          const tm = setTimeout(() => { try { c.kill('SIGKILL'); } catch { /* 已退 */ } resolve(-1); }, 150000);
-          c.on('close', code => { clearTimeout(tm); resolve(code ?? -1); });
-          c.on('error', () => { clearTimeout(tm); resolve(-1); });
-        });
-        return code === 0 ? ' · 9224 已就绪' : ` · 9224 拉起失败(exit ${code})——跑清理会再拦`;
-      } catch (err) { return ` · 9224 拉起异常：${String((err && err.message) || err).slice(0, 80)}`; }
-    };
     if (pid) {
-      if (!isNb) { const w = await scqlWarm(); return { ok: true, page, port: spec.port, note: '窗口已在（未重复开）' + w }; }
+      if (!isNb) return { ok: true, page, port: spec.port, note: '窗口已在（未重复开）' };
       if ((await guardDetect()).length) return { ok: true, page, port: spec.port, note: '窗口已在（守护在，未重复开）' };
       guardStart(url);
       return { ok: true, page, port: spec.port, note: '窗口已在，守护已补拉' };
@@ -2995,8 +3006,7 @@ async function pageOp(page, op) {
       await new Promise(r => setTimeout(r, 500));
       if (await pageDetect(profAbs)) {
         if (isNb) guardStart(url);
-        const w = isNb ? '' : await scqlWarm();
-        return { ok: true, page, port: spec.port, note: (isNb ? '守护+窗口已拉起' : '窗口已打开') + w };
+        return { ok: true, page, port: spec.port, note: isNb ? '守护+窗口已拉起' : '窗口已打开' };
       }
     }
     return { ok: false, page, port: spec.port, note: '窗口拉起超时(30s)——看桌面/panel.log' };
@@ -3006,7 +3016,8 @@ async function pageOp(page, op) {
 }
 
 // ═══════════════════ 建议素材自动清理（SCQL·scql.html，2026-11-08 作者令）═══════════════════
-// POST /api/scql {targets:[名称|aadvid|名称=aadvid], port, dry, delUnplayed, delStuck, confirmReal, conc?}
+// GET /api/scql/sessions 列出 L1 账户档的巨量会话状态。
+// POST /api/scql {acc, chain, set, revision, targets, dry, delUnplayed, delStuck, confirmReal, conc?}
 //   → spawn runner/s7-autoclean.mjs（NDJSON 事件流透传，供面板分阶段展示）
 // GET/POST /api/s7conc（2026-11-08 作者令「并发池放入总控」）：清理并发池设置（1~8，缺省 4），
 //   持久化 runner/tmp/.s7-conc.json（各机各存）；总控页 ctrl.html ①区「清理并发池」行读写；
@@ -3024,82 +3035,143 @@ function s7ConcRead() {
 function s7ConcWrite(v) {
   try { fs.mkdirSync(path.dirname(S7_CONC_FILE), { recursive: true }); fs.writeFileSync(S7_CONC_FILE, JSON.stringify({ conc: v })); return true; } catch { return false; }
 }
+function scqlOceanCredentials(entry) {
+  return entry?.loginSystems?.ocean || entry?.sysCred?.ocean;
+}
+function scqlSessionError(error) {
+  if (String(error.message).startsWith('port-busy')) {
+    return { ok: false, error: 'port-busy', note: '该巨量窗口正在使用，请等当前操作结束。' };
+  }
+  console.error('[scql]', error.message);
+  return { ok: false, error: 'scql-unavailable', note: '素材清理暂不可用，请查看 Panel 日志。' };
+}
+async function scqlSessions() {
+  const sets = [];
+  for (const acc of L4_ACC().filter(accSetsSupported)) {
+    for (const chain of ['std', 'nb']) {
+      for (const entry of bSetsList(acc, chain)) {
+        const pair = scqlOceanCredentials(entry);
+        if (entry.builtin || !pair?.account || !pair?.password) continue;
+        const session = await withAccountWork(acc, 'scql-status', () =>
+          selectedSession('巨量', acc, pair, '', null, entry.id)).catch(scqlSessionError);
+        sets.push({ acc, chain, set: entry.id, revision: entry.revision,
+          label: `${acc} · ${setName(chain, entry.edan)} · ${entry.id}`,
+          port: session.ok ? session.port : null, error: session.ok ? '' : session.error });
+      }
+    }
+  }
+  return { ok: true, sets };
+}
+async function scqlRun(body, res, targets, dry) {
+  const { acc, chain, set, revision } = body;
+  if (!L4_ACC().includes(acc) || !accSetsSupported(acc) || !['std', 'nb'].includes(chain) ||
+      typeof set !== 'string' || !set || typeof revision !== 'string' || !revision) {
+    return { ok: false, error: 'scql-set-required', note: '请选择 L1 投放账户档。' };
+  }
+  return withAccountWork(acc, 'scql', async () => {
+    const entry = bSetOf(set, acc, chain);
+    if (!entry || entry.builtin || entry.revision !== revision) {
+      return { ok: false, error: 'scql-set-changed', note: '账户档已变更，请刷新巨量会话并重新选择。' };
+    }
+    const session = await selectedSession('巨量', acc, scqlOceanCredentials(entry), '', null, entry.id);
+    if (!session.ok) {
+      return { ok: false, error: session.error,
+        note: `请在 L1 投放账户的 ${entry.id} 档重新登录巨量，并保留登录窗口。` };
+    }
+    if (res.destroyed) return;
+    const abs = path.join(PROJECT_ROOT, 'runner', 's7-autoclean.mjs');
+    if (!fs.existsSync(abs)) return { ok: false, error: 'script-missing' };
+    const port = session.port;
+    const cdp = `http://127.0.0.1:${port}/json`;
+    const tf = path.join(PROJECT_ROOT, 'runner', 'tmp', `s7-task-${randomUUID()}.json`);
+    let targetId;
+    try {
+      // Keep the business login tab untouched. Follow this exact target in the runner.
+      const tab = await fetch(`${cdp}/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(5000) });
+      if (!tab.ok) throw new Error(`new tab HTTP ${tab.status}`);
+      const { id } = await tab.json();
+      if (typeof id !== 'string' || !id) throw new Error('missing CDP target ID');
+      targetId = id;
+      if (res.destroyed) return;
+      const conc = Number(body.conc);
+      const accountPool = Array.isArray(entry.pool) ? entry.pool.map(({ name, id }) => ({ name, id })) : [];
+      fs.mkdirSync(path.dirname(tf), { recursive: true });
+      fs.writeFileSync(tf, JSON.stringify({ port, targetId, dry, targets, accountPool,
+        delUnplayed: body.delUnplayed !== false, delStuck: body.delStuck === true,
+        conc: Number.isInteger(conc) && conc >= 1 && conc <= 8 ? conc : s7ConcRead() }), { mode: 0o600 });
+      await scqlStream(res, abs, tf, { port, set, dry, count: targets.length });
+    } finally {
+      if (targetId) {
+        try {
+          const closed = await fetch(`${cdp}/close/${encodeURIComponent(targetId)}`, { signal: AbortSignal.timeout(3000) });
+          if (!closed.ok && closed.status !== 404) console.warn('[scql] close tab HTTP', closed.status);
+        } catch (error) { console.warn('[scql] close tab:', error.message); }
+      }
+      fs.rmSync(tf, { force: true });
+    }
+  }).catch(scqlSessionError);
+}
+async function scqlStream(res, abs, tf, { port, set, dry, count }) {
+  res.writeHead(200, {
+    'Content-Type': 'application/x-ndjson; charset=utf-8',
+    'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'
+  });
+  const emit = (type, data) => { if (!res.destroyed) res.write(JSON.stringify({ type, data }) + '\n'); };
+  emit('warn', `SCQL ${dry ? 'DRY 预演（零写入）' : '★真删'} · ${set} · 目标 ${count} 个 · 端口 ${port}`);
+  const child = spawn(process.execPath, [abs, tf], {
+    cwd: PROJECT_ROOT,
+    env: { ...process.env, PATH: `${process.env.HOME}/.local/node25/bin:${process.env.PATH}` },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  live.add(child);
+  const stop = () => { child.kill('SIGTERM'); };
+  res.once('close', stop);
+  try {
+    const read = (stream, consume) => {
+      let pending = '';
+      stream.setEncoding('utf8');
+      stream.on('data', chunk => {
+        const lines = (pending + chunk).split('\n');
+        pending = lines.pop();
+        for (const line of lines) if (line.trim()) consume(line.trim());
+      });
+      stream.on('end', () => { if (pending.trim()) consume(pending.trim()); });
+    };
+    read(child.stdout, line => {
+      try { emit('ev', JSON.parse(line)); } catch { emit('stdout', line); }
+    });
+    read(child.stderr, line => emit('log', line));
+    const result = await new Promise(resolve => {
+      child.on('error', error => emit('error', '启动失败：' + error.message));
+      child.once('close', (code, signal) => resolve({ code: code ?? -1, signal }));
+    });
+    emit('exit', result);
+  } finally {
+    res.off('close', stop);
+    live.delete(child);
+  }
+}
 function handleScql(req, res) {
   let raw = '';
   req.on('data', c => { raw += c; if (raw.length > 2e5) req.destroy(); });
   req.on('end', async () => {
-    let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ error: 'bad json' }), MIME['.json']); }
+    const reject = (error, note) => send(res, 400, JSON.stringify({ ok: false, error, note }), MIME['.json']);
+    let body;
+    try { body = JSON.parse(raw); } catch { return reject('bad-json'); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return reject('bad-json');
     const targets = Array.isArray(body.targets) ? body.targets.map(s => String(s || '').trim()).filter(Boolean) : [];
+    if (!targets.length || targets.length > 50) return reject('bad-targets', '每次输入 1 至 50 个账户。');
+    if (targets.some(t => t.length > 120 || /[\n\r\0]/.test(t))) return reject('bad-target', '请检查账户行的格式。');
+    if (process.env.L1_PROBE_ALLOW !== '1') return reject('run-disabled', '本机 Panel 未开放跑手执行。');
     const dry = body.dry !== false;
-    const confirmReal = body.confirmReal === true;
-    // 2026-11-14 作者令「客户机scql固定对应这个端口，scql开启即9224拉起执行」：客户机（customerMode）
-    //   scql 恒走 9224（原二类巨量口改任 SCQL 清理专用口）——忽略前端传值=固定；执行机维持 9288 缺省零变化。
-    const port = customerMode() ? 9224 : Number(body.port || 9288);
-    if (!targets.length || targets.length > 50) return send(res, 400, JSON.stringify({ error: 'bad-targets', note: 'targets 1~50 个' }), MIME['.json']);
-    for (const t of targets) {
-      if (t.length > 120 || /[\n\r\0]/.test(t)) return send(res, 400, JSON.stringify({ error: 'bad-target', t: t.slice(0, 40) }), MIME['.json']);
+    if (!dry && body.confirmReal !== true) return reject('confirm-required', '真删须勾选「我确认真删」。');
+    const result = await scqlRun(body, res, targets, dry);
+    if (res.destroyed) return;
+    if (res.headersSent) {
+      if (result) res.write(JSON.stringify({ type: 'error', data: result.note || result.error }) + '\n');
+      return res.end();
     }
-    if (!Number.isInteger(port) || port < 9200 || port > 9400) return send(res, 400, JSON.stringify({ error: 'bad-port' }), MIME['.json']);
-    if (process.env.L1_PROBE_ALLOW !== '1') {
-      return send(res, 400, JSON.stringify({ error: 'run-disabled', note: '本机 panel 未开放执行（Mac 禁执行跑手红线）——执行机以 L1_PROBE_ALLOW=1 启动 panel' }), MIME['.json']);
-    }
-    if (!dry && !confirmReal) return send(res, 400, JSON.stringify({ error: 'confirm-required', note: '真删是写操作，需勾选「我确认真删」后重发' }), MIME['.json']);
-    const abs = path.join(PROJECT_ROOT, 'runner', 's7-autoclean.mjs');
-    if (!fs.existsSync(abs)) return send(res, 400, JSON.stringify({ error: 'script-missing' }), MIME['.json']);
-    // 2026-11-14 作者令「scql开启即9224拉起执行」：开跑前 ensure-port 保活该口（DOWN 才拉，UP 直接放行）；
-    //   包 ensureExclusive 与 runL1 同口径——探活+拉起段进程内互斥，防并发请求同刻触发 ensure 互踩。
-    //   拉不起来=不带病跑跑手，失败语义与 runL1 ensure 段一致（ensure-port-failed 呈报）。
-    const ensureRc = await ensureExclusive(async () => {
-      const ep = path.join(PROJECT_ROOT, 'runner', 'ensure-port.mjs');
-      if (!fs.existsSync(ep)) return null;
-      const up = await (async () => {
-        try {
-          const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 2500);
-          const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: ctl.signal });
-          clearTimeout(tm); return !!r.ok;
-        } catch { return false; }
-      })();
-      if (up) return null;
-      const e = await l1Spawn(ep, [String(port)], { DISPLAY: process.env.DISPLAY || ':0' }, 150000);
-      if (e.exitCode !== 0) return { error: 'ensure-port-failed', ports: [port], exitCode: e.exitCode, stderrTail: String(e.stderr || '').slice(-800) };
-      return null;
-    });
-    if (ensureRc) return send(res, 400, JSON.stringify(ensureRc), MIME['.json']);
-    const tf = path.join(PROJECT_ROOT, 'runner', 'tmp', `s7-task-${Date.now().toString(36)}.json`);
-    try {
-      fs.mkdirSync(path.dirname(tf), { recursive: true });
-      const conc = Number.isInteger(Number(body.conc)) && Number(body.conc) >= 1 && Number(body.conc) <= 8 ? Number(body.conc) : s7ConcRead(); // 显式给定优先，缺省取总控持久设置
-      fs.writeFileSync(tf, JSON.stringify({ port, dry, delUnplayed: body.delUnplayed !== false, delStuck: body.delStuck === true, targets, conc }));
-    } catch (e) { return send(res, 400, JSON.stringify({ error: 'task-write-fail', note: String((e && e.message) || e) }), MIME['.json']); }
-
-    res.writeHead(200, {
-      'Content-Type': 'application/x-ndjson; charset=utf-8',
-      'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'
-    });
-    const emit = (type, data) => { try { res.write(JSON.stringify({ type, data }) + '\n'); } catch { /* 连接断开 */ } };
-    emit('warn', `SCQL ${dry ? 'DRY 预演（零写入）' : '★真删'} · 目标 ${targets.length} 个 · 端口 ${port}`);
-    const child = spawn(process.execPath, [abs, tf], {
-      cwd: PROJECT_ROOT,
-      env: { ...process.env, PATH: `${process.env.HOME}/.local/node25/bin:${process.env.PATH}` },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    current = child; live.add(child);
-    let buf = '', ebuf = '';
-    const pump = (chunk, isErr) => {
-      let rest = (isErr ? (ebuf += chunk) : (buf += chunk));
-      let i;
-      while ((i = rest.indexOf('\n')) >= 0) {
-        const line = rest.slice(0, i).trim(); rest = rest.slice(i + 1);
-        if (!line) continue;
-        if (isErr) emit('log', line);
-        else { try { emit('ev', JSON.parse(line)); } catch { emit('stdout', line); } }
-      }
-      if (isErr) ebuf = rest; else buf = rest;
-    };
-    child.stdout.on('data', b => pump(String(b), false));
-    child.stderr.on('data', b => pump(String(b), true));
-    child.on('error', e => { emit('error', 'spawn 失败: ' + e.message); current = null; live.delete(child); res.end(); });
-    child.on('close', code => { current = null; live.delete(child); emit('exit', { code: code ?? -1 }); res.end(); });
+    if (result) return reject(result.error, result.note);
   });
 }
 
@@ -4947,6 +5019,14 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/ping') {
     return send(res, 200, JSON.stringify({ ok: true, port: PORT, build: PANEL_BUILD, buildScope: PANEL_BUILD_INFO.buildScope, buildFiles: PANEL_BUILD_INFO.buildFiles, busy: { l1: live.size, l4: l4Busy.size, accsets: accsetOperations, l8Auto: Number(L8_AUTO.inFlight()) } }), MIME['.json']);
   }
+  if (req.method === 'GET' && url.pathname === '/api/account-compat') {
+    return send(res, 200, JSON.stringify(accountArchiveReport()), MIME['.json']);
+  }
+  if ((req.method === 'POST' && ['/api/run', '/api/jz1', '/api/l1out', '/api/l4', '/api/l4/recover', '/api/l4/reset-axis', '/api/l1params', '/api/accsets'].includes(url.pathname)) ||
+      (req.method === 'GET' && url.pathname === '/api/l1params')) {
+    const { issues } = accountArchiveReport(false);
+    if (issues.length) return send(res, 409, JSON.stringify({ ok: false, error: 'account-archives-not-ready', issues }), MIME['.json']);
+  }
   if (l5l6Route(req, res, url)) return;   // 2026-11-09 L5/L6 素材流水线路由（单入口安全包装）
   if (req.method === 'POST' && url.pathname === '/api/run') return handleRun(req, res);
   if (req.method === 'POST' && url.pathname === '/api/stop') {
@@ -6022,6 +6102,10 @@ const server = http.createServer((req, res) => {
     return;
   }
   // ── 总控页（ctrl.html）：本机端口状态 / 拉有头 / 关闭（2026-11-07）──
+  if (req.method === 'GET' && url.pathname === '/api/scql/sessions') {
+    return scqlSessions().catch(scqlSessionError).then(result =>
+      send(res, result.ok ? 200 : 500, JSON.stringify(result), MIME['.json']));
+  }
   if (req.method === 'POST' && url.pathname === '/api/scql') return handleScql(req, res);
   // 清理并发池设置（总控页 ctrl.html ①区；纯设置读写，无执行语义不设 L1_PROBE_ALLOW 闸）
   if (req.method === 'GET' && url.pathname === '/api/s7conc') {
@@ -6109,20 +6193,32 @@ const server = http.createServer((req, res) => {
   }
   // L8 起量素材（2026-11-18 作者令「开始执行」）：GET 读轮询态+起量清单 / POST 立即采集一轮
   if (req.method === 'GET' && url.pathname === '/api/l8') {
-    const stateFile = l8StateFile;
     const pidFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-poll.pid');
     let state = null;
-    try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { /* 首轮未跑 */ }
+    try { state = readL8Snapshot(); } catch { /* 保留采集进程和端口状态 */ }
     let poller = { running: false };
     try {
       const pid = +fs.readFileSync(pidFile, 'utf8').trim();
       if (pid) { try { process.kill(pid, 0); poller = { running: true, pid }; } catch { poller = { running: false, pid, dead: true }; } }
     } catch { /* 无 pid 文件 */ }
-    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, followed: L4_RECOVERY.followedMaterials(L4_ACC()), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, portBusy: leaseActive('port:' + L8_MANUAL_PORT), followed: L4_RECOVERY.followedMaterials(L4_ACC()), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
   }
   if (url.pathname === '/api/l8/auto-follow') {
     const reply=(result,status=200)=>send(res,status,JSON.stringify(result),MIME['.json']);
-    if (req.method==='GET') return reply({ok:true,enabled:l8AutoEnabled(),state:L8_AUTO.view()});
+    if (req.method==='GET') {
+      const state=L8_AUTO.view();
+      const result={ok:true,enabled:l8AutoEnabled(),state,intervalSeconds:state?.intervalSeconds ?? DEFAULT_FOLLOW_INTERVAL_SECONDS};
+      if (result.enabled && url.searchParams.get('tiers')==='1') {
+        try {
+          result.tiers=bSetsList('A','std')
+            .filter(entry=>!entry.builtin && entry.libIn===false && !entry.l1Only && /^bid-[1-9][0-9]*$/.test(entry.id))
+            .map(({id,name})=>({id,name}));
+        } catch {
+          result.tierError='无法读取 A 账号常规档，正在重试…';
+        }
+      }
+      return reply(result);
+    }
     if (req.method!=='POST') return reply({ok:false,error:'请求方法不支持'},405);
     if (!l8AutoEnabled()) return reply({ok:false,error:'本机未开放自动跟投'},403);
     const origin=req.headers.origin;
@@ -6136,7 +6232,7 @@ const server = http.createServer((req, res) => {
         if (['pause','continue','stop'].includes(body.action)) return reply({ok:true,state:L8_AUTO.control(body.action)});
         const tiers = Array.isArray(body.tiers) ? [...new Set(body.tiers)] : [];
         if (!tiers.length || tiers.length>10 || tiers.some(tier=>typeof tier!=='string'||!/^bid-[1-9][0-9]*$/.test(tier))) throw Error('请选择常规账户档');
-        const plan=l8FollowPlan(tiers);
+        const plan=l8FollowPlan(tiers, undefined, body.intervalSeconds);
         if (body.action==='preview') return reply({ok:true,plan});
         if (body.action!=='start' || body.confirmReal!==true || body.token!==plan.token) throw Error('请重新预览并确认本轮真实投放');
         return reply({ok:true,state:L8_AUTO.start(plan)});
@@ -6156,7 +6252,7 @@ const server = http.createServer((req, res) => {
     const lease = acquireLease('port:' + L8_MANUAL_PORT, { purpose: 'l8-manual' });
     if (!lease) return send(res, 409, JSON.stringify({ ok: false, note: 'L8 浏览器正在使用，请等当前采集结束' }), MIME['.json']);
     l8Manual = { phase: 'opening', running: true, port: L8_MANUAL_PORT, note: '正在准备 L8 专用浏览器…' };
-    void runL8Manual(lease);
+    void runL8Manual(lease).finally(() => releaseLease(lease));
     return send(res, 200, JSON.stringify({ ok: true, started: true, manual: l8Manual }), MIME['.json']);
   }
   if (req.method === 'GET') {
@@ -6167,15 +6263,8 @@ const server = http.createServer((req, res) => {
     const within = abs === PANEL_DIR || abs.startsWith(PANEL_DIR + path.sep);
     if (within && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
       let buf = fs.readFileSync(abs);
-      // 2026-11-14 作者令「客户机scql固定对应这个端口」：客户机（customerMode）下发的 scql.html
-      //   端口框固定 9224 + readonly（后端 handleScql 同令已强制 port=9224，双保险；执行机零变化）。
       if ((name === 'l4.html' || name === 'jz1.html') && CUSTOMER_PANEL) {
         buf = Buffer.from(String(buf).replace('<html lang="zh-CN">', '<html lang="zh-CN" data-customer-panel>'));
-      }
-      if (name === 'scql.html' && customerMode()) {
-        buf = Buffer.from(String(buf)
-          .replace('<input type="text" id="port" value="9288">', '<input type="text" id="port" value="9224" readonly>')
-          .replace('<label class="fl" id="portlb">巨量端口</label>', '<label class="fl" id="portlb">巨量端口（本机固定 9224）</label>'), 'utf8');
       }
       return send(res, 200, buf, MIME[ext] || 'text/plain; charset=utf-8');
     }

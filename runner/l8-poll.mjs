@@ -37,7 +37,7 @@ const log = line => {
 const markFail = (code, msg) => {
   try {
     const prev = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : {};
-    fs.writeFileSync(STATE + '.tmp', JSON.stringify({ ...prev, ok: false, ts: now(), alert: `exit=${code} ${msg}` }, null, 1));
+    fs.writeFileSync(STATE + '.tmp', JSON.stringify({ ...prev, ok: false, ts: now(), lastSuccessAt: prev.ok === true ? prev.ts : prev.lastSuccessAt, alert: `exit=${code} ${msg}` }, null, 1));
     fs.renameSync(STATE + '.tmp', STATE);
   } catch {}
 };

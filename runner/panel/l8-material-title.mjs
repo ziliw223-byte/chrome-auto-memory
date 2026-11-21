@@ -1,6 +1,6 @@
 export function materialBookTitle(name) {
   const raw = String(name ?? '').trim();
-  const prefix = /^(?:A[\p{Script=Han}]{1,3}\d{0,2}|dxm\d+|(?:\d+-)?(?:retop|top)|(?:AIGC-)?adx|[\p{Script=Han}]{1,4}组)\s*-\s*/iu;
+  const prefix = /^(?:A[\p{Script=Han}]{1,3}\d{0,2}|dxm\d+|(?:新\s*-\s*)?(?:\d+\s*-\s*)?retop|(?:\d+-)?top|(?:AIGC-)?adx|[\p{Script=Han}]{1,4}组)\s*-\s*/iu;
   const boundary = /\s*-\s*(?:X[\p{Script=Han}]{1,4}\d{1,2}|(?:\d{4}|\d{6})(?:\s*\(\d+\))?|图文(?:新)?|滚屏|漫剧AIGC|解压AIGC|解压|衍生)(?=\s*(?:-|$))/iu;
   const prefixed = prefix.test(raw);
   let body = raw.replace(prefix, '');
@@ -12,6 +12,10 @@ export function materialBookTitle(name) {
   if (!prefixed && end < 0) return '';
   const title = (end < 0 ? body : body.slice(0, end)).trim().replace(/^《(.+)》$/u, '$1');
   return /\p{Script=Han}/u.test(title) && !/-\d{5,}\s*$/u.test(title) ? title : '';
+}
+
+export function followQueueBookTitle(book) {
+  return /^新\s*-\s*(?:\d+\s*-\s*)?retop\s*-/iu.test(book) ? materialBookTitle(book) || book : book;
 }
 
 export const followPlatforms = { 九州:'jz', 点众:'dz', 七猫:'qm', 知乎:'zh', 番茄:'fq', 边锋:'sw', 掌阅:'ga', 凤凰网:'fh', 宜阅:'yy' };
@@ -44,10 +48,10 @@ export function followBookStatus(task = {}) {
   const targets = Array.isArray(task.targets) ? task.targets : [];
   const running = targets.find(target => target.status === 'running');
   if (running) return followTargetStatus(running);
+  if (targets.some(target => target.status === 'queued')) return '排队中';
   if (targets.some(target => target.status === 'accepted')) {
     return targets.every(target => target.status === 'accepted') ? '已跟投' : '部分成功';
   }
-  if (targets.some(target => target.status === 'queued')) return '排队中';
   if (targets.some(target => target.status === 'review')) return '待核对';
   // 计划书 2-1：两档都没有可用素材（素材核验失败/缺配置跳过）→ 跳过这本并标明原因
   const effective = targets.filter(target => target.status !== 'skipped');

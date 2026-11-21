@@ -39,6 +39,8 @@ def public_path(relative):
     if parts[0] not in TREES:
         return False
     if path.suffix.lower() == '.json':
+        if relative == 'runner/assets/s7-listbody.json':
+            return True
         if name.endswith(('.example.json', '.schema.json')):
             return True
         return name in BUILD_JSON and (relative.startswith('runner/panel/web/') or parts[0] == 'bridge')

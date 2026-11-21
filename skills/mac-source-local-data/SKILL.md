@@ -3,12 +3,12 @@ name: mac-source-local-data
 description: 作者明确要求指定设备发布、回流或版本核对时使用，保留各机账户、配置、会话和台账。
 metadata:
   author: wangzili
-  effective: 2026-11-18
+  effective: 2026-11-21
 ---
 
-# Mac 通用源码，各机数据独立
+# GitHub 共享源码，各机数据独立
 
-各机从共享 Git 仓库获取公共源码，账户、配置、会话和台账各自保留。
+各协作机器平等参与同一个 GitHub 仓库，账户、配置、会话和台账各自保留。
 
 ## 公共源码与执行环境
 
@@ -17,7 +17,7 @@ metadata:
 - 公共源码由 Git 分发。指定机器的现场发布仅按作者本次授权处理，保留目标机独有改动。
 - 机器差异通过本机配置及环境变量表达，不为A/B机器维护两份分叉公共源码；公共源码兼容已支持的账户与机器角色。
 - 2026-11-19 作者明令：“客户机版本 / 客户机新版 / 推到客户机版本”指徐丹妮机（`xdn`）正在运行的新版面板，默认只发布到 `xdn`。明确要求“全部客户机 / 四台客户机”时，范围包括 `xdn`、谢雨洁（`xyj`）、文海燕（`wyh`）和王伟机 **ww**（`desktop-30evfln`，`wangwei@100.107.49.19:~/chrome-auto-memory`；2026-11-19 作者令入客户机名册，旧称废止）。点名时按点名范围。**2026-11-19 作者二令：客户机ww 与 xdn 同版——ww 面板一律取客户版（xdn 当前运行版）、随客户版一起更新，不给 ww 出特调版。**发布前逐机核对所跑版本，保留各机账户及私有数据。
-- Mac 只维护代码，业务跑手和自动化 Chrome 在执行机或客户机本机运行。
+- Mac 在本地 `main` 开发，并用本机 Panel、跑手和浏览器执行账号 A。其他设备只按本次点名与本机配置处理。
 
 ## 公共文件与私有数据
 
@@ -38,9 +38,9 @@ metadata:
 使用同包`scripts/public_manifest.py`，它按路径分类后只读取公共文件计算MD5，不打开私有数据：
 
 ```bash
-python3 skills/mac-source-local-data/scripts/public_manifest.py --root /Users/wangzili/Desktop/Projects/chrome-auto-memory
+python3 skills/mac-source-local-data/scripts/public_manifest.py --root .
 # 只列公共路径，供拟定本次 --files 清单：
-python3 skills/mac-source-local-data/scripts/public_manifest.py --root /Users/wangzili/Desktop/Projects/chrome-auto-memory --paths-only
+python3 skills/mac-source-local-data/scripts/public_manifest.py --root . --paths-only
 ```
 
 该工具不负责传输，不授权把清单全部覆盖对端。旧`runner/sync-manifest.sh`保持不改；其原始清单可能包含私有数据，不得直接用于整仓复制或`sync-guard --all`。新公共清单是同步分类口径；排除项差异不视为公共源码漂移，更不能为了MD5归零复制各机数据。
@@ -52,7 +52,7 @@ python3 skills/mac-source-local-data/scripts/public_manifest.py --root /Users/wa
 1. 读`RULES.md`与本技能，列出本任务公共文件清单。检查本次目标面板及相关任务无在途；发布源码前必须确认空闲。作者明确要求统一同步时，该次点名范围属于本任务；平时不代其它窗口收尾。
 2. 只取本次指定目标的公共清单并比对，先审查目标独有源码。
 3. 写回前重读最新文件。发布前按公共清单筛选文件，对本次指定目标执行防覆盖预检。
-4. 备份目标端本次被替换的公共文件到其本机`runner/tmp/`，仅从Mac公共清单逐件发布。禁止整仓scp、带私有数据的tar、覆盖式rsync或`--delete`；目标端各机数据始终原位保留。
+4. 备份目标端本次被替换的公共文件到其本机`runner/tmp/`，仅从确认的 Git 版本按公共清单逐件发布。禁止整仓scp、带私有数据的tar、覆盖式rsync或`--delete`；目标端各机数据始终原位保留。
 5. 核对本次发布文件在来源与指定目标的 MD5。改动 .mjs 时在相应环境运行 `node --check`，通过后更新本次文件的防覆盖基线。
 6. 静态import的服务代码更新后，在无在途且保留原启动环境、机器角色、会话记录及窗口的条件下安全重载相关面板；比对运行构建与磁盘公共源码，检查直接相连的只读入口。不因发布启动真实建链、存策略或投放。纯文档/技能变更无需重启。
 

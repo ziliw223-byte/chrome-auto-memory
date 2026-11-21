@@ -75,6 +75,8 @@ let _cache = null, _mtimeMs = -1, _registryEverExisted = false;
 const emptyRegistry = () => ({ meta: { version: 2, scope: 'machine-local-std+nb' }, sets: [] });
 export function assertRegistryShape(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.sets)) throw new Error('registry-shape-invalid');
+  const version = value.meta?.version;
+  if (version !== undefined && ![1, 2, '1', '2'].includes(version)) throw new Error('registry-version-unsupported');
   const seen = new Set();
   for (const row of value.sets) {
     if (!row || typeof row !== 'object' || Array.isArray(row) || !accSetsSupported(row.acc) || !B_ID_RE.test(String(row.id || '')) || !['std', 'nb'].includes(row.chain)) throw new Error('registry-entry-shape-invalid');
@@ -103,7 +105,7 @@ function registryStat() {
 const registryStamp = stat => stat ? `${stat.mtimeMs}|${stat.ctimeMs}|${stat.size}|${stat.ino}` : -1;
 function readRegistryFile(stat) {
   if (!stat) return emptyRegistry();
-  try { return assertRegistryShape(JSON.parse(fs.readFileSync(ACC_SET_FILE, 'utf8'))); }
+  try { return assertRegistryShape(JSON.parse(fs.readFileSync(ACC_SET_FILE, 'utf8').replace(/^\uFEFF/, ''))); }
   catch (error) { throw new Error('registry-read-failed: ' + String(error.code || error.message)); }
 }
 export function accSetsRead() {
@@ -115,6 +117,18 @@ export function accSetsRead() {
   return data;
 }
 export function accSetsReload() { _cache = null; _mtimeMs = -1; return accSetsRead(); }
+// Preflight must never replay a pending registry transaction.
+export function accSetsArchiveStatus() {
+  if (fs.existsSync(REGISTRY_JOURNAL)) return 'pending-transaction';
+  try {
+    const stat = fs.statSync(ACC_SET_FILE);
+    if (!stat.isFile()) return 'invalid-shape';
+    readRegistryFile(stat);
+    return 'ok';
+  } catch (error) {
+    return error.code === 'ENOENT' ? 'missing' : 'invalid';
+  }
+}
 export function accSetReservations(account) {
   if (!accSetsSupported(account)) throw new Error('Unsupported account registry');
   const retired = (accSetsRead().retiredSets?.[account] || []).map(row => ({ ...row }));

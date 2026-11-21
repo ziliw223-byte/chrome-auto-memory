@@ -11,7 +11,8 @@ import { writeBrowserSnapshot } from './browser-session-state.mjs';
 import { computePublicSourceBuild } from './public-source-build.mjs';
 import { assertExecutionContext, makeRunContext } from './acc-set-context.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-assert(root.startsWith(path.join(os.tmpdir(), 'account-pool-')), 'source-only fixture directory required');
+const fixtureDir = path.relative(fs.realpathSync.native(os.tmpdir()), fs.realpathSync.native(root));
+assert(path.basename(fixtureDir) === fixtureDir && fixtureDir.startsWith('account-pool-'), 'source-only fixture directory required');
 assert(!fs.readdirSync(path.join(root, 'runner')).some(name => /^config.*\.json$/.test(name) && !name.endsWith('.example.json') || /^(?:account|machine|acc-sets|l1-params)\.json$/.test(name)), 'real private files are forbidden in HTTP fixture');
 const qmKey = createHash('sha256').update(['A', '七猫', '', 'fixture', 'fixture-password'].join('\0')).digest('hex');
 const qmReceipt = { servedAccount: 'A', plat: '七猫', mode: 'automatic', port: 55439, profile: 'accworker-fixture',

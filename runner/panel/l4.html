@@ -901,9 +901,10 @@ async function recoverL4Row(row){
   try {
     const response = await fetch('/api/l4/recover', { method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({ recoveryId:claim.recoveryId, clientRunId:claim.clientRunId, action:claim.action, confirmReal:true,
+        ...(claim.action === 'create-retry' && row.matGroupIds?.length ? { retryGroups:{ ids:row.matGroupIds, names:row.matGroupNames } } : {}),
         ...(!claim.recoveryId && claim.action === 'reconcile' ? { legacy:{
           row:{book:row.book,page:row.page,params:row.params,platform:row.plat,chain:row.chain,nc:row.nc,slot:row.slot,
-            productId:row.productId,ingest:row.ingest,matIds:row.matIds}, acc:row.acc || acc(),route:row._receipt?.route || route(),
+            productId:row.productId,ingest:row.ingest,...materialFields(row)}, acc:row.acc || acc(),route:row._receipt?.route || route(),
           accSet:row.accSet || '',accSetContext:row.accSetContext || null,strategyId:row._receipt?.strategyId || '',
           autoSubmit:row._receipt?.autoSubmit } } : {}) }) });
     const result = await response.json();
@@ -950,6 +951,9 @@ const materialScope = row => ({
   acc: row.acc || acc(), chain: row.chain, platform: row.plat,
   accSet: row.accSet || '', accSetContext: row.accSetContext || null,
 });
+function materialFields(row){
+  return { matKind: row.matKind, matIds: row.matIds, matNames: row.matNames, matGroupIds: row.matGroupIds, matGroupNames: row.matGroupNames };
+}
 const materialPicks = () => [...$mat('matCands').querySelectorAll('.mat-pick')];
 function bulkMaterialIds(picks){
   const visible = new Set(picks.map(pick => Number(pick.dataset.mid)));
@@ -1439,7 +1443,7 @@ $('#go').addEventListener('click', async () => {
     }
     r._queueState = 'running'; r._clientRunId = id; r._requestPending = true;
     renderQueue();
-    const appendRun = receipt => { const record = { acc: r.acc || acc(), accSet: r.accSet || '', accSetContext: r.accSetContext || null, route: route(), autoSubmit, materialCount: (r.matIds || []).length, runId: id, at: new Date().toISOString(), ...receipt }; appendStore(record); r._receipt = record; r._recovery = record.recovery; };
+    const appendRun = receipt => { const record = { acc: r.acc || acc(), accSet: r.accSet || '', accSetContext: r.accSetContext || null, route: route(), autoSubmit, materialCount: (r.matIds || []).length + (r.matGroupIds || []).length, runId: id, at: new Date().toISOString(), ...receipt }; appendStore(record); r._receipt = record; r._recovery = record.recovery; };
     execN++;
     $('#msg').textContent = `执行 ${execN}/${attempted} · ${PLAT_NAMES[P]} · ${CHAIN_NAMES[C]} · 《${book}》（并行 ${CONC} 本 · 单本最长 10 分钟）`;
     try {
@@ -1451,7 +1455,7 @@ $('#go').addEventListener('click', async () => {
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
-          l8Follow: r.l8Follow || undefined, matKind: r.matKind, matIds: Array.isArray(r.matIds) && r.matIds.length ? r.matIds : undefined, matNames: Array.isArray(r.matNames) && r.matNames.length ? r.matNames : undefined }, clientRunId:id, acc: r.acc || acc(), route: route(), accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit }), signal: ctl.signal });
+          l8Follow: r.l8Follow || undefined, ...materialFields(r) }, clientRunId:id, acc: r.acc || acc(), route: route(), accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
     } catch (err){
       inflight.delete(ctl);

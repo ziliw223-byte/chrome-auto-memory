@@ -76,6 +76,19 @@ try{
  round.tasks[0].targets[0].runId='different-run';
  const unresolved=await retryLegacy();
  check('unrelated dispatch cannot supply missing kind',()=>{assert.equal(unresolved.error,'recovery-material-kind-unknown');assert.equal(dispatched.length,0);});
+ const groups = {ids:[4711],names:['fixture-group']};
+ const groupFields = {matGroupIds:groups.ids,matGroupNames:groups.names};
+ const fresh = local.create({row:{book:'fixture',...groupFields},opt:{acc:'A'}});
+ check('new recovery retains selected groups',()=>assert.deepEqual(local.read(fresh.id).input.row.matGroupIds,groups.ids));
+ const old = local.create({row:{book:'fixture'},opt:{acc:'A',autoSubmit:true}});
+ local.settle(old,{ok:false,saveState:'not-sent',error:'submit-materials-required'});
+ let delivered;
+ box.l4RunGated=async v=>{delivered=v;return {ok:true};};
+ await box.recover({action:'create-retry',recoveryId:old.id,confirmReal:true,retryGroups:groups});
+ check('confirmed retry restores original selection before runner dispatch',()=>{
+   assert.deepEqual(Array.from(delivered.matGroupIds),groups.ids);
+   assert.deepEqual(local.read(old.id).input.row.matGroupNames,groups.names);
+ });
  const missing=await box.recover({clientRunId:'legacy-unknown',action:'reconcile',confirmReal:true});check('legacy cannot create',()=>assert.equal(missing.error,'recovery-record-missing'));
  const submit=read('./cl-submit-api.mjs');check('journal begins before network submit',()=>assert(submit.indexOf('releaseJournal = journal.begin()')<submit.indexOf('submitAttempted = true;')));
  check('known verified task still rechecks network',()=>assert(!submit.includes("if(fact.status==='verified') return")));

@@ -2889,7 +2889,7 @@ function recoveryOptions(body,acc) {
   const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','digest','executionDigest','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
   return {acc,confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
 }
-async function durableL4Run(v,opt,{clientRunId='',record=null,action=''}={}) {
+async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGroups=null}={}) {
   let row=record;
   try {
     if(!row&&clientRunId)row=L4_RECOVERY.findClient(clientRunId);
@@ -2897,7 +2897,7 @@ async function durableL4Run(v,opt,{clientRunId='',record=null,action=''}={}) {
     if(!row)row=L4_RECOVERY.create({row:v,opt,clientRunId});
     const release=L4_RECOVERY.claim(row.id);L4_RECOVERY_ACTIVE.add(row.id);
     try {
-      L4_RECOVERY.start(row);
+      L4_RECOVERY.start(row,retryGroups);
       let result;
       try { result=await l4RunGated(v,{...opt,recoveryId:row.id,clientRunId:row.clientRunId,...(action?{recoveryAction:action}:{})}); }
       catch(error) {const persisted=L4_RECOVERY.read(row.id);result={...persisted.result,ok:false,error:'l4-crash',note:'执行异常，保存事实待核对',saveState:persisted.result?.saveState||'unknown',strategyId:persisted.result?.strategyId||'',autoSubmit:opt.autoSubmit};}
@@ -3004,10 +3004,13 @@ async function recoverL4(body) {
     }
     retryRow = {...original, matKind:kind};
   }
-  const checked=l4Validate(retryRow);
+  const restoreGroups = requested === 'create-retry' && opt.autoSubmit && record.status === 'settled'
+    && record.result?.error === 'submit-materials-required' && record.result.saveState === 'not-sent'
+    && !original.matIds?.length && !original.matGroupIds?.length && body.retryGroups?.ids?.length;
+  const checked=l4Validate(restoreGroups ? {...retryRow,matGroupIds:body.retryGroups.ids,matGroupNames:body.retryGroups.names} : retryRow);
   if(checked.error)return {ok:false,error:checked.error,note:checked.note,recovery:L4_RECOVERY.view(record)};
   const v=checked.v;
-  if(requested==='create-retry')return durableL4Run(v,{...opt,confirmReal:true},{record});
+  if(requested==='create-retry')return durableL4Run(v,{...opt,confirmReal:true},{record,retryGroups:restoreGroups ? {matGroupIds:v.matGroupIds,matGroupNames:v.matGroupNames} : null});
   if(!record.prepared)return {ok:false,error:'recovery-unresolved',saveState:record.result?.saveState||'unknown',note:'缺原始策略指纹或精确ID，仅保留待核对',recovery:L4_RECOVERY.view(record)};
   return durableL4Run(v,{...opt,confirmReal:true},{record,action:requested});
 }

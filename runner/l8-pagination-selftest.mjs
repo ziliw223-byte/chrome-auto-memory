@@ -74,3 +74,38 @@ test('核验即时报告候选成功以及全量第 2 页的 101→102 变化，
   assert.equal(stages[0].rows,1);
   assert.deepEqual(stages[1],{mode:'全量',ok:false,reason:'采集失败: 报表总行数在翻页期间变化（第 2 页，先前 101 条，本页 102 条）'});
 });
+
+test('基准各组独立留证，分页漂移或 ID 不一致时拒绝给出速度结论',async()=>{
+  process.env.L8_MAX_PAGE='2';
+  const {grabAll:twoPages}=await import('./l8-fetch.mjs?benchmark-two-pages');
+  process.env.L8_MAX_PAGE='1';
+  for(const drift of [true,false]) {
+    const calls=[],stages=[];
+    async function fetchImpl(raw,options) {
+      const url=new URL(raw);
+      if(url.pathname==='/admin/auth/login') {
+        calls.push(options.method || 'GET');
+        return options.method==='POST'?new Response(null,{status:302}):
+          new Response('<form method="post"><input type="password" name="password"><input name="_token" value="fixture"></form>');
+      }
+      const page=Number(url.searchParams.get('page') || 1);
+      const mode=url.searchParams.has('convert_cost_max')?'候选':url.searchParams.has('per_page')?'大页':'小页';
+      calls.push(mode+page);
+      if(mode==='小页' && drift) return new Response(reportHtml(page===1?{rows:100,total:101,more:true}:{rows:2,total:102}));
+      const html=reportHtml({rows:1,total:1});
+      return new Response(mode==='大页'?html.replaceAll('<td>1</td>','<td>2</td>'):html);
+    }
+    await assert.rejects(()=>verifyCentralReports({credentials:{username:'fixture',password:'fixture'},
+      target:'https://central.server68.cn/admin/DpAdvMaterialCostNewData?dadui=3',headers,maxPage:2,maxCost:100,
+      benchmark:true,eligible:()=>true,grabAll:twoPages,fetchImpl,onStage:stage=>stages.push(stage)}),
+      drift?/101 条，本页 102 条/:/素材 ID 不一致/);
+    assert.deepEqual(calls,['GET','POST','候选1','小页1',...(drift?['小页2']:[]),'大页1']);
+    assert.deepEqual(stages.map(s=>s.mode),['登录请求','候选','全量','全量大分页']);
+    assert(stages.every(s=>Number.isFinite(s.elapsedMs)));
+    assert.equal(stages[3].ok,true);
+    if(drift) {
+      assert.equal(stages[2].ok,false);assert.equal(stages[2].complete,false);
+      assert.equal(stages[2].requests,2);assert.equal(stages[2].readyMs,undefined);
+    }
+  }
+});

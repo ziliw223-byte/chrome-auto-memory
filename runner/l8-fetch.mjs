@@ -39,6 +39,7 @@ const tierOf = name => {
   return i >= 0 ? name.slice(i + 1) : String(name); // 未命中 → 返回尾段本身（unpriced 用）
 };
 
+const isPricedHit = (price,conv,cost,minConv) => price!=null && conv!=null && conv>=minConv && cost!=null && cost<price;
 const num = v => { const n = parseFloat(String(v ?? '').replace(/[^\d.\-]/g, '')); return Number.isFinite(n) ? n : null; };
 
 let ws, id = 0; const pend = new Map();
@@ -105,13 +106,13 @@ async function ensureLogin() {
 }
 
 // 首页校验通过后分批并发翻页，按页码消费结果。
-export async function grabAll(maxCandidateCost, evaluate=ev) {
+export async function grabAll(maxCandidateCost, evaluate=ev, pageSizeOverride) {
   const raw = await evaluate(`(async () => {
     const maxPage = ${MAX_PAGE};
     const concurrency = 3;
     const headers = ${JSON.stringify(HEADERS)};
     const maxCandidateCost = ${JSON.stringify(maxCandidateCost ?? null)};
-    const pageSize = maxCandidateCost === null ? 100 : 1000;
+    const pageSize = ${JSON.stringify(pageSizeOverride ?? (maxCandidateCost==null ? 100 : 1000))};
     const out = [];
     let pages = 0;
     let expectedRows;
@@ -121,8 +122,8 @@ export async function grabAll(maxCandidateCost, evaluate=ev) {
       if (page > 1) url.searchParams.set('page', page);
       if (maxCandidateCost !== null) {
         url.searchParams.set('convert_cost_max', maxCandidateCost);
-        url.searchParams.set('per_page', pageSize);
       }
+      if (maxCandidateCost !== null || pageSize !== 100) url.searchParams.set('per_page', pageSize);
       if (location.origin !== ${JSON.stringify(CENTRAL_ORIGIN)}) return { error: 'page-not-ready' };
       try {
         const r = await fetch(url, { credentials: 'include' });
@@ -238,7 +239,7 @@ export async function runOnce({ candidateOnly = false, statePath = STATE } = {})
     if (conv != null && conv >= minConv) {
       convGe2++;
       if (price == null) { unpricedRows++; unpriced.push(base); }
-      else if (cost != null && cost < price) hits.push(base);
+      else if (isPricedHit(price,conv,cost,minConv)) hits.push(base);
     } else if (price == null) unpricedRows++;
   }
   hits.sort((a, b) => (num(b.消耗) ?? 0) - (num(a.消耗) ?? 0)); // 起量优先＝消耗大
@@ -290,7 +291,12 @@ if (isMain && process.argv.includes('--verify-http')) {
   try {
     const {verifyCentralReports}=await import('./l8-verify-http.mjs');
     const result=await verifyCentralReports({credentials:CFG,target:TARGET,headers:HEADERS,maxPage:MAX_PAGE,
-      maxCost:Math.max(...Object.values(PRICE.price).map(Number)),grabAll});
+      maxCost:Math.max(...Object.values(PRICE.price).map(Number)),grabAll,benchmark:process.argv.includes('--benchmark'),
+      eligible:row=>{
+        const price=PRICE.price[tierOf(row[HEADERS.indexOf('剧集')])];
+        const conv=num(row[HEADERS.indexOf('转化数(计费时间)')]), cost=num(row[HEADERS.indexOf('转化成本(计费时间)')]);
+        return isPricedHit(price,conv,cost,PRICE.minConv??2) && row[HEADERS.indexOf('素材id')];
+      }});
     console.log(JSON.stringify(result));
   } catch(error) {console.error('L8 HTTP 核验失败：'+error.message);process.exitCode=1;}
 } else if (isMain) {

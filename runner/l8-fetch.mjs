@@ -212,6 +212,7 @@ export async function runOnce({ candidateOnly = false, statePath = STATE } = {})
     await centralPageState();
     await ensureLogin();
     await centralPageState();
+    console.log('[l8-phase] collecting');
     data = await grabAll(maxCandidateCost);
   }
   const { headers, rows, pages } = data;

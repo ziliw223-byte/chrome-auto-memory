@@ -2531,8 +2531,24 @@ async function l8ProjectApi(entry) {
   const {snapshot,login}=clSnapshotFor(entry);
   return openProjectApi(snapshot,login);
 }
-async function checkFollowMaterial(api,scope,book,name,matKind) {
-  const result=await api.material(name,matKind);
+function followIdentity(target,name) {
+  return {recordId:target.recordIds?.[name],selectedId:target.selectedIds?.[name]};
+}
+async function legacyFollowChoices(account,task,target) {
+  const {contextDigest,reason}=l8FollowContext(account,target.tier,task.platformName);
+  if (!contextDigest || contextDigest!==target.contextDigest) throw Error(reason || '账户档配置已变化');
+  const api=await l8ProjectApi(bSetOf(target.tier,account,'std'));
+  const choices=[];
+  for (const name of target.names) {
+    if (task.kinds?.[name]!=='carousel') continue;
+    const result=await api.material(name,'carousel','follow',followIdentity(target,name));
+    if (result.choice) choices.push(result.choice);
+    else if (!result.ok) throw Error(result.note || '候选核验失败');
+  }
+  return choices;
+}
+async function checkFollowMaterial(api,scope,book,name,matKind,identity) {
+  const result=matKind==='carousel' && identity ? await api.material(name,matKind,'follow',identity) : await api.material(name,matKind);
   if ((result.found && materialNameMatches(result.entry,name)) || result.exactLookupComplete===true) {
     recordL8MaterialCheck({book,name,account:scope.acc,tier:scope.accSet,chain:scope.chain,platform:L1_PLATS[scope.platform].name,
       ...(matKind==='carousel'?{matKind}:{})},result.found);
@@ -2665,14 +2681,17 @@ async function executeL8Follow(account,task,target,stage) {
     const binding=entry.templateBindings?.[platformName];
     if (binding?.route!=='zy' || !binding.strategyId) throw Error('缺本档 L4 智擎模板绑定');
     const api=await l8ProjectApi(entry);
+    const materialChoices=[];
     for (const name of target.names) {
-      const result=await checkFollowMaterial(api,scope,book,name,matKind);
+      const result=await checkFollowMaterial(api,scope,book,name,matKind,followIdentity(target,name));
+      if (result.choice) { materialChoices.push(result.choice); continue; }
       if (!result.ok) return {status:'failed',reason:result.note || result.error || '素材核验失败'};
       const id=Number(result.entry?.material_id);
       if (result.found && materialNameMatches(result.entry,name) && Number.isSafeInteger(id) && id>0 && !matIds.includes(id)) {
         entries.push(result.entry);matIds.push(id);matNames.push(name);
       }
     }
+    if (materialChoices.length) return {status:'failed',reason:'请选择与采集记录对应的创量图文 ID',materialChoices};
     if (!matIds.length) return {status:'failed',reason:'创意云未找到本书的跟投素材'};
     stage('projects',matNames);
     const codes=[];
@@ -6373,10 +6392,12 @@ const server = http.createServer((req, res) => {
     if (!String(req.headers['content-type']||'').startsWith('application/json')) return reply({ok:false,error:'请求格式错误'},415);
     let raw='';
     req.on('data',chunk=>{raw+=chunk;if(raw.length>10000)req.destroy();});
-    req.on('end',()=>{
+    req.on('end',async ()=>{
       try {
         const body=JSON.parse(raw);
-        if (body.action==='retry') return reply({ok:true,state:L8_AUTO.retry(body.roundId,body.runId)});
+        if (body.action==='material-choices') return reply({ok:true,state:await L8_AUTO.loadChoices(body.roundId,body.runId,
+          (account,task,target)=>withAccountWork(account,'l4-material',()=>legacyFollowChoices(account,task,target)))});
+        if (body.action==='retry') return reply({ok:true,state:L8_AUTO.retry(body.roundId,body.runId,body.selectedIds)});
         if (['pause','continue','stop'].includes(body.action)) return reply({ok:true,state:L8_AUTO.control(body.action)});
         const tiers = Array.isArray(body.tiers) ? [...new Set(body.tiers)] : [];
         if (!tiers.length || tiers.length>10 || tiers.some(tier=>typeof tier!=='string'||!/^bid-[1-9][0-9]*$/.test(tier))) throw Error('请选择常规账户档');

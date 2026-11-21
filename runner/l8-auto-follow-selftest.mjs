@@ -54,6 +54,21 @@ try {
     round.tasks=round.tasks.slice(0,1);
     round.status='finished';
     fs.writeFileSync(file,JSON.stringify(round));
+    const conflictFile=path.join(root,'carousel-choice.json');
+    const conflictRound=structuredClone(round);
+    const conflict=conflictRound.tasks[0].targets[0],name=conflict.names[0];
+    Object.assign(conflict,{stage:'materials',reason:'图文全名匹配多个 ID，请按 ID 选择',recordIds:{[name]:'external-id'}});
+    fs.writeFileSync(conflictFile,JSON.stringify(conflictRound));
+    const choiceQueue=openAutoFollow(conflictFile,opts);
+    const choose=ids=>choiceQueue.retry(round.id,conflict.runId,ids);
+    assert.throws(()=>choose({}),/先查看/);
+    await choiceQueue.loadChoices(round.id,conflict.runId,async()=>[{name,recordId:'external-id',candidates:[{id:'123'}]}]);
+    assert.throws(()=>choose({[name]:'456'}),/选择/);
+    choose({[name]:'123'});
+    const replay=openAutoFollow(conflictFile,opts).view().tasks[0].targets;
+    assert.equal(replay[0].selectedIds[name],'123');
+    assert.equal(replay[0].recordIds[name],'external-id');
+    assert.deepEqual(replay[1],accepted);
     const restored=openAutoFollow(file,opts);
     assert.throws(()=>restored.retry('stale',failed.runId));
     assert.throws(()=>restored.retry(round.id,accepted.runId));
@@ -580,6 +595,7 @@ try {
     section('const L4_NC_RE =', 'let l4Chain ='),
     section('const l4PlatName =', 'async function l4Run('),
     section('async function l4RunGatedOnce(', '// Recovery permissions'),
+    section('function followIdentity(', 'async function legacyFollowChoices('),
     section('function l8FollowContext(', 'function l8FollowPlan('),
     section('function l8FollowResult(', 'const L8_AUTO ='),
     'globalThis.validateL4 = l4Validate; globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext; globalThis.readUpdate = readL8FollowUpdate; globalThis.collectSnapshot = collectL8FollowSnapshot;',

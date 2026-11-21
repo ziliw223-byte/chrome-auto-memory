@@ -70,6 +70,25 @@ test('an older exact-name video reaches the project append even when a newer der
   assert.equal(result.task_id,'fixture-task');
 });
 
+test('follow checks exact carousel identity across pages and rechecks the manual choice',async()=>{
+  const name='图文 全名', recordId='7704169342544248873';
+  const make=(id,file_name=name)=>({id,file_name,images:[{file_uri:'img'}],create_time:'2026-11-05'});
+  const rows=[make(101),...Array.from({length:49},(_,i)=>make(i+201,name+'衍生')),make(102)];
+  const api=await openProjectApi(snapshot,'fixture',transport((route,body)=>{
+    assert.equal(route,'/Toutiao/Carousel/list');
+    return {code:0,data:{list:rows.slice((body.page-1)*50,body.page*50),page_info:{total_count:rows.length}}};
+  }));
+  const lookup=identity=>api.material(name,'carousel','follow',identity);
+  assert.equal((await lookup({recordId:'102'})).entry.material_id,102);
+  const conflict=await lookup({recordId});
+  assert.deepEqual(conflict.choice.candidates.map(c=>c.id),['101','102']);
+  assert.equal(conflict.choice.recordId,recordId);
+  assert.equal((await lookup({recordId,selectedId:'101'})).entry.material_id,101);
+  rows[0].file_name+='已改名';
+  assert.deepEqual((await lookup({recordId,selectedId:'101'})).choice.candidates.map(c=>c.id),['102']);
+  assert.equal((await lookup({})).entry.material_id,102);
+});
+
 test('disabled cleanup requires disabled identity, batch receipt and deleted status',async()=>{
   let status='PROJECT_STATUS_DISABLE', deletes=0;
   const api=await openProjectApi(snapshot,'fixture',transport((route,body)=>{

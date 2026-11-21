@@ -563,13 +563,32 @@ $('#autoReportOpen').addEventListener('click',()=>{
 $('#autoReportClose').addEventListener('click',()=>$('#autoReport').close());
 
 let failureScope = null;
+const failureSelections=new Map();
+const legacyChoicesPending=target=>target.reason==='图文全名匹配多个 ID，请按 ID 选择' && !target.materialChoices;
+function choiceFields(target) {
+  return (target.materialChoices || []).map(({name,recordId,candidates})=>{
+    const selected=failureSelections.get(target.runId)?.[name];
+    const options=candidates.map(({id,createdAt})=>'<option value="'+esc(id)+'"'+(selected===id?' selected':'')+'>'+
+      esc(id)+(createdAt?' · '+esc(createdAt):'')+'</option>').join('');
+    return '<div><label>'+esc(name)+'（采集 ID '+esc(recordId || '未记录')+'）<select data-run="'+esc(target.runId)+
+      '" data-name="'+esc(name)+'"><option value="">选择创量图文 ID</option>'+options+'</select></label></div>';
+  }).join('');
+}
+$('#autoFailureRows').addEventListener('change',event=>{
+  const select=event.target.closest('select[data-run]');
+  if (!select) return;
+  const {run,name}=select.dataset;
+  failureSelections.set(run,{...failureSelections.get(run),[name]:select.value});
+  renderFailures();
+});
 function renderFailures() {
   const task = autoState?.id === failureScope?.roundId && autoState.tasks.find(item=>
     item.book===failureScope.book && item.platform===failureScope.platform);
   const rows = (task?.targets || []).filter(target=>target.status==='failed').map(target=>
     '<tr><td>'+esc(followQueueBookTitle(task.book,task.targets))+'</td><td>'+esc(task.platformName)+'</td><td>'+
-    esc(target.tier)+'</td><td>'+esc(target.reason || '未记录原因')+'</td><td><button type="button" class="mini" data-run="'+
-    esc(target.runId || '')+'"'+(autoPosting || !target.runId || autoState.status==='stopping' ? ' disabled' : '')+
+    esc(target.tier)+'</td><td>'+esc(target.reason || '未记录原因')+choiceFields(target)+'</td><td><button type="button" class="mini" data-run="'+
+    esc(target.runId || '')+'"'+(autoPosting || !target.runId || legacyChoicesPending(target) ||
+      target.materialChoices?.some(c=>!failureSelections.get(target.runId)?.[c.name]) || autoState.status==='stopping' ? ' disabled' : '')+
     '>重试排队</button></td></tr>').join('');
   const body=$('#autoFailureRows');
   const content=rows || '<tr><td colspan="5" class="empty">当前没有失败档次</td></tr>';
@@ -584,7 +603,7 @@ $('#autoFailureRows').addEventListener('click',async event=>{
   const status=$('#autoRetryStatus');
   status.textContent='正在重新排队…';
   try {
-    const data=await autoRequest({action:'retry',roundId:failureScope.roundId,runId:button.dataset.run});
+    const data=await autoRequest({action:'retry',roundId:failureScope.roundId,runId:button.dataset.run,selectedIds:failureSelections.get(button.dataset.run)});
     autoState=data.state;
     status.textContent=autoState.status==='paused' ? '已重新排队，继续队列后执行。' : '已重新排队。';
   } catch (error) { status.textContent=error.message; }
@@ -730,10 +749,22 @@ $('#autoRows').addEventListener('click',async event=>{
   if (!row?.dataset.afKey) return;
   const failureButton=event.target.closest('.af-failures');
   if (failureButton) {
+    failureSelections.clear();
     failureScope={roundId:autoState.id,book:failureButton.dataset.book,platform:failureButton.dataset.platform};
     $('#autoRetryStatus').textContent='';
     renderFailures();
     $('#autoFailures').showModal();
+    const scope=failureScope;
+    const task=autoState.tasks.find(item=>item.book===scope.book && item.platform===scope.platform);
+    const pending=task?.targets.filter(t=>t.status==='failed' && legacyChoicesPending(t)) || [];
+    for (const target of pending) {
+      try {
+        const data=await autoRequest({action:'material-choices',roundId:scope.roundId,runId:target.runId});
+        if (scope!==failureScope || autoState?.id!==scope.roundId) break;
+        autoState=data.state;
+        renderFailures();
+      } catch (error) { if (scope===failureScope) $('#autoRetryStatus').textContent=error.message; }
+    }
     return;
   }
   const materialCell=event.target.closest('.af-materials');

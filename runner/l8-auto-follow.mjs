@@ -377,7 +377,21 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       tiers:plan.tiers,tasks,poolKeys:tasks.filter(inPool).map(taskKey),reviewHolds});
     return view();
   }
-  function retry(roundId, runId) {
+  async function loadChoices(roundId,runId,lookup) {
+    const task=state?.tasks.find(item=>item.targets.some(t=>t.runId===runId && t.status==='failed'));
+    const target=task?.targets.find(t=>t.runId===runId);
+    if (!enabled() || state?.id!==roundId || !runId || !target || target.stage!=='materials' ||
+        target.reason!=='图文全名匹配多个 ID，请按 ID 选择') throw Error('素材失败记录已变化');
+    if (!target.materialChoices) {
+      const choices=await lookup(state.account,task,target);
+      if (!Array.isArray(choices)) throw Error(choices?.note || '暂时无法读取图文候选');
+      if (state.id!==roundId || !state.tasks.includes(task) || !task.targets.includes(target) || target.status!=='failed') throw Error('失败记录已变化');
+      target.materialChoices=choices;
+      save(state);
+    }
+    return view();
+  }
+  function retry(roundId, runId, selections={}) {
     if (!enabled() || !state || state.id !== roundId || !runId ||
         !['running','paused','finished','stopped'].includes(state.status)) throw Error('本轮状态已变更，请刷新后重试');
     for (const task of state.tasks) {
@@ -388,7 +402,18 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       const {tier,contextDigest,dadui} = task.targets[index];
       const names = task.targets[index].names.filter(name=>!blockedMaterials.has(materialKey(state.account,task,tier,name)));
       if (!names.length) throw Error(NO_APPEND_PROJECT);
-      task.targets[index] = {tier,names,contextDigest,dadui,status:'queued',retryOf:runId};
+      const target=task.targets[index];
+      if (target.reason==='图文全名匹配多个 ID，请按 ID 选择' && !target.materialChoices) throw Error('请先查看图文候选');
+      const selectedIds={...target.selectedIds};
+      const choices=(target.materialChoices || []).filter(choice=>names.includes(choice.name));
+      if (!selections || typeof selections!=='object' || Array.isArray(selections) ||
+          Object.keys(selections).some(name=>!choices.some(choice=>choice.name===name))) throw Error('素材选择与本档失败记录不符');
+      for (const {name,candidates} of choices) {
+        const id=selections[name];
+        if (!candidates.some(candidate=>candidate.id===id)) throw Error('请为每条冲突素材选择一个候选 ID');
+        selectedIds[name]=id;
+      }
+      task.targets[index] = {tier,names,contextDigest,dadui,recordIds:target.recordIds,selectedIds,status:'queued',retryOf:runId};
       if (!state.poolKeys.includes(taskKey(task))) {
         state.poolKeys = state.tasks.filter(inPool).map(taskKey);
       }
@@ -552,5 +577,5 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       save(state);
     } finally { active=false; }
   }
-  return { view,start,control,retry,tick,inFlight:()=>active };
+  return { view,start,control,loadChoices,retry,tick,inFlight:()=>active };
 }

@@ -61,6 +61,17 @@ try {
     assert.equal(followQueueBookTitle(staleBook,parsed.tasks[0].targets),book);
     assert.equal(materialBookTitle('top-'+staleBook+'-261102'),staleBook);
   }
+  for (const [name,oldTitle,title] of [
+    ['retop-宁愿她永远背对自己【改】-AIGC-261117','宁愿她永远背对自己【改】-AIGC','宁愿她永远背对自己'],
+    ['retop-实名举报的代价-AIGC-261117-衍生','实名举报的代价-AIGC','实名举报的代价'],
+    ['新-673-沪上太子爷偏爱东北小辣椒-261118','新-673-沪上太子爷偏爱东北小辣椒','沪上太子爷偏爱东北小辣椒'],
+    ['A星-03-海风吹散最后一张合照-01-261120-解压AIGC-新','海风吹散最后一张合照-01','海风吹散最后一张合照'],
+  ]) {
+    assert.equal(materialBookTitle(name),title);
+    assert.equal(followQueueBookTitle(oldTitle,[{names:[name]}]),title);
+  }
+  assert.equal(materialBookTitle('retop-我的-AIGC-生活-261117'),'我的-AIGC-生活');
+  assert.equal(materialBookTitle('retop-《案卷-01》-261117'),'案卷-01');
   const realTitle = '档案02-张三的故事';
   assert.equal(materialBookTitle('top-'+realTitle+'-261120'),realTitle);
   assert.equal(followQueueBookTitle(realTitle,[{names:['top-'+realTitle+'-261120']}]),realTitle);

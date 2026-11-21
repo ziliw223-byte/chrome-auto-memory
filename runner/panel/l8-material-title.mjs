@@ -3,11 +3,17 @@ const retopPrefix = /^(?:新\s*-\s*)?(?:\d+\s*-\s*)?(?:retop|repot)\s*-\s*/iu;
 // 制作人标记可写在编号前后，也可带括号别名。只在素材另有尾标时识别。
 const numberedCreatorPrefix = /^(?:[\p{Script=Han}]{2,4}\d{2}|\d{1,2}\s*-\s*A[\p{Script=Han}]{1,3}|A[\p{Script=Han}]{1,3}(?:\([\p{Script=Han}]{1,3}\)|（[\p{Script=Han}]{1,3}）)\d{2})\s*-\s*/iu;
 
+const newNumberPrefix = /^新\s*-\s*\d+\s*-\s*/u;
+
+function stripProductionSuffix(title) {
+  return title.replace(/\s*-\s*AIGC$/iu, '').trimEnd().replace(/【改】$/u, '').trimEnd();
+}
+
 export function materialBookTitle(name) {
   const raw = String(name ?? '').trim();
   const prefix = /^(?:A[\p{Script=Han}]{1,3}\d{0,2}|dxm\d+|(?:\d+-)?top|(?:AIGC-)?adx|[\p{Script=Han}]{1,4}组)\s*-\s*/iu;
   const boundary = /\s*-\s*(?:X[\p{Script=Han}]{1,4}\d{1,2}|(?:\d{4}|\d{6})(?:\s*\(\d+\))?|图文(?:新)?|滚屏|漫剧AIGC|解压AIGC|解压|衍生)(?=\s*(?:-|$))/iu;
-  const matchedPrefix = raw.match(retopPrefix) ?? raw.match(prefix) ?? (boundary.test(raw) ? raw.match(numberedCreatorPrefix) : null);
+  const matchedPrefix = raw.match(retopPrefix) ?? raw.match(prefix) ?? (boundary.test(raw) ? raw.match(numberedCreatorPrefix) ?? raw.match(newNumberPrefix) : null);
   let body = raw.slice(matchedPrefix?.[0].length ?? 0);
   if (/^(?:A[\p{Script=Han}]{1,3}|dxm\d+)\s*-/iu.test(raw)) {
     body = body.replace(/^\d{1,2}\s*-\s*|^0[1-9](?=[\p{Script=Han}《])/u, '');
@@ -15,16 +21,26 @@ export function materialBookTitle(name) {
   }
   const end = body.search(boundary);
   if (!matchedPrefix && end < 0) return '';
-  const title = (end < 0 ? body : body.slice(0, end)).trim().replace(/^《(.+)》$/u, '$1');
+  let candidate = (end < 0 ? body : body.slice(0, end)).trim();
+  // 制作版本号紧接日期；仅对有制作人标记的素材使用这条规则。
+  if (/^A\p{Script=Han}/iu.test(raw) && end >= 0 && /^\s*-\s*\d{6}(?=\s*(?:-|$))/u.test(body.slice(end))) {
+    candidate = candidate.replace(/\s*-\s*01$/u, '');
+  }
+  const title = stripProductionSuffix(candidate).replace(/^《(.+)》$/u, '$1');
   return /\p{Script=Han}/u.test(title) && !/-\d{5,}\s*$/u.test(title) ? title : '';
 }
 
 export function followQueueBookTitle(book, targets = []) {
-  const prefix = book?.match(numberedCreatorPrefix);
+  const prefix = book?.match(numberedCreatorPrefix) ?? book?.match(newNumberPrefix);
   if (prefix) {
     const title = book.slice(prefix[0].length);
     const names = targets.flatMap(target => target.names || []);
     if (names.length && names.every(name => materialBookTitle(name) === title)) return title;
+  }
+  const candidate = stripProductionSuffix(String(book ?? '')).replace(/\s*-\s*01$/u, '');
+  if (candidate && candidate !== book) {
+    const names = targets.flatMap(target => target.names || []);
+    if (names.length && names.every(name => materialBookTitle(name) === candidate)) return candidate;
   }
   return retopPrefix.test(book) ? materialBookTitle(book) || book : book;
 }

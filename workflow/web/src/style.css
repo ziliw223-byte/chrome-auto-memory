@@ -76,3 +76,27 @@ progress{width:100%;height:6px;accent-color:var(--mint)}
 .node-form a{color:var(--mint);font-size:12px;text-align:center}
 
 .account-drawer{margin:0 0 0 auto;height:100%;max-height:100%;width:min(26rem,95vw);background:#18212b;color:#e4edf4;border:1px solid #46525f;padding:1.5rem}.account-drawer::backdrop{background:#0008}.account-drawer form,.node-form fieldset{display:grid;gap:.5rem}.node-form fieldset{border:0;padding:0;min-width:0}.node-form fieldset input{min-width:0}.account-drawer input{padding:.5rem}
+
+.account-drawer {width:min(34rem,96vw);padding:24px;border:0;border-left:1px solid #354553;color-scheme:dark;box-shadow:-16px 0 56px #0005}
+.account-drawer::backdrop {background:#080e16ab}
+.account-drawer header,.account-tools,.account-actions,.account-row {display:flex;align-items:center;gap:10px}
+.account-drawer header,.account-tools {justify-content:space-between}
+.account-drawer header {border-bottom:1px solid var(--line);padding-bottom:16px}
+.account-drawer h2 {font-size:20px;margin:0}
+.account-drawer h2 small,.platform-tag {font-size:12px;border-radius:5px;background:#263c42;color:#b1dfd5;padding:4px 8px}
+.account-drawer button,.account-drawer select,.account-drawer input {border:1px solid #405061;background:#202e3b;border-radius:6px;color:inherit;font:inherit;padding:7px 11px}
+.account-drawer button:hover {border-color:#82a2aa}
+.account-drawer .primary {background:#96e6cc;color:#13372b;font-weight:650}
+.account-drawer .remove:hover,.account-drawer .danger {color:#ffc0b7;border-color:#a86159}
+.account-tools {margin:20px 0}
+.account-drawer ul {list-style:none;padding:0;margin:0}
+.account-drawer li {padding:14px 6px;border-bottom:1px solid var(--line)}
+.account-row strong,.account-row small {display:block;overflow-wrap:anywhere}
+.account-row small,.account-drawer output {color:#b1bfce;font-size:13px}
+.account-actions {margin-left:auto;flex-shrink:0}
+.account-drawer fieldset {border:0;padding:0;display:grid;gap:16px;min-width:0}
+.account-drawer label {display:grid;gap:6px}
+.account-drawer output {display:block;margin-top:14px}
+.remove-confirm {padding:12px;margin-top:10px;background:#322628;border-radius:7px}
+.remove-confirm .account-actions {justify-content:flex-end;margin-top:8px}
+.account-drawer li.just-saved {background:#203932}

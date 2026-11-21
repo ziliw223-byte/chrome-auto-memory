@@ -5117,8 +5117,21 @@ const server = http.createServer((req, res) => {
       let raw = '';
       req.on('data', chunk => {raw += chunk; if (raw.length > 16384) req.destroy();});
       req.on('end', () => {
-        try { return send(res,201,JSON.stringify({account:flowAccounts.save(JSON.parse(raw))}),MIME['.json']); }
-        catch { return send(res,400,JSON.stringify({error:'账号保存失败，请检查填写内容和本机目录权限'}),MIME['.json']); }
+        try {
+          const body = JSON.parse(raw);
+          let result;
+          switch (body.op) {
+            case 'details': result = {account:flowAccounts.details(body.id)}; break;
+            case 'update': result = flowAccounts.update(body); break;
+            case 'delete': flowAccounts.remove(body); result = {ok:true}; break;
+            case undefined: result = {account:flowAccounts.save(body)}; break;
+            default: return send(res,400,JSON.stringify({error:'未知账号操作'}),MIME['.json']);
+          }
+          return send(res,body.op ? 200 : 201,JSON.stringify(result),MIME['.json']);
+        } catch (error) {
+          const missing = error.code === 'ENOENT';
+          return send(res,missing ? 404 : error.status || 400,JSON.stringify({error:missing ? '账号已删除' : error.status === 409 ? error.message : '账号操作失败，请检查填写内容和目录权限'}),MIME['.json']);
+        }
       });
       return;
     }

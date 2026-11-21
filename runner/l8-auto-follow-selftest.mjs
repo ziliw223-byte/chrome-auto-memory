@@ -23,6 +23,42 @@ try {
   const plan = planAutoFollow({hits,account:'A',tiers:['bid-1','bid-2'],
     eligible:()=>({contextDigest:'fixture'}),accepted:new Map()});
   const initialPlan=structuredClone(plan);
+  {
+    const file=path.join(root,'retry.json');
+    let nextSnapshot=null;
+    const executed=[];
+    const opts={configured:()=>true,now:()=>100000,readUpdate:()=>nextSnapshot,
+      execute:async (_account,_task,target)=>{executed.push(target);return {status:'accepted'};}};
+    const queue=openAutoFollow(file,opts);
+    const round=queue.start(plan);
+    const [failed,accepted]=round.tasks[0].targets;
+    Object.assign(failed,{status:'failed',runId:randomUUID(),stage:'l1',sessionError:'old'});
+    Object.assign(accepted,{status:'accepted',runId:randomUUID()});
+    round.tasks=round.tasks.slice(0,1);
+    round.status='finished';
+    fs.writeFileSync(file,JSON.stringify(round));
+    const restored=openAutoFollow(file,opts);
+    assert.throws(()=>restored.retry('stale',failed.runId));
+    assert.throws(()=>restored.retry(round.id,accepted.runId));
+    assert.equal(restored.retry(round.id,failed.runId).status,'running');
+    assert.throws(()=>restored.retry(round.id,failed.runId));
+    nextSnapshot={at:1,plan:{tasks:[]}};
+    const resumed=openAutoFollow(file,opts);
+    await resumed.tick();
+    assert.equal(executed.length,1);
+    assert.equal(executed[0].tier,failed.tier);
+    assert.deepEqual(executed[0].names,failed.names);
+    assert.notEqual(executed[0].runId,failed.runId);
+    assert.equal(executed[0].sessionError,undefined);
+    assert.deepEqual(resumed.view().tasks[0].targets[1],accepted);
+    for (const status of ['paused','stopped']) {
+      fs.writeFileSync(file,JSON.stringify({...round,status}));
+      const paused=openAutoFollow(file,opts);
+      assert.equal(paused.retry(round.id,failed.runId).status,'paused');
+      await paused.tick();
+      assert.equal(executed.length,1);
+    }
+  }
   assert.equal(plan.tasks.length,2);
   const mixedHits=[...hits,{剧集:'投放书-知乎-抖小',素材名称:'top-测试知乎书-261120',消耗:10}];
   const configurationPlan=planAutoFollow({hits:mixedHits,account:'A',tiers:['bid-1','bid-2'],

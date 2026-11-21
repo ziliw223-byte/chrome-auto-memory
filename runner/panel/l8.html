@@ -310,14 +310,14 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 .af-status-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:12px 0}
 .af-status-line p{margin:0}
 #autoCopyStatus:empty{position:absolute}
-#autoReport{position:fixed;inset:0;margin:auto}
-#autoReport[open]{display:flex;flex-direction:column}
-#autoReport .suite-dialog-head{padding:16px clamp(14px,4vw,28px)}
-#autoReport .suite-dialog-body{padding:16px clamp(14px,4vw,28px) 24px}
-#autoReport table{width:100%}
-#autoReport :is(th,td){text-align:left}
-#autoReport td{vertical-align:top;overflow-wrap:anywhere}
-#autoReport :is(th,td):nth-child(2){white-space:nowrap}
+:is(#autoReport,#autoFailures){position:fixed;inset:0;margin:auto}
+:is(#autoReport,#autoFailures)[open]{display:flex;flex-direction:column}
+:is(#autoReport,#autoFailures) .suite-dialog-head{padding:16px clamp(14px,4vw,28px)}
+:is(#autoReport,#autoFailures) .suite-dialog-body{padding:16px clamp(14px,4vw,28px) 24px}
+:is(#autoReport,#autoFailures) table{width:100%}
+:is(#autoReport,#autoFailures) :is(th,td){text-align:left}
+:is(#autoReport,#autoFailures) td{vertical-align:top;overflow-wrap:anywhere}
+:is(#autoReport,#autoFailures) :is(th,td):nth-child(2){white-space:nowrap}
 .af-report-receipt{display:flex;flex-wrap:wrap;gap:2px 10px}
 .af-report-receipt + .af-report-receipt{margin-top:4px}
 .stat{background:var(--card-deep);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center}
@@ -450,6 +450,20 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
   </div>
 </dialog>
 
+<dialog id="autoFailures" class="suite-dialog" aria-labelledby="autoFailuresTitle">
+  <div class="suite-dialog-head">
+    <h2 id="autoFailuresTitle">跟投失败明细</h2>
+    <button type="button" id="autoFailuresClose" autofocus>关闭</button>
+  </div>
+  <div class="suite-dialog-body">
+    <p id="autoRetryStatus" role="status"></p>
+    <table data-suite-fit="true">
+      <thead><tr><th scope="col">书名</th><th scope="col">平台</th><th scope="col">账户档</th><th scope="col">失败原因</th><th scope="col">操作</th></tr></thead>
+      <tbody id="autoFailureRows"></tbody>
+    </table>
+  </div>
+</dialog>
+
 <dialog id="materialGroup" class="suite-dialog" style="position:fixed;inset:0;margin:auto" aria-labelledby="materialGroupTitle">
   <div class="suite-dialog-head">
     <h2 id="materialGroupTitle">素材归类</h2>
@@ -547,6 +561,35 @@ $('#autoReportOpen').addEventListener('click',()=>{
 });
 $('#autoReportClose').addEventListener('click',()=>$('#autoReport').close());
 
+let failureScope = null;
+function renderFailures() {
+  const task = autoState?.id === failureScope?.roundId && autoState.tasks.find(item=>
+    item.book===failureScope.book && item.platform===failureScope.platform);
+  const rows = (task?.targets || []).filter(target=>target.status==='failed').map(target=>
+    '<tr><td>'+esc(followQueueBookTitle(task.book,task.targets))+'</td><td>'+esc(task.platformName)+'</td><td>'+
+    esc(target.tier)+'</td><td>'+esc(target.reason || '未记录原因')+'</td><td><button type="button" class="mini" data-run="'+
+    esc(target.runId || '')+'"'+(autoPosting || !target.runId || autoState.status==='stopping' ? ' disabled' : '')+
+    '>重试排队</button></td></tr>').join('');
+  const body=$('#autoFailureRows');
+  const content=rows || '<tr><td colspan="5" class="empty">当前没有失败档次</td></tr>';
+  if (body.innerHTML!==content) body.innerHTML=content;
+}
+$('#autoFailuresClose').addEventListener('click',()=>$('#autoFailures').close());
+$('#autoFailureRows').addEventListener('click',async event=>{
+  const button=event.target.closest('button[data-run]');
+  if (!button || autoPosting) return;
+  autoPosting=true;
+  renderFailures();
+  const status=$('#autoRetryStatus');
+  status.textContent='正在重新排队…';
+  try {
+    const data=await autoRequest({action:'retry',roundId:failureScope.roundId,runId:button.dataset.run});
+    autoState=data.state;
+    status.textContent=autoState.status==='paused' ? '已重新排队，继续队列后执行。' : '已重新排队。';
+  } catch (error) { status.textContent=error.message; }
+  finally { autoPosting=false;renderAutoFollow(); }
+});
+
 function renderAutoFollow() {
   const status=autoState?.status;
   const busy=autoBusy();
@@ -576,6 +619,7 @@ function renderAutoFollow() {
   $('#autoStop').hidden=!busy || status==='stopping';
   $('#autoLocate').hidden=!active;
   $('#autoReportOpen').hidden=!autoState || !!autoPlan;
+  if ($('#autoFailures').open) renderFailures();
   if ($('#autoReport').open) renderAutoReport();
   const selectedCount=selectedAutoTiers().length;
   $('#autoPreview').disabled=busy || autoPosting || !autoIntervalLoaded || selectedCount===0 || selectedCount>10;
@@ -597,6 +641,9 @@ function renderAutoFollow() {
     const detailId='auto-follow-detail-'+index;
     const detailButton='<button type="button" class="mini af-result-toggle" aria-expanded="'+open+
       '" aria-controls="'+detailId+'">'+(open?'收起详情':'查看详情')+'</button>';
+    const failedCount=task.targets.filter(target=>target.status==='failed').length;
+    const failureButton=failedCount && !autoPlan ? '<button type="button" class="mini af-failures" aria-haspopup="dialog" aria-controls="autoFailures" data-book="'+
+      esc(task.book)+'" data-platform="'+esc(task.platform)+'">失败明细（'+failedCount+'）</button>' : '';
     const latestAccepted=acceptedTargets(task)[0];
     const time=latestAccepted ? renderAcceptedTime(latestAccepted,'北京时间 ') : '';
     const bookStatus=followBookStatus(task);
@@ -614,7 +661,7 @@ function renderAutoFollow() {
       +[task.platformName,[...new Set(task.targets.map(target=>target.tier))].join('、')]
       .map(value=>'<td>'+esc(value || '—')+'</td>').join('')
       +'<td class="af-materials">'+materials+'</td><td>'+esc(bookStatus)+'</td>'
-      +'<td class="af-result"><div class="af-result-summary">'+esc(followResultSummary(task.targets,task.book) || '—')+time+detailButton+'</div></td></tr>';
+      +'<td class="af-result"><div class="af-result-summary">'+esc(followResultSummary(task.targets,task.book) || '—')+time+failureButton+detailButton+'</div></td></tr>';
     const detail='<tr id="'+detailId+'" class="af-detail"'+(open?'':' hidden')+'><td colspan="6"><div class="af-targets">'
       +task.targets.map(target=>{
         const label=followResultCopy(target,task.book);
@@ -628,7 +675,7 @@ function renderAutoFollow() {
   const body=$('#autoRows tbody');
   if (autoRowsMarkup!==rows) {
     autoRowsMarkup=rows;
-    const focusSelector = ['.af-copy-title','.af-copy-materials','.af-result-toggle'].find(selector=>document.activeElement?.matches(selector));
+    const focusSelector = ['.af-copy-title','.af-copy-materials','.af-result-toggle','.af-failures'].find(selector=>document.activeElement?.matches(selector));
     const focusKey = focusSelector && document.activeElement.closest('tr')?.dataset.afKey;
     body.innerHTML=rows;
     if (focusKey) [...body.querySelectorAll('.af-book')].find(row=>row.dataset.afKey===focusKey)
@@ -660,6 +707,14 @@ $('#autoLocate').addEventListener('click',()=>{
 $('#autoRows').addEventListener('click',async event=>{
   const row=event.target.closest('tr.af-book');
   if (!row?.dataset.afKey) return;
+  const failureButton=event.target.closest('.af-failures');
+  if (failureButton) {
+    failureScope={roundId:autoState.id,book:failureButton.dataset.book,platform:failureButton.dataset.platform};
+    $('#autoRetryStatus').textContent='';
+    renderFailures();
+    $('#autoFailures').showModal();
+    return;
+  }
   const materialCell=event.target.closest('.af-materials');
   const copyTitle=event.target.closest('.af-copy-title');
   if (copyTitle || materialCell) {

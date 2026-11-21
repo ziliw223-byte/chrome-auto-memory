@@ -6306,6 +6306,7 @@ const server = http.createServer((req, res) => {
     req.on('end',()=>{
       try {
         const body=JSON.parse(raw);
+        if (body.action==='retry') return reply({ok:true,state:L8_AUTO.retry(body.roundId,body.runId)});
         if (['pause','continue','stop'].includes(body.action)) return reply({ok:true,state:L8_AUTO.control(body.action)});
         const tiers = Array.isArray(body.tiers) ? [...new Set(body.tiers)] : [];
         if (!tiers.length || tiers.length>10 || tiers.some(tier=>typeof tier!=='string'||!/^bid-[1-9][0-9]*$/.test(tier))) throw Error('请选择常规账户档');

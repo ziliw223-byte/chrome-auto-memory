@@ -167,7 +167,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
 
     const contexts = rememberContexts(state.contexts || {}, state.tasks);
     const history = new Map(state.tasks.map(task => [taskKey(task), {
-      ...task, targets:task.targets.filter(target=>target.status !== 'queued'),
+      ...task, targets:task.targets.filter(target=>target.status !== 'queued' || target.retryOf),
     }]));
     const failures = new Map();
     const pausedScopes = new Set();
@@ -252,6 +252,21 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       intervalSeconds:plan.intervalSeconds ?? DEFAULT_FOLLOW_INTERVAL_SECONDS,
       tiers:plan.tiers, tasks:structuredClone(plan.tasks),reviewHolds});
     return view();
+  }
+  function retry(roundId, runId) {
+    if (!enabled() || !state || state.id !== roundId || !runId ||
+        !['running','paused','finished','stopped'].includes(state.status)) throw Error('本轮状态已变更，请刷新后重试');
+    for (const task of state.tasks) {
+      const index = task.targets.findIndex(target => target.runId === runId && target.status === 'failed');
+      if (index < 0) continue;
+      const {tier,names,contextDigest} = task.targets[index];
+      task.targets[index] = {tier,names,contextDigest,status:'queued',retryOf:runId};
+      if (state.status === 'finished') state.status = 'running';
+      if (state.status === 'stopped') state.status = 'paused';
+      save(state);
+      return view();
+    }
+    throw Error('该失败记录已变更，请查看最新队列');
   }
   function control(action) {
     if (!state || !['running','paused','stopping'].includes(state.status)) throw Error('当前没有运行中的队列');
@@ -370,5 +385,5 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       save(state);
     } finally { active=false; }
   }
-  return { view,start,control,tick,inFlight:()=>active };
+  return { view,start,control,retry,tick,inFlight:()=>active };
 }

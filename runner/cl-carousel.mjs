@@ -1,9 +1,18 @@
 // 创意云「第三方 → 图文素材」与智擎「本地素材」共享 Carousel/list。
+export function materialNameMatches(entry, name) {
+  if (entry?.material_type !== 'carousel') return entry?.material_name === name;
+  return typeof entry.material_name === 'string' && typeof name === 'string' &&
+    entry.material_name.replace(/\p{Zs}/gu, ' ') === name.replace(/\p{Zs}/gu, ' ');
+}
+
 export async function carouselLookup(post, name, { search = false, id } = {}) {
   if (!name?.trim()) throw new Error('图文素材名为空');
+  // 平台按原字符过滤。用最长无空格片段召回，再逐字核对完整名称。
+  const keyword = search ? name : name.split(/\p{Zs}+/u).reduce((a,b) => a.length >= b.length ? a : b);
   const seen = new Set();
+  let matched;
   for (let page = 1; ; page++) {
-    const response = await post({ file_name: name, page, page_size: 50 });
+    const response = await post({ file_name: keyword, page, page_size: 50 });
     if (response?.code !== 0 || !Array.isArray(response.data?.list)) {
       throw Object.assign(new Error('图文检索失败，code=' + response?.code), { exit: response?.code === -10002 ? 3 : 2 });
     }
@@ -13,8 +22,15 @@ export async function carouselLookup(post, name, { search = false, id } = {}) {
     if (search) return { ok: true, total: page_info?.total_count ?? list.length, candidates: available.map(row => ({
       material_id: row.id, material_name: row.file_name, material_type: 'carousel', create_time: row.create_time,
     })) };
-    const hit = available.find(row => row.file_name === name && (id == null || String(row.id) === String(id)));
-    if (hit) {
+    for (const row of available) {
+      if (id != null && String(row.id) !== String(id)) continue;
+      if (!materialNameMatches({ material_type: 'carousel', material_name: row.file_name }, name)) continue;
+      if (matched && String(matched.id) !== String(row.id)) throw new Error('图文全名匹配多个 ID，请按 ID 选择');
+      matched = row;
+    }
+    const complete = list.length < 50 || page * 50 >= Number(page_info?.total_count ?? Infinity);
+    if (matched && (id != null || complete)) {
+      const hit = matched;
       const cover = hit.images[0].file_uri;
       return { ok: true, found: true, entry: {
         material_type: 'carousel', material_id: hit.id, carousel_id: hit.id, carousel_source: 'LOCAL',
@@ -22,7 +38,7 @@ export async function carouselLookup(post, name, { search = false, id } = {}) {
         item_id: '', aweme_item_id: '', aweme_id: '', aweme_name: '', file_md5: '', signature: '',
       } };
     }
-    if (list.length < 50 || page * 50 >= Number(page_info?.total_count ?? Infinity)) {
+    if (complete) {
       return { ok: true, found: false, exactLookupComplete: true };
     }
     const signature = list.map(row => row.id).join(',');

@@ -11,6 +11,7 @@ import { materialBookTitle } from './l8-material-title.mjs';
 import http from 'node:http';
 import net from 'node:net';
 import fs from 'node:fs';
+import { materialNameMatches } from '../cl-carousel.mjs';
 import { acquireLease, acquireLeases, releaseLease, ownsLease, leaseActive, leasePrefixActive } from '../operation-lease.mjs';
 import { cleanupOwnedSessions } from '../owned-session-cleanup.mjs';
 import { openSessionStore } from '../verified-session-store.mjs';
@@ -2610,7 +2611,7 @@ async function executeL8Follow(account,task,target,stage) {
     const result=await l8FollowPost('/api/l4/mat-check',{...scope,name,matKind,l8FollowBook:book,accSetContext:context});
     if (!result.ok) return {status:'failed',reason:result.note || result.error || '素材核验失败'};
     const id=Number(result.entry?.material_id);
-    if (result.found && result.entry.material_name===name && Number.isSafeInteger(id) && id>0 && !matIds.includes(id)) {
+    if (result.found && materialNameMatches(result.entry,name) && Number.isSafeInteger(id) && id>0 && !matIds.includes(id)) {
       entries.push(result.entry);matIds.push(id);matNames.push(name);
     }
   }
@@ -6127,7 +6128,7 @@ const server = http.createServer((req, res) => {
           if (carousel && j?.ok) j.matKind = 'carousel';
           const book = typeof body.l8FollowBook === 'string' ? body.l8FollowBook.trim() : '';
           if (mode === 'check' && entry && book && book.length <= 150 && r.exitCode === 0 && j?.ok === true &&
-              ((j.found === true && j.entry?.material_name === kw) || (j.found === false && j.exactLookupComplete === true))) {
+              ((j.found === true && materialNameMatches(j.entry,kw)) || (j.found === false && j.exactLookupComplete === true))) {
             try {
               recordL8MaterialCheck({ book, name: kw, account: accM, tier: entry.id, chain, platform, ...(carousel ? {matKind:'carousel'} : {}) }, j.found);
               j.l8MaterialMissing = j.found === false;

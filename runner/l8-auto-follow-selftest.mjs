@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { materialNameMatches } from './cl-carousel.mjs';
 import { followContract, l4ContractFields } from './panel/l1-l4-contract.mjs';
 import { ncBook } from './nc.mjs';
 import { randomUUID } from 'node:crypto';
@@ -353,6 +354,7 @@ try {
   const makeNamingCode = (title, platformName) => `【T测试-B${ncBook(title)}-P${platformName}-PF测试-E抖小-FG42】`;
   let returnedContract;
   const fixture = {
+    materialNameMatches,
     path,PROJECT_ROOT:root,fs:{existsSync:()=>false},
     withAccountWork:async(_a,_k,fn)=>fn(),assertExecutionContext:()=>{},selectedSession:async()=>({ok:true,port:1}),
     withL8ProjectPage:async(_port,fn)=>fn({}),findFollowProjects:async()=>[], l8Appends:{rows:()=>[]},

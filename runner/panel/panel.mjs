@@ -24,7 +24,7 @@ import { sendResponseOnce } from '../http-response-once.mjs';
 import path from 'node:path';
 import { receiptBook, findFollowProjects, followedWithAppends, appendJournal } from '../l8-project-material.mjs';
 import { readRecoveryStrategy } from '../cl-submit-api.mjs';
-import { inspectFollowAds, appendMissingAds } from '../l8-ad-assets.mjs';
+import { appendFollowMaterials } from '../l8-ad-assets.mjs';
 import { withL8ProjectPage } from '../l8-project-page.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
 import { spawn } from 'node:child_process';
@@ -2661,7 +2661,7 @@ async function executeL8Follow(account,task,target,stage) {
       if (!matched.length) {
         const followed=codes.length || pendingSubmission || history.some(r=>r.account===account && r.tier===target.tier &&
           r.platform===platform && r.book===book && ['accepted','review'].includes(r.status));
-        return followed ? {status:'failed',reason:'本档有投放记录，但未找到同书可追加的项目，无法核对广告素材'} : null;
+        return followed ? {status:'failed',reason:'本档有投放记录，但未找到同书可追加的项目'} : null;
       }
       const disabled=matched.filter(row=>row.status_first==='PROJECT_STATUS_DISABLE');
       const projects=matched.filter(row=>row.status_first==='PROJECT_STATUS_ENABLE');
@@ -2671,14 +2671,10 @@ async function executeL8Follow(account,task,target,stage) {
         catch (error) { return {status:error.rejected?'failed':'review',reason:error.message}; }
         if (!projects.length) return {status:'skipped',reason:'已删除 '+disabled.length+' 个未启用项目，本档无启用项目可补素材'};
       }
-      stage('ad-check',matNames);
       const detail=await readRecoveryStrategy(session.port,binding.strategyId);
       if (!detail?.configAreaData || (detail.strategyName && detail.strategyName!==binding.name)) throw Error('本档 L4 模板已变更');
       const org=detail.configAreaData.advertiserId;
-      const ocean=await selectedSession('巨量',account,scqlOceanCredentials(entry),'',null,entry.id);
-      if (!ocean.ok) throw Error(ocean.note || ocean.error);
-      const present=await inspectFollowAds(ocean.port,projects,entries);
-      return appendMissingAds({projects,entries,present,org,history,journal:l8Appends,
+      return appendFollowMaterials({projects,entries,org,history,journal:l8Appends,
         record:{account,tier:target.tier,platform,book,runId:target.runId},
         submit:(body,assets)=>page.submit(body,assets),stage:()=>stage('append',matNames)});
     });

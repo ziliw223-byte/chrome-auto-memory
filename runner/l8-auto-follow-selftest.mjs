@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendMissingAds, readAdAssets } from './l8-ad-assets.mjs';
+import { appendFollowMaterials } from './l8-ad-assets.mjs';
 import { materialNameMatches } from './cl-carousel.mjs';
 import { followContract, l4ContractFields } from './panel/l1-l4-contract.mjs';
 import { ncBook } from './nc.mjs';
@@ -554,9 +554,10 @@ try {
     {...baseRow,project_id:'7710000000000000004',product_id:'82',advertiser_id:'2'},
     {...baseRow,project_id:'7710000000000000005',product_id:'82',project_name:makeNamingCode('夹具书外传','七猫')},
   ];
-  const present=new Map(projectList.map(row=>[row.project_id,new Set()]));
+  let refuse=false;
   let clicks=0, loseReply=false;
-  Object.assign(fixture,{findFollowProjects,appendMissingAds,scqlOceanCredentials:()=>({}),inspectFollowAds:async()=>present,l8Appends:testJournal,
+  Object.assign(fixture,{findFollowProjects,appendFollowMaterials,
+    selectedSession:async platform=>{assert.equal(platform,'创量');return {ok:true,port:1};},l8Appends:testJournal,
     readRecoveryStrategy:async()=>({configAreaData:{advertiserId:'91'}}),
     withL8ProjectPage:async(_port,fn)=>fn({
       query:async()=>({list:projectList,total_count:projectList.length}),
@@ -570,7 +571,7 @@ try {
         assert.deepEqual(body.groups.map(g=>g.project_ids),[[projectList[0].project_id],[projectList[1].project_id]]);
         assert(body.groups.every(g=>g.carousel_materials[0].material_id==='42'));
         if (loseReply) throw Error('模拟受理后断线');
-        for (const names of present.values()) names.add(asset);
+        if (refuse) throw Object.assign(Error('创量未受理重复素材'),{rejected:true});
         return {task_id:'123'};
       },
     }),
@@ -592,27 +593,16 @@ try {
   fixture.l8Appends=appendJournal(path.join(root,'other-appends'));
   assert.equal((await appendRun()).status,'accepted');
   assert.equal(clicks,2);
-  const verified=await appendRun();
-  assert.equal(verified.stage,'ad-verified');
-  assert.equal(followTargetStatus(verified),'已跟投');
-  assert.equal(clicks,2);
+  refuse=true;
+  const duplicate=await appendRun();
+  assert.equal(duplicate.status,'failed');
+  assert.equal(duplicate.reason,'创量未受理重复素材');
+  assert.equal(clicks,3);
   projectList[0].status_first='PROJECT_STATUS_DELETE';
   projectList[1].status_first='PROJECT_STATUS_DELETE';
   projectList[2].status_first='PROJECT_STATUS_DISABLE';
   assert.match((await appendRun()).reason,/已删除 1 个未启用项目，本档无启用项目/);
-  assert.equal(clicks,2);
-  const mediaProject={project_id:'10',project_name:'book'};
-  let materialReads=0;
-  const read=async(route,body)=>{
-    if (route.endsWith('/detail')) return {project_id:'10'};
-    if (route.endsWith('/projects/list')) return {rows:['20','21'].map(promotion_id=>({...mediaProject,promotion_id}))};
-    assert.equal(body.filter.materialFilter.type,3);
-    assert.deepEqual(body.filter.promotion.promotionIds,['20']);
-    assert.equal(++materialReads,1);
-    return {rows:Array.from({length:100},()=>({material_name:asset}))};
-  };
-  assert((await readAdAssets(read,[mediaProject],[{material_type:'video',material_name:asset}])).get('10').has(asset));
-  await assert.rejects(()=>readAdAssets(async()=>({rows:[]}),[mediaProject],[]),/未查到/);
+  assert.equal(clicks,3);
   const video=appendPayload(projectList.slice(0,2),[{material_type:'video',material_id:'42',material_name:'v',
     file_uri:'fixture',file_md5:'fixture'}],'91');
   assert(video.groups.every(g=>g.video_materials[0].material_id==='42' && !g.carousel_materials.length));

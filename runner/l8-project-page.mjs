@@ -244,11 +244,20 @@ async function projectControls(lookupVideo) {
     if (button.disabled) throw Error('追加确认按钮不可用');
     if (previewOnly) return {confirmation:button.closest('.oc-append-confirm-box').innerText,
       projects:ids.length,groups:dialog.groups.length,videos:video.length,carousels:carousel.length};
+    const errors=()=>[...document.querySelectorAll('.el-message--error')].filter(el=>el.offsetWidth);
+    const previousErrors=new Set(errors());
     awaitingReceipt=true;
     button.click();
-    await completing;
-    await wait(()=>!dialog.visible && [...document.querySelectorAll('.el-dialog.cl-tips-dialog')].some(el=>
-      el.offsetWidth && el.innerText.includes('任务创建成功') && el.innerText.includes('批量操作任务') && el.innerText.includes('添加智擎项目创意')),'补素材已请求，任务受理结果需核对',6000);
+    // A missing success dialog alone cannot establish a rejection.
+    const explicitRefusal=()=>errors().find(el=>!previousErrors.has(el) &&
+      /不予受理|不受理|重复素材|素材.{0,12}(已存在|重复)|请勿重复追加/.test(el.innerText));
+    function checkRefusal() {
+      const message=explicitRefusal();
+      if (message) {awaitingReceipt=false;throw Error(message.innerText.trim());}
+    }
+    try {await completing;} catch (error) {checkRefusal();throw error;}
+    await wait(()=>{checkRefusal();return !dialog.visible && [...document.querySelectorAll('.el-dialog.cl-tips-dialog')].some(el=>
+      el.offsetWidth && el.innerText.includes('任务创建成功') && el.innerText.includes('批量操作任务') && el.innerText.includes('添加智擎项目创意'));},'补素材已请求，任务受理结果需核对',6000);
     return {};
   }
   return async (method,args)=>{

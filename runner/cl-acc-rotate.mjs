@@ -59,7 +59,7 @@ export function resolvePaths(accArg, setArg, options = {}) {
   const selectedSet = String((setArg == null ? process.env.CL_ACC_SET : setArg) || '').trim();
   // Explicit local registry pools take priority over customer/default A pools.
   // 2026-11-16 作者令「C·NB 开！直接套用客户机」：档池分支白名单 A/B → A/B/C（C 建 nbid/bid 档同客户机 A 走档池物化+独立台账；不建档仍落下方 C cid 分支零变化）
-  if (['A', 'B', 'C'].includes(account) && /^(bid|nbid)-\d+$/.test(selectedSet)) {
+  if (['A', 'B', 'C'].includes(account) && /^(?:(?:bid|nbid)-\d+|flow-[a-f0-9]{32})$/.test(selectedSet)) {
     if (envP && envL) return { pool: envP, ledger: envL };
     const entry = bSetOf(selectedSet, account);
     if (!entry || entry.builtin) throw new Error('pool-set-not-registered: ' + account + ':' + selectedSet);

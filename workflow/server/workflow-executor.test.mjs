@@ -131,6 +131,7 @@ test('七猫直连按书分配任务，不读取档位', async () => {
     verifyTier() { throw Error('unexpected tier lookup'); },
     handlers: {
       books: ({unit}) => ({ok:true, outputs:{books:unit.book}}),
+      settings:()=>({ok:true,outputs:{settings:{edan:'面板'}}}),
       'qm-direct': ({inputs, config}) => {
         seen.push([inputs.books.name, config.edan]);
         return {ok:true, outputs:{links:{book:inputs.books.name}}};
@@ -138,8 +139,8 @@ test('七猫直连按书分配任务，不读取档位', async () => {
     }
   });
   const graph = {books:['书一','书二'],nodes:[
-    {id:'books',data:{kind:'books'}},{id:'qm',data:{kind:'qm-direct',config:{edan:'面板'}}}
-  ],edges:[{source:'books',sourceHandle:'books',target:'qm',targetHandle:'books'}]};
+    {id:'settings',data:{kind:'settings'}},{id:'books',data:{kind:'books'}},{id:'qm',data:{kind:'qm-direct',config:{edan:'面板'}}}
+  ],edges:[{source:'books',sourceHandle:'books',target:'qm',targetHandle:'books'},{source:'settings',sourceHandle:'settings',target:'qm',targetHandle:'settings'}]};
   const run = executor.start(graph);
   await new Promise((resolve,reject) => {
     executor.subscribe(run.id,state=>{
@@ -148,4 +149,34 @@ test('七猫直连按书分配任务，不读取档位', async () => {
     });
   });
   assert.deepEqual(seen.sort(),[['书一','面板'],['书二','面板']]);
+});
+
+test('九个小说平台共享书单和推广设置，逐平台重试保留其他分支结果', async () => {
+  const platforms = ['dz','qm','jz','zh','fq','sw','ga','yy','fh'];
+  const promotion = {chain:'std', edan:'抖小'};
+  const calls = new Map();
+  const handlers = {
+    books: ({unit}) => ({ok:true, outputs:{books:unit.book}}),
+    settings: () => ({ok:true, outputs:{settings:promotion}}),
+  };
+  for (const platform of platforms) {
+    handlers[platform+'-direct'] = ({inputs,config}) => {
+      assert.deepEqual(inputs.settings,promotion);
+      assert.equal(inputs.books.name,'测试书');
+      calls.set(platform,(calls.get(platform)||0)+1);
+      if (platform==='fh' && !config.session) return {ok:false,error:'请重新登录'};
+      return {ok:true,outputs:{links:{platform,book:inputs.books.name}}};
+    };
+  }
+  const executor = createWorkflowExecutor({handlers,verifyTier(){throw Error('不应查询档位')}});
+  const nodes = [node('books'),node('settings'),...platforms.map(p=>({id:p,data:{kind:p+'-direct',config:{}}}))];
+  const edges = platforms.flatMap(p=>['books','settings'].map(input=>connect(input,p,input)));
+  const run = executor.start({books:['测试书'],nodes,edges});
+  await executor.settled(run.id);
+  assert.equal(executor.status(run.id).state,'failed');
+  nodes.at(-1).data.config={session:'已重新验证'};
+  executor.retry(run.id,{nodeId:'fh',nodes});
+  await executor.settled(run.id);
+  assert.equal(executor.status(run.id).state,'succeeded');
+  for(const p of platforms) assert.equal(calls.get(p),p==='fh'?2:1);
 });

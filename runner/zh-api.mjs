@@ -254,7 +254,7 @@ const appsR = await api('/api/km-agent/agent/apps');
 const appsRoot = appsR.json?.data?.apps || appsR.json?.apps || [];
 const allApps = appsRoot.flatMap(g => g.data || []);
 if (process.env.ZH_LIST_APP === '1') {
-  console.log(JSON.stringify({ 资产分组: appsRoot.map(g => ({ 产品: (g.data || []).map(a => String(a.app_name || '')) })), 登录身份: ZH_WHO }));
+  console.log(JSON.stringify({ 资产分组: appsRoot.map(g => ({ 组:g.app_type_name, 产品: (g.data || []).map(a => String(a.app_name || '')) })), 登录身份: ZH_WHO }));
   process.stdout.write('', () => process.exit(0));
   await new Promise(() => {});
 }

@@ -10,47 +10,29 @@ import { catalog, groups } from './catalog';
 import { BusinessNode, type Business } from './canvas/BusinessNode';
 import { Archive, Live, label, useLive } from './execution/live';
 import { AccountDrawer } from './Accounts';
-import standard from './presets/standard.json';
-import automatic from './presets/automatic.json';
-import placement from './presets/placement.json';
-
-const direct = {title:'七猫书单出参',nodes:[
-  {id:'books',type:'business',position:{x:0,y:80},data:{kind:'books'}},
-  {id:'direct-qm',type:'business',position:{x:390,y:80},data:{kind:'qm-direct'}}
-],edges:[{id:'books-qm',source:'books',sourceHandle:'books',target:'direct-qm',targetHandle:'books'}]};
-const presets = [direct, standard, automatic, placement];
+import type { Edge } from '@xyflow/react';
+const initialNodes:Business[]=[{id:'books',type:'business',position:{x:0,y:80},data:{kind:'books'}}];
 const nodeTypes = { business: BusinessNode };
-const initial = direct;
+
 const fitPadding = { left: '8%', right: '25%', top: '12%', bottom: '10%' } as const;
 
 function App() {
-  const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes as Business[]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
-  const [preset, setPreset] = useState(initial.title);
+  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+
   const [open, setOpen] = useState(true);
   const [concurrency, setConcurrency] = useState(3);
   const live=useLive(), running=live.busy;
   const tasks=(live.snap?.nodes||[]).map(s=>({id:s.id,title:catalog[s.kind]?.title||s.kind,state:label(s),detail:s.errors[0]?.error}));
   const sequence = useRef(0);
-  const { screenToFlowPosition, fitView } = useReactFlow();
+  const { screenToFlowPosition } = useReactFlow();
   const canvas = useRef<HTMLElement>(null);
   const completed = tasks.filter(task => ['完成','异常'].includes(task.state)).length;
 
-  function loadPreset(title: string) {
-    const template = presets.find(item => item.title === title);
-    if (!template) return;
-    if (preset === '' && !window.confirm('加载预设并替换当前画布？')) return;
-    setNodes(template.nodes as Business[]);
-    setEdges(template.edges);
-    setPreset(title);
-    live.reset();
-    requestAnimationFrame(() => void fitView({ padding: fitPadding, duration: 240 }));
-  }
-
   function addNode(kind: string, position: { x: number; y: number }) {
     if (!Object.hasOwn(catalog, kind) || running) return;
+    if(kind==='books' && nodes.some(n=>n.data.kind==='books')){live.msg('当前画布已有书单，可连到多个平台');return}
     setNodes(items => [...items, { id: 'node-' + ++sequence.current, type: 'business', position, data: { kind } }]);
-    setPreset('');
   }
 
   function drop(event: DragEvent) {
@@ -94,10 +76,6 @@ function App() {
     <Live.Provider value={live}><div className="workspace">
       <header className="topbar">
         <div className="brand"><div className="brand-mark">⌘</div><div><strong>工作流画布</strong><small>一分传媒</small></div></div>
-        <div className="preset-bar">
-          <span>流程预设</span>
-          {presets.map(template => <button key={template.title} disabled={running} className={preset === template.title ? 'active' : ''} onClick={() => loadPreset(template.title)}>{template.title}</button>)}
-        </div>
         <AccountDrawer/>
         <a className="back" href="/jz1.html">返回书单出参 ↗</a>
       </header>
@@ -123,21 +101,19 @@ function App() {
         ))}
       </aside>
       <main className="canvas" ref={canvas} onDrop={drop} onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }}>
-        <div className="canvas-label"><span className="dot" />{preset || '自定义流程'}<small>{nodes.length} 个节点 · {edges.length} 条连线</small></div>
+        <div className="canvas-label"><span className="dot" />当前工作流<small>{nodes.length} 个节点 · {edges.length} 条连线</small></div>
         <ReactFlow
           nodes={nodes} edges={edges.map(e=>({...e,animated:live.snap?.nodes.some(n=>n.id===e.target && n.state==='running') && live.snap.nodes.some(n=>n.id===e.source && n.succeeded>0)}))} nodeTypes={nodeTypes}
           onNodesChange={changes => {
             if (running) return;
-            if (changes.some(change => change.type === 'remove')) setPreset('');
             onNodesChange(changes);
           }}
           onEdgesChange={changes => {
             if (running) return;
-            if (changes.some(change => change.type === 'remove')) setPreset('');
             onEdgesChange(changes);
           }}
           isValidConnection={valid}
-          onConnect={connection => { setEdges(items => addEdge(connection, items)); setPreset(''); }}
+          onConnect={connection => { setEdges(items => addEdge(connection, items)); }}
           defaultEdgeOptions={{ style: { stroke: '#718597', strokeWidth: 1.7 } }}
           nodesDraggable={!running} nodesConnectable={!running} deleteKeyCode={running ? null : ['Backspace', 'Delete']}
           fitView fitViewOptions={{ padding: fitPadding }} minZoom={0.18} maxZoom={2.2} colorMode="dark"

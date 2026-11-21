@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 const DEFAULT_DIR = fileURLToPath(new URL('./tmp/', import.meta.url));
 export function setPoolPaths(entry, { dir = DEFAULT_DIR, allowLegacy = false } = {}) {
-  if (!/^[ABC]$/.test(String(entry?.acc)) || !/^(bid|nbid)-\d+$/.test(String(entry?.id))) throw new Error('pool-set-identity-invalid');
+  if (!/^[ABC]$/.test(String(entry?.acc)) || !/^(?:(?:bid|nbid)-\d+|flow-[a-f0-9]{32})$/.test(String(entry?.id))) throw new Error('pool-set-identity-invalid');
   if (!Array.isArray(entry.pool) || !entry.pool.length) throw new Error('pool-set-empty');
   const ids = new Set();
   const pool = entry.pool.map(row => {
@@ -13,7 +13,7 @@ export function setPoolPaths(entry, { dir = DEFAULT_DIR, allowLegacy = false } =
     ids.add(id); return { id, name };
   });
   const bytes = JSON.stringify(pool), digest = createHash('sha256').update(bytes).digest('hex');
-  const domain = `${entry.acc.toLowerCase()}-${entry.id}`;
+  const domain = `${entry.acc.toLowerCase()}-${/^flow-[a-f0-9]{32}$/.test(entry.axisId) ? entry.axisId : entry.id}`;
   const ledger = path.join(dir, `cl-acc-ledger-${domain}.json`);
   const oldLedger = path.join(dir, `cl-acc-ledger-${entry.id}.json`);
   if (!allowLegacy && fs.existsSync(oldLedger)) throw new Error('legacy-pool-ledger-migration-required: ' + path.basename(oldLedger));

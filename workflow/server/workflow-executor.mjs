@@ -4,6 +4,10 @@ import pLimit from 'p-limit';
 const idPattern = /^[\w-]{1,80}$/;
 const port = (inputs, outputs) => ({ inputs, outputs });
 export const nodePorts = {
+  'ingest-flow':port(['links'],['products','errors']),
+  'strategy-flow':port(['links'],['strategies','errors']),
+  'follow-flow':port(['strategies'],['follow','errors']),
+  settings: port([],['settings']),
   tier: port([], ['tier']),
   books: port([], ['books']),
   'qm-direct':port(['books'],['links','errors']),
@@ -13,6 +17,7 @@ export const nodePorts = {
   l4: port(['strategies'], []),
 };
 for (const platform of ['dz', 'qm', 'jz', 'zh', 'fq', 'sw', 'ga', 'yy', 'fh']) {
+  nodePorts[platform+'-direct']=port(['settings','books'],['links','errors']);
   nodePorts[platform] = port(['tier', 'books'], ['links', 'errors']);
 }
 const invalid = message => Object.assign(new Error(message), { status: 400 });
@@ -20,8 +25,8 @@ const invalid = message => Object.assign(new Error(message), { status: 400 });
 function compile(body) {
   const { nodes, edges, tiers, books, concurrency = 3 } = body ?? {};
   if (!Array.isArray(nodes) || !nodes.length || nodes.length > 50 || !Array.isArray(edges) || edges.length > 150) throw invalid('bad-topology-size');
-  const direct = nodes.some(n=>n?.data?.kind==='qm-direct');
-  if(direct && nodes.some(n=>!['qm-direct','books'].includes(n?.data?.kind)))throw invalid('unsupported-mixed-workflow');
+  const direct = nodes.some(n=>String(n?.data?.kind).endsWith('-direct'));
+  if(direct && nodes.some(n=>!['settings','books','ingest-flow','strategy-flow','follow-flow','l4'].includes(n?.data?.kind) && !String(n?.data?.kind).endsWith('-direct')))throw invalid('unsupported-mixed-workflow');
   if ((!direct && (!Array.isArray(tiers) || !tiers.length || tiers.length > 10)) || !Array.isArray(books) || !books.length || books.length > 20) throw invalid('bad-batch-size');
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) throw invalid('bad-concurrency');
 
@@ -37,7 +42,7 @@ function compile(body) {
     const source = index.get(edge?.source);
     const target = index.get(edge?.target);
     const handle = edge?.targetHandle;
-    const optionalSession = target?.kind === 'jz' && handle === 'sessionKey';
+    const optionalSession = (target?.kind === 'jz' && handle === 'sessionKey') || (target?.kind==='strategy-flow' && handle==='products');
     if (!source || !target || handle !== edge.sourceHandle || !nodePorts[source.kind].outputs.includes(handle) ||
        (!nodePorts[target.kind].inputs.includes(handle) && !optionalSession) || target.incoming.has(handle)) throw invalid('bad-edge');
     target.incoming.set(handle, source.id);
@@ -164,7 +169,7 @@ export function createWorkflowExecutor({ handlers, verifyTier, manualKinds = ['j
       const key = JSON.stringify([node.id, unit]);
       const signature = JSON.stringify([node.kind, node.config, [...node.incoming], dependencies.map(result => result.stamp)]);
       const previous = run.cache.get(key);
-      if (previous?.signature === signature) {
+      if (previous && previous.signature === signature) {
         info.cached++;
         run.visible.add(key);
         return finish('succeeded', previous.result);
@@ -253,7 +258,19 @@ export function createWorkflowExecutor({ handlers, verifyTier, manualKinds = ['j
     retry(id, body) {
       const run = get(id);
       if (active(run)) throw Object.assign(new Error('workflow-in-progress'), { status: 409 });
-      const graph = body?.nodes ? prepare(body) : run.graph;
+      let graph=run.graph;
+      if(body?.nodes && body.nodeId && run.graph.ordered.some(n=>n.kind.endsWith('-direct'))){
+        // A branch retry may replace only its own inputs. Keep previously executed sibling writes intact.
+        const current=body.nodes.find(n=>n.id===body.nodeId);
+        const original=graph.ordered.find(n=>n.id===body.nodeId);
+        if(!current || current.data?.kind!==original?.kind)throw invalid('retry-node-changed');
+        const config=current.data.config??{};
+        if(!config || typeof config!=='object' || Array.isArray(config))throw invalid('bad-node-config');
+        if (JSON.stringify(original.config) !== JSON.stringify(config) && [...run.cache.keys()].some(key => JSON.parse(key)[0] === original.id)) {
+          throw invalid('该节点已有成功记录，更换配置请新建任务');
+        }
+        graph={...graph,ordered:graph.ordered.map(n=>n.id===body.nodeId?{...n,config}:n)};
+      }else if(body?.nodes)graph=prepare(body);
       let selected = null;
       if (body?.nodeId) {
         const index = new Map(graph.ordered.map(node => [node.id, node]));

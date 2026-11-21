@@ -97,7 +97,7 @@ export function AccountDrawer(){
       <output aria-live="polite">{message||notice}</output>
     </dialog></>
 }
-export function PlatformLogin({platform,onSession}:{platform:string;onSession?:(ref:string)=>void}) {
+export function PlatformLogin({platform,onSession,fixedSlot}:{platform:string;fixedSlot?:'A'|'B';onSession?:(ref:string)=>void}) {
   const {accounts,notice,tell}=useAccounts();
   const [id,select]=useState(''),[slot,setSlot]=useState('A'),[save,setSave]=useState(false),[busy,lock]=useState(false);
   const owner=useRef(crypto.randomUUID());
@@ -128,7 +128,7 @@ export function PlatformLogin({platform,onSession}:{platform:string;onSession?:(
         const r=await api('accounts',{...fields,platform});credentialId=r.account.id;
         announce({kind:'created',id:credentialId});choose(credentialId);
       }
-      const result=await api('login',{plat:platform,slot:platform==='点众'?slot:undefined,owner:owner.current,
+      const result=await api('login',{plat:platform,slot:platform==='点众'?(fixedSlot||slot):undefined,owner:owner.current,
         ...(credentialId?{credentialId}:{username:fields.username,password:fields.password})});
       if(attempt!==generation.current)return;
       notify.current?.(result.flowSession||'');tell('登录已验证');
@@ -136,7 +136,7 @@ export function PlatformLogin({platform,onSession}:{platform:string;onSession?:(
       if(pw)pw.value='';
     } catch(err){if(attempt===generation.current)tell(String(err))} finally{lock(false)}
   }}><fieldset disabled={busy}>
-    {platform==='点众'&&<select value={slot} onChange={e=>setSlot(e.target.value)}><option value="A">中短</option><option value="B">超短</option></select>}
+    {fixedSlot&&<strong>{fixedSlot==='A'?'中短账号':'超短账号'}</strong>}{platform==='点众'&&!fixedSlot&&<select value={slot} onChange={e=>setSlot(e.target.value)}><option value="A">中短</option><option value="B">超短</option></select>}
     {platform!=='九州'&&<><select aria-label={platform+'账号'} value={id} onChange={e=>choose(e.target.value)}>
       <option value="">手动填写</option>{accounts.filter(a=>a.platform===platform).map(a=><option value={a.id} key={a.id}>{a.label} · {a.hint}</option>)}</select>
       {!id&&<><input name="username" required placeholder="账号"/><input name="password" required type="password" placeholder="密码"/>

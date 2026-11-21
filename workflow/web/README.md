@@ -15,4 +15,4 @@ Vite 把静态产物写到 `runner/panel/flow/`。使用现有 Panel 的启动�
 npm run dev --prefix workflow/web
 ```
 
-`src/catalog.ts` 定义业务端口，`src/presets/` 存放内置连线，`src/canvas/` 渲染业务节点。控制台通过 `src/execution/preview.ts` 预演依赖顺序、并发和队列进度，不创建推广链接、商品或广告。画布修改当前保留在页面内存中。
+在同一画布上添加推广设置和所需的平台。将书单和推广设置分别连到各平台，在节点内选择本机账号或手填并完成登录、配置参数。按需连接入库、策略、归档与跟投。执行控制台调用本机 Panel，执行可能在对应平台产生真实写入。画布保存在本页内存中。

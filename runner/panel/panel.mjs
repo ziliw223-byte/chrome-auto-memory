@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { DEFAULT_FOLLOW_INTERVAL_SECONDS, openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
+import { DEFAULT_FOLLOW_INTERVAL_SECONDS, openAutoFollow, planAutoFollow, platformConfigured } from '../l8-auto-follow.mjs';
+import { mergeProductTable } from '../product-axis.mjs';
 import { followContract } from './l1-l4-contract.mjs';
 import { materialBookTitle } from './l8-material-title.mjs';
 // 跑书工作台 · 零依赖本地服务（Node ≥ 22）
@@ -49,7 +50,7 @@ import { loadMachine, resolveAccounts, resolveAsset, resolveL4Ports, resolveRole
 import { checkLocalAccountArchives } from '../account-compat.mjs';
 import { customerMode, apNode, AP_FILE, AP_KEYS, apReload } from '../account-params.mjs'; // 2026-11-09 客户机 L4 接线（作者拍板「走推荐」）：客户 NB 走智擎 cl-run4、模板名走 clTplOf（禁用作者写死值）；apNode=账号名称/小程序名客户化（2026-11-09）；AP_FILE/AP_KEYS/apReload=2026-11-13 客户机配置自服务写路径
 import { l1DeployValidate, l1DeployEffective, l1Reload } from '../l1-params.mjs'; // 2026-11-13 L1 配置自服务：deploy 段校验（与 --selftest 同源 DEPLOY_SCHEMA）+ effective（页面 placeholder 真源）；l1Reload=panel 直写文件后弃缓存防 stale
-import { bSetsList, bSetOf, accSetsSave, platformLoginConfigured, systemLoginConfigured, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, credDraftRead, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision, accSetReservations } from '../acc-sets.mjs'; // 账户档与退休身份元数据
+import { bSetsList, bSetOf as storedSet, accSetsSave, platformLoginConfigured, systemLoginConfigured, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, credDraftRead, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision, accSetReservations } from '../acc-sets.mjs'; // 账户档与退休身份元数据
 import { probe as paramsProbe, probeMiniapp as paramsProbeMiniapp, probeAcct as paramsProbeAcct } from '../params-probe.mjs'; // 2026-11-14 v2 探针层（作者令1）：8 平台 *_LIST_TPL 零写入枚举档聚合（供选择而非填写 + 单平台刷新）；v3 加小程序枚举 probeMiniapp；v4 加点众账号枚举 probeAcct（账号捆绑带出小程序）
 import { readState, writeState, readEvents, deriveStatus, lockInfo, DEFAULT_DIR, STATE_PATH, PAUSE_FLAG, SHELF_PATH, readShelf, writeShelf, mergeShelf, bookTitle, upsertShelfFails, estimateDisk, DL_ROOT } from '../l5-status.mjs'; // 2026-11-09 L5 素材上传流水线接入（源自桌面副本 11111 快照）；2026-11-10 项2/5 同步补 PAUSE_FLAG/bookTitle/upsertShelfFails
 import { FREE_PLATFORMS, FREE_MUSIC_PRESETS, FREE_IMAGE_PRESETS, isMusicPreset, isImagePreset } from '../tt-free-lib.mjs'; // 2026-11-11 L5 平台免费内容（词表真源，禁前端复写）
@@ -173,6 +174,15 @@ const LOGIN_TEST_ACTIVE = new Set();
 const LOGIN_TEST_USES = new Map();
 // All start/mutation entry points share a short account gate and persistent active-work lease.
 const ACCOUNT_WORK = new AsyncLocalStorage();
+const flowDeliveries=new Map();
+const flowLinks=new WeakMap();
+function bSetOf(id,acc,chain){
+  if(!String(id).startsWith('flow-'))return storedSet(id,acc,chain);
+  const scope=flowDeliveries.get(id);
+  if(!scope || scope.entry.acc!==acc || (chain && scope.entry.chain!==chain))return null;
+  try {for(const ref of scope.refs)flowSession(ref)}catch{return null}
+  return scope.entry;
+}
 async function withAccountWork(account, kind, action, { exclusive = false } = {}) {
   if (ACCOUNT_WORK.getStore()) { if (ACCOUNT_WORK.getStore().account !== account) throw new Error('cross-account-work-denied'); return action(); }
   const gate = acquireLease('accset:' + account, { purpose: kind + '-start' });
@@ -1073,7 +1083,7 @@ async function accSetProbePlat(plat, miniapp, account = 'B', opts = {}) {
   const mpEnv = {};
   if (mp) {
     if (plat === '番茄') mpEnv.FQ_APP_NAME = mp;
-    else if (plat === '知乎') mpEnv.ZH_APP = mp;
+    else if (plat === '知乎') {mpEnv.ZH_APP = mp;if(opts.appType)mpEnv.ZH_APP_TYPE=opts.appType;}
     else if (plat === '掌阅') mpEnv.GAIA_APP = mp;
     else if (plat === '七猫') mpEnv.QM_APP = mp;
     else if (plat === '宜阅') mpEnv.YY_APP = mp;
@@ -1448,8 +1458,8 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, flowE
   if (!L1_PLATS[platform]) return { ok: false, error: 'bad-platform', available: Object.keys(L1_PLATS) };
   if (platform === 'yy' && !['A', 'B'].includes(acc)) return { ok: false, error: 'platform-not-served', note: '宜阅只恢复已有 A/B 参数；本机账号尚未配置，禁借用其他账号' };
   if (platform === 'yy' && ch === 'nb') return { ok: false, error: 'platform-chain-not-configured', note: '宜阅 NB 回传/充值参数尚未配置，禁止回落常规链' };
-  if (platform === 'yy' && l1Set && !bSetOf(l1Set, acc, ch)?.builtin) {
-    const yn = bSetOf(l1Set, acc, 'std')?.plats?.宜阅;
+  if (!flowEntry && platform === 'yy' && l1Set && !bSetOf(l1Set, acc, ch)?.builtin) {
+    const yn = selectedEntry?.plats?.宜阅;
     if (!yn || !yn.miniapp || !yn.callback?.id || !yn.recharge?.id) return { ok: false, error: 'platform-set-not-configured', note: '此账户池尚未配置宜阅；先测试登录、选择小程序和回传充值、保存后再建链' };
   }
   if (!['A', 'B', 'C'].includes(acc)) return { ok: false, error: 'bad-account', note: '账号只认 A / B / C（2026-11-08 机器C 转正令接 C）' };
@@ -1475,7 +1485,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, flowE
         Object.assign(phoenixEnv, { ['DZ_PORT_' + slot]: String(session.port), ['DZ_VERIFIED_SESSION_' + slot]: session.session, ['DZ_ID_ANCHOR_' + slot]: expected });
       }
     } else if (platform === 'jz') {
-      if (CUSTOMER_PANEL && node.sessionKey !== jzSessionKey(acc, l1Set)) return { ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录并保存' };
+      if (!flowEntry && !flowDeliveries.has(l1Set) && CUSTOMER_PANEL && node.sessionKey !== jzSessionKey(acc, l1Set)) return { ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录并保存' };
       if (!node.idAnchor) return { ok: false, error: 'identity-anchor-required', note: '九州账户档缺已核验的身份锚，未启动建链' };
       let selected;try{selected=await selectedJzTicket(acc,node.sessionKey);}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}
       phoenixEnv={JZ_SESSION_FILE:selected.file,JZ_APP_NAME:node.miniapp||''};
@@ -2104,7 +2114,7 @@ async function l4Run(v, opt) {
   //   入库=是 ⇔ 有 libId；NB noProductTable 不适用（商品=入库书行 1:1）；无档/bid-1/入库=否=现表逐字节零变化；缺表 fail-loud。
   const _bsPre = bsetStd || bsetNb;
   const useSetLib = !!(_bsPre && !_bsPre.builtin && String(_bsPre.libId || '').trim());
-  const cf = useSetLib ? { ...cfBase, noProductTable: _bsPre.libIn !== false, libFile: accSetLibFile(acc, accSet), ledger: accSetLedgerFile(acc, accSet) } : cfBase;
+  const cf = useSetLib ? { ...cfBase, noProductTable: _bsPre.libIn !== false, libFile: accSetLibFile(acc, _bsPre.axisId||accSet), ledger: accSetLedgerFile(acc, _bsPre.axisId||accSet) } : cfBase;
   const recoveryRecord=opt.recoveryAction ? openRecoveryStore().read(opt.recoveryId) : null;
   const recoveringSaved=!!recoveryRecord;
   if(recoveringSaved && (route!=='zy'||(!recoveryRecord.prepared?.legacy&&(!recoveryRecord.resource||recoveryRecord.resource.ledger!==cf.ledger)))) return {ok:false,error:'recovery-scope-changed',saveState:recoveryRecord.result?.saveState||'unknown',strategyId:recoveryRecord.result?.strategyId||'',note:'恢复账本/路线不符，未重新保存或提交'};
@@ -2119,7 +2129,7 @@ async function l4Run(v, opt) {
   // 创量查重键由接口生成。本地按同一投放上下文关联已取证的商品×抖音号候选。
   const conflictOptions = autoSubmit ? {
     conflictScope: createHash('sha256').update(JSON.stringify([
-      acc, accSet, opt.accSetContext?.executionDigest, v.chain, v.platform, v.chain === 'nb' ? v.book : '',
+      acc, _bsPre?.axisId||accSet, _bsPre?.axisId||opt.accSetContext?.executionDigest, v.chain, v.platform, v.chain === 'nb' ? v.book : '',
     ])).digest('hex'),
     conflictProductId: (acc === 'C' || v.chain === 'nb') ? v.productId : '',
   } : {};
@@ -2523,7 +2533,13 @@ function readL8Snapshot() {
 }
 function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excludeRoundAttempts = false} = {}) {
   if (snapshot?.ok !== true || !Array.isArray(snapshot.hits)) throw Error('请先成功采集一轮 L8 起量素材');
-  const { hits } = snapshot;
+  let { hits } = snapshot;
+  if(tiers.some(t=>t.startsWith('flow-'))){
+    if(tiers.length!==1)throw Error('每次预览一个策略范围');
+    const source=flowDeliveries.get(tiers[0]);
+    if(!source)throw Error('画布执行上下文已过期，请重新验证');
+    hits=hits.filter(row=>materialBookTitle(String(row.素材名称||''))===source.book);
+  }
   const accepted = new Map();
   function excludeMaterials(account,tier,platform,book,names) {
     const key = JSON.stringify([account,tier,platform,book]);
@@ -2627,6 +2643,7 @@ function collectL8FollowSnapshot() {
   }).finally(()=>releaseLease(lease));
 }
 const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-follow.json'),{
+  configured:(account,tier,platform)=>tier.startsWith('flow-') ? !l8FollowContext(account,tier,platform).reason : platformConfigured(account,tier,platform),
   enabled:l8AutoEnabled,execute:executeL8Follow,readUpdate:readL8FollowUpdate,
   collect:collectL8FollowSnapshot,reconcile:target=>{
     if (target.stage!=='submit') return {status:'failed',reason:'Panel 重启时中断，未进入 L4 提交'};
@@ -5066,34 +5083,75 @@ const flowAccounts = accountStore();
 // Session references are local to this Panel process and expire after one hour.
 const flowSessions = new Map();
 function rememberFlow(body, account, key) {
-  if (!body.flowRequest || body.plat !== '七猫') return {};
-  const ref = randomUUID();
+  if (!body.flowRequest) return {};
+  const same = [...flowSessions].find(([, item]) => item.until > Date.now() && item.owner === body.ownerDraft && item.key === key && item.platform === body.plat && item.username === body.account);
+  const ref = same?.[0] || randomUUID();
   for (const [id, item] of flowSessions) if (item.until <= Date.now() || item.owner === body.ownerDraft) flowSessions.delete(id);
   if (flowSessions.size >= 128) flowSessions.delete(flowSessions.keys().next().value);
-  flowSessions.set(ref,{owner:body.ownerDraft, acc:account, key, credentialId:body.credentialId, username:body.account,password:body.password,until:Date.now()+3600000});
+  flowSessions.set(ref,{platform:body.plat,slot:body.slot,owner:body.ownerDraft, acc:account, key, credentialId:body.credentialId, username:body.account,password:body.password,until:Date.now()+3600000});
   return {flowSession:ref};
 }
 function flowSession(ref) {
   const item=flowSessions.get(ref);
-  if (!item || item.until <= Date.now()) throw Error('七猫会话已失效，请在画布重新登录');
+  if (!item || item.until <= Date.now()) throw Error('平台会话已失效，请在画布重新登录');
   if (item.credentialId) {
-    const current=flowAccounts.forLogin(item.credentialId,'七猫');
-    if(current.username!==item.username || current.password!==item.password) throw Error('七猫凭据已更新，请重新登录');
+    const current=flowAccounts.forLogin(item.credentialId,item.platform);
+    if(current.username!==item.username || current.password!==item.password) throw Error('平台凭据已更新，请重新登录');
   }
   return item;
 }
-async function runFlowQm(config,book) {
-  const s=flowSession(config.session);
-  const tpl=s.options;
-  const selected=(rows,id)=>{const row=rows?.find(v=>String(v.id)===id);return row && {id:String(row.id),name:row.名}};
-  const callback=selected(tpl?.callback,config.callback), recharge=selected(tpl?.recharge,config.recharge);
-  if(!callback || !recharge || !s.app || config.app!==s.app || !tpl.anchor || !['std','nb'].includes(config.chain) || !String(config.edan||'').trim()) return {ok:false,error:'请重新确认七猫参数'};
-  const entry={id:'flow-'+s.key.slice(0,16),acc:s.acc,chain:config.chain,edan:config.edan,chanSfx:config.suffix||'',l1Only:true,libIn:false,
-    plats:{七猫:{account:s.username,password:s.password,idAnchor:tpl.anchor,miniapp:s.app,callback,recharge,price:config.price||''}}};
-  const result=await runL1('qm',s.acc,[book],true,entry.chain,'',entry);
+function flowChoice(rows,id) {
+  const row=rows?.find(v=>String(v.id)===String(id));
+  if(!row?.名)throw Error('请重新选择平台候选参数');
+  return {name:row.名,id:String(row.id)};
+}
+async function runFlowPlatform(platform,config,book,settings) {
+  let entry;
+  let s;
+  try {
+    s=flowSession(config.session);
+    const name=L1_PLATS[platform].name;
+    if(s.platform!==name || !s.options || s.app!==config.app || (platform!=='dz' && (!s.asset || s.apps?.[config.asset]!==s.asset)))throw Error('平台身份或小程序发生变化，请重新初始化');
+    if(!['std','nb'].includes(settings.chain)||!settings.edan?.trim())throw Error('请填写推广设置');
+    const tpl=s.options;
+    const node={account:s.username,password:s.password,sessionKey:s.key,miniapp:s.app,idAnchor:tpl.anchor||LOGIN_TEST_SESSIONS.get(s.key)?.identity};
+    for(const field of ['price','kandian','amount','kwPrice','totalPrice','startChapter','payEpisode','payAmount']) {
+      if(config[field]){
+        if(!/^\d+(?:\.\d+)?$/.test(config[field]))throw Error('收费参数无效');
+        node[field]=config[field];
+      }
+    }
+    if(platform==='dz'){
+      const partner=flowSession(config.partner);
+      if(s.slot!=='A'||partner.slot!=='B'||s.partner!==config.partner||!partner.app)throw Error('请重新验证点众双槽');
+      node.slots={};
+      for(const slot of ['A','B']){
+        const identity=slot==='A'?s:partner, choices=tpl.slots[slot];
+        node.slots[slot]={account:identity.username,password:identity.password,miniapp:identity.app,idAnchor:tpl.anchor[slot],
+          callback:flowChoice(choices.callback,config['callback'+slot]),recharge:flowChoice(choices.recharge,config['recharge'+slot])};
+      }
+    }else{
+      if(platform==='yy'){
+        const {yyRuleFromId}=await import('../yy-pool-params.mjs');
+        const id='link:'+JSON.stringify([config.hour,Number(config.ruleType),config.cap,config.ratio]);
+        yyRuleFromId(id);node.callback={name:'按链接回传',id};
+      }else node.callback=flowChoice(tpl.callback,config.callback);
+      node.recharge=platform==='jz'?node.callback:flowChoice(tpl.recharge,config.recharge);
+      if(platform==='fh')node.fhScope=s.asset?.scope;
+      if(platform==='zh')node.appType=s.asset?.app_type_name||s.asset?.type;
+    }
+    entry={id:'flow-'+s.key.slice(0,16),acc:s.acc,chain:settings.chain,edan:settings.edan,chanSfx:settings.suffix||'',l1Only:true,libIn:false,plats:{[name]:node}};
+  } catch (error) {
+    return {ok:false,error:error.message};
+  }
+  const result=await runL1(platform,s.acc,[book],true,entry.chain,'',entry);
   const row=result.results?.[0];
-  if(!row?.ok || !row.contract?.推广链接)return {ok:false,error:result.note||result.error||row?.note||'七猫未返回推广链接',uncertain:!!row};
-  return {ok:true,outputs:{links:{book:row.book,platform:'七猫',contracts:[row.contract],context:row.accSetContext}}};
+  if(!row?.ok)return {ok:false,error:result.note||result.error||row?.note||'平台出参失败',uncertain:!!row};
+  const contracts=Array.isArray(row.contract)?row.contract:[row.contract];
+  if(platform==='qm'&&!contracts[0]?.推广链接)return {ok:false,error:'七猫未返回推广链接',uncertain:true};
+  const links={book:row.book,platform,contracts,context:row.accSetContext};
+  flowLinks.set(links,{entry,refs:[config.session,...(config.partner?[config.partner]:[])]});
+  return {ok:true,outputs:{links}};
 }
 let workflowRoutes;
 async function loadWorkflowRoutes() {
@@ -5102,6 +5160,56 @@ async function loadWorkflowRoutes() {
     import('../../workflow/server/panel-nodes.mjs'),
   ]);
   const reject = (status, message) => { throw Object.assign(new Error(message), { status }); };
+  const legacy=panelNodes({platforms:Object.keys(L1_PLATS),runL1,jzSession:workflowJzSession,ingest:workflowIngest,
+    saveStrategy(body){
+      const checked=l4Validate(body.row);
+      if(!checked.ok)return {ok:false,error:checked.error,saveState:'not-sent'};
+      return l4Gate(()=>durableL4Run(checked.v,recoveryOptions(body,body.acc),{clientRunId:body.clientRunId}));
+    }
+  });
+  async function deliver(kind,{config,inputs,id}){
+    const links=inputs.links, source=flowLinks.get(links);
+    if(!source)return {ok:false,error:'缺少本次书单出参结果'};
+    const product=inputs.products;
+    if(product && (product.sourceNode!==links.context.digest || product.book!==links.book || product.platform!==links.platform))return {ok:false,error:'商品与推广链接来源不同'};
+    const system=flowSession(config.session), ocean=kind==='ocean';
+    if(system.platform!==(ocean?'巨量':'创量') || source.entry.acc!==system.acc)return {ok:false,error:'投放平台登录身份不符'};
+    const libId=String(config.libId||product?.libId||'').trim();
+    if(!/^\d+$/.test(libId)||product && product.libId!==libId)return {ok:false,error:'请确认商品库 ID'};
+    const name=L1_PLATS[links.platform].name;
+    const entry={...source.entry,libId,libIn:ocean||!!product,l1Only:false,sysCred:{[ocean?'ocean':'cl']:{account:system.username,password:system.password}}};
+    const refs=[...source.refs,config.session];
+    for(const ref of refs)flowSession(ref);
+    if(!ocean){
+      if(!config.template?.trim())return {ok:false,error:'请填写创量策略模板'};
+      entry.clTpl={[name]:config.template.trim()};
+      entry.pool=String(config.pool||'').split(/[\s,，]+/).filter(Boolean).map(id=>({id,name:''}));
+      if(!entry.pool.length||entry.pool.some(r=>!/^\d{6,20}$/.test(r.id)))return {ok:false,error:'请填写广告账户 ID'};
+      const probe=await withAccountWork(entry.acc,'workflow-delivery',()=>accSetSaveProbes(entry,new Map()));
+      if(!probe.ok)return {ok:false,error:probe.note||probe.error};
+      entry.templateBindings={[name]:probe.tpls.bindings.find(b=>b.requestedName===entry.clTpl[name])};
+      if(!entry.templateBindings[name])return {ok:false,error:'模板身份未确认'};
+      entry.axisId='flow-'+createHash('sha256').update([entry.acc,entry.chain,system.username,libId].join('|')).digest('hex').slice(0,32);
+      if(!entry.libIn){
+        const file=accSetLibFile(entry.acc,entry.axisId);
+        const previous=fs.existsSync(file)?fs.readFileSync(file,'utf8'):'';
+        const bytes=mergeProductTable(previous,probe.lib.rows);
+        if(bytes!==previous){const tmp=file+'.'+randomUUID();fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(tmp,bytes,{mode:0o600});fs.renameSync(tmp,file);}
+      }
+    }
+    entry.id='flow-'+createHash('sha256').update(JSON.stringify([entry,links.book])).digest('hex').slice(0,32);
+    for(const [key,scope] of flowDeliveries)if(scope.until<Date.now())flowDeliveries.delete(key);
+    flowDeliveries.set(entry.id,{entry,refs,book:links.book,until:Math.min(...refs.map(r=>flowSession(r).until))});
+    const tier={id:entry.id,acc:entry.acc,chain:entry.chain};
+    const context=makeRunContext(entry,{...tier,platform:name}).public;
+    const prepared={...links,context};
+    const wired={tier,links:prepared,products:{rows:product?.rows||[],source:[links.platform,links.book,context.executionDigest,links.contracts.map(c=>c.命名码)]}};
+    const result=await legacy[kind]({id,inputs:wired});
+    if(!result.ok)return result;
+    if(ocean)Object.assign(result.outputs.products,{sourceNode:links.context.digest,book:links.book,platform:links.platform,libId});
+    else result.outputs.strategies={rows:result.outputs.strategies,scope:entry.id,book:links.book,platform:name};
+    return result;
+  }
   return createWorkflowRoutes({
     authorize(body, action) {
       if (action === 'continue' && body.cancel === true) return;
@@ -5114,26 +5222,27 @@ async function loadWorkflowRoutes() {
     },
     sendJson: (res, status, value) => send(res, status, JSON.stringify(value), MIME['.json']),
     laneFor(kind, unit) {
-      if (kind === 'qm-direct') return 'flow:qm';
+      if (kind.endsWith('-direct')) return ['ga-direct','yy-direct'].includes(kind)?'flow:gaia':'flow:'+kind;
       if (kind === 'ocean') return 'ocean';
       if (kind === 'ga' || kind === 'yy') return unit.tier.acc + ':gaia';
       return Object.hasOwn(L1_PLATS, kind) ? unit.tier.acc + ':' + kind : null;
     },
-    handlers: { 'qm-direct':({config,inputs})=>runFlowQm(config,inputs.books), ...panelNodes({
-      platforms: Object.keys(L1_PLATS), runL1, jzSession: workflowJzSession, ingest: workflowIngest,
-      saveStrategy(body) {
-        const checked = l4Validate(body.row);
-        if (!checked.ok) return { ok: false, error: checked.error, saveState: 'not-sent' };
-        return l4Gate(() => durableL4Run(checked.v, recoveryOptions(body, body.acc), { clientRunId: body.clientRunId }));
+    handlers: { settings:({config})=>({ok:true,outputs:{settings:config}}), ...Object.fromEntries(Object.keys(L1_PLATS).map(p=>[p+'-direct',({inputs,config})=>runFlowPlatform(p,config,inputs.books,inputs.settings||config)])), ...legacy,
+      'ingest-flow':args=>deliver('ocean',args),
+      'strategy-flow':args=>deliver('chliang',args),
+      'follow-flow':({inputs})=>{
+        const scope=inputs.strategies.scope, entry=bSetOf(scope,'A','std');
+        if(!l8AutoEnabled()||!entry||entry.libIn!==false)return {ok:false,error:'跟投仅支持本机 A 常规免入库策略'};
+        return {ok:true,outputs:{follow:{scope,book:inputs.strategies.book,platform:inputs.strategies.platform}}};
       },
-    })},
+    },
   });
 }
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   res.corsOrigin = String(req.headers.origin || ''); // 总控页跨机调用（CORS 闸见 send()）
-  const flowProbe=url.pathname==='/api/workflow/qm-options' && req.method==='POST';
+  const flowProbe=['/api/workflow/platform-options','/api/workflow/qm-options'].includes(url.pathname) && req.method==='POST';
   const flowLogin = (flowProbe || url.pathname === '/api/workflow/login') && req.method === 'POST';
   if (flowLogin || url.pathname === '/api/workflow/accounts') {
     const host = req.headers.host || '';
@@ -5243,8 +5352,15 @@ const server = http.createServer((req, res) => {
         if (flowProbe) {
           try {
             const s=flowSession(body.session);
-            body={op:'probe',plat:'七猫',acc:s.acc,ownerDraft:s.owner,kind:body.kind,miniapp:body.app,loginAccount:s.username,loginPassword:s.password,flowSession:body.session};
-          } catch {return send(res,400,JSON.stringify({error:'请重新登录七猫'}),MIME['.json']);}
+            const other=body.partner ? flowSession(body.partner) : null;
+            if(other && (s.platform!=='点众'||other.platform!==s.platform||other.slot===s.slot||other.acc!==s.acc))throw Error('点众双槽身份不匹配');
+            const pair=[s,other].filter(Boolean);
+            const asset=s.apps?.[body.asset];
+            if(body.kind==='tpl' && s.platform!=='点众' && !asset)throw Error('请重新读取平台小程序');
+            body={op:'probe',plat:s.platform,acc:s.acc,ownerDraft:s.owner,kind:body.kind,miniapp:asset?.名||body.app,fhScope:asset?.scope,appType:asset?.app_type_name,
+              asset:body.asset,slot:s.slot,sessionKey:s.key,loginAccounts:Object.fromEntries(pair.map(v=>[v.slot,v.username])),
+              loginPasswords:Object.fromEntries(pair.map(v=>[v.slot,v.password])),loginAccount:s.username,loginPassword:s.password,flowSession:body.session,partner:body.partner};
+          } catch {return send(res,400,JSON.stringify({error:'请重新确认平台登录身份'}),MIME['.json']);}
         } else {
         const {plat, slot, owner, credentialId, username, password} = body;
         if (typeof owner !== 'string' || !/^[a-f0-9-]{36}$/.test(owner)) return send(res,400,JSON.stringify({error:'invalid-login-owner'}),MIME['.json']);
@@ -5410,7 +5526,7 @@ const server = http.createServer((req, res) => {
             const old=LOGIN_TEST_SESSIONS.get(key);if(old&&old.servedAccount!==account)return send(res,400,JSON.stringify({ok:false,error:'account-mismatch'}),MIME['.json']);
             if(old)holdWorkPort(old.port,null,requestWork);
             const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:true});
-            if (result.ok) refreshSessionReferences(account);
+            if (result.ok) { refreshSessionReferences(account); if(flowLogin)Object.assign(result,rememberFlow(body,account,key)); }
             return send(res,200,JSON.stringify(result),MIME['.json']);
           }
           const ltUser = String(body.account || '').trim(), ltPass = String(body.password || '');
@@ -5459,7 +5575,7 @@ const server = http.createServer((req, res) => {
                   let parsed;for(const line of String(result.stdout||'').split(String.fromCharCode(10)).reverse()){try{parsed=JSON.parse(line);break}catch{}}
                   if(result.exitCode===0&&sessionResultReady(parsed,getCurrentSessionVersion())){if(old.identity&&String(parsed.whoami||'')!==String(old.identity))return send(res,200,JSON.stringify({ok:false,error:'account-mismatch',needHuman:true,port:old.port}),MIME['.json']);Object.assign(renewed,{authProof:parsed.authProof,authFingerprint:parsed.authFingerprint,verifiedHost:parsed.verifiedHost});auth=await verifiedLoginTestSession(renewed);}
                 }
-                if (auth.ok) { LOGIN_TEST_SESSIONS.set(sessionKey,renewed); return send(res, 200, JSON.stringify({ ok: true, plat, reused: true, test: { ok: true, reused: true, retained: true, port: old.port, form:'headed', detail: '原有头窗口登录身份已复核' } }), MIME['.json']); }
+                if (auth.ok) { LOGIN_TEST_SESSIONS.set(sessionKey,renewed); return send(res, 200, JSON.stringify({ ok: true, plat, ...(flowLogin?rememberFlow(body,account,sessionKey):{}), reused: true, test: { ok: true, reused: true, retained: true, port: old.port, form:'headed', detail: '原有头窗口登录身份已复核' } }), MIME['.json']); }
                 return send(res,200,JSON.stringify({ok:false,error:auth.reason,needHuman:true,port:old.port,note:'请在原有头窗口完成登录后再次点击测试；没有新增端口'}),MIME['.json']);
               }
             }
@@ -5520,7 +5636,7 @@ const server = http.createServer((req, res) => {
             return send(res, 200, JSON.stringify({ ok: false, error, plat, note, exitCode: lt.exitCode }), MIME['.json']);
           }
           if (!(parsed.ok && sessionReady)) await reclaimAllocated('test-not-ok'); // 规则2：最终回执非成功且未发布 → 回收
-          return send(res, 200, JSON.stringify({ ok: !!parsed.ok && sessionReady, plat, test: parsed, exitCode: lt.exitCode }), MIME['.json']);
+          return send(res, 200, JSON.stringify({ ok: !!parsed.ok && sessionReady, plat, ...(flowLogin && parsed.ok && sessionReady?rememberFlow(body,account,sessionKey):{}), test: parsed, exitCode: lt.exitCode }), MIME['.json']);
         } else if (op === 'probe') {
           diagnostic.stage('candidate');
           // 2026-11-14 作者令1：单平台回传/充值候选探针（档管理「刷新」按钮；零写入 *_LIST_TPL）
@@ -5528,7 +5644,7 @@ const server = http.createServer((req, res) => {
           const plat = String(body.plat || '');
           if (!accSetPlatforms(account).includes(plat)) return send(res, 400, JSON.stringify({ error: 'bad-plat', plats: ACC_SET_PLATS }), MIME['.json']);
           const kind = body.kind === 'miniapp' ? 'miniapp' : body.kind === 'acct' ? 'acct' : 'tpl';
-          const probeOpts = { bid: body.bid, sessionKey:body.sessionKey, fhScope: body.fhScope, slot: body.slot, loginAccount: body.loginAccount, idAnchor: body.idAnchor, loginAccounts: body.loginAccounts, loginPassword: body.loginPassword, loginPasswords: body.loginPasswords }; // 点众小程序 A/B 分开刷新；其它探针零变化
+          const probeOpts = { appType:flowProbe?body.appType:undefined,bid: body.bid, sessionKey:body.sessionKey, fhScope: body.fhScope, slot: body.slot, loginAccount: body.loginAccount, idAnchor: body.idAnchor, loginAccounts: body.loginAccounts, loginPassword: body.loginPassword, loginPasswords: body.loginPasswords }; // 点众小程序 A/B 分开刷新；其它探针零变化
           for (const [key, record] of LOGIN_TEST_SESSIONS) if (record.plat === plat) {
             LOGIN_TEST_USES.set(key, (LOGIN_TEST_USES.get(key) || 0) + 1); sessionUses.push(key);
             if (!CUSTOMER_PANEL && record.ownerDraft !== body.ownerDraft && !record.shared) { record.shared = true; LOGIN_TEST_SESSIONS.flush(); }
@@ -5536,8 +5652,16 @@ const server = http.createServer((req, res) => {
           const r = await ACCOUNT_WORK.run(requestWork,()=>kind === 'miniapp' ? accSetProbeMiniapp(plat, account, probeOpts)
             : kind === 'acct' ? accSetProbeAcct(plat, account, probeOpts)
             : accSetProbePlat(plat, String(body.miniapp || ''), account, probeOpts));
-          if(flowProbe && r.ok && kind==='tpl'){
-            const s=flowSession(body.flowSession);s.app=body.miniapp;s.options=r;
+          if(flowProbe && r.ok){
+            const s=flowSession(body.flowSession);
+            if(kind==='acct'){
+              const app=r.accounts?.find(v=>String(v.账号)===s.username)?.小程序;
+              if(!app)throw Error('点众账号无绑定小程序');
+              s.app=app;r.miniapp=[{名:app}];
+            } else if(kind==='miniapp'){s.apps=r.miniapp;s.options=null;}
+            else {
+              s.app=body.miniapp||s.app;s.asset=s.apps?.[body.asset];s.options=r;s.partner=body.partner;
+            }
           }
           // A returned candidate result must be ready for the user's next refresh.
           await drainWorkReleases(); releaseProbeLock();
@@ -6420,9 +6544,12 @@ const server = http.createServer((req, res) => {
     req.on('end',()=>{
       try {
         const body=JSON.parse(raw);
-        if (['pause','continue','stop'].includes(body.action)) return reply({ok:true,state:L8_AUTO.control(body.action)});
+        if (['pause','continue','stop'].includes(body.action)) {
+          if (body.scope !== undefined && (!flowDeliveries.has(body.scope) || !L8_AUTO.view().tiers?.includes(body.scope))) throw Error('当前跟投任务与所选书籍不匹配');
+          return reply({ok:true,state:L8_AUTO.control(body.action)});
+        }
         const tiers = Array.isArray(body.tiers) ? [...new Set(body.tiers)] : [];
-        if (!tiers.length || tiers.length>10 || tiers.some(tier=>typeof tier!=='string'||!/^bid-[1-9][0-9]*$/.test(tier))) throw Error('请选择常规账户档');
+        if (!tiers.length || tiers.length>10 || tiers.some(tier=>typeof tier!=='string'||(!/^bid-[1-9][0-9]*$/.test(tier)&&!flowDeliveries.has(tier)))) throw Error('请选择常规账户档');
         const plan=l8FollowPlan(tiers, undefined, body.intervalSeconds);
         if (body.action==='preview') return reply({ok:true,plan});
         if (body.action!=='start' || body.confirmReal!==true || body.token!==plan.token) throw Error('请重新预览并确认本轮真实投放');

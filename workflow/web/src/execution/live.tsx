@@ -1,8 +1,9 @@
+import {useReactFlow} from '@xyflow/react';
+import type {FollowScope} from '../Delivery';
 import { createContext, useEffect, useRef, useState } from 'react';
-type Tier = { id:string; acc:string; chain:string; name:string };
 type Status = { id:string; kind:string; state:string; succeeded:number; failed:number; skipped:number; total:number; errors:{tier:string;error:string;uncertain?:boolean}[] };
-type Snapshot = { id:string; state:string; nodes:Status[]; waiting:{nodeId:string;token:string;unit:{tier:Tier}}[] };
-type Artifact = {nodeId:string;tier:Tier;outputs:{links?:{platform:string;book:string;contracts:Record<string,unknown>[]}}};
+type Snapshot = { id:string; state:string; nodes:Status[]; waiting:{nodeId:string;token:string;unit:unknown}[] };
+type Artifact = {nodeId:string;outputs:{follow?:FollowScope;links?:{platform:string;book:string;contracts:Record<string,unknown>[]}}};
 async function request(path:string, body?:unknown) {
   const response = await fetch(path, body === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data = await response.json();
@@ -15,14 +16,13 @@ export function label(s?:Status) {
   return ({queued:'等待',succeeded:'完成',partial:'异常',failed:'异常','waiting-human':'等待扫码'} as Record<string,string>)[s.state] || s.state;
 }
 export function useLive() {
-  const [tiers,setTiers]=useState<Tier[]>([]), [picked,select]=useState<string[]>([]), [books,write]=useState('');
+  const {getNodes,getEdges}=useReactFlow();
+  const batch=useRef({concurrency:1,books:[] as string[]});
+  const [books,write]=useState('');
   const [snap,update]=useState<Snapshot>(), [rows,archive]=useState<Artifact[]>([]), [message,msg]=useState(''), [busy,lock]=useState(false);
   const stream=useRef<EventSource|null>(null), version=useRef(0);
   useEffect(()=>{
-    const refresh = () => request('/api/accsets').then(data=>setTiers([...data.sets,...data.nbSets].map(t=>({id:t.id,acc:data.acc,chain:t.chain,name:t.name||t.id})))).catch(e=>msg(e.message));
-    void refresh();
-    window.addEventListener('focus', refresh);
-    return ()=>{window.removeEventListener('focus', refresh);stream.current?.close()};
+    return ()=>stream.current?.close();
   },[]);
   function watch(initial:Snapshot) {
     stream.current?.close();
@@ -46,13 +46,13 @@ export function useLive() {
   }
   async function start(nodes:{data:{kind:string;config?:Record<string,string>}}[],edges:unknown[],concurrency:number) {
     const list=books.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-    const direct=nodes.filter(n=>n.data.kind==='qm-direct');
-    if(direct.some(n=>['session','app','callback','recharge','edan'].some(k=>!n.data.config?.[k]?.trim()))){msg('请先登录七猫并选择平台参数、填写面板');return}
+    if(!nodes.some(n=>n.data.kind.endsWith('-direct'))){msg('请添加小说平台出参节点');return}
+    if(nodes.some(n=>n.data.kind.endsWith('-direct') && !n.data.config?.session)){msg('请先验证各平台节点的登录身份');return}
     if(!list.length){msg('请在书单节点填写书名');return}
-    if(!direct.length && !picked.length){msg('请在输入节点选择档位并填写书单');return}
+
     if(!confirm('执行当前工作流？将按连线调用平台并写入真实业务数据。'))return;
-    lock(true);
-    try {const state=await request('/api/workflow/runs',{nodes,edges,concurrency,books:list,tiers:tiers.filter(t=>picked.includes(t.id)),confirmReal:true});archive([]);watch(state)}
+    batch.current={concurrency,books:list};lock(true);
+    try {const state=await request('/api/workflow/runs',{nodes,edges,concurrency,books:list,confirmReal:true});archive([]);watch(state)}
     catch(e){msg(String(e));lock(false)}
   }
   async function retry(id:string){
@@ -60,24 +60,17 @@ export function useLive() {
     const wait=snap.waiting.find(w=>w.nodeId===id);
     try{
       lock(true);
-      const state=await request('/api/workflow/runs/'+snap.id+(wait?'/continue':'/retry'),{confirmReal:true,nodeId:id,token:wait?.token});
+      const state=await request('/api/workflow/runs/'+snap.id+(wait?'/continue':'/retry'),{...batch.current,nodes:getNodes(),edges:getEdges(),confirmReal:true,nodeId:id,token:wait?.token});
       watch(state);
     }catch(e){msg(String(e));lock(snap.state==='waiting-human'||snap.state==='running')}
   }
-  function login(platform:string,tierId:string){
-    const tier=tiers.find(t=>t.id===tierId);
-    if(!tier||!platform)return;
-    const key=crypto.randomUUID();
-    localStorage.setItem('flow-login-'+key,JSON.stringify({platform,tier,at:Date.now()}));
-    window.open('/jz1.html#flow-login='+key,'_blank','noopener');
-  }
   function reset(){version.current++;stream.current?.close();update(undefined);archive([]);msg('')}
-  return {tiers,picked,select,books,write,snap,rows,message,msg,busy,start,retry,login,reset};
+  return {books,write,snap,rows,message,msg,busy,start,retry,reset};
 }
 export const Live=createContext<ReturnType<typeof useLive>|null>(null);
 export function Archive({items}:{items:Artifact[]}) {
-  const headers=['档位','平台','书名','推广链接','启动页面','启动参数','命名码'];
-  const rows=items.flatMap(item=>item.outputs.links?.contracts.map(c=>[item.tier?.id||'画布输入',item.outputs.links!.platform,item.outputs.links!.book,...headers.slice(3).map(k=>String(c[k]??''))])??[]);
+  const headers=['平台','书名','推广链接','启动页面','启动参数','命名码'];
+  const rows=items.flatMap(item=>item.outputs.links?.contracts.map(c=>[item.outputs.links!.platform,item.outputs.links!.book,...headers.slice(2).map(k=>String(c[k]??''))])??[]);
   const [notice,setNotice]=useState('');
   function download(){
     const csv=[headers,...rows].map(row=>row.map(v=>'"'+(/^[=+@-]/.test(v)?"'":'')+v.replaceAll('"','""')+'"').join(',')).join('\r\n');

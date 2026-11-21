@@ -11,7 +11,7 @@ const digest = value => createHash('sha256').update(JSON.stringify(value)).diges
 const noBookExit5 = new Set(['dz', 'qm', 'zh', 'fq', 'sw', 'fh']);
 const materialChecksPath = fileURLToPath(new URL('./tmp/l8-material-checks.json', import.meta.url));
 
-function platformConfigured(account, tier, platform) {
+export function platformConfigured(account, tier, platform) {
   const entry = bSetOf(tier, account, 'std');
   if (!entry || entry.builtin || entry.l1Only || entry.libIn !== false ||
     !accSetConfiguredPlatforms(entry.plats, account, 'std').includes(platform) || !entry.clTpl?.[platform] ||

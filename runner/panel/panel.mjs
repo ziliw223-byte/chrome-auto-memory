@@ -2957,29 +2957,8 @@ async function pageOp(page, op) {
 
     // ── open ──
     const url = spec.url || await nbwatchUrl();
-    // 2026-11-14 作者令「scql开启即9224拉起执行」：客户机开 scql 窗口 → 顺带 ensure 9224（SCQL 清理口），
-    //   DOWN 才拉、UP 直接放行；拉不起来不挡开窗（窗口照开，note 里如实带出，真正跑清理时 handleScql 还有硬闸）。
-    //   用不登记 current/live 的本地 spawn——预热不是任务，别占用 /api/stop 的停止槽。
-    const scqlWarm = async () => {
-      if (page !== 'scql' || !customerMode()) return '';
-      const ep = path.join(PROJECT_ROOT, 'runner', 'ensure-port.mjs');
-      if (!fs.existsSync(ep)) return '';
-      try {
-        const code = await new Promise(resolve => {
-          const c = spawn(process.execPath, [ep, '9224'], {
-            cwd: PROJECT_ROOT,
-            env: { ...process.env, PATH: `${process.env.HOME}/.local/node25/bin:${process.env.PATH}`, DISPLAY: process.env.DISPLAY || ':0' },
-            stdio: ['ignore', 'ignore', 'ignore'],
-          });
-          const tm = setTimeout(() => { try { c.kill('SIGKILL'); } catch { /* 已退 */ } resolve(-1); }, 150000);
-          c.on('close', code => { clearTimeout(tm); resolve(code ?? -1); });
-          c.on('error', () => { clearTimeout(tm); resolve(-1); });
-        });
-        return code === 0 ? ' · 9224 已就绪' : ` · 9224 拉起失败(exit ${code})——跑清理会再拦`;
-      } catch (err) { return ` · 9224 拉起异常：${String((err && err.message) || err).slice(0, 80)}`; }
-    };
     if (pid) {
-      if (!isNb) { const w = await scqlWarm(); return { ok: true, page, port: spec.port, note: '窗口已在（未重复开）' + w }; }
+      if (!isNb) return { ok: true, page, port: spec.port, note: '窗口已在（未重复开）' };
       if ((await guardDetect()).length) return { ok: true, page, port: spec.port, note: '窗口已在（守护在，未重复开）' };
       guardStart(url);
       return { ok: true, page, port: spec.port, note: '窗口已在，守护已补拉' };
@@ -3003,8 +2982,7 @@ async function pageOp(page, op) {
       await new Promise(r => setTimeout(r, 500));
       if (await pageDetect(profAbs)) {
         if (isNb) guardStart(url);
-        const w = isNb ? '' : await scqlWarm();
-        return { ok: true, page, port: spec.port, note: (isNb ? '守护+窗口已拉起' : '窗口已打开') + w };
+        return { ok: true, page, port: spec.port, note: isNb ? '守护+窗口已拉起' : '窗口已打开' };
       }
     }
     return { ok: false, page, port: spec.port, note: '窗口拉起超时(30s)——看桌面/panel.log' };
@@ -3014,7 +2992,8 @@ async function pageOp(page, op) {
 }
 
 // ═══════════════════ 建议素材自动清理（SCQL·scql.html，2026-11-08 作者令）═══════════════════
-// POST /api/scql {targets:[名称|aadvid|名称=aadvid], port, dry, delUnplayed, delStuck, confirmReal, conc?}
+// GET /api/scql/sessions 列出 L1 账户档的巨量会话状态。
+// POST /api/scql {acc, chain, set, revision, targets, dry, delUnplayed, delStuck, confirmReal, conc?}
 //   → spawn runner/s7-autoclean.mjs（NDJSON 事件流透传，供面板分阶段展示）
 // GET/POST /api/s7conc（2026-11-08 作者令「并发池放入总控」）：清理并发池设置（1~8，缺省 4），
 //   持久化 runner/tmp/.s7-conc.json（各机各存）；总控页 ctrl.html ①区「清理并发池」行读写；
@@ -3032,82 +3011,143 @@ function s7ConcRead() {
 function s7ConcWrite(v) {
   try { fs.mkdirSync(path.dirname(S7_CONC_FILE), { recursive: true }); fs.writeFileSync(S7_CONC_FILE, JSON.stringify({ conc: v })); return true; } catch { return false; }
 }
+function scqlOceanCredentials(entry) {
+  return entry?.loginSystems?.ocean || entry?.sysCred?.ocean;
+}
+function scqlSessionError(error) {
+  if (String(error.message).startsWith('port-busy')) {
+    return { ok: false, error: 'port-busy', note: '该巨量窗口正在使用，请等当前操作结束。' };
+  }
+  console.error('[scql]', error.message);
+  return { ok: false, error: 'scql-unavailable', note: '素材清理暂不可用，请查看 Panel 日志。' };
+}
+async function scqlSessions() {
+  const sets = [];
+  for (const acc of L4_ACC().filter(accSetsSupported)) {
+    for (const chain of ['std', 'nb']) {
+      for (const entry of bSetsList(acc, chain)) {
+        const pair = scqlOceanCredentials(entry);
+        if (entry.builtin || !pair?.account || !pair?.password) continue;
+        const session = await withAccountWork(acc, 'scql-status', () =>
+          selectedSession('巨量', acc, pair, '', null, entry.id)).catch(scqlSessionError);
+        sets.push({ acc, chain, set: entry.id, revision: entry.revision,
+          label: `${acc} · ${setName(chain, entry.edan)} · ${entry.id}`,
+          port: session.ok ? session.port : null, error: session.ok ? '' : session.error });
+      }
+    }
+  }
+  return { ok: true, sets };
+}
+async function scqlRun(body, res, targets, dry) {
+  const { acc, chain, set, revision } = body;
+  if (!L4_ACC().includes(acc) || !accSetsSupported(acc) || !['std', 'nb'].includes(chain) ||
+      typeof set !== 'string' || !set || typeof revision !== 'string' || !revision) {
+    return { ok: false, error: 'scql-set-required', note: '请选择 L1 投放账户档。' };
+  }
+  return withAccountWork(acc, 'scql', async () => {
+    const entry = bSetOf(set, acc, chain);
+    if (!entry || entry.builtin || entry.revision !== revision) {
+      return { ok: false, error: 'scql-set-changed', note: '账户档已变更，请刷新巨量会话并重新选择。' };
+    }
+    const session = await selectedSession('巨量', acc, scqlOceanCredentials(entry), '', null, entry.id);
+    if (!session.ok) {
+      return { ok: false, error: session.error,
+        note: `请在 L1 投放账户的 ${entry.id} 档重新登录巨量，并保留登录窗口。` };
+    }
+    if (res.destroyed) return;
+    const abs = path.join(PROJECT_ROOT, 'runner', 's7-autoclean.mjs');
+    if (!fs.existsSync(abs)) return { ok: false, error: 'script-missing' };
+    const port = session.port;
+    const cdp = `http://127.0.0.1:${port}/json`;
+    const tf = path.join(PROJECT_ROOT, 'runner', 'tmp', `s7-task-${randomUUID()}.json`);
+    let targetId;
+    try {
+      // Keep the business login tab untouched. Follow this exact target in the runner.
+      const tab = await fetch(`${cdp}/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(5000) });
+      if (!tab.ok) throw new Error(`new tab HTTP ${tab.status}`);
+      const { id } = await tab.json();
+      if (typeof id !== 'string' || !id) throw new Error('missing CDP target ID');
+      targetId = id;
+      if (res.destroyed) return;
+      const conc = Number(body.conc);
+      const accountPool = Array.isArray(entry.pool) ? entry.pool.map(({ name, id }) => ({ name, id })) : [];
+      fs.mkdirSync(path.dirname(tf), { recursive: true });
+      fs.writeFileSync(tf, JSON.stringify({ port, targetId, dry, targets, accountPool,
+        delUnplayed: body.delUnplayed !== false, delStuck: body.delStuck === true,
+        conc: Number.isInteger(conc) && conc >= 1 && conc <= 8 ? conc : s7ConcRead() }), { mode: 0o600 });
+      await scqlStream(res, abs, tf, { port, set, dry, count: targets.length });
+    } finally {
+      if (targetId) {
+        try {
+          const closed = await fetch(`${cdp}/close/${encodeURIComponent(targetId)}`, { signal: AbortSignal.timeout(3000) });
+          if (!closed.ok && closed.status !== 404) console.warn('[scql] close tab HTTP', closed.status);
+        } catch (error) { console.warn('[scql] close tab:', error.message); }
+      }
+      fs.rmSync(tf, { force: true });
+    }
+  }).catch(scqlSessionError);
+}
+async function scqlStream(res, abs, tf, { port, set, dry, count }) {
+  res.writeHead(200, {
+    'Content-Type': 'application/x-ndjson; charset=utf-8',
+    'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'
+  });
+  const emit = (type, data) => { if (!res.destroyed) res.write(JSON.stringify({ type, data }) + '\n'); };
+  emit('warn', `SCQL ${dry ? 'DRY 预演（零写入）' : '★真删'} · ${set} · 目标 ${count} 个 · 端口 ${port}`);
+  const child = spawn(process.execPath, [abs, tf], {
+    cwd: PROJECT_ROOT,
+    env: { ...process.env, PATH: `${process.env.HOME}/.local/node25/bin:${process.env.PATH}` },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  live.add(child);
+  const stop = () => { child.kill('SIGTERM'); };
+  res.once('close', stop);
+  try {
+    const read = (stream, consume) => {
+      let pending = '';
+      stream.setEncoding('utf8');
+      stream.on('data', chunk => {
+        const lines = (pending + chunk).split('\n');
+        pending = lines.pop();
+        for (const line of lines) if (line.trim()) consume(line.trim());
+      });
+      stream.on('end', () => { if (pending.trim()) consume(pending.trim()); });
+    };
+    read(child.stdout, line => {
+      try { emit('ev', JSON.parse(line)); } catch { emit('stdout', line); }
+    });
+    read(child.stderr, line => emit('log', line));
+    const result = await new Promise(resolve => {
+      child.on('error', error => emit('error', '启动失败：' + error.message));
+      child.once('close', (code, signal) => resolve({ code: code ?? -1, signal }));
+    });
+    emit('exit', result);
+  } finally {
+    res.off('close', stop);
+    live.delete(child);
+  }
+}
 function handleScql(req, res) {
   let raw = '';
   req.on('data', c => { raw += c; if (raw.length > 2e5) req.destroy(); });
   req.on('end', async () => {
-    let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ error: 'bad json' }), MIME['.json']); }
+    const reject = (error, note) => send(res, 400, JSON.stringify({ ok: false, error, note }), MIME['.json']);
+    let body;
+    try { body = JSON.parse(raw); } catch { return reject('bad-json'); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return reject('bad-json');
     const targets = Array.isArray(body.targets) ? body.targets.map(s => String(s || '').trim()).filter(Boolean) : [];
+    if (!targets.length || targets.length > 50) return reject('bad-targets', '每次输入 1 至 50 个账户。');
+    if (targets.some(t => t.length > 120 || /[\n\r\0]/.test(t))) return reject('bad-target', '请检查账户行的格式。');
+    if (process.env.L1_PROBE_ALLOW !== '1') return reject('run-disabled', '本机 Panel 未开放跑手执行。');
     const dry = body.dry !== false;
-    const confirmReal = body.confirmReal === true;
-    // 2026-11-14 作者令「客户机scql固定对应这个端口，scql开启即9224拉起执行」：客户机（customerMode）
-    //   scql 恒走 9224（原二类巨量口改任 SCQL 清理专用口）——忽略前端传值=固定；执行机维持 9288 缺省零变化。
-    const port = customerMode() ? 9224 : Number(body.port || 9288);
-    if (!targets.length || targets.length > 50) return send(res, 400, JSON.stringify({ error: 'bad-targets', note: 'targets 1~50 个' }), MIME['.json']);
-    for (const t of targets) {
-      if (t.length > 120 || /[\n\r\0]/.test(t)) return send(res, 400, JSON.stringify({ error: 'bad-target', t: t.slice(0, 40) }), MIME['.json']);
+    if (!dry && body.confirmReal !== true) return reject('confirm-required', '真删须勾选「我确认真删」。');
+    const result = await scqlRun(body, res, targets, dry);
+    if (res.destroyed) return;
+    if (res.headersSent) {
+      if (result) res.write(JSON.stringify({ type: 'error', data: result.note || result.error }) + '\n');
+      return res.end();
     }
-    if (!Number.isInteger(port) || port < 9200 || port > 9400) return send(res, 400, JSON.stringify({ error: 'bad-port' }), MIME['.json']);
-    if (process.env.L1_PROBE_ALLOW !== '1') {
-      return send(res, 400, JSON.stringify({ error: 'run-disabled', note: '本机 panel 未开放执行（Mac 禁执行跑手红线）——执行机以 L1_PROBE_ALLOW=1 启动 panel' }), MIME['.json']);
-    }
-    if (!dry && !confirmReal) return send(res, 400, JSON.stringify({ error: 'confirm-required', note: '真删是写操作，需勾选「我确认真删」后重发' }), MIME['.json']);
-    const abs = path.join(PROJECT_ROOT, 'runner', 's7-autoclean.mjs');
-    if (!fs.existsSync(abs)) return send(res, 400, JSON.stringify({ error: 'script-missing' }), MIME['.json']);
-    // 2026-11-14 作者令「scql开启即9224拉起执行」：开跑前 ensure-port 保活该口（DOWN 才拉，UP 直接放行）；
-    //   包 ensureExclusive 与 runL1 同口径——探活+拉起段进程内互斥，防并发请求同刻触发 ensure 互踩。
-    //   拉不起来=不带病跑跑手，失败语义与 runL1 ensure 段一致（ensure-port-failed 呈报）。
-    const ensureRc = await ensureExclusive(async () => {
-      const ep = path.join(PROJECT_ROOT, 'runner', 'ensure-port.mjs');
-      if (!fs.existsSync(ep)) return null;
-      const up = await (async () => {
-        try {
-          const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 2500);
-          const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: ctl.signal });
-          clearTimeout(tm); return !!r.ok;
-        } catch { return false; }
-      })();
-      if (up) return null;
-      const e = await l1Spawn(ep, [String(port)], { DISPLAY: process.env.DISPLAY || ':0' }, 150000);
-      if (e.exitCode !== 0) return { error: 'ensure-port-failed', ports: [port], exitCode: e.exitCode, stderrTail: String(e.stderr || '').slice(-800) };
-      return null;
-    });
-    if (ensureRc) return send(res, 400, JSON.stringify(ensureRc), MIME['.json']);
-    const tf = path.join(PROJECT_ROOT, 'runner', 'tmp', `s7-task-${Date.now().toString(36)}.json`);
-    try {
-      fs.mkdirSync(path.dirname(tf), { recursive: true });
-      const conc = Number.isInteger(Number(body.conc)) && Number(body.conc) >= 1 && Number(body.conc) <= 8 ? Number(body.conc) : s7ConcRead(); // 显式给定优先，缺省取总控持久设置
-      fs.writeFileSync(tf, JSON.stringify({ port, dry, delUnplayed: body.delUnplayed !== false, delStuck: body.delStuck === true, targets, conc }));
-    } catch (e) { return send(res, 400, JSON.stringify({ error: 'task-write-fail', note: String((e && e.message) || e) }), MIME['.json']); }
-
-    res.writeHead(200, {
-      'Content-Type': 'application/x-ndjson; charset=utf-8',
-      'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'
-    });
-    const emit = (type, data) => { try { res.write(JSON.stringify({ type, data }) + '\n'); } catch { /* 连接断开 */ } };
-    emit('warn', `SCQL ${dry ? 'DRY 预演（零写入）' : '★真删'} · 目标 ${targets.length} 个 · 端口 ${port}`);
-    const child = spawn(process.execPath, [abs, tf], {
-      cwd: PROJECT_ROOT,
-      env: { ...process.env, PATH: `${process.env.HOME}/.local/node25/bin:${process.env.PATH}` },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    current = child; live.add(child);
-    let buf = '', ebuf = '';
-    const pump = (chunk, isErr) => {
-      let rest = (isErr ? (ebuf += chunk) : (buf += chunk));
-      let i;
-      while ((i = rest.indexOf('\n')) >= 0) {
-        const line = rest.slice(0, i).trim(); rest = rest.slice(i + 1);
-        if (!line) continue;
-        if (isErr) emit('log', line);
-        else { try { emit('ev', JSON.parse(line)); } catch { emit('stdout', line); } }
-      }
-      if (isErr) ebuf = rest; else buf = rest;
-    };
-    child.stdout.on('data', b => pump(String(b), false));
-    child.stderr.on('data', b => pump(String(b), true));
-    child.on('error', e => { emit('error', 'spawn 失败: ' + e.message); current = null; live.delete(child); res.end(); });
-    child.on('close', code => { current = null; live.delete(child); emit('exit', { code: code ?? -1 }); res.end(); });
+    if (result) return reject(result.error, result.note);
   });
 }
 
@@ -6038,6 +6078,10 @@ const server = http.createServer((req, res) => {
     return;
   }
   // ── 总控页（ctrl.html）：本机端口状态 / 拉有头 / 关闭（2026-11-07）──
+  if (req.method === 'GET' && url.pathname === '/api/scql/sessions') {
+    return scqlSessions().catch(scqlSessionError).then(result =>
+      send(res, result.ok ? 200 : 500, JSON.stringify(result), MIME['.json']));
+  }
   if (req.method === 'POST' && url.pathname === '/api/scql') return handleScql(req, res);
   // 清理并发池设置（总控页 ctrl.html ①区；纯设置读写，无执行语义不设 L1_PROBE_ALLOW 闸）
   if (req.method === 'GET' && url.pathname === '/api/s7conc') {
@@ -6195,15 +6239,8 @@ const server = http.createServer((req, res) => {
     const within = abs === PANEL_DIR || abs.startsWith(PANEL_DIR + path.sep);
     if (within && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
       let buf = fs.readFileSync(abs);
-      // 2026-11-14 作者令「客户机scql固定对应这个端口」：客户机（customerMode）下发的 scql.html
-      //   端口框固定 9224 + readonly（后端 handleScql 同令已强制 port=9224，双保险；执行机零变化）。
       if ((name === 'l4.html' || name === 'jz1.html') && CUSTOMER_PANEL) {
         buf = Buffer.from(String(buf).replace('<html lang="zh-CN">', '<html lang="zh-CN" data-customer-panel>'));
-      }
-      if (name === 'scql.html' && customerMode()) {
-        buf = Buffer.from(String(buf)
-          .replace('<input type="text" id="port" value="9288">', '<input type="text" id="port" value="9224" readonly>')
-          .replace('<label class="fl" id="portlb">巨量端口</label>', '<label class="fl" id="portlb">巨量端口（本机固定 9224）</label>'), 'utf8');
       }
       return send(res, 200, buf, MIME[ext] || 'text/plain; charset=utf-8');
     }

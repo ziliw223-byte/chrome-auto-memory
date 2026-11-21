@@ -44,9 +44,12 @@ export function useLive() {
     source.onerror=()=>msg('连接中断，正在重新连接任务状态');
     source.onopen=()=>msg('');
   }
-  async function start(nodes:unknown[],edges:unknown[],concurrency:number) {
+  async function start(nodes:{data:{kind:string;config?:Record<string,string>}}[],edges:unknown[],concurrency:number) {
     const list=books.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-    if(!picked.length || !list.length){msg('请在输入节点选择档位并填写书单');return}
+    const direct=nodes.filter(n=>n.data.kind==='qm-direct');
+    if(direct.some(n=>['session','app','callback','recharge','edan'].some(k=>!n.data.config?.[k]?.trim()))){msg('请先登录七猫并选择平台参数、填写面板');return}
+    if(!list.length){msg('请在书单节点填写书名');return}
+    if(!direct.length && !picked.length){msg('请在输入节点选择档位并填写书单');return}
     if(!confirm('执行当前工作流？将按连线调用平台并写入真实业务数据。'))return;
     lock(true);
     try {const state=await request('/api/workflow/runs',{nodes,edges,concurrency,books:list,tiers:tiers.filter(t=>picked.includes(t.id)),confirmReal:true});archive([]);watch(state)}
@@ -74,7 +77,7 @@ export function useLive() {
 export const Live=createContext<ReturnType<typeof useLive>|null>(null);
 export function Archive({items}:{items:Artifact[]}) {
   const headers=['档位','平台','书名','推广链接','启动页面','启动参数','命名码'];
-  const rows=items.flatMap(item=>item.outputs.links?.contracts.map(c=>[item.tier.id,item.outputs.links!.platform,item.outputs.links!.book,...headers.slice(3).map(k=>String(c[k]??''))])??[]);
+  const rows=items.flatMap(item=>item.outputs.links?.contracts.map(c=>[item.tier?.id||'画布输入',item.outputs.links!.platform,item.outputs.links!.book,...headers.slice(3).map(k=>String(c[k]??''))])??[]);
   const [notice,setNotice]=useState('');
   function download(){
     const csv=[headers,...rows].map(row=>row.map(v=>'"'+(/^[=+@-]/.test(v)?"'":'')+v.replaceAll('"','""')+'"').join(',')).join('\r\n');

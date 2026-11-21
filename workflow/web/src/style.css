@@ -100,3 +100,5 @@ progress{width:100%;height:6px;accent-color:var(--mint)}
 .remove-confirm {padding:12px;margin-top:10px;background:#322628;border-radius:7px}
 .remove-confirm .account-actions {justify-content:flex-end;margin-top:8px}
 .account-drawer li.just-saved {background:#203932}
+
+.node-form .qm-fields {display:grid;gap:7px;border:0;padding:0;margin:0;min-width:0}.qm-fields select,.qm-fields input {max-width:100%}

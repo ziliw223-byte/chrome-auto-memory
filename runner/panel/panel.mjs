@@ -1381,14 +1381,14 @@ function ensureExclusive(fn) {
 let yyL1Chain = Promise.resolve();
 let fhL1Chain = Promise.resolve();
 let fhL1Busy = false;
-function runL1(platform, acc, books, confirmReal, chain, accSet) {
+function runL1(platform, acc, books, confirmReal, chain, accSet, flowEntry) {
   const run = async () => {
     const gate = acquireLease('accset:' + acc, { purpose: 'l1-start' });
     if (!gate) return { ok: false, error: 'accset-busy', note: '账户档正在保存，本次未启动建链' };
     let readLease;
     try { readLease = acquireLease('l1:' + acc + ':' + randomUUID(), { purpose: 'l1' }); } finally { releaseLease(gate); }
     if (!readLease) return { ok: false, error: 'l1-lease-failed' };
-    try { return await withAccountWork(acc, 'l1', () => runL1Once(platform, acc, books, confirmReal, chain, accSet)); } finally { releaseLease(readLease); }
+    try { return await withAccountWork(acc, 'l1', () => runL1Once(platform, acc, books, confirmReal, chain, accSet, flowEntry)); } finally { releaseLease(readLease); }
   };
   if (platform === 'fh') {
     const exclusive = async () => {
@@ -1403,7 +1403,7 @@ function runL1(platform, acc, books, confirmReal, chain, accSet) {
   yyL1Chain = next.then(() => {}, () => {});
   return next;
 }
-async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
+async function runL1Once(platform, acc, books, confirmReal, chain, accSet, flowEntry) {
   const ch = chain === 'nb' ? 'nb' : 'std'; // 2026-11-03 作者令 NB 并入本页：nb → env 注入 L1_CHAIN=nb（跑手据此 E段/充值/回传走 NB 档；缺省 std 零变化）
   // 2026-11-14 作者令清理：C·常规 cid-1/cid-2 选池闸与注入整体移除（C 回退 cid-1 原配置缺省）；
   //   accSet 形参保留——B 档行级池只认 L1 行载荷（2026-11-14 作者令「L1 绑池、L4 只选路」），B 门见下
@@ -1412,8 +1412,8 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
   //   B·std 必须显式给注册档（bid-1 原配置 / bid-N 自建档，链须 std）；缺/非法/链不符 → acc-set-required 早拒（零副作用）
   //   B·nb 可选：未选=现 NB 行为（不进档分支）；选了必须是注册 nbid-N（链须 nb）→ 注入跑手
   //   合法值经两处 env spread 透传（主跑手 + 七猫 qm-link 补跑）
-  if (CUSTOMER_PANEL && !accSet) return { ok: false, error: 'acc-set-required', note: '请先创建并选择本机账户档' };
-  if (accSetsSupported(acc) && ch === 'std' && (acc === 'B' || accSet)) {
+  if (!flowEntry && CUSTOMER_PANEL && !accSet) return { ok: false, error: 'acc-set-required', note: '请先创建并选择本机账户档' };
+  if (!flowEntry && accSetsSupported(acc) && ch === 'std' && (acc === 'B' || accSet)) {
     const s = String(accSet || '').trim();
     if (!bSetOf(s, acc, 'std')) {
       return { ok: false, error: 'acc-set-required', note: '常规建链接必须先选账户池 bid-1（原配置）或自建档 bid-N（无缺省）——请在 jz1「常规·账户池」选中后重发；新档在「档管理」里建' };
@@ -1438,8 +1438,9 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
   // 2026-11-16 作者令①互斥闸：该平台登录缓存刷新/探活在途 → 拒收（禁与登录作业同平台并发）
   if (L1C.plats.has(platform)) return { ok: false, error: 'login-refresh-running', note: `平台「${L1_PLATS[platform] ? L1_PLATS[platform].name : platform}」正在登录缓存刷新，等它完成再跑 L1` };
   if (!confirmReal) return { ok: false, error: 'confirm-required', note: '真建链是写操作，需勾选「我确认真建链」后重发' };
-  const selectedEntry = l1Set ? bSetOf(l1Set, acc, ch) : null;
-  if (selectedEntry && !selectedEntry.builtin && L1_PLATS[platform] &&
+  if (flowEntry) l1Set=flowEntry.id;
+  const selectedEntry = flowEntry || (l1Set ? bSetOf(l1Set, acc, ch) : null);
+  if (!flowEntry && selectedEntry && !selectedEntry.builtin && L1_PLATS[platform] &&
       (!accSetConfiguredPlatforms(selectedEntry?.plats, acc, ch).includes(L1_PLATS[platform].name) ||
        !platformLoginConfigured(selectedEntry, L1_PLATS[platform].name))) {
     return { ok: false, error: 'platform-set-not-configured', note: `账户档 ${l1Set} 未配置 ${L1_PLATS[platform].name}` };
@@ -5062,6 +5063,38 @@ async function workflowIngest(body) {
 
 const { accountStore } = await import('../../workflow/server/accounts.mjs');
 const flowAccounts = accountStore();
+// Session references are local to this Panel process and expire after one hour.
+const flowSessions = new Map();
+function rememberFlow(body, account, key) {
+  if (!body.flowRequest || body.plat !== '七猫') return {};
+  const ref = randomUUID();
+  for (const [id, item] of flowSessions) if (item.until <= Date.now() || item.owner === body.ownerDraft) flowSessions.delete(id);
+  if (flowSessions.size >= 128) flowSessions.delete(flowSessions.keys().next().value);
+  flowSessions.set(ref,{owner:body.ownerDraft, acc:account, key, credentialId:body.credentialId, username:body.account,password:body.password,until:Date.now()+3600000});
+  return {flowSession:ref};
+}
+function flowSession(ref) {
+  const item=flowSessions.get(ref);
+  if (!item || item.until <= Date.now()) throw Error('七猫会话已失效，请在画布重新登录');
+  if (item.credentialId) {
+    const current=flowAccounts.forLogin(item.credentialId,'七猫');
+    if(current.username!==item.username || current.password!==item.password) throw Error('七猫凭据已更新，请重新登录');
+  }
+  return item;
+}
+async function runFlowQm(config,book) {
+  const s=flowSession(config.session);
+  const tpl=s.options;
+  const selected=(rows,id)=>{const row=rows?.find(v=>String(v.id)===id);return row && {id:String(row.id),name:row.名}};
+  const callback=selected(tpl?.callback,config.callback), recharge=selected(tpl?.recharge,config.recharge);
+  if(!callback || !recharge || !s.app || config.app!==s.app || !tpl.anchor || !['std','nb'].includes(config.chain) || !String(config.edan||'').trim()) return {ok:false,error:'请重新确认七猫参数'};
+  const entry={id:'flow-'+s.key.slice(0,16),acc:s.acc,chain:config.chain,edan:config.edan,chanSfx:config.suffix||'',l1Only:true,libIn:false,
+    plats:{七猫:{account:s.username,password:s.password,idAnchor:tpl.anchor,miniapp:s.app,callback,recharge,price:config.price||''}}};
+  const result=await runL1('qm',s.acc,[book],true,entry.chain,'',entry);
+  const row=result.results?.[0];
+  if(!row?.ok || !row.contract?.推广链接)return {ok:false,error:result.note||result.error||row?.note||'七猫未返回推广链接',uncertain:!!row};
+  return {ok:true,outputs:{links:{book:row.book,platform:'七猫',contracts:[row.contract],context:row.accSetContext}}};
+}
 let workflowRoutes;
 async function loadWorkflowRoutes() {
   const [{ createWorkflowRoutes }, { panelNodes }] = await Promise.all([
@@ -5081,25 +5114,27 @@ async function loadWorkflowRoutes() {
     },
     sendJson: (res, status, value) => send(res, status, JSON.stringify(value), MIME['.json']),
     laneFor(kind, unit) {
+      if (kind === 'qm-direct') return 'flow:qm';
       if (kind === 'ocean') return 'ocean';
       if (kind === 'ga' || kind === 'yy') return unit.tier.acc + ':gaia';
       return Object.hasOwn(L1_PLATS, kind) ? unit.tier.acc + ':' + kind : null;
     },
-    handlers: panelNodes({
+    handlers: { 'qm-direct':({config,inputs})=>runFlowQm(config,inputs.books), ...panelNodes({
       platforms: Object.keys(L1_PLATS), runL1, jzSession: workflowJzSession, ingest: workflowIngest,
       saveStrategy(body) {
         const checked = l4Validate(body.row);
         if (!checked.ok) return { ok: false, error: checked.error, saveState: 'not-sent' };
         return l4Gate(() => durableL4Run(checked.v, recoveryOptions(body, body.acc), { clientRunId: body.clientRunId }));
       },
-    }),
+    })},
   });
 }
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   res.corsOrigin = String(req.headers.origin || ''); // 总控页跨机调用（CORS 闸见 send()）
-  const flowLogin = url.pathname === '/api/workflow/login' && req.method === 'POST';
+  const flowProbe=url.pathname==='/api/workflow/qm-options' && req.method==='POST';
+  const flowLogin = (flowProbe || url.pathname === '/api/workflow/login') && req.method === 'POST';
   if (flowLogin || url.pathname === '/api/workflow/accounts') {
     const host = req.headers.host || '';
     if (!/^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host) ||
@@ -5205,12 +5240,19 @@ const server = http.createServer((req, res) => {
       if (!body || typeof body !== 'object' || Array.isArray(body)) return send(res, 400, JSON.stringify({ ok: false, error: 'bad-json' }), MIME['.json']);
       if (flowLogin) {
         if (process.env.L1_PROBE_ALLOW !== '1') return send(res,403,JSON.stringify({error:'run-disabled'}),MIME['.json']);
+        if (flowProbe) {
+          try {
+            const s=flowSession(body.session);
+            body={op:'probe',plat:'七猫',acc:s.acc,ownerDraft:s.owner,kind:body.kind,miniapp:body.app,loginAccount:s.username,loginPassword:s.password,flowSession:body.session};
+          } catch {return send(res,400,JSON.stringify({error:'请重新登录七猫'}),MIME['.json']);}
+        } else {
         const {plat, slot, owner, credentialId, username, password} = body;
         if (typeof owner !== 'string' || !/^[a-f0-9-]{36}$/.test(owner)) return send(res,400,JSON.stringify({error:'invalid-login-owner'}),MIME['.json']);
         let credentials;
         try { credentials = credentialId ? flowAccounts.forLogin(credentialId,plat) : {username,password}; }
         catch { return send(res,400,JSON.stringify({error:'账号不可用'}),MIME['.json']); }
-        body = {op:'testlogin',plat,slot,ownerDraft:'flow-'+owner,account:credentials.username,password:credentials.password};
+        body = {op:'testlogin',plat,slot,ownerDraft:'flow-'+owner,credentialId,flowRequest:true,account:credentials.username,password:credentials.password};
+        }
       }
       const account = String(body.entry?.acc || body.acc || L4_ACC().find(accSetsSupported) || '');
       const diagnostic = beginAccsetDiagnostic(PROJECT_ROOT, { account, op: body.op, plat: body.plat, slot: body.slot });
@@ -5383,7 +5425,7 @@ const server = http.createServer((req, res) => {
             let record=LOGIN_TEST_SESSIONS.get(sessionKey);
             if(record&&record.servedAccount!==account)throw Error('account-mismatch');
             worker.loadedKey='';
-            if(record){try{const selected=await ACCOUNT_SESSIONS.load(sessionKey,{account:ltUser,password:ltPass},requestWork,{onAuthentication:observeAuthentication});retireLegacyAutomatic(sessionKey,record,requestWork);await drainWorkReleases();releaseProbeLock();return send(res,200,JSON.stringify({ok:true,plat,reused:true,test:{ok:true,retained:true,port:selected.port,form:'headless',detail:'共享执行口已加载本账号会话'}}),MIME['.json']);}catch(e){try{await drainWorkReleases()}catch{/* Logged by the request finalizer. */}releaseProbeLock();return send(res,200,JSON.stringify({ok:false,error:diagnosticReason({error:e.message}),stage:diagnosticStage({stage:e.stage,error:e.message}),exitCode:Number.isInteger(e.exitCode)?e.exitCode:null,signal:['SIGTERM','SIGKILL','SIGABRT','SIGSEGV','SIGINT'].includes(e.signal)?e.signal:'',timeout:e.timeout===true,note:'自动恢复或重登未通过，未重复发起登录'}),MIME['.json'])}}
+            if(record){try{const selected=await ACCOUNT_SESSIONS.load(sessionKey,{account:ltUser,password:ltPass},requestWork,{onAuthentication:observeAuthentication});retireLegacyAutomatic(sessionKey,record,requestWork);await drainWorkReleases();releaseProbeLock();return send(res,200,JSON.stringify({ok:true,plat,...(flowLogin?rememberFlow(body,account,sessionKey):{}),reused:true,test:{ok:true,retained:true,port:selected.port,form:'headless',detail:'共享执行口已加载本账号会话'}}),MIME['.json']);}catch(e){try{await drainWorkReleases()}catch{/* Logged by the request finalizer. */}releaseProbeLock();return send(res,200,JSON.stringify({ok:false,error:diagnosticReason({error:e.message}),stage:diagnosticStage({stage:e.stage,error:e.message}),exitCode:Number.isInteger(e.exitCode)?e.exitCode:null,signal:['SIGTERM','SIGKILL','SIGABRT','SIGSEGV','SIGINT'].includes(e.signal)?e.signal:'',timeout:e.timeout===true,note:'自动恢复或重登未通过，未重复发起登录'}),MIME['.json'])}}
             const authenticated=await ACCOUNT_SESSIONS.authenticate(worker,plat,{account:ltUser,password:ltPass},ltSlot,observeAuthentication);
             if(!authenticated.ok){
               let cleanupFailed=false;
@@ -5397,7 +5439,7 @@ const server = http.createServer((req, res) => {
             const snapshot=await ACCOUNT_SESSIONS.capture(worker);writeBrowserSnapshot(PROJECT_ROOT,sessionKey,{...snapshot,key:sessionKey,platform:plat,servedAccount:account,sessionVersion:record.sessionVersion,identity:record.identity,authFingerprint:record.authFingerprint,createdAt:record.createdAt});
             worker.loadedKey=sessionKey;LOGIN_TEST_SESSIONS.set(sessionKey,record);refreshSessionReferences(account);
             await drainWorkReleases(); releaseProbeLock();
-            return send(res,200,JSON.stringify({ok:true,plat,test:{...parsed,form:'headless'}}),MIME['.json']);
+            return send(res,200,JSON.stringify({ok:true,plat,...(flowLogin?rememberFlow(body,account,sessionKey):{}),test:{...parsed,form:'headless'}}),MIME['.json']);
           }
           let reopenPort = 0;
           if (sessionKey) {
@@ -5494,6 +5536,9 @@ const server = http.createServer((req, res) => {
           const r = await ACCOUNT_WORK.run(requestWork,()=>kind === 'miniapp' ? accSetProbeMiniapp(plat, account, probeOpts)
             : kind === 'acct' ? accSetProbeAcct(plat, account, probeOpts)
             : accSetProbePlat(plat, String(body.miniapp || ''), account, probeOpts));
+          if(flowProbe && r.ok && kind==='tpl'){
+            const s=flowSession(body.flowSession);s.app=body.miniapp;s.options=r;
+          }
           // A returned candidate result must be ready for the user's next refresh.
           await drainWorkReleases(); releaseProbeLock();
           return send(res, 200, JSON.stringify(r), MIME['.json']);

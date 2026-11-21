@@ -6,6 +6,7 @@ const port = (inputs, outputs) => ({ inputs, outputs });
 export const nodePorts = {
   tier: port([], ['tier']),
   books: port([], ['books']),
+  'qm-direct':port(['books'],['links','errors']),
   'jz-session': port(['tier'], ['sessionKey']),
   ocean: port(['tier', 'links'], ['products', 'errors']),
   chliang: port(['tier', 'links', 'products'], ['strategies', 'errors']),
@@ -19,7 +20,9 @@ const invalid = message => Object.assign(new Error(message), { status: 400 });
 function compile(body) {
   const { nodes, edges, tiers, books, concurrency = 3 } = body ?? {};
   if (!Array.isArray(nodes) || !nodes.length || nodes.length > 50 || !Array.isArray(edges) || edges.length > 150) throw invalid('bad-topology-size');
-  if (!Array.isArray(tiers) || !tiers.length || tiers.length > 10 || !Array.isArray(books) || !books.length || books.length > 20) throw invalid('bad-batch-size');
+  const direct = nodes.some(n=>n?.data?.kind==='qm-direct');
+  if(direct && nodes.some(n=>!['qm-direct','books'].includes(n?.data?.kind)))throw invalid('unsupported-mixed-workflow');
+  if ((!direct && (!Array.isArray(tiers) || !tiers.length || tiers.length > 10)) || !Array.isArray(books) || !books.length || books.length > 20) throw invalid('bad-batch-size');
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) throw invalid('bad-concurrency');
 
   const index = new Map();
@@ -55,7 +58,7 @@ function compile(body) {
   }
   if (ordered.length !== nodes.length) throw invalid('cyclic-topology');
 
-  const selected = tiers.map(tier => {
+  const selected = direct ? [null] : tiers.map(tier => {
     if (!['A', 'B', 'C'].includes(tier?.acc) || !['std', 'nb'].includes(tier?.chain) ||
       typeof tier.id !== 'string' || !idPattern.test(tier.id)) throw invalid('bad-tier');
     return { acc: tier.acc, chain: tier.chain, id: tier.id };
@@ -128,7 +131,7 @@ export function createWorkflowExecutor({ handlers, verifyTier, manualKinds = ['j
     const checked = new Set();
     for (const { tier } of graph.units) {
       const key = JSON.stringify(tier);
-      if (!checked.has(key)) verifyTier(tier);
+      if (tier && !checked.has(key)) verifyTier(tier);
       checked.add(key);
     }
     for (const node of graph.ordered) {
@@ -150,7 +153,7 @@ export function createWorkflowExecutor({ handlers, verifyTier, manualKinds = ['j
       const info = run.nodes.get(node.id);
       const finish = (status, result) => {
         info[status]++;
-        if (result.error && info.errors.length < 20) info.errors.push({ tier: unit.tier.id, book: unit.book.name, error: result.error, ...(result.uncertain ? { uncertain: true } : {}) });
+        if (result.error && info.errors.length < 20) info.errors.push({ tier: unit.tier?.id || "", book: unit.book.name, error: result.error, ...(result.uncertain ? { uncertain: true } : {}) });
         if (info.succeeded + info.failed + info.skipped === info.total) {
           info.state = info.failed || info.skipped ? (info.succeeded ? 'partial' : 'failed') : 'succeeded';
         }

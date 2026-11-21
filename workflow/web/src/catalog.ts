@@ -12,6 +12,7 @@ const channel = (title: string): NodeSpec => ({
 });
 
 export const groups = [
+  {id:'direct',title:'书单直连出参',detail:'使用节点内的平台账号',color:'#69e2c6',icon:'◇'},
   { id: 'sources', title: '输入源', detail: '档位与书单', color: '#7faeff', icon: '↳' },
   { id:'sessions',title:'平台登录',detail:'账号与扫码验证',color:'#69e2c6',icon:'◇' },
   { id: 'novels', title: '小说平台出参', detail: '跨平台推广链接', color: '#69e2c6', icon: '◇' },
@@ -22,6 +23,7 @@ export const groups = [
 import { platforms } from './Accounts';
 export const catalog: Record<string, NodeSpec> = {
   ...Object.fromEntries(platforms.map(p=>['login-'+p,{title:p+'登录',group:'sessions',inputs:[],outputs:[]} ])),
+  'qm-direct':{title:'七猫登录与出参',group:'direct',inputs:[books],outputs:[links,errors]},
   tier: { title: '投放档位', group: 'sources', inputs: [], outputs: [tier] },
   books: { title: '书单草稿', group: 'sources', inputs: [], outputs: [books] },
   dz: channel('点众出参'),

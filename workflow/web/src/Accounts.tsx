@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 export const platforms = ['七猫','点众','九州','知乎','番茄','边锋','掌阅','宜阅','凤凰网','巨量','创量'];
 type Account = {id:string; platform:string; label:string; hint:string; revision:number};
-async function api(path:string, body?:unknown) {
+export async function api(path:string, body?:unknown) {
   const response = await fetch('/api/workflow/'+path, body === undefined ? {} : {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
   });
@@ -97,10 +97,11 @@ export function AccountDrawer(){
       <output aria-live="polite">{message||notice}</output>
     </dialog></>
 }
-export function PlatformLogin({platform}:{platform:string}) {
+export function PlatformLogin({platform,onSession}:{platform:string;onSession?:(ref:string)=>void}) {
   const {accounts,notice,tell}=useAccounts();
   const [id,select]=useState(''),[slot,setSlot]=useState('A'),[save,setSave]=useState(false),[busy,lock]=useState(false);
   const owner=useRef(crypto.randomUUID());
+  const notify=useRef(onSession);notify.current=onSession;
   const selected=useRef(''), generation=useRef(0);
   function choose(value:string) { selected.current=value;select(value) }
   useEffect(()=>{
@@ -108,7 +109,7 @@ export function PlatformLogin({platform}:{platform:string}) {
       const change=(event as CustomEvent<AccountChange>).detail;
       if(!change || change.id!==selected.current)return;
       if(change.kind==='deleted' || change.kind==='credentials'){
-        generation.current++;
+        generation.current++; notify.current?.('');
         if(change.kind==='deleted')choose('');
         tell(change.kind==='deleted'?'所选账号已删除，请重新选择':'凭据已更新，请重新验证');
       }
@@ -116,7 +117,7 @@ export function PlatformLogin({platform}:{platform:string}) {
     window.addEventListener('flow-accounts',changed);
     return ()=>window.removeEventListener('flow-accounts',changed);
   },[tell]);
-  return <form onChange={()=>tell('')} onSubmit={async e=>{
+  return <form onChange={()=>{tell('');notify.current?.('')}} onSubmit={async e=>{
     e.preventDefault();
     const form=e.currentTarget, fields=Object.fromEntries(new FormData(form));
     const attempt=++generation.current;
@@ -127,10 +128,10 @@ export function PlatformLogin({platform}:{platform:string}) {
         const r=await api('accounts',{...fields,platform});credentialId=r.account.id;
         announce({kind:'created',id:credentialId});choose(credentialId);
       }
-      await api('login',{plat:platform,slot:platform==='点众'?slot:undefined,owner:owner.current,
+      const result=await api('login',{plat:platform,slot:platform==='点众'?slot:undefined,owner:owner.current,
         ...(credentialId?{credentialId}:{username:fields.username,password:fields.password})});
       if(attempt!==generation.current)return;
-      tell('登录已验证');
+      notify.current?.(result.flowSession||'');tell('登录已验证');
       const pw=form.elements.namedItem('password') as HTMLInputElement|null;
       if(pw)pw.value='';
     } catch(err){if(attempt===generation.current)tell(String(err))} finally{lock(false)}

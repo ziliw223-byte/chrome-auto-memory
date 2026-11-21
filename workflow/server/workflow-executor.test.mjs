@@ -124,3 +124,28 @@ test('HTTP SSE emits a terminal snapshot and an uncertain result is never replay
   assert.match(events, /test-unknown/);
   assert.equal(writes, 1);
 });
+
+test('七猫直连按书分配任务，不读取档位', async () => {
+  const seen = [];
+  const executor = createWorkflowExecutor({
+    verifyTier() { throw Error('unexpected tier lookup'); },
+    handlers: {
+      books: ({unit}) => ({ok:true, outputs:{books:unit.book}}),
+      'qm-direct': ({inputs, config}) => {
+        seen.push([inputs.books.name, config.edan]);
+        return {ok:true, outputs:{links:{book:inputs.books.name}}};
+      }
+    }
+  });
+  const graph = {books:['书一','书二'],nodes:[
+    {id:'books',data:{kind:'books'}},{id:'qm',data:{kind:'qm-direct',config:{edan:'面板'}}}
+  ],edges:[{source:'books',sourceHandle:'books',target:'qm',targetHandle:'books'}]};
+  const run = executor.start(graph);
+  await new Promise((resolve,reject) => {
+    executor.subscribe(run.id,state=>{
+      if(state.state==='succeeded')resolve();
+      if(state.state==='failed')reject(Error('direct run failed'));
+    });
+  });
+  assert.deepEqual(seen.sort(),[['书一','面板'],['书二','面板']]);
+});

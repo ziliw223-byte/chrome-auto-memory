@@ -14,9 +14,13 @@ import standard from './presets/standard.json';
 import automatic from './presets/automatic.json';
 import placement from './presets/placement.json';
 
-const presets = [standard, automatic, placement];
+const direct = {title:'七猫书单出参',nodes:[
+  {id:'books',type:'business',position:{x:0,y:80},data:{kind:'books'}},
+  {id:'direct-qm',type:'business',position:{x:390,y:80},data:{kind:'qm-direct'}}
+],edges:[{id:'books-qm',source:'books',sourceHandle:'books',target:'direct-qm',targetHandle:'books'}]};
+const presets = [direct, standard, automatic, placement];
 const nodeTypes = { business: BusinessNode };
-const initial = placement;
+const initial = direct;
 const fitPadding = { left: '8%', right: '25%', top: '12%', bottom: '10%' } as const;
 
 function App() {

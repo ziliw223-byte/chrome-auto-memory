@@ -3,11 +3,12 @@ import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { accSetConfiguredPlatforms, bSetOf } from './acc-sets.mjs';
-import { followMaterialBook, materialBookTitle, followPlatforms, followPlatform } from './panel/l8-material-title.mjs';
+import { followQueueBookTitle, followMaterialBook, materialBookTitle, followPlatforms, followPlatform } from './panel/l8-material-title.mjs';
 
 export const DEFAULT_FOLLOW_INTERVAL_SECONDS = 120;
 const FOLLOW_POOL_SIZE = 3;
 const taskKey = task => JSON.stringify([task.platform,task.book]);
+const missingBookKey = (account,platform,book) => JSON.stringify([account,platform,book]);
 const inPool = task => task.targets.some(target => ['running','queued'].includes(target.status));
 
 function limitFollowPool(tasks, dispatchBook = null) {
@@ -71,11 +72,12 @@ function confirmedNoBook(platform, target, result) {
     /^(?:内容库无此书|双账号均无此书|书库查询空态已渲染（真无书）)/u.test(reason);
 }
 
-export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, accepted, followedBooks = new Set(),
+export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, accepted, followedBooks = new Set(), missingBookKeys = [],
   forRefresh = false, intervalSeconds = DEFAULT_FOLLOW_INTERVAL_SECONDS, materialChecks = readMaterialChecks(materialChecksPath) }) {
   if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 86400) {
     throw Error('跟投派发间隔须为 1 到 86400 秒的整数');
   }
+  const missingBooks = new Set(missingBookKeys);
   const groups = new Map();
   const identityConflicts = new Set();
   for (const row of [...hits].sort((a,b) => Number(b.消耗) - Number(a.消耗))) {
@@ -89,6 +91,7 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
       if (!book && /[+＋]/u.test(materialBookTitle(name))) identityConflicts.add(name+'（'+row.剧集+'）');
       continue;
     }
+    if (missingBooks.has(missingBookKey(account,platform,book))) continue;
     const key = JSON.stringify([platform, book]);
     if (!groups.has(key)) groups.set(key, { book, platform, platformName, materials: new Map(), kinds: Object.create(null) });
     const {materials,kinds} = groups.get(key);
@@ -157,7 +160,15 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
   let lastReviewCheck = -Infinity;
   try { state = JSON.parse(fs.readFileSync(file,'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const missingBooks = new Set(state?.missingBookKeys || []);
+  function rememberMissing(task) {
+    missingBooks.add(missingBookKey(state.account,task.platform,task.book));
+    for (const pending of task.targets) {
+      if (pending.status === 'queued') Object.assign(pending,{status:'skipped',reason:'平台无书'});
+    }
+  }
   function save(next) {
+    next.missingBookKeys = [...missingBooks];
     fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
     const tmp = file+'.'+randomUUID()+'.tmp';
     try {
@@ -167,6 +178,11 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     state = next;
   }
   if (state) {
+    for (const task of state.tasks) {
+      if (task.targets.some(target => target.status === 'skipped' && target.reason === '平台无书' &&
+          followQueueBookTitle(task.book,[target]) === task.book)) rememberMissing(task);
+    }
+    state.missingBookKeys = [...missingBooks];
     if (!Object.hasOwn(state,'dispatchBook')) {
       const unfinished = state.tasks.find(task => task.started && inPool(task));
       state.dispatchBook = unfinished ? taskKey(unfinished) : null;
@@ -227,6 +243,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
 
     const tasks = [];
     for (const fresh of update.plan.tasks) {
+      if (missingBooks.has(missingBookKey(state.account,fresh.platform,fresh.book))) continue;
       const key = taskKey(fresh);
       const task = history.get(key) || {...fresh,targets:[]};
       for (const candidate of fresh.targets) {
@@ -284,7 +301,8 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
   function start(plan) {
     if (!enabled()) throw Error('本机未开放自动跟投');
     if (active || (state && ['running','paused','stopping'].includes(state.status))) throw Error('已有一轮自动跟投');
-    if (!plan.tasks.some(task => task.targets.some(target => target.status === 'queued'))) throw Error('本轮没有可执行的跟投任务');
+    const candidates = plan.tasks.filter(task => !missingBooks.has(missingBookKey(plan.account,task.platform,task.book)));
+    if (!candidates.some(task => task.targets.some(target => target.status === 'queued'))) throw Error('本轮没有可执行的跟投任务');
     const reviewHolds = [...(state?.reviewHolds || [])];
     for (const task of state?.tasks || []) {
       for (const target of task.targets) {
@@ -292,7 +310,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
         reviewHolds.push({book:task.book,platform:task.platform,platformName:task.platformName,target,intervalSeconds:state.intervalSeconds});
       }
     }
-    const tasks = limitFollowPool(structuredClone(plan.tasks));
+    const tasks = limitFollowPool(structuredClone(candidates));
     save({id:randomUUID(),account:plan.account,status:'running',snapshotAt:plan.snapshotAt ?? 0,
       collectRequested:false,contexts:rememberContexts({},plan.tasks),nextAt:Math.max(now(),state?.nextAt || 0),
       intervalSeconds:plan.intervalSeconds ?? DEFAULT_FOLLOW_INTERVAL_SECONDS,
@@ -305,6 +323,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     for (const task of state.tasks) {
       const index = task.targets.findIndex(target => target.runId === runId && target.status === 'failed');
       if (index < 0) continue;
+      if (missingBooks.has(missingBookKey(state.account,task.platform,task.book))) throw Error('平台无书');
       if (!inPool(task) && state.tasks.filter(inPool).length >= FOLLOW_POOL_SIZE) throw Error('跟投池已满，请等有空位后重试');
       const {tier,names,contextDigest,dadui} = task.targets[index];
       task.targets[index] = {tier,names,contextDigest,dadui,status:'queued',retryOf:runId};
@@ -445,6 +464,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
           : { status: 'failed', reason: '执行中断，请核对本档状态' };
       }
       if (confirmedNoBook(task.platform,target,result)) {
+        rememberMissing(task);
         result = {status:'skipped',reason:'平台无书'};
       } else if (target.stage === 'materials' && result.reason === '创意云未找到本书的跟投素材' &&
         materialMissing(materialChecksFile,state.account,task,target)) {

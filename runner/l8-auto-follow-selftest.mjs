@@ -220,6 +220,13 @@ try {
     {...initialPlan.tasks[1],targets:[{...duplicateTarget,runId:'fixture-run',reason:'平台无书'}]},
   ] }));
   assert.deepEqual(openAutoFollow(legacyDuplicateFile,options).view().tasks.map(task=>task.platform),['fh']);
+  const migrated=openAutoFollow(legacyDuplicateFile,options);
+  const migratedPlan=planAutoFollow({hits,account:'A',tiers:['bid-3'],eligible:()=>({}),accepted:new Map(),
+    missingBookKeys:migrated.view().missingBookKeys});
+  assert.deepEqual(migratedPlan.tasks.map(t=>t.platform),['jz']);
+  migrated.start(initialPlan);
+  assert.deepEqual(migrated.view().tasks.map(t=>t.platform),['jz']);
+  assert.deepEqual(openAutoFollow(legacyDuplicateFile,options).view().missingBookKeys,[JSON.stringify(['A','fh',initialPlan.tasks[1].book])]);
   const preflightFile=path.join(root,'preflight.json');
   fs.writeFileSync(preflightFile,JSON.stringify({ ...initialPlan,status:'running',nextAt:0 }));
   let dispatches=0;
@@ -236,6 +243,20 @@ try {
   assert.deepEqual(preflight.view().tasks[0].targets.map(target=>target.status),['skipped','skipped']);
   assert.equal(preflight.view().tasks[1].targets[0].status,'queued');
 
+  let noBookCalls=0;
+  const emptyQueue=openAutoFollow(path.join(root,'empty-book.json'),{...options,execute:async(_account,_task,_target,stage)=>{
+    noBookCalls++; stage('l1'); return {status:'failed',reason:'内容库无此书'};
+  }});
+  emptyQueue.start(initialPlan);
+  await emptyQueue.tick();
+  assert.equal(noBookCalls,1);
+  assert.deepEqual(emptyQueue.view().tasks[0].targets.map(t=>t.reason),['平台无书','平台无书']);
+  const otherPlatform={...hits[0],剧集:'投放书-凤凰网-抖小'};
+  for (const forRefresh of [true,false]) {
+    const filtered=planAutoFollow({hits:[hits[0],otherPlatform],account:'A',tiers:['bid-3'],eligible:()=>({}),
+      accepted:new Map(),missingBookKeys:emptyQueue.view().missingBookKeys,forRefresh});
+    assert.deepEqual(filtered.tasks.map(t=>t.platform),['fh']);
+  }
   const missesFile=path.join(root,'misses.json');
   const materialFile=path.join(root,'l8-material-checks.json');
   fs.writeFileSync(materialFile,JSON.stringify([exactMiss]));

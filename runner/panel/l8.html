@@ -292,6 +292,8 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 #autoInterval:disabled{background:var(--card-deep);color:var(--text-2)}
 #autoRows{max-height:380px}
 #autoRows .af-book{cursor:pointer}
+#autoRows .af-materials{min-width:12rem;width:26%;white-space:normal;cursor:auto}
+.af-material-list{list-style:none;margin:0 0 4px;padding:0;overflow-wrap:anywhere;user-select:text}
 .af-book[data-af-state="running"]{--af-result-ink:#194b86;--af-result-bg:#eaf2fc}
 .af-book[data-af-state="success"]{--af-result-ink:#245d38;--af-result-bg:#eaf4e9}
 .af-book[data-af-state="skipped"]{--af-result-ink:#863b61;--af-result-bg:#faedf4}
@@ -307,6 +309,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 .af-accepted-time{white-space:nowrap;font-variant-numeric:tabular-nums}
 .af-status-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:12px 0}
 .af-status-line p{margin:0}
+#autoCopyStatus:empty{position:absolute}
 #autoReport{position:fixed;inset:0;margin:auto}
 #autoReport[open]{display:flex;flex-direction:column}
 #autoReport .suite-dialog-head{padding:16px clamp(14px,4vw,28px)}
@@ -383,9 +386,10 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
       <p id="autoStatus" role="status">等待预览</p>
       <button type="button" id="autoLocate" class="mini" aria-controls="autoRows" hidden>定位正在运行</button>
       <button type="button" id="autoReportOpen" class="mini" aria-haspopup="dialog" aria-controls="autoReport" hidden>本轮跟投统计</button>
+      <p id="autoCopyStatus" class="hint" role="status"></p>
     </div>
     <div id="autoRows" class="suite-table-scroll" tabindex="0" role="region" aria-label="自动跟投结果" hidden>
-      <table><thead><tr><th>书名</th><th>平台</th><th>投放子任务</th><th>状态</th><th>结果</th></tr></thead><tbody></tbody></table>
+      <table><thead><tr><th>书名</th><th>平台</th><th>投放子任务</th><th scope="col">素材名</th><th>状态</th><th>结果</th></tr></thead><tbody></tbody></table>
     </div>
     <p id="autoReview" class="hint" role="status" hidden></p>
     <form id="autoConfirm" hidden>
@@ -490,6 +494,7 @@ const autoLabels = { running:'运行中',paused:'已暂停',stopping:'正在收�
 const autoBusy = () => ['running','paused','stopping'].includes(autoState?.status);
 const autoKey = task => task.book + '|' + task.platformName;
 const autoExpanded = new Set();
+let autoRowsMarkup = '';
 const autoResultStates = { '已跟投':'success', '部分成功':'partial', '待核对':'review', '跳过':'skipped', '失败':'failed', '排队中':'queued' };
 const selectedAutoTiers = () => Array.from($('#autoTiers').querySelectorAll('input:checked'), input => input.value);
 function loadAutoTiers(tiers) {
@@ -595,11 +600,18 @@ function renderAutoFollow() {
     const time=latestAccepted ? renderAcceptedTime(latestAccepted,'北京时间 ') : '';
     const bookStatus=followBookStatus(task);
     const resultState=task.targets.some(target=>target.status==='running') ? 'running' : autoResultStates[bookStatus];
+    const names=[...new Set(task.targets.flatMap(target=>target.names || []).filter(Boolean))];
+    const materials=names.length
+      ? '<ul class="af-material-list" role="list">'+names.map(name=>'<li>'+esc(name)+'</li>').join('')+'</ul>'+
+        '<button type="button" class="mini af-copy-materials" aria-label="复制《'+
+        esc(followQueueBookTitle(task.book))+'》的素材名">复制</button>'
+      : '—';
     const main='<tr class="af-book" data-af-key="'+esc(key)+'" data-af-state="'+resultState+'">'
-      +[followQueueBookTitle(task.book),task.platformName,[...new Set(task.targets.map(target=>target.tier))].join('、'),bookStatus]
+      +[followQueueBookTitle(task.book),task.platformName,[...new Set(task.targets.map(target=>target.tier))].join('、')]
       .map(value=>'<td>'+esc(value || '—')+'</td>').join('')
+      +'<td class="af-materials">'+materials+'</td><td>'+esc(bookStatus)+'</td>'
       +'<td class="af-result"><div class="af-result-summary">'+esc(followResultSummary(task.targets) || '—')+time+detailButton+'</div></td></tr>';
-    const detail='<tr id="'+detailId+'" class="af-detail"'+(open?'':' hidden')+'><td colspan="5"><div class="af-targets">'
+    const detail='<tr id="'+detailId+'" class="af-detail"'+(open?'':' hidden')+'><td colspan="6"><div class="af-targets">'
       +task.targets.map(target=>{
         const label=followResultCopy(target);
         const explanation=target.status==='accepted' && target.taskId ? '任务 '+target.taskId : target.reason;
@@ -610,12 +622,13 @@ function renderAutoFollow() {
     return main+detail;
   }).join('');
   const body=$('#autoRows tbody');
-  if (body.innerHTML!==rows) {
-    const focused = document.activeElement?.closest('.af-result-toggle');
-    const focusKey = focused?.closest('tr')?.dataset.afKey;
+  if (autoRowsMarkup!==rows) {
+    autoRowsMarkup=rows;
+    const focusSelector = document.activeElement?.matches('.af-copy-materials') ? '.af-copy-materials' : '.af-result-toggle';
+    const focusKey = document.activeElement?.closest(focusSelector)?.closest('tr')?.dataset.afKey;
     body.innerHTML=rows;
     if (focusKey) [...body.querySelectorAll('.af-book')].find(row=>row.dataset.afKey===focusKey)
-      ?.querySelector('.af-result-toggle')?.focus({preventScroll:true});
+      ?.querySelector(focusSelector)?.focus({preventScroll:true});
   }
   // 计划书 3：需要人工验证的档单独提示（不自动重提）
   const reviews=tasks.flatMap(task=>task.targets.filter(target=>target.status==='review')
@@ -640,9 +653,33 @@ $('#autoLocate').addEventListener('click',()=>{
     table.scrollIntoView({block:'center',inline:'nearest',behavior});
   }
 });
-$('#autoRows').addEventListener('click',event=>{
+$('#autoRows').addEventListener('click',async event=>{
   const row=event.target.closest('tr.af-book');
   if (!row?.dataset.afKey) return;
+  const materialCell=event.target.closest('.af-materials');
+  if (materialCell) {
+    if (!event.target.closest('.af-copy-materials')) return;
+    const list=materialCell.querySelector('.af-material-list');
+    const names=Array.from(list.children,item=>item.textContent);
+    let copied=false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(names.join('\n'));
+        copied=true;
+      }
+    } catch {}
+    if (!copied && list.isConnected) {
+      const selection=window.getSelection();
+      const range=document.createRange();
+      range.selectNodeContents(list);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      try { copied=document.execCommand('copy'); } catch {}
+      if (copied) selection.removeAllRanges();
+    }
+    $('#autoCopyStatus').textContent=copied ? '已复制 '+names.length+' 个素材名' : '复制失败，请手动选中素材名复制';
+    return;
+  }
   const key=row.dataset.afKey;
   if (autoExpanded.has(key)) autoExpanded.delete(key); else autoExpanded.add(key);
   renderAutoFollow();

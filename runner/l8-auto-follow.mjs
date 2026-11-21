@@ -11,6 +11,11 @@ const taskKey = task => JSON.stringify([task.platform,task.book]);
 const missingBookKey = (account,platform,book) => JSON.stringify([account,platform,book]);
 export const NO_APPEND_PROJECT = '本档有投放记录，但未找到同书可追加的项目';
 const materialKey = (account,task,tier,name) => JSON.stringify([account,tier,task.platform,task.book,name]);
+const recordKey = (account,platform,type,value) => JSON.stringify([account,platform,type,value]);
+function previouslyAdmitted(keys,account,platform,name,id) {
+  if (keys.has(recordKey(account,platform,'legacy-name',name))) return true;
+  return id ? keys.has(recordKey(account,platform,'id',id)) : keys.has(recordKey(account,platform,'name',name));
+}
 const inPool = task => task.targets.some(target => ['running','queued'].includes(target.status));
 
 function limitFollowPool(tasks, dispatchBook = null) {
@@ -74,13 +79,14 @@ function confirmedNoBook(platform, target, result) {
     /^(?:内容库无此书|双账号均无此书|书库查询空态已渲染（真无书）)/u.test(reason);
 }
 
-export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, accepted, followedBooks = new Set(), missingBookKeys = [], blockedMaterialKeys = [],
+export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, accepted, followedBooks = new Set(), missingBookKeys = [], blockedMaterialKeys = [], admittedRecordKeys = [],
   forRefresh = false, intervalSeconds = DEFAULT_FOLLOW_INTERVAL_SECONDS, materialChecks = readMaterialChecks(materialChecksPath) }) {
   if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 86400) {
     throw Error('跟投派发间隔须为 1 到 86400 秒的整数');
   }
   const missingBooks = new Set(missingBookKeys);
   const blockedMaterials = new Set(blockedMaterialKeys);
+  const admittedRecords = new Set(admittedRecordKeys);
   const groups = new Map();
   const identityConflicts = new Set();
   for (const row of [...hits].sort((a,b) => Number(b.消耗) - Number(a.消耗))) {
@@ -89,6 +95,8 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
     const platform = followPlatforms[platformName];
     const name = String(row.素材名称 || '').trim();
     if (!name || row.消耗 == null || !Number.isFinite(spend) || spend >= 50 || !platform || platform === 'ga') continue;
+    const id = String(row.素材id ?? '').trim().replace(/^(?:--?|—)$/u,'');
+    if (previouslyAdmitted(admittedRecords,account,platform,name,id)) continue;
     const book = followMaterialBook(name, row.剧集, platformName);
     if (!book || book.length > 100) {
       if (!book && /[+＋]/u.test(materialBookTitle(name))) identityConflicts.add(name+'（'+row.剧集+'）');
@@ -104,7 +112,6 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
       group.seriesByName[name] = row.剧集;
     }
     kinds[name] = row.素材类型 === '图文' ? 'carousel' : 'ordinary';
-    const id = String(row.素材id ?? '').trim();
     if (!materials.has(name) || (id && !materials.get(name))) materials.set(name, id);
   }
   const checksByPlatform = new Map();
@@ -140,7 +147,8 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
         if (pending.length === 20) break;
       }
       const reason = pending.length ? '' : candidates.length ? '创意云无素材（精确核验未命中）' : unsubmitted.length ? NO_APPEND_PROJECT : ALREADY_TRACKED;
-      return { tier, dadui, names: pending, contextDigest: contextDigest || '', status: reason ? 'skipped' : 'queued', reason };
+      const recordIds = Object.fromEntries(pending.filter(name=>materials.get(name)).map(name=>[name,materials.get(name)]));
+      return { tier, dadui, names: pending, ...(Object.keys(recordIds).length ? {recordIds} : {}), contextDigest: contextDigest || '', status: reason ? 'skipped' : 'queued', reason };
     });
     if (!targets.some(target=>target.status === 'queued')) continue;
     const bucket = followedBooks.has(taskKey(group)) ? supplements : firstLaunches;
@@ -166,6 +174,19 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   const missingBooks = new Set(state?.missingBookKeys || []);
   const blockedMaterials = new Set(state?.blockedMaterialKeys || []);
+  const admittedRecords = new Set(state?.admittedRecordKeys || []);
+  function rememberAdmissions(account,tasks,legacy = false) {
+    for (const task of tasks) {
+      for (const target of task.targets) {
+        if (!legacy && target.status !== 'queued') continue;
+        for (const name of target.names || []) {
+          const id = target.recordIds?.[name];
+          if (id) admittedRecords.add(recordKey(account,task.platform,'id',id));
+          admittedRecords.add(recordKey(account,task.platform,id ? 'name' : 'legacy-name',name));
+        }
+      }
+    }
+  }
   function rememberProjectMiss(task,target) {
     if (target.stage !== 'projects' || target.status !== 'failed' || target.reason !== NO_APPEND_PROJECT) return;
     for (const name of target.checkedNames ?? target.names) {
@@ -186,6 +207,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     }
   }
   function save(next) {
+    next.admittedRecordKeys = [...admittedRecords];
     next.blockedMaterialKeys = [...blockedMaterials];
     next.missingBookKeys = [...missingBooks];
     fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
@@ -219,6 +241,8 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       target.status === 'skipped' && !target.runId &&
       (target.reason === ALREADY_TRACKED || target.reason?.startsWith('创意云无素材'))));
     state.tasks = limitFollowPool(state.tasks,state.dispatchBook);
+    if (!state.admittedRecordKeys) rememberAdmissions(state.account,state.tasks,true);
+    state.admittedRecordKeys = [...admittedRecords];
     state.poolKeys ??= state.tasks.filter(inPool).map(taskKey);
     state.collectRequested ??= !!collect && state.recheck === true;
     if (collect && ['running','waiting'].includes(state.refresh?.status)) state.collectRequested = true;
@@ -278,7 +302,9 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
         const prior = task.targets.filter(target=>target.tier === candidate.tier);
         if (prior.some(target=>target.reason === '平台无书')) continue;
         const attempted = new Set(prior.flatMap(target=>target.names));
-        const names = candidate.names.filter(name=>!attempted.has(name) && !blockedMaterials.has(materialKey(state.account,fresh,candidate.tier,name)));
+        const names = candidate.names.filter(name=>!attempted.has(name) &&
+          !previouslyAdmitted(admittedRecords,state.account,fresh.platform,name,candidate.recordIds?.[name]) &&
+          !blockedMaterials.has(materialKey(state.account,fresh,candidate.tier,name)));
         if (names.length) {
           if (fresh.seriesByName) task.seriesByName = {...task.seriesByName,...fresh.seriesByName};
           task.kinds = {...task.kinds,...fresh.kinds};
@@ -290,6 +316,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     }
     tasks.push(...[...history.values()].filter(task=>task.targets.length));
     const admitted = limitFollowPool(tasks);
+    rememberAdmissions(state.account,admitted);
     save({...state,tasks:admitted,poolKeys:admitted.filter(inPool).map(taskKey),snapshotAt:update.at,collectRequested:false,
       contexts:rememberContexts(contexts,tasks),
       refresh:{status:'done',note:'已切换到最新起量素材'}});
@@ -326,7 +353,14 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     if (!enabled()) throw Error('本机未开放自动跟投');
     if (active || (state && ['running','paused','stopping'].includes(state.status))) throw Error('已有一轮自动跟投');
     const candidates = structuredClone(plan.tasks).filter(task => !missingBooks.has(missingBookKey(plan.account,task.platform,task.book)));
-    for (const task of candidates) filterQueuedMaterials(plan.account,task);
+    for (const task of candidates) {
+      for (const target of task.targets) {
+        if (target.status !== 'queued') continue;
+        target.names = target.names.filter(name=>!previouslyAdmitted(admittedRecords,plan.account,task.platform,name,target.recordIds?.[name]));
+        if (!target.names.length) Object.assign(target,{status:'skipped',reason:'采集记录已入过池'});
+      }
+      filterQueuedMaterials(plan.account,task);
+    }
     if (!candidates.some(task => task.targets.some(target => target.status === 'queued'))) throw Error('本轮没有可执行的跟投任务');
     const reviewHolds = [...(state?.reviewHolds || [])];
     for (const task of state?.tasks || []) {
@@ -336,6 +370,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       }
     }
     const tasks = limitFollowPool(candidates.filter(inPool));
+    rememberAdmissions(plan.account,tasks);
     save({id:randomUUID(),account:plan.account,status:'running',snapshotAt:plan.snapshotAt ?? 0,
       collectRequested:false,contexts:rememberContexts({},plan.tasks),nextAt:Math.max(now(),state?.nextAt || 0),
       intervalSeconds:plan.intervalSeconds ?? DEFAULT_FOLLOW_INTERVAL_SECONDS,

@@ -277,8 +277,19 @@ try {
     assert.equal(planAutoFollow({...params,tiers:['bid-2'],hits:[hits[0]]}).tasks.length,1);
     assert.deepEqual(planAutoFollow({...params,hits:[hits[0],{...hits[0],素材名称:newName}]}).tasks[0].targets[0].names,[newName]);
   }
-  projectReload.start(initialPlan);
+  assert.throws(()=>projectReload.start(initialPlan),/没有可执行/);
+  const nextPlan=planAutoFollow({account:'A',tiers:['bid-1'],eligible:()=>({}),accepted:new Map(),
+    hits:[{...hits[0],素材名称:newName,素材id:'901'}]});
+  projectReload.start(nextPlan);
   assert.deepEqual(openAutoFollow(projectFile,options).view().blockedMaterialKeys,projectReload.view().blockedMaterialKeys);
+  const seen=openAutoFollow(projectFile,options).view().admittedRecordKeys;
+  for (const forRefresh of [true,false]) {
+    const check=hits=>planAutoFollow({account:'A',tiers:['bid-3'],eligible:()=>({}),accepted:new Map(),admittedRecordKeys:seen,hits,forRefresh});
+    assert.equal(check([{...hits[0],素材id:'901',素材名称:newName+'-改名',消耗:1}]).tasks.length,0);
+    assert.equal(check([{...hits[0],素材id:'902',素材名称:newName}]).tasks.length,1);
+    assert.equal(check([{...hits[0],素材名称:newName}]).tasks.length,0);
+    assert.equal(check([hits[0]]).tasks.length,0);
+  }
   const missesFile=path.join(root,'misses.json');
   const materialFile=path.join(root,'l8-material-checks.json');
   fs.writeFileSync(materialFile,JSON.stringify([exactMiss]));
@@ -396,7 +407,8 @@ try {
   await recovered.tick();
   assert.equal(recovered.view().tasks[1].targets[0].status,'review');
   assert.equal(calls.length,4);
-  recovered.start(plan);
+  assert.throws(()=>recovered.start(plan),/没有可执行/);
+  recovered.start(nextPlan);
   assert.equal(recovered.view().reviewHolds.length,1);
   // Exercise the production Panel handoff and the existing L4 candidate loop with inert endpoints.
   const panel = fs.readFileSync(new URL('./panel/panel.mjs', import.meta.url), 'utf8');

@@ -90,7 +90,7 @@ function recordL8MaterialCheck(scope, found) {
 }
 
 
-async function runL8Manual(lease, { automatic = false } = {}) {
+async function runL8Manual(lease, { automatic = false, candidateOnly = true } = {}) {
   const port = L8_MANUAL_PORT;
   const set = (phase, note, running = true) => {
     l8Manual = { phase, running, note, port, ...(running ? {} : { finishedAt: Date.now() }) };
@@ -108,7 +108,7 @@ async function runL8Manual(lease, { automatic = false } = {}) {
     const exit = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [path.join(PROJECT_ROOT, 'runner', 'l8-fetch.mjs')], {
         cwd: PROJECT_ROOT,
-        env: { ...process.env, CENTRAL_PORT: String(port), L8_MANUAL_LOGIN: automatic ? '0' : '1' },
+        env: { ...process.env, CENTRAL_PORT: String(port), L8_MANUAL_LOGIN: automatic ? '0' : '1', L8_CANDIDATE_ONLY: candidateOnly ? '1' : '0' },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       let buffer = '', timedOut = false;
@@ -119,7 +119,7 @@ async function runL8Manual(lease, { automatic = false } = {}) {
         buffer = lines.pop();
         for (const line of lines) {
           if (line === '[l8-phase] waiting-login') set('waiting-login', '请在打开的小说后台窗口完成登录，成功后会自动抓取。');
-          if (line === '[l8-phase] collecting') set('collecting', '正在读取素材消耗统计…');
+          if (line === '[l8-phase] collecting') set('collecting', candidateOnly ? '正在查询起量候选…' : '正在读取全量素材消耗统计…');
         }
       });
       const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, (automatic ? 2 : 15) * 60 * 1000);
@@ -128,7 +128,7 @@ async function runL8Manual(lease, { automatic = false } = {}) {
     });
     if (exit.timedOut) throw new Error('采集超时，请检查小说后台后再试');
     if (exit.code !== 0) throw new Error(exit.code === 3 ? '登录未就绪，请在专用窗口登录后再试' : `本轮未完成（退出码 ${exit.code ?? '未知'}），请查看采集提示`);
-    set('done', '上次单轮采集已完成。', false);
+    set('done', candidateOnly ? '起量素材已更新。' : '全量统计已更新。', false);
   } catch (error) {
     set('failed', String(error.message || error).slice(0, 220), false);
   }
@@ -6201,7 +6201,7 @@ const server = http.createServer((req, res) => {
       const pid = +fs.readFileSync(pidFile, 'utf8').trim();
       if (pid) { try { process.kill(pid, 0); poller = { running: true, pid }; } catch { poller = { running: false, pid, dead: true }; } }
     } catch { /* 无 pid 文件 */ }
-    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, portBusy: leaseActive('port:' + L8_MANUAL_PORT), followed: L4_RECOVERY.followedMaterials(L4_ACC()), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, portBusy: leaseActive('port:' + L8_MANUAL_PORT), fullCollectionAvailable: true, followed: L4_RECOVERY.followedMaterials(L4_ACC()), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
   }
   if (url.pathname === '/api/l8/auto-follow') {
     const reply=(result,status=200)=>send(res,status,JSON.stringify(result),MIME['.json']);
@@ -6252,7 +6252,8 @@ const server = http.createServer((req, res) => {
     const lease = acquireLease('port:' + L8_MANUAL_PORT, { purpose: 'l8-manual' });
     if (!lease) return send(res, 409, JSON.stringify({ ok: false, note: 'L8 浏览器正在使用，请等当前采集结束' }), MIME['.json']);
     l8Manual = { phase: 'opening', running: true, port: L8_MANUAL_PORT, note: '正在准备 L8 专用浏览器…' };
-    void runL8Manual(lease).finally(() => releaseLease(lease));
+    const candidateOnly = url.searchParams.get('scope') !== 'full';
+    void runL8Manual(lease, { candidateOnly }).finally(() => releaseLease(lease));
     return send(res, 200, JSON.stringify({ ok: true, started: true, manual: l8Manual }), MIME['.json']);
   }
   if (req.method === 'GET') {

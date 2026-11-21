@@ -1,7 +1,7 @@
 // runner/l8-fetch.mjs —— L8 起量素材数据抓取（2026-11-18 作者令「开始执行」）
 //
 // 只读采集：CDP 连 9240（.central-profile）→ 页内 fetch 回放 GET /admin/DpAdvMaterialCostNew
-//   （不带日期参数＝平台默认「当天」，2026-11-18 P0 实测：默认 vs 昨天数值确实不同）→ 全量翻页
+//   （不带日期参数＝平台默认「当天」）→ 按模式采集全量统计或在平台侧按最高客单价预筛
 //   → 按表头名取列（禁固定下标）→ 判据 → 原子落盘 runner/tmp/l8-state.json
 //
 // 判据（作者 2026-11-18 定稿）：
@@ -105,27 +105,44 @@ async function ensureLogin() {
 }
 
 // 首页校验通过后分批并发翻页，按页码消费结果。
-async function grabAll() {
+async function grabAll(maxCandidateCost) {
   const raw = await ev(`(async () => {
     const maxPage = ${MAX_PAGE};
     const concurrency = 3;
     const headers = ${JSON.stringify(HEADERS)};
+    const maxCandidateCost = ${JSON.stringify(maxCandidateCost ?? null)};
+    const pageSize = maxCandidateCost === null ? 100 : 1000;
     const out = [];
     let pages = 0;
+    let expectedRows;
 
     async function readPage(page) {
-      const q = page === 1 ? '' : '?page=' + page;
+      const url = new URL(${JSON.stringify(TARGET)});
+      if (page > 1) url.searchParams.set('page', page);
+      if (maxCandidateCost !== null) {
+        url.searchParams.set('convert_cost_max', maxCandidateCost);
+        url.searchParams.set('per_page', pageSize);
+      }
       if (location.origin !== ${JSON.stringify(CENTRAL_ORIGIN)}) return { error: 'page-not-ready' };
       try {
-        const r = await fetch(${JSON.stringify(TARGET)} + q, { credentials: 'include' });
+        const r = await fetch(url, { credentials: 'include' });
         if (r.status === 401 || r.status === 403) return { error: 'login-required' };
         if (r.status !== 200) return { error: 'http ' + r.status + '（第 ' + page + ' 页）' };
         const d = new DOMParser().parseFromString(await r.text(), 'text/html');
         if (new URL(r.url).pathname.includes('/login') || d.querySelector('input[type=password]')) return { error: 'login-required' };
         const th = [...d.querySelectorAll('table thead th')].map(x => (x.innerText || '').replace(/\\s+/g, ' ').trim()).filter(Boolean);
         if (JSON.stringify(th) !== JSON.stringify(headers)) return { error: 'header-mismatch', th };
-        const rows = [...d.querySelectorAll('table tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => (td.textContent || '').replace(/\\s+/g, ' ').trim()));
-        return { rows };
+        const rows = [...d.querySelectorAll('table tbody tr')]
+          .filter(tr => tr.cells.length !== 1 || tr.cells[0].colSpan !== headers.length)
+          .map(tr => [...tr.cells].map(td => (td.textContent || '').replace(/\\s+/g, ' ').trim()));
+        if (maxCandidateCost === null) return { rows };
+        if (rows.some(row => row.length !== headers.length)) return { error: '候选行字段不完整' };
+        const pagination = d.querySelector('.pagination');
+        const pagerText = pagination?.parentElement?.parentElement?.textContent || '';
+        const count = (pagerText.match(/总共\\s*([\\d,]+)\\s*条/) || [])[1];
+        const more = [...(pagination?.querySelectorAll('a[href]') || [])].some(a =>
+          Number(new URL(a.getAttribute('href'), url).searchParams.get('page')) > page);
+        return { rows, more, total: count === undefined ? undefined : Number(count.replace(/,/g, '')) };
       } catch (error) {
         return { error: '第 ' + page + ' 页读取失败：' + error.message };
       }
@@ -138,12 +155,22 @@ async function grabAll() {
         if (result.error) return JSON.stringify(result);
         pages++;
         out.push(...result.rows);
+        if (maxCandidateCost !== null) {
+          expectedRows = result.total ?? expectedRows;
+          const hasMore = result.more || (expectedRows === undefined ? result.rows.length >= pageSize : out.length < expectedRows);
+          if (!result.rows.length && hasMore) return JSON.stringify({ error: '候选分页不完整' });
+          if (!hasMore) {
+            if (expectedRows !== undefined && out.length !== expectedRows) return JSON.stringify({ error: '候选总行数与分页不一致' });
+            return JSON.stringify({ headers, rows: out, pages });
+          }
+          continue;
+        }
         // 同批可能已请求末页之后的页，只消费到首个不足 100 行的页。
         if (result.rows.length < 100) return JSON.stringify({ headers, rows: out, pages });
       }
       start += count;
     }
-    return JSON.stringify({ headers, rows: out, pages });
+    return JSON.stringify(maxCandidateCost === null ? { headers, rows: out, pages } : { error: '候选分页超过采集上限' });
   })()`);
   const r = J(raw);
   if (!r) throw fail(2, '采集结果解析失败');
@@ -156,13 +183,15 @@ async function grabAll() {
   return r;
 }
 
-export async function runOnce() {
+export async function runOnce({ candidateOnly = false, statePath = STATE } = {}) {
+  const maxCandidateCost = candidateOnly ? Math.max(...Object.values(PRICE.price).map(Number)) : undefined;
+  if (candidateOnly && !Number.isFinite(maxCandidateCost)) throw fail(2, '无法从客单价表确定筛选上限');
   await connect();
   let data;
   if (manualLogin) {
     if (await centralPageState() === 'ready') {
       console.log('[l8-phase] collecting');
-      try { data = await grabAll(); }
+      try { data = await grabAll(maxCandidateCost); }
       catch (error) { if (error.code !== 3) throw error; }
     }
     if (!data) {
@@ -177,16 +206,16 @@ export async function runOnce() {
         await sleep(1000);
       }
       console.log('[l8-phase] collecting');
-      data = await grabAll();
+      data = await grabAll(maxCandidateCost);
     }
   } else {
     await centralPageState();
     await ensureLogin();
     await centralPageState();
-    data = await grabAll();
+    data = await grabAll(maxCandidateCost);
   }
   const { headers, rows, pages } = data;
-  if (!rows.length) throw fail(5, '全量 0 行（列表空/筛选异常）');
+  if (!candidateOnly && !rows.length) throw fail(5, '全量 0 行（列表空/筛选异常）');
   const idx = Object.fromEntries(headers.map((h, i) => [h, i]));
   const minConv = PRICE.minConv ?? 2;
   const hits = [], unpriced = [];
@@ -216,19 +245,41 @@ export async function runOnce() {
   hits.sort((a, b) => (num(b.消耗) ?? 0) - (num(a.消耗) ?? 0)); // 起量优先＝消耗大
   unpriced.sort((a, b) => (num(b.消耗) ?? 0) - (num(a.消耗) ?? 0));
   const now = new Date();
+  const ts = now.toISOString();
+  const date = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
+  let fullStatsAt = ts;
+  let totalRows = rows.length;
+  let fullUnpriced = unpriced;
+  let fullStats = { unpricedRows, noCost, convGe2 };
+  if (candidateOnly) {
+    let previous;
+    try { previous = J(fs.readFileSync(statePath, 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const sameDay = previous?.date === date;
+    const previousFullAt = previous && (Object.hasOwn(previous, 'fullStatsAt') ? previous.fullStatsAt
+      : previous.ok === true ? previous.ts : previous.lastSuccessAt);
+    const hasFullStats = sameDay && Number.isFinite(Date.parse(previousFullAt));
+    fullStatsAt = hasFullStats ? previousFullAt : null;
+    totalRows = hasFullStats ? previous.totalRows ?? null : null;
+    fullUnpriced = hasFullStats ? previous.unpriced ?? [] : [];
+    fullStats = {
+      unpricedRows: hasFullStats ? previous.stats?.unpricedRows ?? null : null,
+      noCost: hasFullStats ? previous.stats?.noCost ?? null : null,
+      convGe2: hasFullStats ? previous.stats?.convGe2 ?? null : null,
+    };
+  }
   const state = {
-    ok: true, ts: now.toISOString(),
-    date: now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }),
+    ok: true, ts, date, fullStatsAt,
     src: new URL(TARGET).host + new URL(TARGET).pathname, port: PORT,
-    pages, totalRows: rows.length, minConv, priceMap: PRICE.price,
-    hits, unpriced,
-    stats: { hits: hits.length, unpricedRows, noCost, convGe2 },
+    pages, totalRows, minConv, priceMap: PRICE.price,
+    hits, unpriced: fullUnpriced,
+    stats: { hits: hits.length, ...fullStats },
     alert: null,
   };
-  const tmp = STATE + '.tmp';
-  fs.mkdirSync(path.dirname(STATE), { recursive: true });
+  const tmp = statePath + '.tmp';
+  fs.mkdirSync(path.dirname(statePath), { recursive: true });
   fs.writeFileSync(tmp, JSON.stringify(state, null, 1));
-  fs.renameSync(tmp, STATE);
+  fs.renameSync(tmp, statePath);
   if (ws) try { ws.close(); } catch {}
   return state;
 }
@@ -237,7 +288,10 @@ export async function runOnce() {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   try {
-    const s = await runOnce();
+    // 已运行的旧 Panel 也会给子进程同时传入专用端口和登录模式。
+    const panelLaunch = Boolean(process.env.CENTRAL_PORT) && ['0', '1'].includes(process.env.L8_MANUAL_LOGIN);
+    const candidateOnly = (process.env.L8_CANDIDATE_ONLY ?? (panelLaunch ? '1' : '0')) === '1';
+    const s = await runOnce({ candidateOnly });
     console.log(JSON.stringify({ ok: true, date: s.date, pages: s.pages, totalRows: s.totalRows, hits: s.stats.hits, unpriced: s.stats.unpricedRows, state: STATE }));
     process.exit(0);
   } catch (e) {

@@ -395,8 +395,10 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
       <div class="stat"><b id="st-unp">—</b><span>未配置档位（展示&lt;50）</span></div>
     </div>
     <div class="hint" id="st-alert"></div>
+    <div class="hint" id="st-full"></div>
     <div class="row">
       <button class="btn btn-primary" id="go">立即抓取一轮</button>
+      <button class="btn" id="go-full" style="display:none">更新全量统计</button>
       <button class="btn" id="reload">刷新</button>
       <span class="hint" id="go-msg" role="status"></span>
     </div>
@@ -790,8 +792,9 @@ function paintHits(rows) {
     + numberCell(h.激活数) + numberCell(h.激活成本)
     + '<td>' + cell(h.剪辑) + '</td><td>' + cell(h.剪辑分组) + '</td></tr>').join('');
 }
-function paintUnp(rows) {
+function paintUnp(rows, hasFullStats) {
   const tb = $('#unp tbody');
+  if (!hasFullStats) { tb.innerHTML = '<tr><td colspan="7" class="empty">当天全量统计待更新</td></tr>'; return; }
   if (!rows || !rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">无（全部档位已配置客单价）</td></tr>'; return; }
   rows = under50(rows);
   if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">无消耗 &lt; 50 的行（或命中行消耗均 ≥ 50）</td></tr>'; return; }
@@ -801,11 +804,13 @@ function paintUnp(rows) {
 }
 let starting = false;
 function paintManual(manual, portBusy) {
-  $('#go').disabled = starting || portBusy === true || manual?.running === true;
+  const busy = starting || portBusy === true || manual?.running === true;
+  $('#go').disabled = $('#go-full').disabled = busy;
   if (starting) return;
   $('#go-msg').textContent = portBusy && !manual?.running ? 'L8 采集端口正在使用。' : manual?.note || '';
 }
 function paint(j) {
+  $('#go-full').style.display = j.fullCollectionAvailable ? '' : 'none';
   paintManual(j.manual, j.portBusy);
   const s = j.state;
   const p = j.poller || {};
@@ -820,7 +825,10 @@ function paint(j) {
   }
   const formatTime = value => new Date(value).toLocaleString('zh-CN', { hour12: false });
   const lastSuccess = s.ok === true ? s.ts : s.lastSuccessAt;
+  const fullAt = Object.hasOwn(s, 'fullStatsAt') ? s.fullStatsAt : lastSuccess;
+  const hasFullStats = Number.isFinite(Date.parse(fullAt));
   $('#st-ts').textContent = Number.isFinite(Date.parse(lastSuccess)) ? formatTime(lastSuccess) : '暂无成功时间';
+  $('#st-full').textContent = hasFullStats ? '全量统计更新于 ' + formatTime(fullAt) : '当天全量统计待更新';
   $('#st-rows').textContent = s.totalRows == null ? '—' : s.totalRows;
   const fh = under50(s.hits).length, fu = under50(s.unpriced).length;
   $('#st-hits').textContent = (s.stats && s.stats.hits != null) ? (fh === s.stats.hits ? String(fh) : fh + '（共 ' + s.stats.hits + '）') : '—';
@@ -842,18 +850,18 @@ function paint(j) {
   }
   materialsByBook = groupMaterials(s.hits);
   paintHits(s.hits);
-  paintUnp(s.unpriced);
+  paintUnp(s.unpriced, hasFullStats);
 }
 async function load() {
   try { const r = await fetch('/api/l8'); paint(await r.json()); }
   catch (e) { $('#st-alert').textContent = '读取失败: ' + e; }
 }
-$('#go').addEventListener('click', async () => {
+async function startCollection(full = false) {
   starting = true;
-  $('#go').disabled = true;
+  paintManual();
   $('#go-msg').textContent = '正在发起采集…';
   try {
-    const r = await fetch('/api/l8/run', { method: 'POST' });
+    const r = await fetch(full ? '/api/l8/run?scope=full' : '/api/l8/run', { method: 'POST' });
     const j = await r.json();
     if (!r.ok || !j.ok) throw new Error(j.note || '未能开始采集');
     starting = false;
@@ -861,10 +869,12 @@ $('#go').addEventListener('click', async () => {
     void load();
   } catch (e) {
     starting = false;
-    $('#go').disabled = false;
+    paintManual();
     $('#go-msg').textContent = e.message;
   }
-});
+}
+$('#go').addEventListener('click', () => void startCollection());
+$('#go-full').addEventListener('click', () => void startCollection(true));
 for (const id of ['hits', 'unp']) {
   $('#' + id).addEventListener('click', event => {
     const button = event.target.closest('button[data-material-book]');

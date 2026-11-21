@@ -105,8 +105,8 @@ async function ensureLogin() {
 }
 
 // 首页校验通过后分批并发翻页，按页码消费结果。
-async function grabAll(maxCandidateCost) {
-  const raw = await ev(`(async () => {
+export async function grabAll(maxCandidateCost, evaluate=ev) {
+  const raw = await evaluate(`(async () => {
     const maxPage = ${MAX_PAGE};
     const concurrency = 3;
     const headers = ${JSON.stringify(HEADERS)};
@@ -132,19 +132,18 @@ async function grabAll(maxCandidateCost) {
         if (new URL(r.url).pathname.includes('/login') || d.querySelector('input[type=password]')) return { error: 'login-required' };
         const team = d.querySelector('select[name="dadui"] option:checked');
         if (team?.value !== '3' || team.textContent.trim() !== 'C队') return { error: '未确认后台已选中 C 队' };
-        const th = [...d.querySelectorAll('table thead th')].map(x => (x.innerText || '').replace(/\\s+/g, ' ').trim()).filter(Boolean);
+        const th = [...d.querySelectorAll('table thead th')].map(x => (x.innerText || x.textContent || '').replace(/\\s+/g, ' ').trim()).filter(Boolean);
         if (JSON.stringify(th) !== JSON.stringify(headers)) return { error: 'header-mismatch', th };
         const rows = [...d.querySelectorAll('table tbody tr')]
           .filter(tr => tr.cells.length !== 1 || tr.cells[0].colSpan !== headers.length)
           .map(tr => [...tr.cells].map(td => (td.textContent || '').replace(/\\s+/g, ' ').trim()));
-        if (maxCandidateCost === null) return { rows };
-        if (rows.some(row => row.length !== headers.length)) return { error: '候选行字段不完整' };
+        if (rows.some(row => row.length !== headers.length)) return { error: '报表行字段不完整' };
         const pagination = d.querySelector('.pagination');
         const pagerText = pagination?.parentElement?.parentElement?.textContent || '';
         const count = (pagerText.match(/总共\\s*([\\d,]+)\\s*条/) || [])[1];
         const more = [...(pagination?.querySelectorAll('a[href]') || [])].some(a =>
           Number(new URL(a.getAttribute('href'), url).searchParams.get('page')) > page);
-        return { rows, more, total: count === undefined ? undefined : Number(count.replace(/,/g, '')) };
+        return { rows, more, hasPager: !!pagination?.querySelector('a[href], li.active'), total: count === undefined ? undefined : Number(count.replace(/,/g, '')) };
       } catch (error) {
         return { error: '第 ' + page + ' 页读取失败：' + error.message };
       }
@@ -157,22 +156,19 @@ async function grabAll(maxCandidateCost) {
         if (result.error) return JSON.stringify(result);
         pages++;
         out.push(...result.rows);
-        if (maxCandidateCost !== null) {
-          expectedRows = result.total ?? expectedRows;
-          const hasMore = result.more || (expectedRows === undefined ? result.rows.length >= pageSize : out.length < expectedRows);
-          if (!result.rows.length && hasMore) return JSON.stringify({ error: '候选分页不完整' });
-          if (!hasMore) {
-            if (expectedRows !== undefined && out.length !== expectedRows) return JSON.stringify({ error: '候选总行数与分页不一致' });
-            return JSON.stringify({ headers, rows: out, pages });
-          }
-          continue;
-        }
-        // 同批可能已请求末页之后的页，只消费到首个不足 100 行的页。
-        if (result.rows.length < 100) return JSON.stringify({ headers, rows: out, pages });
+        if (result.total !== undefined && expectedRows !== undefined && result.total !== expectedRows)
+          return JSON.stringify({ error: '报表总行数在翻页期间变化（第 '+pages+' 页，先前 '+expectedRows+' 条，本页 '+result.total+' 条）' });
+        expectedRows = result.total ?? expectedRows;
+        if (expectedRows !== undefined && (out.length > expectedRows || (result.more && out.length >= expectedRows)))
+          return JSON.stringify({ error: '报表总行数与分页不一致' });
+        const hasMore = result.more || (expectedRows !== undefined ? out.length < expectedRows :
+          !result.hasPager && result.rows.length >= pageSize);
+        if (!result.rows.length && hasMore) return JSON.stringify({ error: '报表分页不完整' });
+        if (!hasMore) return JSON.stringify({ headers, rows: out, pages });
       }
       start += count;
     }
-    return JSON.stringify(maxCandidateCost === null ? { headers, rows: out, pages } : { error: '候选分页超过采集上限' });
+    return JSON.stringify({ error: '报表分页超过采集上限，完整性未确认' });
   })()`);
   const r = J(raw);
   if (!r) throw fail(2, '采集结果解析失败');
@@ -289,7 +285,15 @@ export async function runOnce({ candidateOnly = false, statePath = STATE } = {})
 
 // CLI：直接跑一轮；异常按退出码呈报（禁改参重试）
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+if (isMain && process.argv.includes('--verify-http')) {
+  // A separate, read-only run with an in-memory login; never publish verification data as a live snapshot.
+  try {
+    const {verifyCentralReports}=await import('./l8-verify-http.mjs');
+    const result=await verifyCentralReports({credentials:CFG,target:TARGET,headers:HEADERS,maxPage:MAX_PAGE,
+      maxCost:Math.max(...Object.values(PRICE.price).map(Number)),grabAll});
+    console.log(JSON.stringify(result));
+  } catch(error) {console.error('L8 HTTP 核验失败：'+error.message);process.exitCode=1;}
+} else if (isMain) {
   try {
     // 已运行的旧 Panel 也会给子进程同时传入专用端口和登录模式。
     const panelLaunch = Boolean(process.env.CENTRAL_PORT) && ['0', '1'].includes(process.env.L8_MANUAL_LOGIN);

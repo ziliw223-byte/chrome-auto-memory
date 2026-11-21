@@ -72,3 +72,5 @@ progress{width:100%;height:6px;accent-color:var(--mint)}
 .archive{position:absolute;bottom:0;left:226px;right:0;z-index:6;background:#192431;padding:8px 14px;max-height:34vh;overflow:auto}
 .archive summary{cursor:pointer}.archive th,.archive td{text-align:left;padding:4px}.archive td button{max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:850px){.archive{left:166px}}@media(max-width:520px){.archive{left:118px}}
+
+.node-form a{color:var(--mint);font-size:12px;text-align:center}

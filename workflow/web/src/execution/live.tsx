@@ -19,8 +19,10 @@ export function useLive() {
   const [snap,update]=useState<Snapshot>(), [rows,archive]=useState<Artifact[]>([]), [message,msg]=useState(''), [busy,lock]=useState(false);
   const stream=useRef<EventSource|null>(null), version=useRef(0);
   useEffect(()=>{
-    request('/api/accsets').then(data=>setTiers([...data.sets,...data.nbSets].map(t=>({id:t.id,acc:data.acc,chain:t.chain,name:t.name||t.id})))).catch(e=>msg(e.message));
-    return ()=>stream.current?.close();
+    const refresh = () => request('/api/accsets').then(data=>setTiers([...data.sets,...data.nbSets].map(t=>({id:t.id,acc:data.acc,chain:t.chain,name:t.name||t.id})))).catch(e=>msg(e.message));
+    void refresh();
+    window.addEventListener('focus', refresh);
+    return ()=>{window.removeEventListener('focus', refresh);stream.current?.close()};
   },[]);
   function watch(initial:Snapshot) {
     stream.current?.close();
@@ -59,8 +61,8 @@ export function useLive() {
       watch(state);
     }catch(e){msg(String(e));lock(snap.state==='waiting-human'||snap.state==='running')}
   }
-  function login(id:string,tierId:string){
-    const tier=tiers.find(t=>t.id===tierId), platform=snap?.nodes.find(s=>s.id===id)?.kind;
+  function login(platform:string,tierId:string){
+    const tier=tiers.find(t=>t.id===tierId);
     if(!tier||!platform)return;
     const key=crypto.randomUUID();
     localStorage.setItem('flow-login-'+key,JSON.stringify({platform,tier,at:Date.now()}));

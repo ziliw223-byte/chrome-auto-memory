@@ -17,7 +17,7 @@
       "type": "business",
       "position": {
         "x": 0,
-        "y": 230
+        "y": 360
       },
       "data": {
         "kind": "books"

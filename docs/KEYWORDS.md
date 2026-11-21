@@ -8,6 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-21 | L4 建策略提交报错 exit 6 / 获取创意词包头条接口异常 | `runner/cl-submit-api.mjs`、`runner/tmp/l4-recovery/` | 用失败行的 FG 对应恢复记录，查看预览原文、正式提交状态及任务 ID。 |
 | 2026-11-21 | 结束跟投 / 选中的 bid 都完成才能结束 | `runner/l8-auto-follow.mjs` | 结束本轮后停止接新书，已开始的书按原间隔完成剩余档位，待核对档有结果后收尾。 |
 | 2026-11-21 | 第三方图文素材 / L4图文全部相同 | `runner/cl-carousel.mjs`、`runner/cl-matsearch.mjs`、`runner/cl-submit-api.mjs` | 从创意云本地图文组检索，按组 ID 与全名复核后分配给各创意组。 |
 | 2026-11-21 | L4检索素材 / 素材检索 | `runner/panel/l4.html` 选素材弹层 → `runner/panel/panel.mjs` 的 `/api/l4/mat-search`、`/api/l4/mat-check` → `runner/cl-matsearch.mjs` | 按待发行的创量会话查创意云素材候选，另支持按完整素材名或 ID 核验。 |

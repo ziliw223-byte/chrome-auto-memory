@@ -558,6 +558,28 @@ function inPagePost(ev, url, bodyStr, { envelopeFamily, ms }) {
   });
 }
 
+/** 仅重试头条创意词包服务的明确临时错误；所有尝试共用同一份预览载荷。 */
+export async function requestPreview(ev, body) {
+  const maxAttempts = 3;
+  for (let attempt = 1; ; attempt++) {
+    const raw = await inPagePost(ev, EP.preview, body, { envelopeFamily: true });
+    const response = JSON.parse(raw);
+    if (response?.code === 0 && !response.__err) return response;
+    const message = String(response?.message || response?.__err || '');
+    const temporary = !response?.__err && response?.code === -1
+      && message.includes('获取创意词包头条接口异常')
+      && /服务内部错误[^()（）]*[(（]50000[)）]/.test(message);
+    if (!temporary || attempt === maxAttempts) {
+      const requestId = response?.request_id ? '，request_id=' + response.request_id : '';
+      const detail = (message || raw).slice(0, 300);
+      throw Object.assign(new Error(`preview 失败（第${attempt}次，code=${response?.code ?? '未知'}${requestId}）：${detail}`), { exit: 5 });
+    }
+    const waitMs = attempt * 1000;
+    console.error(`[api] 头条创意词包预览返回 50000，${waitMs}ms 后进行第 ${attempt + 1} 次预览`);
+    await delay(waitMs);
+  }
+}
+
 // ───────────────────────── 12h 防重台账（同书同链同账号 12h 内不自动重发） ─────────────────────────
 // 2026-11-17 B/C 解禁后按 acct 隔离（AB 对发同书同链互不误撞 12h 窗）；旧行无 acct 字段按 'A' 兼容。
 
@@ -719,9 +741,7 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, groupI
     const payload = applyBookVars(thinTpl, { ...bookVars, expandGroups: false }); // 薄档：groups 不带三桶（真身对齐）
     // ② preview（只读）
     console.log('[api] POST preview …');
-    const pvRaw = await inPagePost(ev, EP.preview, envelope(payload), { envelopeFamily: true });
-    const pv = JSON.parse(pvRaw);
-    if (pv.__err || pv.code !== 0) throw fail('preview 失败：' + pvRaw.slice(0, 300), 5);
+    const pv = await requestPreview(ev, envelope(payload));
     const preResp = pv.data || {};
     console.log(`[api] preview ok：${preResp.total_projects} 项目 / ${preResp.account_count} 账户`);
     // 2026-11-18 精度修复（task 3485333「商品不存在」实锤）：preResp 里的截断商品 id 回填真值——

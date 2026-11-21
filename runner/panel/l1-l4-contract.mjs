@@ -38,7 +38,9 @@ export function followContract(response, { book, bookId, platform, account, cont
     return rejected(returned ? `书籍身份待核对：L8《${book}》，L1《${returned}》` : 'L1 缺少可核验的书籍身份');
   }
   if (matches.length !== 1) return rejected(platform === 'dz' ? '点众返回多个槽位，无法唯一选择，请核对' : 'L1 返回多条匹配契约，请核对');
-  const fields = l4ContractFields(matches[0], platform);
-  if (!fields.page || !fields.nc || !Object.hasOwn(matches[0], '启动参数')) return rejected('L1 契约缺启动页面、启动参数或命名码');
-  return { fields, context: run.accSetContext };
+  const [contract] = matches;
+  const fields = l4ContractFields(contract, platform);
+  if (!fields.page || !fields.nc || !Object.hasOwn(contract, '启动参数')) return rejected('L1 契约缺启动页面、启动参数或命名码');
+  const contractBook = String(contract.书名 ?? contract.bookName ?? '').trim();
+  return { book: contractBook || book, fields, context: run.accSetContext };
 }

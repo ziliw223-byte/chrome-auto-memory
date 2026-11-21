@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { followContract, l4ContractFields } from './panel/l1-l4-contract.mjs';
+import { ncBook } from './nc.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -282,27 +283,40 @@ try {
   const uncertain = { timeout:true, submitState:{ status:'unknown' } };
   const routes = [];
   let attempts = 0, outcomes = [], returnedContext = context;
+  const followBook = '那场未预设的爱';
+  const contractBook = followBook + '_20261121';
+  const makeNamingCode = (title, platformName) => `【T测试-B${ncBook(title)}-P${platformName}-PF测试-E抖小-FG42】`;
+  let returnedContract;
   const fixture = {
-    followContract, materialBookTitle, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫'], makeRunContext:()=>({ public:context }),
+    ncBook, L1_PLATS:{qm:{name:'七猫'},yy:{name:'宜阅'}},
+    followContract, materialBookTitle, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫','宜阅'], makeRunContext:()=>({ public:context }),
     l4Run:async(_row,opt)=>opt.preflightOnly?{ok:true}:outcomes[attempts++],
     l4TakePort:async()=>1234, l4Busy:new Set(), l4PortLeases:new Map(), releaseLease:()=>{}, l4ArmIdle:()=>{},
     l8FollowPost:async (route, body) => {
       routes.push(route);
       if (route === '/api/l4/mat-check') return { ok:true, found:true, entry:{ material_id:42, material_name:body.name } };
       if (route === '/api/jz1') return { results:[{ ok:true, accSetContext:returnedContext,
-        contract:{ 书名:'夹具书', 命名码:'fixture', 启动页面:'pages/fixture', 启动参数:'book=42' } }] };
+        contract:returnedContract || { 书名:'夹具书', 命名码:makeNamingCode('夹具书','七猫'), 启动页面:'pages/fixture', 启动参数:'book=42' } }] };
       assert.equal(route, '/api/l4');
       assert.equal(body.autoSubmit, true);
       assert.equal(body.clientRunId, 'l8-l4-fixture');
-      return fixture.runL4(body.row, body);
+      const validation = fixture.validateL4(body.row);
+      if (!validation.ok) return validation;
+      if (body.row.platform === 'yy') {
+        assert.equal(validation.v.book,contractBook);
+        assert.equal(validation.v.l8Follow.book,followBook);
+      }
+      return fixture.runL4(validation.v, body);
     },
   };
   vm.createContext(fixture);
   vm.runInContext([
+    section('const L4_NC_RE =', 'let l4Chain ='),
+    section('const l4PlatName =', 'async function l4Run('),
     section('async function l4RunGatedOnce(', '// Recovery permissions'),
     section('function l8FollowContext(', 'function l8FollowPlan('),
     section('function l8FollowResult(', 'const L8_AUTO ='),
-    'globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext; globalThis.readUpdate = readL8FollowUpdate; globalThis.collectSnapshot = collectL8FollowSnapshot;',
+    'globalThis.validateL4 = l4Validate; globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext; globalThis.readUpdate = readL8FollowUpdate; globalThis.collectSnapshot = collectL8FollowSnapshot;',
   ].join('\n'), fixture);
   const runFollow = () => fixture.runFollow('A', {book:'夹具书',platform:'qm',platformName:'七猫'},
     {tier:'bid-2',contextDigest:'fixture',names:['新-retop-夹具书-261120'],runId:'fixture'}, ()=>{});
@@ -330,6 +344,23 @@ try {
     assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
     if (status==='failed') assert.match(result.reason,/456、789/);
   }
+  entry.plats.宜阅 = entry.plats.七猫;
+  entry.clTpl.宜阅 = entry.clTpl.七猫;
+  const runYiyue = () => fixture.runFollow('A', {book:followBook,platform:'yy',platformName:'宜阅'},
+    {tier:'bid-2',contextDigest:'fixture',names:[`top-${followBook}-261120`],runId:'fixture'}, ()=>{});
+  returnedContract = {书名:contractBook,命名码:makeNamingCode(contractBook,'宜阅'),启动页面:'pages/fixture',启动参数:'book=42'};
+  assert.equal(ncBook(contractBook),followBook+'_');
+  attempts=0;outcomes=[accepted];
+  assert.equal((await runYiyue()).status,'accepted');
+  assert.equal(attempts,1);
+  assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
+  returnedContract = {...returnedContract,命名码:makeNamingCode(followBook,'宜阅')};
+  assert.match((await runYiyue()).reason,/防贴错命名码/);
+  assert.equal(attempts,1);
+  assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
+  returnedContract = {...returnedContract,书名:'别的书_20261121'};
+  assert.match((await runYiyue()).reason,/书籍身份待核对/);
+  assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1']);
   let snapshot = {ok:true,ts:new Date(now).toISOString()};
   let freshPlan;
   let leaseHeld = false, portBusy = false, collections = 0;

@@ -2595,11 +2595,12 @@ async function executeL8Follow(account,task,target,stage) {
   // Carry the actual selected names into the durable interruption record.
   stage('l1',matNames);
   const l1=await l8FollowPost('/api/jz1',{...scope,books:[book],confirmReal:true,clientRunId:'l8-l1-'+target.runId});
-  const {fields,context: runContext,reason: handoffReason}=followContract(l1,{book,platform,account,contextDigest});
+  const {book:contractBook,fields,context: runContext,reason: handoffReason}=followContract(l1,{book,platform,account,contextDigest});
   if (!fields) return {status:'failed',reason:handoffReason,
     ...(['account-mismatch','identity-anchor-required','login-test-required','session-stale','jz-login-test-required','jz-ticket-invalid'].includes(l1.error) ? {sessionError:l1.error} : {})};
   if (runContext.libIn !== false) return {status:'failed',reason:'此档需要入库，请走手动流程'};
-  const row={book,...fields,platform,chain:'std',matIds,matNames,l8Follow:{book,platform}};
+  // L4 用生成命名码的契约书名校验，素材书名仍用作跟投去重键。
+  const row={book:contractBook,...fields,platform,chain:'std',matIds,matNames,l8Follow:{book,platform}};
   stage('submit');
   const l4=await l8FollowPost('/api/l4',{...scope,row,route:'zy',accSetDigest:runContext.digest,accSetContext:runContext,
     confirmReal:true,autoSubmit:true,clientRunId:'l8-l4-'+target.runId});

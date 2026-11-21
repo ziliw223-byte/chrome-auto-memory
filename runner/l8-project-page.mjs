@@ -48,8 +48,9 @@ export async function lookupProjectVideo(selector,entry) {
   };
   try {
     input.handleSubmit();
-    if (!request) throw Error('原生搜索未发起当前视图查询（'+domain+'，加载中='+!!selector.loadingMaterial+'）');
+    // The page debounces searchMaterial, so begin may run after handleSubmit returns.
     const done=await Promise.race([finished,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),45000);})]);
+    if (!request) throw Error('原生搜索未在时限内发起当前视图查询（'+domain+'，加载中='+!!selector.loadingMaterial+'）');
     if (!done) throw Error('原生视频 ID 查询未在时限内结束');
   } finally {clearTimeout(timer);manager.begin=begin;}
   if (!fields) throw Error('原生视频 ID 查询在生成参数前终止');

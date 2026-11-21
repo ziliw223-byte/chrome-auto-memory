@@ -8,12 +8,13 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-21 | 抓取新一轮的素材 / 发送信号给跟投池 / 换新素材自动跟投 | `runner/panel/panel.mjs`、`runner/l8-auto-follow.mjs` | 后台采集与派发并行，按最新成功快照更新剩余队列，等在途任务收尾并沿用已设间隔。 |
 | 2026-11-21 | Mac 就是执行机 / Mac 执行账号 A / GitHub 协作者 | `RULES.md` §0、`AGENTS.md`、`CLAUDE.md` | Mac 本机 `main` 开发并执行账号 A，各机通过同一个 GitHub 仓库协作，各自保留运行数据。 |
 | 2026-11-21 | 跟投派发间隔 / 自己决定间隔时间 / 120s | `runner/panel/l8.html`、`runner/l8-auto-follow.mjs` | L8 自动跟投按本轮预览确认的秒数派发，默认 120 秒并记住本机上轮用值。 |
 | 2026-11-21 | Windows 旧会话 / 快照权限不安全 / 客户机登录状态过期 | `runner/browser-session-state.mjs`、`runner/windows-snapshot-acl.mjs` | Windows 用本机 NTFS ACL 判断会话快照能否读取，新快照写入当前用户专有目录。 |
 | 2026-11-21 | 旧账户档案兼容 / 所有客户机升级 / 本机账户预检 | `runner/account-compat.mjs`、`GET /api/account-compat` | 本机只读检查账户档案与旧参数入口，返回状态和缺失字段路径。 |
 | 2026-11-21 | retop 前缀 / L8 素材书名 / 旧批次书名 | `runner/panel/l8-material-title.mjs`、`runner/panel/l8.html`、`runner/panel/panel.mjs` | 素材和旧批次的书名显示去掉新-retop 和新-数字-retop，自动跟投派发前复核书名。 |
-| 2026-11-21 | 只提交一个bid就刷新 / 两个bid都提交再刷新 | `runner/l8-auto-follow.mjs`、`runner/panel/l8.html` | 同一本书先处理完所有已选档，换书前才重新采集并筛选剩余书单。 |
+| 2026-11-21 | 只提交一个bid就刷新 / 两个bid都提交再刷新 | `runner/l8-auto-follow.mjs`、`runner/panel/l8.html` | 一书处理完已选档可启动后台采集。采集期间照常派发，成功后切换未派发素材。 |
 | 2026-11-21 | 投放账户页空白 / 正在确认本机服务账号 | `runner/panel/jz1.html`、`GET /api/accsets` | 投放账户页按本机账户档读取结果显示列表或错误。 |
 | 2026-11-21 | 自动跟投常规档 / 常规档多选 / 默认不选 | `runner/panel/l8.html`、`runner/panel/panel.mjs` | L8 从 A 账号读取常规档，默认全部未选，改选后重新预览。 |
 | 2026-11-21 | Panel 启动失败 / 会话回执恢复 / verified-session-receipt-invalid | `runner/verified-session-store.mjs`、`runner/panel/panel.mjs` | 启动时跳过无法验证的旧回执，保留有效回执和原始数据。 |

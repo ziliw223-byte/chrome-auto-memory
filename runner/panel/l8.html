@@ -363,7 +363,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
     </div>
     <p id="autoReview" class="hint" role="status" hidden></p>
     <form id="autoConfirm" hidden>
-      <p>使用 L8 起量素材，排除掌阅。创量受理或结果待核对后，至少等 <strong id="autoConfirmInterval"></strong> 秒再派下一条任务。</p>
+      <p>按所选常规档跟投最新 L8 素材，排除掌阅。采集期间继续派发，采集成功后更新剩余队列。创量受理或结果待核对后，至少等 <strong id="autoConfirmInterval"></strong> 秒再派下一条任务。</p>
       <label><input type="checkbox" required id="autoAck"> 确认生成推广参数并真实提交广告</label>
       <button type="submit" class="primary">开始自动跟投</button>
     </form>
@@ -476,17 +476,15 @@ function renderAutoFollow() {
   const interval=$('#autoInterval');
   if (busy) interval.value=autoState.intervalSeconds;
   const refresh=autoState?.refresh;
-  const refreshing=['waiting','running'].includes(refresh?.status);
-  const nextDispatch=status==='running' && queued.length
-    ? seconds ? ` · ${nextLabel} ${seconds} 秒` : refreshing ? ' · 等待素材更新' : ''
-    : '';
+  const refreshNote=busy || ['done','failed'].includes(refresh?.status) ? refresh?.note : '';
+  const nextDispatch=status==='running' && queued.length && seconds ? ` · ${nextLabel} ${seconds} 秒` : '';
   $('#autoStatus').textContent=autoError || (autoPlan
     ? (submits.length ? `本轮 ${tasks.length} 本书 · 预计提交 ${submits.length} 次 · 派发间隔 ${autoPlan.intervalSeconds} 秒` : '本轮没有可跟投的书') +
       (excluded.length ? ' · 缺配置已排除：'+excluded.map(({platform,tiers})=>platform+'（'+tiers.join('、')+'）').join('、') : '')
     : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本 · 派发间隔 ${autoState.intervalSeconds} 秒` +
       (active ? ` · 当前《${followQueueBookTitle(active.book)}》· ${activeTarget?.tier || ''}` : '') +
       nextDispatch +
-      (refresh?.status==='failed' || (refreshing && seconds) ? ` · ${refresh.note}` : '')
+      (refreshNote ? ` · ${refreshNote}` : '')
       : '等待预览');
   $('#autoPause').hidden=status!=='running';
   $('#autoContinue').hidden=status!=='paused';
@@ -512,7 +510,7 @@ function renderAutoFollow() {
     const detailButton='<button type="button" class="mini af-result-toggle" aria-expanded="'+open+
       '" aria-controls="'+detailId+'">'+(open?'收起详情':'查看详情')+'</button>';
     const main='<tr class="af-book" data-af-key="'+esc(key)+'">'
-      +[followQueueBookTitle(task.book),task.platformName,task.targets.map(target=>target.tier).join('、'),followBookStatus(task)]
+      +[followQueueBookTitle(task.book),task.platformName,[...new Set(task.targets.map(target=>target.tier))].join('、'),followBookStatus(task)]
       .map(value=>'<td>'+esc(value || '—')+'</td>').join('')
       +'<td><div class="af-result-summary">'+esc(followResultSummary(task.targets) || '—')+detailButton+'</div></td></tr>';
     const detail='<tr id="'+detailId+'" class="af-detail"'+(open?'':' hidden')+'><td colspan="5"><div class="af-targets">'

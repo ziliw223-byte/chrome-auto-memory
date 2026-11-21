@@ -2520,10 +2520,15 @@ function readL8Snapshot() {
     return null;
   }
 }
-function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds) {
+function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excludeRoundAttempts = false} = {}) {
   if (snapshot?.ok !== true || !Array.isArray(snapshot.hits)) throw Error('请先成功采集一轮 L8 起量素材');
   const { hits } = snapshot;
   const accepted = new Map();
+  function excludeMaterials(account,tier,platform,book,names) {
+    const key = JSON.stringify([account,tier,platform,book]);
+    if (!accepted.has(key)) accepted.set(key,new Set());
+    for (const name of names) accepted.get(key).add(name);
+  }
   const dir = path.join(PROJECT_ROOT,'runner','tmp','l4-recovery');
   for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
     if (!/^[a-f0-9-]{36}[.]json$/.test(name)) continue;
@@ -2534,21 +2539,25 @@ function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds) {
     if (opt?.acc !== 'A' || !row?.matNames?.length ||
         !(['pending','accepted','verified','unknown'].includes(submission.status) ||
           (opt.autoSubmit && (record.status === 'running' || result.saveState === 'unknown')))) continue;
-    const key = JSON.stringify([opt.acc,opt.accSet || 'bid-1',row.platform,row.book]);
-    if (!accepted.has(key)) accepted.set(key,new Set());
-    for (const material of row.matNames) accepted.get(key).add(material);
+    excludeMaterials(opt.acc,opt.accSet || 'bid-1',row.platform,row.book,row.matNames);
   }
   const previous = L8_AUTO.view();
+  if (excludeRoundAttempts) {
+    for (const task of previous?.tasks || []) {
+      for (const target of task.targets) {
+        if (target.status !== 'queued') excludeMaterials(previous.account,target.tier,task.platform,task.book,target.names);
+      }
+    }
+  }
   const reviews = [...(previous?.reviewHolds || []), ...(previous?.tasks || []).flatMap(task =>
     task.targets.filter(target=>target.status==='review').map(target=>({book:task.book,platform:task.platform,target})))];
   for (const {book,platform,target} of reviews) {
     const receipt = L4_RECOVERY.findClient('l8-l4-'+target.runId);
     if (receipt?.status==='settled' && l8FollowResult(receipt.result,receipt.updatedAt).status==='failed') continue;
-    const key = JSON.stringify(['A',target.tier,platform,book]);
-    if (!accepted.has(key)) accepted.set(key,new Set());
-    for (const name of target.checkedNames || target.names) accepted.get(key).add(name);
+    excludeMaterials('A',target.tier,platform,book,target.checkedNames || target.names);
   }
-  return planAutoFollow({hits,account:'A',tiers,accepted,intervalSeconds,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
+  const plan = planAutoFollow({hits,account:'A',tiers,accepted,intervalSeconds,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
+  return {...plan,snapshotAt:Date.parse(snapshot.ts) || 0};
 }
 async function l8FollowPost(route,body) {
   const host = HOST === '0.0.0.0' ? '127.0.0.1' : HOST === '::' ? '[::1]' : HOST;
@@ -2596,36 +2605,29 @@ async function executeL8Follow(account,task,target,stage) {
     confirmReal:true,autoSubmit:true,clientRunId:'l8-l4-'+target.runId});
   return l8FollowResult(l4,Date.now());
 }
-async function refreshL8FollowPlan(tiers, { after, waitingSince, onCollect }) {
+function readL8FollowUpdate(after, tiers) {
+  const snapshot = readL8Snapshot();
+  // A failed collection preserves the previous successful payload on disk.
+  const ts = snapshot?.ok === true ? snapshot.ts : snapshot?.lastSuccessAt;
+  const at = Date.parse(ts) || 0;
+  if (at <= after || !Array.isArray(snapshot?.hits)) return null;
+  return {at, plan:l8FollowPlan(tiers,{...snapshot,ok:true,ts},undefined,{excludeRoundAttempts:true})};
+}
+function collectL8FollowSnapshot() {
   if (l8Manual.running) return null;
-  const lease = acquireLease('port:' + L8_MANUAL_PORT, { purpose: 'l8-auto-refresh' });
+  const lease = acquireLease('port:' + L8_MANUAL_PORT, { purpose:'l8-auto-refresh' });
   if (!lease) return null;
-  try {
-    const snapshot = readL8Snapshot();
-    const snapshotAt = Date.parse(snapshot?.ts) || 0;
-    if (waitingSince != null && l8Manual.phase === 'failed' &&
-        l8Manual.finishedAt >= waitingSince && l8Manual.finishedAt >= snapshotAt) {
-      throw Error(l8Manual.note);
-    }
-    if (snapshotAt >= after && snapshot?.ok === true) return l8FollowPlan(tiers, snapshot);
-    if (waitingSince != null && snapshotAt >= waitingSince && snapshot?.ok === false) {
-      throw Error(snapshot.alert || '等待中的 L8 采集失败');
-    }
-
-    onCollect();
-    const started = Date.now();
-    l8Manual = { phase:'opening',running:true,port:L8_MANUAL_PORT,note:'自动跟投正在更新起量数据…' };
-    await runL8Manual(lease, { automatic:true });
+  const started = Date.now();
+  l8Manual = {phase:'opening',running:true,port:L8_MANUAL_PORT,note:'正在为自动跟投采集新素材…'};
+  return runL8Manual(lease,{automatic:true}).then(()=>{
     if (l8Manual.phase !== 'done') throw Error(l8Manual.note);
-    const latest = readL8Snapshot();
-    if (latest?.ok !== true || !(Date.parse(latest.ts) >= started)) throw Error('未取得本次成功采集的清单');
-    return l8FollowPlan(tiers, latest);
-  } finally {
-    releaseLease(lease);
-  }
+    const snapshot = readL8Snapshot();
+    if (snapshot?.ok !== true || !(Date.parse(snapshot.ts) >= started)) throw Error('未取得本次成功采集的清单');
+  }).finally(()=>releaseLease(lease));
 }
 const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-follow.json'),{
-  enabled:l8AutoEnabled,execute:executeL8Follow,refresh:refreshL8FollowPlan,reconcile:target=>{
+  enabled:l8AutoEnabled,execute:executeL8Follow,readUpdate:readL8FollowUpdate,
+  collect:collectL8FollowSnapshot,reconcile:target=>{
     if (target.stage!=='submit') return {status:'failed',reason:'Panel 重启时中断，未进入 L4 提交'};
     const record=L4_RECOVERY.findClient('l8-l4-'+target.runId);
     if (record && L4_RECOVERY.view(record).running) return {running:true};

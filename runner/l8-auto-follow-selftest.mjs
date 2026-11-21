@@ -480,6 +480,7 @@ try {
   const makeNamingCode = (title, platformName) => `【T测试-B${ncBook(title)}-P${platformName}-PF测试-E抖小-FG42】`;
   let returnedContract;
   const fixture = {
+    checkFollowMaterial:(_api,scope,book,name,matKind)=>fixture.l8FollowPost('/api/l4/mat-check',{...scope,l8FollowBook:book,name,matKind}),
     materialNameMatches,
     path,PROJECT_ROOT:root,fs:{existsSync:()=>false},
     withAccountWork:async(_a,_k,fn)=>fn(),assertExecutionContext:()=>{},selectedSession:async()=>({ok:true,port:1}),

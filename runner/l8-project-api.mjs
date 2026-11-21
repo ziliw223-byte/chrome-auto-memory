@@ -31,16 +31,31 @@ export async function openProjectApi(snapshot,login,request=fetch) {
   }
   await post('/User/AdminUser/getMainUserInfo',{});
   const query=body=>post('/Toutiao/OcProjectPanel/getList',body);
-  async function material(name,kind) {
-    if (kind==='carousel') return carouselLookup(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name);
-    const data=await post('/Material/Manage/lists',materialSearchBody(name));
-    if (!Array.isArray(data?.list)) throw Error('创意云未返回素材列表');
-    const hit=data.list.find(row=>row.material_name===name);
-    if (!hit) return {ok:true,found:false,exactLookupComplete:data.page_info?.total_count==null?data.list.length<100:Number(data.page_info.total_count)<=data.list.length};
-    const detail=await post('/Material/Manage/detail',{material_id:hit.material_id});
+  const pickLite = r => ({
+  material_id: r.material_id, material_name: r.material_name, material_type: r.material_type,
+  video_duration: r.video_duration, width: r.width, height: r.height,
+  create_time: r.create_time, file_md5: r.file_md5, audit_status: r.audit_status,
+});
+  async function material(name,kind,mode='check',id) {
+    if (kind==='carousel') return carouselLookup(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name,
+      {search:mode==='search',id:mode==='entry'?id:undefined});
+    let selected=id;
+    if (mode!=='entry') {
+      const data=await post('/Material/Manage/lists',materialSearchBody(name));
+      if (!Array.isArray(data?.list)) throw Error('创意云未返回素材列表');
+      const total=data.page_info?.total_count;
+      if (mode==='search') return {ok:true,mode,kw:name,day:'7',total:total??data.list.length,candidates:data.list.map(pickLite)};
+      const hit=data.list.find(row=>row.material_name===name);
+      if (!hit) return {ok:true,mode,name,found:false,near:data.list.slice(0,5).map(pickLite),
+        exactLookupComplete:total==null?data.list.length<100:Number(total)<=data.list.length};
+      selected=hit.material_id;
+    }
+    const detail=await post('/Material/Manage/detail',{material_id:selected});
     const row=detail?.material_id?detail:detail?.list?.[0];
-    if (!row || String(row.material_id)!==String(hit.material_id) || row.material_name!==name) throw Error('创意云素材详情不符');
-    return {ok:true,found:true,entry:buildMaterialEntry(row)};
+    const identity=mode==='entry'?{material_id:Number.isSafeInteger(Number(id))?Number(id):id}:{name};
+    if (!row && mode==='entry') return {ok:true,mode,...identity,found:false};
+    if (!row || String(row.material_id)!==String(selected) || (mode==='check' && row.material_name!==name)) throw Error('创意云素材详情不符');
+    return {ok:true,mode,...identity,found:true,row:pickLite(row),entry:buildMaterialEntry(row)};
   }
   // Verify the selected identities with the same book filter in bulk, including deleted rows on readback.
   async function statuses(rows,body) {

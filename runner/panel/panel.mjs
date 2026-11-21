@@ -2533,6 +2533,15 @@ async function l8ProjectApi(entry) {
       snapshot.identity!==record.identity || snapshot.authFingerprint!==record.authFingerprint) throw Error('本档创量快照与登录记录不符');
   return openProjectApi(snapshot,login);
 }
+async function checkFollowMaterial(api,scope,book,name,matKind) {
+  const result=await api.material(name,matKind);
+  if ((result.found && materialNameMatches(result.entry,name)) || result.exactLookupComplete===true) {
+    recordL8MaterialCheck({book,name,account:scope.acc,tier:scope.accSet,chain:scope.chain,platform:L1_PLATS[scope.platform].name,
+      ...(matKind==='carousel'?{matKind}:{})},result.found);
+    result.l8MaterialMissing=!result.found;
+  }
+  return result;
+}
 function l8FollowContext(account, tier, platform) {
   const entry = bSetOf(tier, account, 'std');
   if (account !== 'A' || !entry || entry.builtin) return { reason: '自动跟投仅支持 A 账号常规自建档' };
@@ -2637,22 +2646,22 @@ async function executeL8Follow(account,task,target,stage) {
   if (!context || contextDigest!==target.contextDigest) return {status:'failed',reason:reason || '预览后账户档配置有变更'};
   const entries=[],matIds=[],matNames=[];
   const matKind=task.kinds?.[target.names[0]] || 'ordinary';
-  for (const name of target.names) {
-    const result=await l8FollowPost('/api/l4/mat-check',{...scope,name,matKind,l8FollowBook:book,accSetContext:context});
-    if (!result.ok) return {status:'failed',reason:result.note || result.error || '素材核验失败'};
-    const id=Number(result.entry?.material_id);
-    if (result.found && materialNameMatches(result.entry,name) && Number.isSafeInteger(id) && id>0 && !matIds.includes(id)) {
-      entries.push(result.entry);matIds.push(id);matNames.push(name);
-    }
-  }
-  if (!matIds.length) return {status:'failed',reason:'创意云未找到本书的跟投素材'};
-  stage('projects',matNames);
   const append = await withAccountWork(account,'l4-material',async () => {
     const entry=bSetOf(target.tier,account,'std');
     assertExecutionContext(entry,context,{id:target.tier,acc:account,chain:'std',platform:platformName},{requireIngest:false});
     const binding=entry.templateBindings?.[platformName];
     if (binding?.route!=='zy' || !binding.strategyId) throw Error('缺本档 L4 智擎模板绑定');
     const api=await l8ProjectApi(entry);
+    for (const name of target.names) {
+      const result=await checkFollowMaterial(api,scope,book,name,matKind);
+      if (!result.ok) return {status:'failed',reason:result.note || result.error || '素材核验失败'};
+      const id=Number(result.entry?.material_id);
+      if (result.found && materialNameMatches(result.entry,name) && Number.isSafeInteger(id) && id>0 && !matIds.includes(id)) {
+        entries.push(result.entry);matIds.push(id);matNames.push(name);
+      }
+    }
+    if (!matIds.length) return {status:'failed',reason:'创意云未找到本书的跟投素材'};
+    stage('projects',matNames);
     const codes=[];
     let pendingSubmission=false;
     const dir=path.join(PROJECT_ROOT,'runner','tmp','l4-recovery');
@@ -6139,26 +6148,19 @@ const server = http.createServer((req, res) => {
             assertExecutionContext(entry, body.accSetContext || null, { id: accSet, acc: accM, chain, platform }, { requireIngest: false });
           } catch (error) { return fail('acc-set-context-invalid', error.message); }
           const book=typeof body.l8FollowBook==='string'?body.l8FollowBook.trim():'';
-          if (mode==='check' && entry && book) {
-            if (book.length>150) return fail('bad-book','跟投书名过长');
+          if (entry && !entry.builtin) {
             const api=await l8ProjectApi(entry);
-            const carousel=body.matKind==='carousel';
-            const result=await api.material(kw,body.matKind);
-            if ((result.found && materialNameMatches(result.entry,kw)) || result.exactLookupComplete===true) {
-              recordL8MaterialCheck({book,name:kw,account:accM,tier:entry.id,chain,platform,...(carousel?{matKind:'carousel'}:{})},result.found);
-              result.l8MaterialMissing=!result.found;
+            if (mode==='check' && book) {
+              if (book.length>150) return fail('bad-book','跟投书名过长');
+              return checkFollowMaterial(api,{acc:accM,accSet,chain,platform:body.platform},book,kw,body.matKind);
             }
-            return result;
+            const carousel=body.matKind==='carousel';
+            const name=carousel && mode==='entry'?String(body.name || '').trim():kw;
+            const result=await api.material(name,body.matKind,mode,kw);
+            return carousel?{...result,matKind:'carousel'}:result;
           }
           let port;
-          if (entry && !entry.builtin) {
-            const session = await selectedSession('创量', accM, entry.sysCred?.cl, '', null, entry.id);
-            if (!session.ok) {
-              if (/busy|in-use/.test(session.error || '')) return fail('port-busy', '创量会话正在使用，请等当前操作完成');
-              return fail('material-session-unavailable', `请在投放账户重新验证 ${entry.id} 的创量登录（${session.error || '会话不可用'}）`);
-            }
-            port = session.port;
-          } else {
+          {
             port = Number((L4_PORTS[accM] || L4_PORTS.A || [9225])[0]) || 9225;
             holdWorkPort(port);
             if (!(await portUp(port))) {

@@ -2554,6 +2554,7 @@ function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excl
     const {row,opt} = record.input || {};
     const result = record.result || {};
     const submission = result.submitState || {};
+    if (record.status === 'settled' && result.saveState === 'not-sent' && l8FollowResult(result).status === 'failed') continue;
     if (opt?.acc !== 'A' || !row?.matNames?.length ||
         !(['pending','accepted','verified','unknown'].includes(submission.status) ||
           (opt.autoSubmit && (record.status === 'running' || result.saveState === 'unknown')))) continue;
@@ -2596,6 +2597,11 @@ function l8FollowResult(result, at) {
   const taskId = String(submission?.taskId || result?.taskId || '');
   if (['accepted','verified'].includes(submission?.status) && /^[1-9][0-9]*$/.test(taskId)) {
     return {status:'accepted',taskId,reason:'创量已受理',at};
+  }
+  if (result?.saveState === 'not-sent' && result.saveStage === 'init' && result.timeout === false &&
+      ['released','not-allocated'].includes(result.ledger) && submission?.status === 'unknown' &&
+      submission.reason === 'receipt-missing' && !taskId && !result.strategyId && !result.error) {
+    return {status:'failed',reason:result.note,at};
   }
   const status = !result || ['pending','unknown','accepted','verified'].includes(submission?.status) ||
     result.timeout === true || result.saveState === 'unknown' || ['l4-crash','recovery-store-failed'].includes(result.error) ? 'review' : 'failed';

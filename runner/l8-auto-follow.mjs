@@ -161,6 +161,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       target.status === 'skipped' && !target.runId &&
       (target.reason === ALREADY_TRACKED || target.reason?.startsWith('创意云无素材'))));
     state.tasks = limitFollowPool(state.tasks,state.dispatchBook);
+    state.poolKeys ??= state.tasks.filter(inPool).map(taskKey);
     state.collectRequested ??= !!collect && state.recheck === true;
     if (collect && ['running','waiting'].includes(state.refresh?.status)) state.collectRequested = true;
   }
@@ -228,7 +229,8 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       history.delete(key);
     }
     tasks.push(...[...history.values()].filter(task=>task.targets.length));
-    save({...state,tasks:limitFollowPool(tasks),snapshotAt:update.at,collectRequested:false,
+    const admitted = limitFollowPool(tasks);
+    save({...state,tasks:admitted,poolKeys:admitted.filter(inPool).map(taskKey),snapshotAt:update.at,collectRequested:false,
       contexts:rememberContexts(contexts,tasks),
       refresh:{status:'done',note:'已切换到最新起量素材'}});
   }
@@ -271,10 +273,11 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
         reviewHolds.push({book:task.book,platform:task.platform,target,intervalSeconds:state.intervalSeconds});
       }
     }
+    const tasks = limitFollowPool(structuredClone(plan.tasks));
     save({id:randomUUID(),account:plan.account,status:'running',snapshotAt:plan.snapshotAt ?? 0,
       collectRequested:false,contexts:rememberContexts({},plan.tasks),nextAt:Math.max(now(),state?.nextAt || 0),
       intervalSeconds:plan.intervalSeconds ?? DEFAULT_FOLLOW_INTERVAL_SECONDS,
-      tiers:plan.tiers, tasks:limitFollowPool(structuredClone(plan.tasks)),reviewHolds});
+      tiers:plan.tiers,tasks,poolKeys:tasks.filter(inPool).map(taskKey),reviewHolds});
     return view();
   }
   function retry(roundId, runId) {
@@ -286,6 +289,9 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       if (!inPool(task) && state.tasks.filter(inPool).length >= FOLLOW_POOL_SIZE) throw Error('跟投池已满，请等有空位后重试');
       const {tier,names,contextDigest,dadui} = task.targets[index];
       task.targets[index] = {tier,names,contextDigest,dadui,status:'queued',retryOf:runId};
+      if (!state.poolKeys.includes(taskKey(task))) {
+        state.poolKeys = state.tasks.filter(inPool).map(taskKey);
+      }
       if (state.status === 'finished') state.status = 'running';
       if (state.status === 'stopped') state.status = 'paused';
       save(state);

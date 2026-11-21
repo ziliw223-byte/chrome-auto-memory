@@ -386,6 +386,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
       <p id="autoStatus" role="status">等待预览</p>
       <button type="button" id="autoLocate" class="mini" aria-controls="autoRows" hidden>定位正在运行</button>
       <button type="button" id="autoReportOpen" class="mini" aria-haspopup="dialog" aria-controls="autoReport" hidden>本轮跟投统计</button>
+      <button type="button" id="autoHistory" class="mini" aria-controls="autoRows" aria-pressed="false" hidden>查看本轮全部记录</button>
       <p id="autoCopyStatus" class="hint" role="status"></p>
     </div>
     <div id="autoRows" class="suite-table-scroll" tabindex="0" role="region" aria-label="自动跟投结果" hidden>
@@ -590,10 +591,26 @@ $('#autoFailureRows').addEventListener('click',async event=>{
   finally { autoPosting=false;renderAutoFollow(); }
 });
 
+let historyRound = null;
+$('#autoHistory').addEventListener('click',()=>{
+  historyRound = historyRound === autoState?.id ? null : autoState?.id;
+  renderAutoFollow();
+});
+
 function renderAutoFollow() {
   const status=autoState?.status;
   const busy=autoBusy();
-  const tasks=(autoPlan || autoState)?.tasks || [];
+  const allTasks=(autoPlan || autoState)?.tasks || [];
+  const pending=task=>task.targets.some(target=>['queued','running'].includes(target.status));
+  const keys=new Set(autoState?.poolKeys || []);
+  const pool=autoPlan ? allTasks.slice(0,3) : allTasks.filter(task=>
+    keys.has(JSON.stringify([task.platform,task.book])) || pending(task)).slice(0,3);
+  const history=$('#autoHistory');
+  history.hidden=!!autoPlan || allTasks.length<=pool.length;
+  const showHistory=!history.hidden && historyRound===autoState?.id;
+  history.setAttribute('aria-pressed',String(showHistory));
+  history.textContent=showHistory ? '返回当前池' : '查看本轮全部记录（'+allTasks.length+' 本）';
+  const tasks=showHistory ? allTasks : pool;
   const queued=tasks.filter(task=>task.targets.some(target=>target.status==='queued'));
   const active=tasks.find(task=>task.targets.some(target=>target.status==='running'));
   const activeTarget=active?.targets.find(target=>target.status==='running');
@@ -609,7 +626,7 @@ function renderAutoFollow() {
   $('#autoStatus').textContent=autoError || (autoPlan
     ? (submits.length ? `本轮 ${tasks.length} 本书 · 预计提交 ${submits.length} 次 · 派发间隔 ${autoPlan.intervalSeconds} 秒` : '本轮没有可跟投的书') +
       (excluded.length ? ' · 缺配置已排除：'+excluded.map(({platform,tiers})=>platform+'（'+tiers.join('、')+'）').join('、') : '')
-    : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本 · 派发间隔 ${autoState.intervalSeconds} 秒` +
+    : status ? `${autoLabels[status]} · 当前池 ${pool.length} 本 · 剩余 ${allTasks.filter(pending).length} 本 · 派发间隔 ${autoState.intervalSeconds} 秒` +
       (active ? ` · 当前《${followQueueBookTitle(active.book,active.targets)}》· ${activeTarget?.tier || ''}` : '') +
       nextDispatch +
       (refreshNote ? ` · ${refreshNote}` : '')
@@ -682,7 +699,7 @@ function renderAutoFollow() {
       ?.querySelector(focusSelector)?.focus({preventScroll:true});
   }
   // 计划书 3：需要人工验证的档单独提示（不自动重提）
-  const reviews=tasks.flatMap(task=>task.targets.filter(target=>target.status==='review')
+  const reviews=allTasks.flatMap(task=>task.targets.filter(target=>target.status==='review')
     .map(target=>`《${followQueueBookTitle(task.book,task.targets)}》· ${task.platformName} · ${followTargetResult(target)}`));
   const reviewEl=$('#autoReview');
   reviewEl.hidden=!reviews.length;

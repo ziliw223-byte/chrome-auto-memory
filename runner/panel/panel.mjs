@@ -244,10 +244,13 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
   let verificationLease;
   try {
     if (detachedFq) {
-      verificationLease = acquireLease('port:' + record.port, { purpose: 'fq-session-read' });
-      if (!verificationLease) return { ok: false, error: 'port-busy', note: '番茄登录窗口正被其他操作使用' };
+      verificationLease = await reserveL1Port(scope, () => {
+        const lease = acquireLease('port:' + record.port, { purpose: 'fq-session-read' });
+        if (!lease) throw Error('port-busy：番茄登录窗口正被其他操作使用');
+        return lease;
+      });
     } else {
-      holdWorkPort(record.port, null, scope);
+      await reserveL1Port(scope, () => holdWorkPort(record.port, null, scope));
     }
     if (!(await ownsLoginTestProcess(record))) return { ok: false, error: 'session-process-changed', needHuman: !automaticSession(platform), note: '登录窗口已关闭或会话进程已更换，请重新测试登录' };
     const verified = await verifiedLoginTestSession(record);
@@ -1007,10 +1010,23 @@ async function closeHeaded(ports, leases = new Map()) { // 关有头：涉事口
   }
   return out.join(' · ');
 }
+// Only wait before a runner starts. The existing owner always keeps its lease.
+async function reserveL1Port(scope, reserve) {
+  if (scope?.kind !== 'l1') return reserve();
+  const deadline = Date.now() + 60000;
+  while (true) {
+    if (scope.cancelled?.()) throw Error('cancelled：等待端口期间请求已取消');
+    try { return reserve(); }
+    catch (error) {
+      if (!String(error.message).startsWith('port-busy') || Date.now() >= deadline) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
 async function selectedJzTicket(account,key,scope=ACCOUNT_WORK.getStore()) {
   const record=LOGIN_TEST_SESSIONS.get(String(key||''));
   if(!record || record.servedAccount!==account || record.plat!=='九州')throw Error('jz-login-test-required');
-  holdWorkPort(record.port,null,scope);
+  await reserveL1Port(scope, () => holdWorkPort(record.port,null,scope));
   if(!(await jzSessionReady({...record,key},PROJECT_ROOT,chromeCtl)))throw Object.assign(Error('jz-ticket-invalid'),{needHuman:true,port:record.port});
   return {record,file:jzSessionFile(PROJECT_ROOT,key)};
 }
@@ -1405,30 +1421,41 @@ function ensureExclusive(fn) {
   return p;
 }
 // 宜阅旧跑手共享浏览器会话；跨页面请求也按平台串行，失败不会自动补跑。
-let yyL1Chain = Promise.resolve();
-let fhL1Chain = Promise.resolve();
+const l1PlatformTails = new Map();
+let l1StopGeneration = 0;
 let fhL1Busy = false;
-function runL1(platform, acc, books, confirmReal, chain, accSet) {
+function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected = () => false) {
+  const generation = l1StopGeneration;
+  const cancelled = () => disconnected() || generation !== l1StopGeneration;
   const run = async () => {
     const gate = acquireLease('accset:' + acc, { purpose: 'l1-start' });
     if (!gate) return { ok: false, error: 'accset-busy', note: '账户档正在保存，本次未启动建链' };
     let readLease;
     try { readLease = acquireLease('l1:' + acc + ':' + randomUUID(), { purpose: 'l1' }); } finally { releaseLease(gate); }
     if (!readLease) return { ok: false, error: 'l1-lease-failed' };
-    try { return await withAccountWork(acc, 'l1', () => runL1Once(platform, acc, books, confirmReal, chain, accSet)); } finally { releaseLease(readLease); }
+    try { return await withAccountWork(acc, 'l1', () => {
+      ACCOUNT_WORK.getStore().cancelled = cancelled;
+      return runL1Once(platform, acc, books, confirmReal, chain, accSet);
+    }); } finally { releaseLease(readLease); }
   };
-  if (platform === 'fh') {
-    const exclusive = async () => {
-      if (ACC_PROBE_BUSY.has('凤凰网')) return {ok:false,error:'probe-busy',note:'凤凰网正在登录或获取候选，请等待结束'};
-      fhL1Busy = true;
-      try {return await run();} finally {fhL1Busy=false;}
-    };
-    const next = fhL1Chain.then(exclusive,exclusive);fhL1Chain=next.then(()=>{},()=>{});return next;
-  }
-  if (platform !== 'yy') return run();
-  const next = yyL1Chain.then(run, run);
-  yyL1Chain = next.then(() => {}, () => {});
-  return next;
+  const dispatch = async () => {
+    if (cancelled()) return { ok:false, error:'cancelled', note:'等待执行期间请求已取消' };
+    if (platform !== 'fh') return run();
+    if (ACC_PROBE_BUSY.has('凤凰网')) return {ok:false,error:'probe-busy',note:'凤凰网正在登录或获取候选，请等待结束'};
+    fhL1Busy = true;
+    try { return await run(); } finally { fhL1Busy = false; }
+  };
+  // 番茄纯 fetch 的会话读取已有 ensureExclusive，取完即释放；建链本身可并行。
+  if (platform === 'fq' && !FQ_DOM) return dispatch();
+  // 掌阅和宜阅的内置档共用同一浏览器口；其余平台各自排队，跨页面也生效。
+  const key = platform === 'yy' ? 'ga' : platform;
+  const previous = l1PlatformTails.get(key) || Promise.resolve();
+  const result = previous.then(dispatch);
+  const tail = result.then(() => {}, () => {});
+  l1PlatformTails.set(key, tail);
+  return result.finally(() => {
+    if (l1PlatformTails.get(key) === tail) l1PlatformTails.delete(key);
+  });
 }
 async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
   const ch = chain === 'nb' ? 'nb' : 'std'; // 2026-11-03 作者令 NB 并入本页：nb → env 注入 L1_CHAIN=nb（跑手据此 E段/充值/回传走 NB 档；缺省 std 零变化）
@@ -1527,7 +1554,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
     }
   }
   const ports = selectedPorts || (selectedContext ? null : await l1Ports(spec.pkey, acc));
-  for (const port of ports || []) holdWorkPort(port);
+  for (const port of ports || []) await reserveL1Port(ACCOUNT_WORK.getStore(), () => holdWorkPort(port));
   if (ports && !selectedContext) {
     const er = await ensureExclusive(async () => {
     // 2026-11-05 提速（作者令「ensure-port 改只在 DOWN 时才跑」）：原每批固定 spawn 一次 ensure-port 子进程
@@ -1554,6 +1581,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
   }
   const results = [];
   for (const book of books) {
+    if (ACCOUNT_WORK.getStore()?.cancelled?.()) return { ok:false, error:'cancelled', note:'建链已取消', results };
     const t0 = Date.now();
     const bid = String(book.id || '').trim();
     // 每本锁定所选档；后续主跑手、补链和L4必须消费同一版本。
@@ -5339,6 +5367,7 @@ const server = http.createServer((req, res) => {
   if (l5l6Route(req, res, url)) return;   // 2026-11-09 L5/L6 素材流水线路由（单入口安全包装）
   if (req.method === 'POST' && url.pathname === '/api/run') return handleRun(req, res);
   if (req.method === 'POST' && url.pathname === '/api/stop') {
+    l1StopGeneration++;
     for (const c of live) { try { c.kill('SIGTERM'); } catch {} }   // 2026-11-09 多路并行：全杀（原单 current）
     live.clear();
     if (current) { try { current.kill('SIGTERM'); } catch {} current = null; }
@@ -6132,7 +6161,7 @@ const server = http.createServer((req, res) => {
       }).filter(Boolean).join('|');
       const _t0 = Date.now();
       console.log(`[l1] req plat=${platform} acc=${acc} chain=${chain} books=${_bk}×${books.length} confirmReal=${body.confirmReal === true}`);
-      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim()).then(r => { // 2026-11-13 C·cid-2：accSet 由 jz1 选池后随请求体传入（缺=acc-set-required 拦）
+      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim(), () => res.destroyed).then(r => { // 2026-11-13 C·cid-2：accSet 由 jz1 选池后随请求体传入（缺=acc-set-required 拦）
         const rs = Array.isArray(r && r.results) ? r.results : [];
         const _res = rs.length
           ? rs.map(x => `${String(x.book || '').slice(0, 20)}:exit=${x.exitCode}/ms=${x.ms}/timeout=${x.timeout ? 1 : 0}/ok=${x.ok ? 1 : 0}`).join(' | ')

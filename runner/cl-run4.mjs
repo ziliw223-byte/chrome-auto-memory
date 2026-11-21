@@ -74,7 +74,7 @@ import fs from 'node:fs';
 import { ncBook, normClTag, clStrategyName, clVariants } from './nc.mjs';
 import { holder, edan, goodsLib, MINIAPP, acc, envBFile, portOf, tplPrefix, miniappMap, isT1, tier, clTplOf, miniappIidOf, clMiniappNbOf, assertDNotRunning, HOLDER, accountForPort, mobgiCfgName } from './account.mjs'; // A/B 双账号 2026-10-16；2026-10-21 一类档（模板名/商品库/小程序按档取）；D 守卫 2026-10-23；2026-10-24 三模板 clTplOf；2026-10-26 HOLDER=T段白名单真源；2026-11-12 RCA 身份闸取凭据名
 import { apOr, customerMode } from './account-params.mjs'; // 2026-01-08 PACKAGE-DESIGN T7：account.json 客户档案覆盖层（出价/预算基线）；2026-11-10 加 customerMode=C·NB 轮换扩三客户机
-import { l1Miniapp } from './l1-params.mjs'; // 2026-11-02 T0 修订：L4 小程序直读 L1 三参数真源 l1-params.json（与 L1 同一份数据；文件缺失/非A·B/frozen → null 落回硬编码零变化）
+import { l1Miniapp, l4MiniappMatches } from './l1-params.mjs'; // 2026-11-02 T0 修订：L4 小程序直读 L1 三参数真源 l1-params.json（与 L1 同一份数据；文件缺失/非A·B/frozen → null 落回硬编码零变化）
 import { claim as accClaim, preview as accPreview, claimCycle as accClaimCycle, previewCycle as accPreviewCycle } from './cl-acc-rotate.mjs'; // 2026-11-10 作者令：C·NB 模板媒体账户轮换账本（一账户一策略、表序发放）；2026-11-14 +Cycle 复用循环（档 nbMode=reuse）
 import { bSetOf } from './acc-sets.mjs'; // 2026-11-14 B·常规投放账户档：CL_ACC_SET=bid-N → 档池前50 注入 + 策略名 nameTag（bid-1/无 env=现行为）
 import { probeRenderer, hardRestartPort, machineSnapshot, diagCdp } from './cdp-heal.mjs'; // 2026-11-07 根治 cdp-send-timeout：开跑前就绪闸 + 超时判因（只读探针/自愈，零平台分支）
@@ -978,8 +978,8 @@ if (process.env.CL_UI !== '1') {
     const miniGot = cfg.selectedMicroApp && cfg.selectedMicroApp.name;
     if (cNbPrebind) {
       console.log(`  [小程序] NB·C 模板预绑直用零改写: ${miniGot || '(空)'}`);
-    } else if (miniGot === miniWant) {
-      console.log(`  [小程序] 与模板一致，零改写: ${miniWant}（instance_id=${(cfg.selectedMicroApp || {}).instance_id || '?'}）`);
+    } else if (l4MiniappMatches(PLATFORM, acc(), miniWant, miniGot)) {
+      console.log(`  [小程序] 模板绑定已认可，零改写: ${miniGot}（期望=${miniWant}）（instance_id=${(cfg.selectedMicroApp || {}).instance_id || '?'}）`);
     } else if (ZERO_RW) {
       // 2026-11-03 ZERO_RW：模板预绑小程序≠平台应绑值 → 零改写档禁改写（改写=复杂步骤，作者令舍弃），
       //   也不静默带错绑入策略 → 停问作者（修模板绑定或作者明令放行改写位后再跑）。
@@ -1602,7 +1602,7 @@ if (!(await bodyText()).includes(`已选「策略」：${TPL_NAME}`)) stop('策�
     miniGot = JSON.parse(d2.stdout).body?.data?.configAreaData?.selectedMicroApp?.name || '';
   } catch (e) { stop('小程序校验取数失败: ' + String(e)); }
   const miniWant = (process.env.CL_MINIAPP && process.env.CL_MINIAPP !== 'auto') ? process.env.CL_MINIAPP : (l1Miniapp(PLATFORM, acc(), 'std') || MINIAPP_MAP[PLATFORM]); // 2026-11-02 与 API 主路同序：l1-params 真源优先
-  if (miniGot !== miniWant) {
+  if (!l4MiniappMatches(PLATFORM, acc(), miniWant, miniGot)) {
     stop(`小程序与平台不匹配——平台=${PLATFORM} 应绑=${miniWant}，模板内=${miniGot || '(空)'}。UI 保底路不支持改写（改写只在 API 主路），阻断。`);
   }
   console.log(`  [校验] 小程序×平台 ok: ${PLATFORM}→${miniGot}`);

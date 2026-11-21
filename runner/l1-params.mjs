@@ -114,6 +114,15 @@ export function l1Miniapp(plat, acc, chain) {
   if (ch === 'nb' && a.nb_miniapp) return String(a.nb_miniapp);
   return a.miniapp ? String(a.miniapp) : null;
 }
+/** L4 模板预绑名与期望名可使用本机为该平台、账号确认的别名。 */
+export function l4MiniappMatches(platform, account, expected, actual) {
+  if (actual === expected) return true;
+  if (!expected || !actual) return false;
+  const groups = l1Account(platform, account)?.l4MiniappAliases;
+  return Array.isArray(groups) && groups.some(names =>
+    Array.isArray(names) && names.includes(expected) && names.includes(actual));
+}
+
 /** 回传 {name,id}；nb 未单列 → 继承 std */
 export function l1Callback(plat, acc, chain = 'std', slot) {
   const v = l1CallbackRaw(plat, acc, chain, slot);

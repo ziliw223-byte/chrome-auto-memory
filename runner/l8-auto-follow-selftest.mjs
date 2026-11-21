@@ -51,6 +51,16 @@ try {
   assert.deepEqual(creatorPlan.tasks.map(task=>task.book),['风声吹响了月亮']);
   for (const target of creatorPlan.tasks[0].targets) assert.deepEqual(target.names,creatorNames);
   assert.equal(followQueueBookTitle('谭善雪02-风声吹响了月亮',[{names:[creatorNames[0]]}]),'风声吹响了月亮');
+  for (const [marker, book] of [['01-A姜','那年夏至梧桐雨'], ['A薇(奕)05','第一千把钥匙，他送给了女徒弟']]) {
+    const staleBook = marker+'-'+book;
+    const name = staleBook+'-X杉01-261102-图文';
+    const parsed = planAutoFollow({hits:[{剧集:'投放书-点众-抖小',素材名称:name,消耗:12}],
+      account:'A', tiers:['bid-2','bid-3'], eligible:()=>({}), accepted:new Map()});
+    assert.deepEqual(parsed.tasks.map(task=>task.book),[book]);
+    for (const target of parsed.tasks[0].targets) assert.deepEqual(target.names,[name]);
+    assert.equal(followQueueBookTitle(staleBook,parsed.tasks[0].targets),book);
+    assert.equal(materialBookTitle('top-'+staleBook+'-261102'),staleBook);
+  }
   const realTitle = '档案02-张三的故事';
   assert.equal(materialBookTitle('top-'+realTitle+'-261120'),realTitle);
   assert.equal(followQueueBookTitle(realTitle,[{names:['top-'+realTitle+'-261120']}]),realTitle);

@@ -322,12 +322,19 @@ try {
   now=deadline;
   await reloadedStop.tick();
   assert.deepEqual(dispatchedTiers,plan.tasks[0].targets.map(t=>[plan.tasks[0].book,t.tier]));
-  assert.equal(reloadedStop.view().status,'stopping');
+  assert.equal(reloadedStop.view().status,'stopped');
+  assert.equal(reloadedStop.view().tasks[0].targets[1].status,'review');
+  const legacyStop={...reloadedStop.view(),status:'stopping'};
+  fs.writeFileSync(stopFile,JSON.stringify(legacyStop));
+  const restoredStop=openAutoFollow(stopFile,stopOptions);
+  await restoredStop.tick();
+  assert.equal(restoredStop.view().status,'stopped');
   reviewResult={status:'accepted',at:now};
   now+=30000;
-  await reloadedStop.tick();
-  assert.equal(reloadedStop.view().status,'stopped');
-  assert(reloadedStop.view().tasks[1].targets.every(t=>t.status==='skipped'));
+  await restoredStop.tick();
+  assert.equal(restoredStop.view().tasks[0].targets[1].status,'accepted');
+  assert.equal(dispatchedTiers.length,2);
+  assert(restoredStop.view().tasks[1].targets.every(t=>t.status==='skipped'));
 
   const interrupted=resumed.view();
   interrupted.status='running';
@@ -443,7 +450,7 @@ try {
   const holdPlan=planAutoFollow({...intervalOptions,tiers:['bid-1'],hits:[hits[0]],intervalSeconds:45});
   let settled=false;
   const holdQueue=openAutoFollow(path.join(root,'review-interval.json'),{
-    ...customOptions,
+    ...customOptions,readUpdate:()=>null,
     execute:async()=>({status:'review',at:customNow}),
     reconcile:()=>settled ? {status:'accepted',at:customNow} : null,
   });
@@ -759,13 +766,14 @@ try {
     assert.deepEqual(calls,original.flatMap(book=>initialPlan.tiers.map(tier=>[book,tier])));
     time+=120001;
     await batch.tick();
-    assert.equal(calls.length,6);
-    reviewed=true;
-    time+=120001;
-    await batch.tick();
+    assert.equal(batch.view().tasks.find(task=>task.book===original[1]).targets[0].status,'review');
     assert.equal(batch.view().snapshotAt,3);
     assert.deepEqual(batch.view().tasks.filter(t=>t.targets.some(v=>v.status==='queued')).map(t=>t.book),latest);
     assert.deepEqual(calls[6],[latest[0],initialPlan.tiers[0]]);
+    reviewed=true;
+    time+=120001;
+    await batch.tick();
+    assert.equal(batch.view().tasks.find(task=>task.book===original[1]).targets[0].status,'failed');
   }
   const refreshFile=path.join(root,'refresh.json');
   const dispatched=[];

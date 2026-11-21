@@ -702,6 +702,9 @@ function renderAutoFollow() {
   // 计划书 3：需要人工验证的档单独提示（不自动重提）
   const reviews=allTasks.flatMap(task=>task.targets.filter(target=>target.status==='review')
     .map(target=>`《${followQueueBookTitle(task.book,task.targets)}》· ${task.platformName} · ${followTargetResult(target)}`));
+  for (const hold of autoState?.reviewHolds || []) {
+    reviews.push(`上轮遗留 · 《${followQueueBookTitle(hold.book,[hold.target])}》· ${hold.platformName || hold.platform} · ${followTargetResult(hold.target)}`);
+  }
   const reviewEl=$('#autoReview');
   reviewEl.hidden=!reviews.length;
   reviewEl.textContent=reviews.length?'需人工核对（本条不自动重提）：'+reviews.join('；'):'';

@@ -285,7 +285,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     for (const task of state?.tasks || []) {
       for (const target of task.targets) {
         if (target.status !== 'review' || !target.runId) continue;
-        reviewHolds.push({book:task.book,platform:task.platform,target,intervalSeconds:state.intervalSeconds});
+        reviewHolds.push({book:task.book,platform:task.platform,platformName:task.platformName,target,intervalSeconds:state.intervalSeconds});
       }
     }
     const tasks = limitFollowPool(structuredClone(plan.tasks));
@@ -326,8 +326,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     state.status = 'stopping';
   }
   function finishStop() {
-    if (state.status === 'stopping' && !state.tasks.some(task =>
-      task.targets.some(target => ['queued','running','review'].includes(target.status)))) state.status = 'stopped';
+    if (state.status === 'stopping' && !state.tasks.some(inPool)) state.status = 'stopped';
   }
   function control(action) {
     if (!state || !['running','paused','stopping'].includes(state.status)) throw Error('当前没有运行中的队列');
@@ -383,10 +382,8 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     // Keep the entire admitted batch until all its dispatches have settled.
     const unfinished = state.tasks.find(task => taskKey(task) === state.dispatchBook &&
       task.targets.some(target => target.status === 'queued'));
-    const awaitingReview = readUpdate && state.tasks.some(task =>
-      task.targets.some(target => target.status === 'review'));
     if (state.status === 'running') {
-      if (!state.tasks.some(inPool) && !awaitingReview && !collection) {
+      if (!state.tasks.some(inPool) && !collection) {
         state.dispatchBook = null;
         applyLatestSnapshot();
       }
@@ -394,7 +391,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     }
     const task = unfinished || state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
     if (!task) {
-      if (state.status === 'running' && !awaitingReview && !collection && !state.collectRequested) { state.status='finished';save(state); }
+      if (state.status === 'running' && !collection && !state.collectRequested) { state.status='finished';save(state); }
       return;
     }
     if (now() < state.nextAt) return;

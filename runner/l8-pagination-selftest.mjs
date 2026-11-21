@@ -4,12 +4,13 @@ import {resolve} from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import fs from 'node:fs';
+import os from 'node:os';
 import {verifyCentralReports} from './l8-verify-http.mjs';
 
 process.env.L8_MANUAL_LOGIN='1';
 process.env.L8_MAX_PAGE='1';
-const {grabAll}=await import('./l8-fetch.mjs');
-const require=createRequire(resolve(process.env.L8_TEST_DEPS || '.', 'package.json'));
+const {grabAll,runOnce}=await import('./l8-fetch.mjs');
+const require=createRequire(process.env.L8_TEST_DEPS ? resolve(process.env.L8_TEST_DEPS,'package.json') : import.meta.url);
 const {JSDOM}=require('jsdom');
 const headers=['投放','剧集','素材id','素材类型','素材名称','总绑定计划数','今日绑定计划数','消耗','转化数(计费时间)','转化成本(计费时间)','时速','激活数','激活成本','编辑','剪辑','剪辑分组'];
 function reportHtml({rows,total,more=false,pager=true,team=3,columns=headers}) {
@@ -28,6 +29,32 @@ async function collect(cost,options) {
       fetch:async url=>({status:200,url:String(url),text:async()=>html})}));
   } finally {browser.window.close();}
 }
+test('候选直连只查询筛选报表，分页核验失败保留已发布快照',async t=>{
+  const dir=fs.mkdtempSync(resolve(os.tmpdir(),'l8-direct-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const statePath=resolve(dir,'candidates.json');
+  let team=3, reports=0;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    const parsed=new URL(url);
+    assert.equal(parsed.origin,'https://central.server68.cn');
+    if (parsed.pathname==='/admin/auth/login') return options.method==='POST' ? new Response(null,{status:302}) :
+      new Response('<form method="post"><input type="password" name="password"><input name="_token" value="fixture"></form>');
+    assert.equal(parsed.pathname,'/admin/DpAdvMaterialCostNewData');
+    assert(parsed.searchParams.has('convert_cost_max'));
+    reports++;
+    const response=new Response(reportHtml({rows:1,total:1,team}));
+    Object.defineProperty(response,'url',{value:parsed.href});
+    return response;
+  });
+  const collect=()=>runOnce({candidateOnly:true,direct:true,statePath,credentials:{username:'fixture',password:'fixture'}});
+  assert.equal((await collect()).ok,true);
+  const published=fs.readFileSync(statePath,'utf8');
+  team=2;
+  await assert.rejects(collect,/C 队/);
+  assert.equal(fs.readFileSync(statePath,'utf8'),published);
+  assert.equal(reports,2);
+});
+
 for(const cost of [undefined,100]) {
   const size=cost==null?100:1000;
   test((cost==null?'全量':'候选')+'到上限须有末页证据',async()=>{

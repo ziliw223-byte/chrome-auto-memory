@@ -163,7 +163,7 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
   return { account, tiers, tasks, excludedPlatforms, identityConflicts:[...identityConflicts], intervalSeconds, token: digest([account,tiers,tasks,excludedPlatforms,intervalSeconds]) };
 }
 
-export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, now = Date.now, enabled = () => true,
+export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, needsSnapshot, now = Date.now, enabled = () => true,
   configured = platformConfigured }) {
   const materialChecksFile = path.join(path.dirname(file), 'l8-material-checks.json');
   let state = null;
@@ -270,7 +270,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       }
       return;
     }
-    if (!update || update.at <= state.snapshotAt) return;
+    if (!update || update.at < state.snapshotAt) return;
 
     const contexts = rememberContexts(state.contexts || {}, state.tasks);
     const history = new Map(state.tasks.map(task => [taskKey(task), {
@@ -499,6 +499,16 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     if (state.status === 'running') {
       if (!state.tasks.some(inPool) && !collection) {
         state.dispatchBook = null;
+        if (needsSnapshot?.()) {
+          if (state.refresh?.status === 'failed') {
+            state.status = 'paused';
+            save(state);
+          } else {
+            state.collectRequested = true;
+            startCollection();
+          }
+          return;
+        }
         applyLatestSnapshot();
       }
       startCollection();

@@ -182,12 +182,23 @@ export async function grabAll(maxCandidateCost, evaluate=ev, pageSizeOverride) {
   return r;
 }
 
-export async function runOnce({ candidateOnly = false, statePath = STATE } = {}) {
+export async function runOnce({ candidateOnly = false, statePath = STATE, direct = false, credentials = CFG } = {}) {
   const maxCandidateCost = candidateOnly ? Math.max(...Object.values(PRICE.price).map(Number)) : undefined;
   if (candidateOnly && !Number.isFinite(maxCandidateCost)) throw fail(2, '无法从客单价表确定筛选上限');
-  await connect();
+  const reportDay = () => new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Shanghai'});
+  const requestedDay = reportDay();
   let data;
-  if (manualLogin) {
+  if (direct) {
+    const {withCentralReportSession} = await import('./l8-verify-http.mjs');
+    const {runInNewContext} = await import('node:vm');
+    data = await withCentralReportSession({credentials,target:TARGET}, ({request,browser,origin}) =>
+      grabAll(maxCandidateCost, source => runInNewContext(source,{
+        URL, location:{origin}, DOMParser:browser.window.DOMParser, fetch:url=>request(url.href),
+      })));
+  } else {
+    await connect();
+  }
+  if (!direct && manualLogin) {
     if (await centralPageState() === 'ready') {
       console.log('[l8-phase] collecting');
       try { data = await grabAll(maxCandidateCost); }
@@ -207,7 +218,7 @@ export async function runOnce({ candidateOnly = false, statePath = STATE } = {})
       console.log('[l8-phase] collecting');
       data = await grabAll(maxCandidateCost);
     }
-  } else {
+  } else if (!direct) {
     await centralPageState();
     await ensureLogin();
     await centralPageState();
@@ -247,6 +258,7 @@ export async function runOnce({ candidateOnly = false, statePath = STATE } = {})
   const now = new Date();
   const ts = now.toISOString();
   const date = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
+  if (date !== requestedDay) throw fail(2, '采集跨越报表日期，请重新刷新');
   let fullStatsAt = ts;
   let totalRows = rows.length;
   let fullUnpriced = unpriced;

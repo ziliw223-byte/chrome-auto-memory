@@ -443,7 +443,7 @@ try {
   const intervalQueue = openAutoFollow(customFile,customOptions);
   const intervalFixture = {
     receiptBook, l8Appends:{rows:()=>[]}, L8_AUTO:intervalQueue, l8AutoEnabled:()=>true, DEFAULT_FOLLOW_INTERVAL_SECONDS:120,
-    path, PROJECT_ROOT:root, fs:{existsSync:()=>false}, readL8Snapshot:()=>({ok:true,hits}),
+    path, PROJECT_ROOT:root, fs:{existsSync:()=>false}, readL8Snapshot:()=>({ok:true,hits}), candidates:{fresh:()=>({ok:true,hits})},
     l8FollowContext:intervalOptions.eligible, planAutoFollow,
     send:(res,status,data)=>{res.reply={status,data:JSON.parse(data)};}, MIME:{'.json':'application/json'},
   };
@@ -598,8 +598,8 @@ try {
     section('async function l4RunGatedOnce(', '// Recovery permissions'),
     section('function followIdentity(', 'async function legacyFollowChoices('),
     section('function l8FollowContext(', 'function l8FollowPlan('),
-    section('function l8FollowResult(', 'const L8_AUTO ='),
-    'globalThis.validateL4 = l4Validate; globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext; globalThis.readUpdate = readL8FollowUpdate; globalThis.collectSnapshot = collectL8FollowSnapshot;',
+    section('function l8FollowResult(', 'const candidateFile ='),
+    'globalThis.validateL4 = l4Validate; globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext; globalThis.readUpdate = readL8FollowUpdate;',
   ].join('\n'), fixture);
   const executeFollow = fixture.runFollow;
   const legacyResult = await executeFollow('A',{book:'夹具书'},{names:['top-夹具书-261120']},()=>{});
@@ -921,7 +921,13 @@ try {
       return {status:'accepted',at:now};
     },
     readUpdate:fixture.readUpdate,
-    collect:fixture.collectSnapshot,
+    collect:()=>{
+      const lease=fixture.acquireLease();
+      if (!lease) return null;
+      return fixture.runL8Manual(lease,{automatic:true}).then(()=>{
+        if (fixture.l8Manual.phase!=='done') throw Error(fixture.l8Manual.note);
+      }).finally(()=>fixture.releaseLease());
+    },
   };
   const backgroundPool=openAutoFollow(refreshFile,background);
   backgroundPool.start({...initialPlan,snapshotAt:Date.parse(snapshot.ts)});

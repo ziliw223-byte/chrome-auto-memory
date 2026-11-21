@@ -403,7 +403,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
   <div class="card">
     <h2>轮询状态</h2>
     <div class="stat-grid">
-      <div class="stat"><b id="st-ts">—</b><span>上次成功采集</span></div>
+      <div class="stat"><b id="st-ts">—</b><span>候选更新于</span></div>
       <div class="stat"><b id="st-poll">—</b><span>轮询守护</span></div>
       <div class="stat"><b id="st-rows">—</b><span>当天行数</span></div>
       <div class="stat"><b id="st-hits">—</b><span>起量素材（展示&lt;50）</span></div>
@@ -999,6 +999,7 @@ function paintManual(manual, portBusy) {
 function paint(j) {
   $('#go-full').style.display = j.fullCollectionAvailable ? '' : 'none';
   paintManual(j.manual, j.portBusy);
+  if (j.candidateError && !starting && !j.manual?.running) $('#go-msg').textContent = '候选刷新失败 · ' + j.candidateError;
   const s = j.state;
   const p = j.poller || {};
   $('#st-poll').textContent = p.running ? ('运行中 · pid ' + p.pid) : (p.dead ? ('已停（残留 pid ' + p.pid + '）') : '未运行');

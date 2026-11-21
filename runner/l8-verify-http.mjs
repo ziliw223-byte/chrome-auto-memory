@@ -1,11 +1,11 @@
-// Opt-in validation only. The production poller does not load a DOM or cookie-jar dependency.
+// Shared in-memory HTTPS login for candidate collection and report validation.
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
-export async function verifyCentralReports({credentials,target,headers,maxPage,maxCost,grabAll,benchmark=false,eligible,fetchImpl=fetch,onStage=stage=>console.log(JSON.stringify(stage))}) {
-  const require=createRequire(resolve(process.env.L8_TEST_DEPS || '.', 'package.json'));
+export async function withCentralReportSession({credentials,target,fetchImpl=fetch}, read) {
+  const require=createRequire(process.env.L8_TEST_DEPS ? resolve(process.env.L8_TEST_DEPS,'package.json') : import.meta.url);
   const {JSDOM,CookieJar}=require('jsdom');
   const origin=new URL(target).origin;
   const jar=new CookieJar();
@@ -31,6 +31,12 @@ export async function verifyCentralReports({credentials,target,headers,maxPage,m
     const signed=await request(login,{method:'POST',headers:{Origin:origin,Referer:login},body:fields});
     if (!(signed.ok || [302,303].includes(signed.status))) throw Error('中台登录 HTTP '+signed.status);
 
+    return await read({request,browser,origin,loginStart});
+  } finally {browser.window.close();jar.removeAllCookiesSync();}
+}
+
+export async function verifyCentralReports({credentials,target,headers,maxPage,maxCost,grabAll,benchmark=false,eligible,fetchImpl=fetch,onStage=stage=>console.log(JSON.stringify(stage))}) {
+  return withCentralReportSession({credentials,target,fetchImpl},async ({request,browser,origin,loginStart})=>{
     const loginMs=Math.round(performance.now()-loginStart);
     if (benchmark) onStage({mode:'登录请求',elapsedMs:loginMs});
     const reports=[];
@@ -142,5 +148,5 @@ export async function verifyCentralReports({credentials,target,headers,maxPage,m
     const small=idsByMode.get('全量').slice().sort(),large=idsByMode.get('全量大分页').slice().sort();
     if (small.length!==large.length || small.some((id,i)=>id!==large[i])) throw Error('两组全量素材 ID 不一致，无法比较耗时');
     return {ok:true,reports,loginMs,sameFullIds:true};
-  } finally {browser.window.close();jar.removeAllCookiesSync();}
+  });
 }

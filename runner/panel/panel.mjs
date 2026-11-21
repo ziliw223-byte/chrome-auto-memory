@@ -22,7 +22,7 @@ import {testJzSession,jzSessionKey,jzSessionFile,jzSessionReady} from '../jz-ses
 import { beginAccsetDiagnostic, diagnosticReason, diagnosticStage } from '../accset-diagnostics.mjs';
 import { sendResponseOnce } from '../http-response-once.mjs';
 import path from 'node:path';
-import { findFollowProjects, remainingProjects, followedWithAppends, appendPayload, appendJournal, submitAppend } from '../l8-project-material.mjs';
+import { receiptBook, findFollowProjects, remainingProjects, followedWithAppends, appendPayload, appendJournal, submitAppend } from '../l8-project-material.mjs';
 import { readRecoveryStrategy } from '../cl-submit-api.mjs';
 import { withL8ProjectPage } from '../l8-project-page.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
@@ -2554,7 +2554,7 @@ function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excl
         !(['pending','accepted','verified','unknown'].includes(submission.status) ||
           (opt.autoSubmit && (record.status === 'running' || result.saveState === 'unknown')))) continue;
     const followBook = row.l8Follow?.platform === row.platform ? row.l8Follow.book : '';
-    const book = followBook || row.book;
+    const book = receiptBook(row);
     excludeMaterials(opt.acc,opt.accSet || 'bid-1',row.platform,book,row.matNames);
     // An L8 receipt marks the material as used in later rounds. During the current
     // round, keep any other selected tiers that are still scheduled for the same book.
@@ -2631,7 +2631,7 @@ async function executeL8Follow(account,task,target,stage) {
       if (!/^[a-f0-9-]{36}[.]json$/.test(name)) continue;
       const rec=L4_RECOVERY.read(name.slice(0,-5)), {row,opt}=rec.input || {};
       if (opt?.acc!==account || opt.accSet!==target.tier || row?.platform!==platform || !row.nc ||
-          (row.l8Follow?.book || row.book)!==book) continue;
+          receiptBook(row)!==book) continue;
       if (['accepted','verified'].includes(rec.result?.submitState?.status)) codes.push(row.nc);
       else if (opt.autoSubmit && (rec.status==='running' || ['pending','unknown'].includes(rec.result?.submitState?.status))) pendingSubmission=true;
     }

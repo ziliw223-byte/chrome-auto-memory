@@ -3,7 +3,7 @@ import { materialNameMatches } from './cl-carousel.mjs';
 import { followContract, l4ContractFields } from './panel/l1-l4-contract.mjs';
 import { ncBook } from './nc.mjs';
 import { randomUUID } from 'node:crypto';
-import { findFollowProjects, remainingProjects, appendJournal, appendPayload, submitAppend } from './l8-project-material.mjs';
+import { receiptBook, findFollowProjects, remainingProjects, appendJournal, appendPayload, submitAppend } from './l8-project-material.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -238,7 +238,7 @@ try {
   }};
   const intervalQueue = openAutoFollow(customFile,customOptions);
   const intervalFixture = {
-    l8Appends:{rows:()=>[]}, L8_AUTO:intervalQueue, l8AutoEnabled:()=>true, DEFAULT_FOLLOW_INTERVAL_SECONDS:120,
+    receiptBook, l8Appends:{rows:()=>[]}, L8_AUTO:intervalQueue, l8AutoEnabled:()=>true, DEFAULT_FOLLOW_INTERVAL_SECONDS:120,
     path, PROJECT_ROOT:root, fs:{existsSync:()=>false}, readL8Snapshot:()=>({ok:true,hits}),
     l8FollowContext:intervalOptions.eligible, planAutoFollow,
     send:(res,status,data)=>{res.reply={status,data:JSON.parse(data)};}, MIME:{'.json':'application/json'},
@@ -358,7 +358,7 @@ try {
     path,PROJECT_ROOT:root,fs:{existsSync:()=>false},
     withAccountWork:async(_a,_k,fn)=>fn(),assertExecutionContext:()=>{},selectedSession:async()=>({ok:true,port:1}),
     withL8ProjectPage:async(_port,fn)=>fn({}),findFollowProjects:async()=>[], l8Appends:{rows:()=>[]},
-    ncBook, L1_PLATS:{qm:{name:'七猫'},yy:{name:'宜阅'},fh:{name:'凤凰网'}},
+    receiptBook, ncBook, L1_PLATS:{qm:{name:'七猫'},yy:{name:'宜阅'},fh:{name:'凤凰网'}},
     followContract, materialBookTitle, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫','宜阅','凤凰网'], makeRunContext:()=>({ public:context }),
     l4Run:async(_row,opt)=>opt.preflightOnly?{ok:true}:outcomes[attempts++],
     l4TakePort:async()=>1234, l4Busy:new Set(), l4PortLeases:new Map(), releaseLease:()=>{}, l4ArmIdle:()=>{},
@@ -415,6 +415,10 @@ try {
     if (status==='failed') assert.match(result.reason,/456、789/);
   }
   // Exercise the existing-project branch through the Panel executor with inert page controls.
+  const legacy={book:'夹具，书名有截',nc:makeNamingCode('夹具，书名有截断','七猫'),matNames:['top-夹具，书名有截断-261121']};
+  assert.equal(receiptBook(legacy),'夹具，书名有截断');
+  assert.equal(receiptBook({...legacy,nc:makeNamingCode('另一书','七猫')}),legacy.book);
+  assert.equal(receiptBook({...legacy,matNames:[...legacy.matNames,'top-另一本-261121']}),legacy.book);
   const oldPost=fixture.l8FollowPost, oldFind=fixture.findFollowProjects;
   const testJournal=appendJournal(path.join(root,'project-appends'));
   const baseRow={project_name:makeNamingCode('夹具书','七猫'),advertiser_id:'1',status_first:'PROJECT_STATUS_ENABLE',delivery_medium:'BYTE_APP'};

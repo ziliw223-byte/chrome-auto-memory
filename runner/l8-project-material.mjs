@@ -2,6 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ncBook } from './nc.mjs';
+import { materialBookTitle } from './panel/l8-material-title.mjs';
+
+// Historical manual L4 rows can contain a shortened catalogue title. Use an alias only
+// when all selected assets independently identify the same full title and the B segment agrees.
+export function receiptBook(row) {
+  if (row.l8Follow?.platform===row.platform && row.l8Follow?.book) return row.l8Follow.book;
+  const titles=new Set((row.matNames || []).map(materialBookTitle));
+  const [title]=titles;
+  if (titles.size===1 && row.book && title?.startsWith(row.book) && row.nc?.includes('-B'+ncBook(title)+'-P')) return title;
+  return row.book;
+}
+
 
 const enabled = 'PROJECT_STATUS_ENABLE';
 const projectFields = ['project_id','project_name','status_first','advertiser_id','product_id','product_name',

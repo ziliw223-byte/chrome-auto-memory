@@ -1,0 +1,1502 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device" compressed="false">
+  <diagram id="index" name="目录 · 阅读顺序">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;小说推广工作台流程图&lt;/b&gt;&lt;br&gt;代码快照 953edb6 · 点击主题打开流程页" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="40" y="22" width="1000" height="82" />
+        </mxCell>
+        <mxCell id="legend" value="绿色＝用户入口或数据　紫色＝填写　蓝色＝读取或校验　橙色＝写入　黄色＝分支与异常" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=15;">
+          <mxGeometry as="geometry" x="40" y="106" width="1040" height="42" />
+        </mxCell>
+        <object id="t0" label="01 全系统总览" link="data:page/p1">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="40" y="160" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t1" label="02 投放账户与档位" link="data:page/p2">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="390" y="160" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t2" label="03 登录与会话生命周期" link="data:page/p3">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="740" y="160" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t3" label="04 L1 平台参数配置" link="data:page/p4">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="40" y="235" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t4" label="05 L1 平台接线索引" link="data:page/p5">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="390" y="235" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t5" label="06 L1 备书与生成参数" link="data:page/p6">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="740" y="235" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t6" label="07 投放参数与后续投放设置" link="data:page/p7">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="40" y="310" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t7" label="08 L1 → L2 → L4 交接" link="data:page/p8">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="390" y="310" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t8" label="09 L4 选素材与生成策略" link="data:page/p9">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="740" y="310" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t9" label="10 L4 自动提交、冲突与恢复" link="data:page/p10">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="40" y="385" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t10" label="11 L5 视频素材 · TXT" link="data:page/p11">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="390" y="385" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t11" label="12 L5 视频素材 · 平台免费内容" link="data:page/p12">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="740" y="385" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t12" label="13 L6 图文素材" link="data:page/p13">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="40" y="460" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t13" label="14 L7 链接抓文本" link="data:page/p14">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="390" y="460" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t14" label="15 L8 起量素材与手动交接" link="data:page/p15">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="740" y="460" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t15" label="16 L8 自动跟投" link="data:page/p16">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="40" y="535" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t16" label="17 素材清理" link="data:page/p17">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="390" y="535" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t17" label="18 设备总控、存储与发布" link="data:page/p18">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="740" y="535" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t18" label="19 单本示例 · 腊月冰河" link="data:page/p19">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="40" y="610" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t19" label="20 L8 最新快照与状态机" link="data:page/p20">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="390" y="610" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t20" label="附录 · jz1.html" link="data:page/p21">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="740" y="610" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t21" label="附录 · l4.html" link="data:page/p22">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="40" y="685" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t22" label="附录 · l5.html" link="data:page/p23">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="390" y="685" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t23" label="附录 · l6.html" link="data:page/p24">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="740" y="685" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t24" label="附录 · l7.html" link="data:page/p25">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="40" y="760" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t25" label="附录 · l8.html" link="data:page/p26">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="390" y="760" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t26" label="附录 · l1params.html" link="data:page/p27">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="740" y="760" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t27" label="附录 · scql.html" link="data:page/p28">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="40" y="835" width="325" height="57" />
+          </mxCell>
+        </object>
+        <object id="t28" label="附录 · ctrl.html" link="data:page/p29">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#eef3e9;strokeColor=#a1b09e;fontSize=16;fontColor=#233e31;">
+            <mxGeometry as="geometry" x="390" y="835" width="325" height="57" />
+          </mxCell>
+        </object>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p1" name="01 全系统总览">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;01 全系统总览&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/home.html · RULES.md · runner/panel/panel.mjs" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 工作总览&lt;/b&gt;&lt;br&gt;从主页进入书单出参 L1、策略编排 L4、视频素材 L5、图文素材 L6、链接抓文本 L7、起量素材 L8。管理入口包括投放账户、投放参数、素材清理、设备总控。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · 先建立投放账户档&lt;/b&gt;&lt;br&gt;投放账户保存有名称的本机凭据组。常规档 bid-*、NB 档 nbid-*；书单出参用档 ID 加链类型引用。L1 中完成正式平台参数与投放设置。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;读取 · L1 生成推广入口&lt;/b&gt;&lt;br&gt;书名或书籍 ID → 所选小说平台查书 → 用小程序、计费、回传充值设置建链或复用 → 产出命名码、推广链接、启动页面和启动参数。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;分支 · L1 结果向哪里走&lt;/b&gt;&lt;br&gt;仅 L1：留在结果仓。入库=是：先经巨量入库和回查。入库=否：直接交给 L4，使用已配置的商品库。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="547" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;写入 · L4 生成策略与提交&lt;/b&gt;&lt;br&gt;用创量已有策略作底稿，填写当前书的启动信息与账户、商品、抖音号。显式选择直接提交且通过闸门后才进入广告提交。创量受理和实际开始投放分别核对。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="677" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;读取 · 素材工具与主线关系&lt;/b&gt;&lt;br&gt;L7 可产出供 L5 使用的 TXT。L5/L6 可将视频或图文上传到创意云。L8 读取消耗与素材，手动交接或按条件自动跟投。素材清理独立读取巨量账户项目。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="811" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s6" value="&lt;b&gt;数据 · 本机与共享层&lt;/b&gt;&lt;br&gt;Panel 默认 127.0.0.1:19223。本机保留账号配置、会话、队列、台账、素材与日志。Git 分发公共源码。图内索引按代码快照记录，部署实例的账户和权限以实际配置为准。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="945" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e6" value="" edge="1" source="s5" target="s6" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p2" name="02 投放账户与档位">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;02 投放账户与档位&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/jz1.html · runner/acc-sets.mjs · /api/accsets" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 管理与设置 → 投放账户&lt;/b&gt;&lt;br&gt;打开 jz1.html?view=accounts。列表展示已保存档位、链类型及相关摘要。点新建或编辑打开表单。内置常规原配置、已有自建档按页面实际可用操作处理。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · 档位标识&lt;/b&gt;&lt;br&gt;新档选常规或 NB，核对档 ID、档名、链名尾标。ID 是队列引用，尾标参与链名，档名用于人读。自建档保存前检查 ID、尾标冲突和正式版本。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;填写 · 巨量和创量账密&lt;/b&gt;&lt;br&gt;填当前档所用的巨量、创量登录账号和密码。两者分别对应商品库与巨量业务、创量模板及策略链。平台账号与广告账户 ID 分属不同字段。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;填写 · 小说平台凭据清单&lt;/b&gt;&lt;br&gt;七猫、掌阅、知乎、番茄、边锋、凤凰网、宜阅按页面显示填写账号密码。点众分别填中短 A 与超短 B。九州用扫码选项，不填网页密码。只配置本档实际需要的渠道。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="547" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;写入 · 保存账号密码&lt;/b&gt;&lt;br&gt;POST /api/accsets，op=save-credentials。新档可先只有凭据，L1 还需初始化。既有正式参数以注册表和配置一致性验证为准。账密集中保存，平台参数在 L1 设置。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="681" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;数据 · 草稿、正式档和删除&lt;/b&gt;&lt;br&gt;草稿由 account-draft-memory.js 存本机浏览器。关弹窗可续填，正式保存才改变档位。删除或修改前检查队列引用、版本及保留 ID，失败时看表格反馈。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="815" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p3" name="03 登录与会话生命周期">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;03 登录与会话生命周期&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/jz1.html · panel.mjs · account-session-runtime.mjs · jz-session.mjs" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · L1 选档后看平台状态&lt;/b&gt;&lt;br&gt;等待检查，随后显示已验证、会话已保存、待登录或初始化，或检查失败。GET /api/l1/auth/status 按平台、本机账号、链和档判断。灰灯会话可按需加载，绿灯表示实时核验通过。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;分支 · 自动执行位&lt;/b&gt;&lt;br&gt;点众、七猫、掌阅、宜阅与创量使用共享执行位，按已验证身份切换。运行前核对 profile、端口、进程、身份锚及会话版本。已有快照按现行规则恢复，失败交由适用的重新登录路径或错误提示。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;分支 · 人工登录&lt;/b&gt;&lt;br&gt;九州按档位绑定独立有头窗口，扫码后如出现小程序选择就在同窗完成。番茄、边锋、凤凰网、知乎、巨量按相应有头窗口流程完成登录或人工验证。原有头会话保留时可复用。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;读取 · 九州登录判据&lt;/b&gt;&lt;br&gt;显示扫码后进入业务页才读取票据并校验平台身份，等待后复核。新标签在同一实例也会被检查。空窗口报错，同档重试优先复用原实例；保存的 sessionKey 继续用于本档。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="547" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;读取 · 共享进程归属&lt;/b&gt;&lt;br&gt;Chrome 重启后只有 profile 与端口唯一命中才接管新 PID；跨进程锁内更新登记表，成功才更新内存并重新核验身份。查不到、多匹配、登记表损坏或写入失败时反馈错误。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="681" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;数据 · 本机会话资产&lt;/b&gt;&lt;br&gt;页签本机存储、Chrome profile、会话回执、会话快照和临时票据按账号/平台隔离。仓库提交不包含账密、Cookie、会话票据。后续探针和跑手消费已核验的身份范围。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="815" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p4" name="04 L1 平台参数配置">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;04 L1 平台参数配置&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/jz1.html · runner/params-probe.mjs · /api/accsets" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 选档 → 点小说平台「登录」或「平台参数」&lt;/b&gt;&lt;br&gt;会话验证后弹出该平台的参数。平台候选从当前账号读取。账号改动后，按所选档重新核验身份，避免使用旧账号的候选。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · 小程序与授权范围&lt;/b&gt;&lt;br&gt;点「刷新小程序」读取本账号可用候选，再选本次用的小程序。点众由中短/超短已验证绑定读取；九州要求扫码后的业务身份；凤凰网还要用本会话可用的分销主体/应用范围。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;填写 · 收费参数&lt;/b&gt;&lt;br&gt;点众：单章/千字看点。九州：起始收费章节、收费金额。七猫、掌阅、宜阅：单章定价。番茄：整本价、千字价、起始收费章。留空时由适用跑手执行默认口径。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;填写 · 回传与充值&lt;/b&gt;&lt;br&gt;先选小程序再刷新候选，模板按当前登录与应用范围返回。选定名称时保存对应 ID。回传影响归因/优化信号，充值影响用户看到的套餐。九州同一模板；点众逐槽配置；宜阅回传按专用规则字段。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="547" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;写入 · 保存平台参数&lt;/b&gt;&lt;br&gt;POST /api/accsets，op=save-platform。只保存当前平台到当前档，同时检查账户档版本及凭据一致性。候选接口为只读；定价、回传、充值用于后续真实建链。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="681" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;分支 · 异常与恢复&lt;/b&gt;&lt;br&gt;候选为空或查询失败，在弹窗内查看原因并复核会话、所选小程序及范围。已修改项暂存在草稿；切换档位后只在新档的实际身份下重新查询。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="815" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p5" name="05 L1 平台接线索引">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;05 L1 平台接线索引&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/panel.mjs L1_PLATS · runner/panel/jz1.html AF_FEE_FIELDS · RULES.md" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;读取 · 七猫 qm → qm-run1.mjs / qm-link.mjs&lt;/b&gt;&lt;br&gt;名称或 QM_BOOK_ID。当前档提供身份、选定小程序、回传、充值、单章价。若契约只有推广链接 ID，Panel 补查推广链接。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;读取 · 点众 dz → dz-run1.mjs&lt;/b&gt;&lt;br&gt;名称或 DZ_BOOK_ID。中短 A、超短 B 使用本档各自账密、身份锚、小程序和候选，槽位键 A/B 随交接传递；选择不唯一时自动跟投停止等待核对。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;读取 · 九州 jz → jz-api.mjs&lt;/b&gt;&lt;br&gt;名称或 JZ_BOOK_UID。产生业务票据后以对应业务身份执行；卡点与收费金额可设，回传充值共用模板。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;读取 · 知乎 zh → zh-api.mjs&lt;/b&gt;&lt;br&gt;名称或 ZH_WORK_ID。按应用、回传和充值配置运行。档身份锚与原生身份复核，Panel 状态和建链前均比对知乎会话的身份字段。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="543" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;读取 · 番茄 fq → fq-api3.mjs&lt;/b&gt;&lt;br&gt;名称或 FQ_BOOK_ID。默认纯 HTTP 跑手，使用本机账号会话材料。另有配置明确选择的浏览器执行路径。作品定价、起始收费章、小程序与模板从本档输入。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="677" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;读取 · 边锋 sw 与掌阅 ga&lt;/b&gt;&lt;br&gt;sw-api.mjs、gaia-run1.mjs。面板不受理书籍 ID 直选，使用书名。掌阅常用单章价、应用及模板，边锋按当前账号和平台配置取候选。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="811" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s6" value="&lt;b&gt;读取 · 宜阅 yy 与凤凰网 fh&lt;/b&gt;&lt;br&gt;宜阅 yy-api.mjs 使用书名、常规链；按链接回传配置与充值选择。凤凰网 fh-api.mjs 支持 FH_BOOK_ID，人工验证会话下读取可用分销主体、小程序及模板。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="945" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e6" value="" edge="1" source="s5" target="s6" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p6" name="06 L1 备书与生成参数">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;06 L1 备书与生成参数&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/jz1.html · panel.mjs /api/jz1 · runner/l1dup.mjs" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 选择档位与默认平台&lt;/b&gt;&lt;br&gt;档位来自 /api/accsets，平台按该档可用配置联动。切默认通常只影响新备书行；既有行看它自身记录的书、平台、链和档。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · 书单草稿 → 备书&lt;/b&gt;&lt;br&gt;每行一书，可带《》。可填写支持平台的书籍 ID；纯 ID 行用 ID 反查书名。多平台复用为同书生成不同平台行。核对待发表格，可逐行编辑或移除。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;读取 · 执行前检查&lt;/b&gt;&lt;br&gt;待发表格必须有有效书名或书籍 ID，验证本机服务账号、档位、平台、会话权限。平台未配置、不支持 ID 或身份不符在派发前或跑手阶段反馈。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;写入 · 生成参数&lt;/b&gt;&lt;br&gt;POST /api/jz1。不同平台按其并发闸及互斥规则执行。查书后按平台复用窗口检查同条链，常规与 NB 分开。需要新建时应用对应收费、小程序、回传和充值。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="547" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;数据 · 结果仓契约&lt;/b&gt;&lt;br&gt;成功行记录完整书名、平台、链、档位上下文与命名码、推广链接、启动页面、启动参数。可能带书籍 ID、首个付费章、标号、性别频类、点众槽位等。使用完整书名跨阶段识别。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="681" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;分支 · 进度、暂停和异常&lt;/b&gt;&lt;br&gt;可暂停派发，收工保留剩余行；急停存在部分写入可能。失败保留原因及现有结果，平台无书和未知提交状态按各自口径处理。成功行进入结果仓。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="815" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p7" name="07 投放参数与后续投放设置">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;07 投放参数与后续投放设置&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/jz1.html · runner/panel/l1params.html · runner/acc-set-context.mjs" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;填写 · 书单出参顶部的投放字段&lt;/b&gt;&lt;br&gt;选档后设置面板 E 段、仅 L1、入库是/否、商品库 ID。面板会用于命名和模板默认名。继续投放的档位要有商品库 ID，来源是账号可用的行业产品中心商品库。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;入口 · 在 L1 登录巨量和创量&lt;/b&gt;&lt;br&gt;巨量和创量有独立按钮，使用本档凭据。常规档选择不入库时仍可登录巨量。仅 L1 时相关入口隐藏。会话通过后用于它各自的校验。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;入口 · 平台区下方 → 后续投放设置&lt;/b&gt;&lt;br&gt;至少有一个小说平台保存参数后才可进入。本页关闭可保留草稿。保存校验失败留在弹窗查看原因。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;填写 · 广告账户 ID 与账户池&lt;/b&gt;&lt;br&gt;账户来自巨量广告后台并经创量账户范围核对。按行写「名称,ID」、单独 ID 或名称。重名需要核对候选。常规整池参与分配，NB 查看本档轮换或复用选项。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="543" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;填写 · 创量策略模板名&lt;/b&gt;&lt;br&gt;每个已配置平台一项，例如常规七猫抖小。Panel 可生成默认名称，创量中应已有对应策略可作底稿。保存时读模板、解析账户及校验商品库。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="677" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;入口 · 独立的「投放参数」页&lt;/b&gt;&lt;br&gt;l1params.html 查看本机有效参数与适用配置，按页面能力选择平台、常规/NB、候选探针及保存。自建档仍从对应的账户档与 L1 平台弹窗追查字段来源。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="811" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p8" name="08 L1 → L2 → L4 交接">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;08 L1 → L2 → L4 交接&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/jz1.html · panel.mjs · l1-l4-contract.mjs · l4-queue.js" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="decision" value="当前档位" vertex="1" parent="1" style="rhombus;html=1;whiteSpace=wrap;fillColor=#fff2dc;strokeColor=#d3b678;fontSize=14;">
+          <mxGeometry as="geometry" x="390" y="145" width="300" height="68" />
+        </mxCell>
+        <mxCell id="branch0" value="留在结果仓" vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e8f2ec;strokeColor=#92b39d;fontSize=14;">
+          <mxGeometry as="geometry" x="50" y="257" width="300" height="70" />
+        </mxCell>
+        <mxCell id="branch-edge0" value="仅 L1" edge="1" source="decision" target="branch0" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="branch1" value="巨量入库 → 回查商品 ID → 送 L4" vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e8f2ec;strokeColor=#92b39d;fontSize=14;">
+          <mxGeometry as="geometry" x="390" y="257" width="300" height="70" />
+        </mxCell>
+        <mxCell id="branch-edge1" value="入库 = 是" edge="1" source="decision" target="branch1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="branch2" value="直接送 L4 → 从档库分配商品" vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e8f2ec;strokeColor=#92b39d;fontSize=14;">
+          <mxGeometry as="geometry" x="730" y="257" width="300" height="70" />
+        </mxCell>
+        <mxCell id="branch-edge2" value="入库 = 否" edge="1" source="decision" target="branch2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 结果仓 → 送往 L4&lt;/b&gt;&lt;br&gt;选已成功的 L1 结果，读取行级启动页面、参数、命名码、平台、档 ID、链、点众槽位和配置摘要。L8 来源可附素材名称。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="360" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;分支 · 仅 L1 档&lt;/b&gt;&lt;br&gt;停留在 L1 结果。配置摘要用于避免用另一档身份或以变更后的配置继续执行。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="494" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;分支 · 不入库&lt;/b&gt;&lt;br&gt;若档明确 libIn=false，从 L1 交接直接进入 L4 待发表格。后续依该档商品库和组合规则选已有商品。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="624" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;写入 · 入库 → 巨量回查&lt;/b&gt;&lt;br&gt;档开启入库时，按书和适用上下文批量处理；同书适用相同任务时避免重复入库。完成后批查商品，得到商品 ID 和商品名，随书行传入 L4。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="754" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;分支 · 入库未确认或失败&lt;/b&gt;&lt;br&gt;失败行留在 L1，并显示失败清单；已就绪行可继续。根据页面明确选择处理失败项，避免把未核实商品 ID 带给 L4。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="888" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;数据 · 跨页送达与接收&lt;/b&gt;&lt;br&gt;页面交接信息由本机浏览器存储承载，L4 持久队列接收并去重，结合本机服务账号校验。保留发送与接收的档位及 L8 元数据。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="1018" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p9" name="09 L4 选素材与生成策略">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;09 L4 选素材与生成策略&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l4.html · runner/cl-run4.mjs · /api/l4 · /api/l4/mat-search" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 策略编排 → 核对待发任务&lt;/b&gt;&lt;br&gt;L4 接收 L1 行，检查书、平台、链、档、商品入库回执、路线和素材。页面展示本机服务账号；策略按行所属账户档执行。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;读取 · 选素材 → 检索创意云&lt;/b&gt;&lt;br&gt;关键词默认书名，可改。搜索返回素材名称、ID、时间等。文字与可保存自定义关键词过滤当前候选；可全选可见、同书行共享选择，受每行数量上限。保存后持久化到该行。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;填写 · 执行选择&lt;/b&gt;&lt;br&gt;勾「我确认执行」。如选「直接提交广告」，检查适用账号/路线和每行已核验素材；客户版及不支持的路线按后端拒绝。点击「生成策略」是写操作。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;读取 · 后端预检和分配&lt;/b&gt;&lt;br&gt;校验行及档上下文、确认闸、运行路由和创量身份。读取创量模板底稿、广告账户池、商品库快照/入库回执、抖音号及组合台账。按同一档规则分配可用候选。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="547" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;写入 · 组装并保存策略&lt;/b&gt;&lt;br&gt;填广告账户、商品、抖音号与小程序相关参数。L1 启动页面和参数写进创量小程序路径配置；按账户或商品落到相应映射。用完整书名和链规则生成策略名，保存后回查。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="681" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;分支 · 策略保存后&lt;/b&gt;&lt;br&gt;只存策略时查看创量策略 ID。直接提交时进入预览、查重和广告提交链。策略保存、广告提交受理、实际投放分开核对。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="815" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p10" name="10 L4 自动提交、冲突与恢复">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;10 L4 自动提交、冲突与恢复&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/panel.mjs · cl-submit-api.mjs · combo.mjs · l4-recovery-store.mjs" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="decision" value="预览与项目唯一键校验" vertex="1" parent="1" style="rhombus;html=1;whiteSpace=wrap;fillColor=#fff2dc;strokeColor=#d3b678;fontSize=14;">
+          <mxGeometry as="geometry" x="390" y="145" width="300" height="68" />
+        </mxCell>
+        <mxCell id="branch0" value="记录占用项目 ID → 换候选或耗尽停止" vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e8f2ec;strokeColor=#92b39d;fontSize=14;">
+          <mxGeometry as="geometry" x="50" y="257" width="300" height="70" />
+        </mxCell>
+        <mxCell id="branch-edge0" value="明确冲突" edge="1" source="decision" target="branch0" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="branch1" value="发送广告提交 → 读取任务 ID" vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e8f2ec;strokeColor=#92b39d;fontSize=14;">
+          <mxGeometry as="geometry" x="390" y="257" width="300" height="70" />
+        </mxCell>
+        <mxCell id="branch-edge1" value="通过" edge="1" source="decision" target="branch1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="branch2" value="保留运行证据 → 待核对" vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e8f2ec;strokeColor=#92b39d;fontSize=14;">
+          <mxGeometry as="geometry" x="730" y="257" width="300" height="70" />
+        </mxCell>
+        <mxCell id="branch-edge2" value="结果未知" edge="1" source="decision" target="branch2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s0" value="&lt;b&gt;读取 · 准备和记录提交事实&lt;/b&gt;&lt;br&gt;L4 持久化运行 ID 和可恢复事实。核验已选素材与当前账户，准备创量广告载荷，生成预览并检查项目唯一键。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="360" width="980" height="100" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;分支 · 明确唯一键冲突&lt;/b&gt;&lt;br&gt;已经确认尚未发送广告提交时，按广告账户＋查重键存占用项目 ID。L4 在同轮跳过该组合并尝试下一候选；若全部冲突则停止，报占用项目 ID。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="490" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;写入 · 提交并查询受理&lt;/b&gt;&lt;br&gt;通过查重才发提交请求。提交成功后保存创量任务 ID，查询受理结果与广告进度。任务受理与投放开始分开。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="624" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;分支 · 网络或业务结果未知&lt;/b&gt;&lt;br&gt;超时、断线、崩溃等无法证明写入结果时保留现场和原运行 ID。未知结果不作为明确冲突入账，也不自动再次提交。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="754" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;分支 · 按保存事实恢复&lt;/b&gt;&lt;br&gt;已确认未写入可按页面允许操作重试保存；已保存策略但提交链可恢复时走继续提交；事实未知走核对结果。重启后从本机回执、策略指纹与提交日志重新裁定。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="884" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;数据 · 状态反馈与留痕&lt;/b&gt;&lt;br&gt;待发、执行、成功、失败、待核对分别展示；可展开原始阶段与冲突详情。保存 ID、任务 ID、占用项目 ID 各有不同含义。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="1018" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p11" name="11 L5 视频素材 · TXT">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;11 L5 视频素材 · TXT&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l5.html · /api/l5/* · docs/L5-第五阶段-架构与技术栈.md" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 视频素材 → TXT 书单&lt;/b&gt;&lt;br&gt;一行一个书名或文本文件名。可导入本机 Desktop/text，或用爆文找书匹配文档并转为 TXT。选画像子目录可使用该目录配置；根目录按文件名标签。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · 生产条件&lt;/b&gt;&lt;br&gt;设置装饰与滚屏条数，勾选生成、下载、上传所需环节。选择上传日期与创意云目录层级。自动定位默认目标，手动目录逐级选择或输入，目录无法取 ID 时报具体错误。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;填写 · 书名搜索和命名前缀&lt;/b&gt;&lt;br&gt;书名片段用于匹配目标任务；人员日期等前缀用于素材命名。预估与草稿由页面按钮触发。候选来自本地目录、素材平台配置和创意云目录树。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;写入 · 开始或追加书单&lt;/b&gt;&lt;br&gt;提交书单和本批参数快照。可追加当前画像书单或一键全画像入队。队列按书和画像去重，查台账已成功项，服务端逐项派发。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="547" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;数据 · 生成 → 下载 → 上传&lt;/b&gt;&lt;br&gt;生成任务产出视频，下载落本机，上传到所选创意云目录；按勾选阶段执行并回报任务、进度和日志。后续 L4 可按素材名查找。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="681" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;分支 · 暂停、停止、重试和熔停&lt;/b&gt;&lt;br&gt;运行中允许暂停或停止，失败回执单独查看。按页面动作把失败项重新入队或解除全停。删除历史或清空队列按状态范围处理。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="815" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p12" name="12 L5 视频素材 · 平台免费内容">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;12 L5 视频素材 · 平台免费内容&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l5.html · /api/l5/free/* · docs/L5-第五阶段-架构与技术栈.md" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 切到平台免费内容&lt;/b&gt;&lt;br&gt;输入操作人/命名前缀、单本书名或多行书单。下拉选择平台、音乐、底图。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="100" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;读取 · 候选来源&lt;/b&gt;&lt;br&gt;平台及预设通过 /api/l5/free/presets 取回。书名在所选平台找免费正文，音乐和底图使用选中的预设；核对名称与实际候选。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="275" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;写入 · 加入队列或启动单本&lt;/b&gt;&lt;br&gt;把平台和预设随书记录。调用 /api/l5/free 或 /api/l5/free/enqueue；批量队列同刻按服务端规则执行，重启可查看剩余任务。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="409" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;数据 · 进度与产物&lt;/b&gt;&lt;br&gt;页面轮询 free progress / queue。按生成任务回执查看结果，与 TXT 主线队列协调接续。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="543" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;分支 · 失败、队列结束&lt;/b&gt;&lt;br&gt;可展开明细、逐行移除尚未处理任务，按页面入口重试或解除全停。登录、无书、生成与上传失败分别看日志。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="673" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p13" name="13 L6 图文素材">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;13 L6 图文素材&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l6.html · /api/l6/* · docs/L6-第六阶段-架构与技术栈.md" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 拖入素材文件夹&lt;/b&gt;&lt;br&gt;浏览器交给 Panel 定位本机源目录，扫描识别图文单元。核对单元清单、数量与名称；支持重新扫描、加入单元和清空当前选择。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;读取 · 校对单元和关键词&lt;/b&gt;&lt;br&gt;源来自本机文件，目标目录和建组类目由创意云候选加载。关键词检查、错误或缺文件由页面回执提示。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;填写 · 创意云目录与建组&lt;/b&gt;&lt;br&gt;逐级选特殊层/组层/日期层，日期层必选，按原目录名。选建组类目，设等待超时（界面 5–120 分钟）。创量账户留空使用本机默认，或填当前任务账号密码。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="409" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;填写 · 执行选项&lt;/b&gt;&lt;br&gt;干跑预演用于检查输入；「上传+建组成功后删除本地源」按需明确选择。可保存草稿并在运行视图核对选项。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="543" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;写入 · 上传、建组、入队&lt;/b&gt;&lt;br&gt;正式执行走 /api/l6/run，按选中单元准备文件、上传并按类目建组。批次进度、执行历史和错误原文在右侧查看。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="673" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;分支 · 停止、部分失败和输出&lt;/b&gt;&lt;br&gt;区分上传成功与建组成功；本地源删除以相应成功条件为前提。上传后的创意云素材可供 L4 检索。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="803" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p14" name="14 L7 链接抓文本">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;14 L7 链接抓文本&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l7.html · /api/l7 · /api/l7/info · RULES.md" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 链接抓文本 → 链接清单&lt;/b&gt;&lt;br&gt;每条输入链接与书名，顺序可调，支持常见分隔符或相邻两行。清理书名外层书名号和首尾标点。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="100" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;读取 · 点「生成 txt」&lt;/b&gt;&lt;br&gt;前端解析链接和书名，提交 /api/l7。公开纯文本页直接读取；需要登录的链接可用本机日常 Chrome 的授权会话渲染，须有相应内容访问权限。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="275" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;数据 · 文件输出&lt;/b&gt;&lt;br&gt;写到执行机桌面「免费章节链接书」，UTF-8 带 BOM。按书名命名，重名加序号。不懂的链接或正文提取失败在结果区逐条反馈。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="409" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;入口 · 交给 L5&lt;/b&gt;&lt;br&gt;需要继续生成视频时，把取得的 TXT 纳入 L5 所用的本机文本目录与书单。L7 的文件输出与 L5 的队列输入分别操作。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="543" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p15" name="15 L8 起量素材与手动交接">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;15 L8 起量素材与手动交接&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l8.html · l8-fetch.mjs · l8-poll.mjs · /api/l8" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 打开起量素材&lt;/b&gt;&lt;br&gt;查看当前状态、最近成功采集和两张素材表。点手动采集时 Panel 确认专用 Chrome 与小说后台登录，必要时在对应窗口人工登录；已有轮询状态一并显示。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;读取 · 拉取素材与消耗&lt;/b&gt;&lt;br&gt;采集器读取小说后台消耗和素材统计，结合本机客单价表和起量判断生成状态快照。前端按平台筛选、书名归组并展开同书素材；列表显示消耗小于 50 的素材。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;填写 · 素材归类 → 一键跟投&lt;/b&gt;&lt;br&gt;选书/素材组后读取本机档位，选择已配置对应平台的常规或 NB 档。按页面可多选。未配置平台或无法识别书名的素材需先核对。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;数据 · 送往书单出参&lt;/b&gt;&lt;br&gt;同页面会话存储交接书名、平台、链、档和素材名。L1 接收时检查档与平台并去重，停在待发表格，等用户确认生成参数。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="547" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;读取 · L4 匹配同名素材&lt;/b&gt;&lt;br&gt;L1 成功后由用户送 L4。L4 按档位与创量身份精确匹配素材名；只有确认完整查找且无结果时才写缺素材标记。已匹配和缺失数量回到 L4/L8。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="681" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;分支 · 执行与反馈&lt;/b&gt;&lt;br&gt;仍须在 L4 核对素材、确认执行与提交选项。已受理记录供 L8 标记已跟投；素材变化按结果提示复核。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="815" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p16" name="16 L8 自动跟投">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;16 L8 自动跟投&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l8.html · runner/l8-auto-follow.mjs · panel.mjs /api/l8/auto-follow" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="decision" value="L8 跟投预览" vertex="1" parent="1" style="rhombus;html=1;whiteSpace=wrap;fillColor=#fff2dc;strokeColor=#d3b678;fontSize=14;">
+          <mxGeometry as="geometry" x="390" y="145" width="300" height="68" />
+        </mxCell>
+        <mxCell id="branch0" value="显示跳过原因" vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e8f2ec;strokeColor=#92b39d;fontSize=14;">
+          <mxGeometry as="geometry" x="50" y="257" width="300" height="70" />
+        </mxCell>
+        <mxCell id="branch-edge0" value="档位不合格" edge="1" source="decision" target="branch0" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="branch1" value="显式确认 → 核对素材 → L1 → L4" vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e8f2ec;strokeColor=#92b39d;fontSize=14;">
+          <mxGeometry as="geometry" x="390" y="257" width="300" height="70" />
+        </mxCell>
+        <mxCell id="branch-edge1" value="符合条件" edge="1" source="decision" target="branch1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="branch2" value="按回执和素材范围防重" vertex="1" parent="1" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e8f2ec;strokeColor=#92b39d;fontSize=14;">
+          <mxGeometry as="geometry" x="730" y="257" width="300" height="70" />
+        </mxCell>
+        <mxCell id="branch-edge2" value="已有受理或待核对" edge="1" source="decision" target="branch2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s0" value="&lt;b&gt;填写 · 在 L8 选择常规档与派发间隔&lt;/b&gt;&lt;br&gt;仅本机服务 A 的可用执行模式。候选常规自建档来自账户注册表；入库须明确为否，平台与创量身份、模板须配置。间隔可以填 1–86400 秒，默认 120 秒；不合资格会给跳过原因。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="360" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;读取 · 预览本轮&lt;/b&gt;&lt;br&gt;从最近 L8 数据按书、平台和档生成任务，按素材名及既有受理或待核对记录去重。排除掌阅。核对预览的任务和变化提示，预览不触发写入。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="494" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;写入 · 勾确认 → 开始自动跟投&lt;/b&gt;&lt;br&gt;提交预览凭据并显式确认真实投放。Panel 校验预览与当前计划，逐档核对创意云素材后调用 L1。回执书名、档上下文与槽位等不符则停止该行。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="628" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;写入 · L1 → L4 提交&lt;/b&gt;&lt;br&gt;L1 契约与素材合格后直接进入 L4，使用既有策略、组合及提交链。 入库=是留给手动 L1 → L2 → L4。创量受理或待核对后按本轮间隔控制下一次派发。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="762" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;读取 · 采集更新和任务变化&lt;/b&gt;&lt;br&gt;采集与队列运行协调；成功快照更新剩余队列。页面可查看排队、进行中、部分成功、跳过、失败与待核对，并展开各档任务和本轮统计。当前执行行为以本轮状态为准。 新采集失败时保留当前快照；成功后按更新后的候选重建排队部分，仍需遵守本轮档位摘要和防重条件。详见第 20 页。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="896" width="980" height="125" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;分支 · 暂停、结束、断点和防重&lt;/b&gt;&lt;br&gt;可暂停派发、继续或结束本轮。在途写入保留结果。重启从本机队列与 L4 持久记录核对结果；缺证据的提交保持待核对，不因重启重发。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="1051" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p17" name="17 素材清理">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;17 素材清理&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/scql.html · runner/s7-autoclean.mjs · /api/scql" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;填写 · 输入广告账户并选择巨量会话&lt;/b&gt;&lt;br&gt;目标按行输入名称、ID、名称=ID 或名称,ID。选择 L1 档中已核验的巨量会话，候选由 /api/scql/sessions 提供。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="100" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · 选择清理范围&lt;/b&gt;&lt;br&gt;未投放项目整体删除、投放中残留整删、DRY 预演、确认真删分别有独立选择。默认先看预演明细，真实删除由页面确认和后台闸门放行。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="275" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;读取 · 解析账户与扫描诊断&lt;/b&gt;&lt;br&gt;用当前会话解析账户，读项目和素材状态。审核中或其他保护边界按代码跳过。检查候选、扫描范围和是否命中指定账户。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="409" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;写入 · 清理、回读与台账&lt;/b&gt;&lt;br&gt;仅对已确认范围执行清理，随后回读验证残留。页面展示解析账户→扫描诊断→清理执行→回读验证→汇总台账，记录每账户的删除和保留原因。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="543" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;分支 · 异常和停止&lt;/b&gt;&lt;br&gt;归属不明、会话不可用、目标匹配歧义或未确认真删时提示操作方。停止后根据回读结果和台账确认已执行范围。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="677" width="980" height="100" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p18" name="18 设备总控、存储与发布">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;18 设备总控、存储与发布&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/ctrl.html · panel.mjs · RULES.md · AGENTS.md" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 设备总控&lt;/b&gt;&lt;br&gt;读取 /api/ports、/api/pages 查看本机浏览器端口、窗口和服务状态。按可用权限打开/关闭窗口或切换有头/无头；在途占用时受端口租约保护。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · 清理并发等本机参数&lt;/b&gt;&lt;br&gt;通过 /api/s7conc 设置许可范围内的清理并发，实际取值受执行端规则控制。查看本机账号与能力开关，禁止跨档猜测身份。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;数据 · 配置存储和会话&lt;/b&gt;&lt;br&gt;本机机器配置确定服务账号。正式档位保存在本机账户档文件，L1 参数有独立配置。Chrome profile 和会话快照保存在本机，登录读取身份与可用候选。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;数据 · 队列、台账和日志&lt;/b&gt;&lt;br&gt;浏览器草稿及待发表格保存在本机浏览器存储，L4 持久队列使用 IndexedDB。Panel 本机保存组合占用、L4 回执、L8 队列、任务进度与日志，恢复时按原记录核对。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="547" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;写入 · Git 协作&lt;/b&gt;&lt;br&gt;本地 main 开发与提交；经授权将重大改动推远端审核分支，PR 审核后合入。同步源码时保留各机数据，避免把账密、会话、运行台账当作公共源码分发。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="681" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;入口 · 版本生效&lt;/b&gt;&lt;br&gt;后端变更后重启 Panel，网页变更需刷新。执行端使用该环境的 Node、Panel 端口及正确开关；本机网页入口由规则与服务状态确定。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="815" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p19" name="19 单本示例 · 腊月冰河">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;19 单本示例 · 腊月冰河&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　示例字段沿用页面上下文；实际 ID、模板、候选和权限从本机获取" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;入口 · 投放账户 → 选择或新建常规自建档&lt;/b&gt;&lt;br&gt;例如「常规-抖小（bid-2）」。填对应七猫、创量及按需巨量账密。账号、密码、商品库 ID、广告账户 ID 都从各自后台或已核实档位取得。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#ebf0e6;strokeColor=#93a98c;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · 书单出参 → 七猫登录及设置&lt;/b&gt;&lt;br&gt;在本档打开七猫参数。选本次广告去的阅读小程序，再取回传和充值候选。定价例如 0.5 元/章仅用于说明；填值依据本批定价，保存只更新档。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;填写 · 书单出参 → 后续投放设置&lt;/b&gt;&lt;br&gt;面板抖小，非仅 L1，本例不入库。填当前授权商品库和目标广告账户 ID。设置七猫模板名，例如「常规七猫抖小」，创量中须有可读底稿。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;写入 · 《腊月冰河》→ 备书 → 生成参数&lt;/b&gt;&lt;br&gt;使用七猫与选定档位查书、复用或建链。结果仓核对完整书名与推广参数，送往 L4。本例用已有商品库，入库路径详见第 08 页。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="547" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;写入 · 策略编排 → 选素材 → 生成策略&lt;/b&gt;&lt;br&gt;核对创意云素材，明确勾选执行。创量读取底稿并填命名码、小程序启动路径和参数，以及指定广告账户和已分配资源。按需要选择提交。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fbede4;strokeColor=#d7a385;">
+          <mxGeometry as="geometry" x="50" y="681" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;数据 · 结果与读者访问&lt;/b&gt;&lt;br&gt;先看策略 ID，再看提交任务 ID 和实际投放。读者点击广告会进入所选小程序并打开指定书，收费、充值和回传走 L1 渠道配置。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="815" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e5" value="" edge="1" source="s4" target="s5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p20" name="20 L8 最新快照与状态机">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;20 L8 最新快照与状态机&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/l8-auto-follow.mjs · runner/panel/panel.mjs · runner/panel/l8.html" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;数据 · 本轮持久状态&lt;/b&gt;&lt;br&gt;记录本轮 ID、档位、派发间隔、可派任务、原运行 ID、当前快照时间、档上下文摘要以及跨轮待核对记录。写入本机文件，重启时读回。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;读取 · 后台采集与队列并行&lt;/b&gt;&lt;br&gt;已有任务按派发规则继续。书的目标处理完按调度规则请求采集；采集端口忙则等待。新采集失败显示原因并保留现有素材，成功后读取新快照。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e1" value="" edge="1" source="s0" target="s1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;分支 · 替换待发清单&lt;/b&gt;&lt;br&gt;更新只保留实际运行历史及待核对事实，以新快照重建排队部分。可出现新满足条件的素材；同一素材已经尝试、平台明确无书、同档身份异常过多、档摘要变化等按规则过滤。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#fff2dc;strokeColor=#d3b678;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e2" value="" edge="1" source="s1" target="s2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;读取 · 核对未确认提交&lt;/b&gt;&lt;br&gt;查询同一 clientRunId 对应的 L4 本机回执。可核实的受理/失败可以收束状态；缺回执或状态仍未知时继续待核对，避免直接重发。跨轮待核对同样纳入保护。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e9f1fb;strokeColor=#89aaca;">
+          <mxGeometry as="geometry" x="50" y="547" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e3" value="" edge="1" source="s2" target="s3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;数据 · 本轮统计&lt;/b&gt;&lt;br&gt;展开书级、档级记录，显示各阶段和具体原因。展示层按最后汇总状态统计，回查结果和实际投放由对应的受理/验证数据证明。" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="681" width="980" height="104" />
+        </mxCell>
+        <mxCell id="e4" value="" edge="1" source="s3" target="s4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#668172;endArrow=block;fontSize=12;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p21" name="附录 · jz1.html">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;附录 · jz1.html&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/jz1.html&lt;br&gt;静态控件索引补充操作图。动态控件见对应平台页及前端生成函数。" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/accsets；/api/jz1；/api/jz1/progress；/api/l1/；/api/l1/auth/status；/api/l1/loginrefresh；/api/l1/logins；/api/l1/loginstate；/api/l1params" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/l4/state；/api/nb-ingest；/api/nb-verify；/api/stop" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="100" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;填写 · HTML 控件索引 1–14&lt;/b&gt;&lt;br&gt;#chainSel · select · L572 · 必须先选档位：选档后平台区才可用；切换只影响新备书的行&lt;br&gt;#l1Edan · input · L577 · 面板（E 段） · 初始停用&lt;br&gt;#l1Only · checkbox · L578 · 初始停用&lt;br&gt;#l1LibIn · select · L580 · 入库 · 初始停用&lt;br&gt;#l1LibId · input · L581 · 商品库 ID · 初始停用&lt;br&gt;#books · textarea · L588 · 书单草稿&lt;br&gt;#btnDeliverySettings · button · L605 · 初始停用&lt;br&gt;#btnStage · button · L609&lt;br&gt;#btnStageMulti · button · L610&lt;br&gt;#stageMultiApply · button · L619&lt;br&gt;#btnL1c · button · L628&lt;br&gt;#btnSetNew · button · L637&lt;br&gt;#afId · input · L649 · 初始停用&lt;br&gt;#afEdan · input · L650" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="409" width="980" height="356" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;填写 · HTML 控件索引 15–28&lt;/b&gt;&lt;br&gt;#afSfx · input · L653&lt;br&gt;#afL1Only · checkbox · L654&lt;br&gt;#afLib · input · L658&lt;br&gt;#afPool · textarea · L674 · 投放账户池广告账户 ID&lt;br&gt;#btnSetSave · button · L687&lt;br&gt;#btnSetDel · button · L688&lt;br&gt;#btnSetCancel · button · L689&lt;br&gt;#btnSetLatest · button · L690&lt;br&gt;#go · button · L701 · 初始停用&lt;br&gt;#btnPause · button · L702&lt;br&gt;#btnStop · button · L703&lt;br&gt;#btnHalt · button · L704&lt;br&gt;#btnCopyFail · button · L719&lt;br&gt;#btnClearFail · button · L720" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="795" width="980" height="356" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;填写 · HTML 控件索引 29–32&lt;/b&gt;&lt;br&gt;#failBox · textarea · L722&lt;br&gt;#btnToL4 · button · L731 · 把仓库里所有成功出参行打包送到 L4 出策略页（只收本机 L4 服务的账号）&lt;br&gt;#btnClear · button · L732&lt;br&gt;#l1PlatformSetupClose · button · L751 · 关闭弹窗" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="1181" width="980" height="146" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p22" name="附录 · l4.html">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;附录 · l4.html&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l4.html&lt;br&gt;静态控件索引补充操作图。动态控件见对应平台页及前端生成函数。" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/l4；/api/l4/mat-check；/api/l4/mat-search；/api/l4/pool；/api/l4/progress；/api/l4/recover；/api/l4/reset-axis；/api/l4/state；/api/stop" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · HTML 控件索引 1–14&lt;/b&gt;&lt;br&gt;#l4Pool · select · L483 · 创量池并发档位 · 初始停用&lt;br&gt;#confirm · checkbox · L549&lt;br&gt;#autoSubmit · checkbox · L550&lt;br&gt;#go · button · L551 · 初始停用&lt;br&gt;#btnPause · button · L552&lt;br&gt;#btnStop · button · L553&lt;br&gt;#btnHalt · button · L554&lt;br&gt;#btnClearQueue · button · L562 · 初始停用&lt;br&gt;#btnState · button · L580&lt;br&gt;#btnResetAxis · button · L581 · 组合轴 next 回起点 (1,2)（books 历史保留、先备份）——全局重置，下一本书从 #1 开始轮&lt;br&gt;#btnResetAcc · button · L582 · A/C 侧账户已发集清空（w-1 重新起发，历史 .bak 备份）——账户轮换=A/C 与客户机（B 置灰）&lt;br&gt;#btnClear · button · L583 · 清除本页仓库记录，已创建的策略和组合记账保留&lt;br&gt;#matKw · input · L1567&lt;br&gt;#matSearchBtn · button · L1568" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="398" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;填写 · HTML 控件索引 15–21&lt;/b&gt;&lt;br&gt;#matFilter · input · L1570 · 筛选当前素材候选&lt;br&gt;#matKeywordInput · input · L1572 · 自定义素材关键词&lt;br&gt;#matAll · checkbox · L1577&lt;br&gt;#matManual · input · L1580&lt;br&gt;#matAddBtn · button · L1581&lt;br&gt;#matOkBtn · button · L1585&lt;br&gt;#matBookBtn · button · L1586 · 将当前选择应用到同账号、同书名的待发项，支持跨平台和账户档" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="707" width="980" height="209" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p23" name="附录 · l5.html">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;附录 · l5.html&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l5.html&lt;br&gt;静态控件索引补充操作图。动态控件见对应平台页及前端生成函数。" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/l5/books；/api/l5/clear；/api/l5/enqueue；/api/l5/enqueue-all；/api/l5/estimate；/api/l5/find；/api/l5/folders；/api/l5/foldlist；/api/l5/free" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/l5/free/enqueue；/api/l5/free/presets；/api/l5/free/progress；/api/l5/free/queue；/api/l5/log；/api/l5/pause；/api/l5/queue；/api/l5/resume；/api/l5/retry" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/l5/run；/api/l5/search；/api/l5/status；/api/l5/stop" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="413" width="980" height="100" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;填写 · HTML 控件索引 1–14&lt;/b&gt;&lt;br&gt;#btnPause · button · L545&lt;br&gt;#btnStop · button · L546&lt;br&gt;#btnRun · button · L547 · 初始停用&lt;br&gt;#freeName · text · L589 · 名称（主体名）* · maxlength=20&lt;br&gt;#freeBook · text · L594 · 书名* · maxlength=60&lt;br&gt;#freeBooks · textarea · L600 · 书单（批量，一行一本）&lt;br&gt;#btnFreeEnqueue · button · L603 · 整批同平台（上方下拉值）逐本入队、同刻只跑 1 本；关页面/重启面板后照样自动接续&lt;br&gt;#btnFreeClear · button · L604&lt;br&gt;#freePlatform · select · L610 · 平台*&lt;br&gt;#freeMusic · select · L615 · 音乐组合（解压=滚屏）*&lt;br&gt;#freeImage · select · L620 · 滚屏背景图组合*&lt;br&gt;#btnFreeQRetry · button · L626 · 失败项放回队列末尾重跑（熔停计数一并清零）&lt;br&gt;#btnFreeQResume · button · L627 · 熔停/全停 → 解除后继续跑 free 队列&lt;br&gt;#btnFreeQKick · button · L628 · 停止/重启后把剩余排队的书继续跑（先 txt 后 free）" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="543" width="980" height="377" />
+        </mxCell>
+        <mxCell id="s4" value="&lt;b&gt;填写 · HTML 控件索引 15–28&lt;/b&gt;&lt;br&gt;#booksInput · textarea · L635 · 书名 / 文本名 *&lt;br&gt;#btnImport · button · L638&lt;br&gt;#btnFind · button · L639&lt;br&gt;#btnClearB · button · L640&lt;br&gt;#foldSel · select · L645 · 参数画像&lt;br&gt;#btnEnqueue · button · L649 · 运行中也可用：把书单按当前画像+参数快照追加到队列，当前批结束后自动接续（查重：同画像同书跳过、台账已成功默认跳过）&lt;br&gt;#btnEnqueueAll · button · L650 · 扫描 text 下全部画像子目录，把各自的 txt 按所属画像一键入队（查重与单本追加同一套）&lt;br&gt;#btnQResume · button · L651 · 同一根因连挂3本/根因类错误触发的全停 → 解除后继续跑队列&lt;br&gt;#btnQRetry · button · L652 · 把失败项放回队列末尾重跑&lt;br&gt;#decoInput · number · L661 · 解压个数 * · min=0 / max=10 / step=1&lt;br&gt;#scroInput · number · L666 · 滚屏个数 * · min=0 / max=10 / step=1&lt;br&gt;#stgGen · checkbox · L674 · 默认勾选&lt;br&gt;#stgDl · checkbox · L675 · 默认勾选&lt;br&gt;#stgUp · checkbox · L676 · 默认勾选" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="950" width="980" height="398" />
+        </mxCell>
+        <mxCell id="s5" value="&lt;b&gt;填写 · HTML 控件索引 29–42&lt;/b&gt;&lt;br&gt;#dateInput · date · L683 · 时间（目标日期）*&lt;br&gt;#folderSp · select · L690 · 特殊层&lt;br&gt;#folderGr · select · L691 · 组层&lt;br&gt;#folderDt · select · L692 · 日期层&lt;br&gt;#btnFolders · button · L693 · 刷新目录树&lt;br&gt;#folderCustom · text · L695&lt;br&gt;#bwInput · text · L701 · 爆文检索（回车取最相似一本加入书单）&lt;br&gt;#prefixInput · text · L708 · 文本名前缀&lt;br&gt;#btnDraft · button · L713&lt;br&gt;#btnConfirm · button · L714&lt;br&gt;#btnRefresh · button · L724&lt;br&gt;#btnClearMon · button · L725 · 清掉当前批次表；已入库记录会保留进结果仓库&lt;br&gt;#btnClearShelf · button · L757 · 清掉结果仓库台账（成功+失败；先备份）；运行监控不受影响&lt;br&gt;#btnCancel · button · L775" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="1378" width="980" height="356" />
+        </mxCell>
+        <mxCell id="s6" value="&lt;b&gt;填写 · HTML 控件索引 43–45&lt;/b&gt;&lt;br&gt;#btnOk · button · L776&lt;br&gt;#btnFindCancel · button · L788&lt;br&gt;#btnFindGo · button · L789" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="1764" width="980" height="125" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p24" name="附录 · l6.html">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;附录 · l6.html&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l6.html&lt;br&gt;静态控件索引补充操作图。动态控件见对应平台页及前端生成函数。" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/l6/cate；/api/l6/clear；/api/l6/folders；/api/l6/kwcheck；/api/l6/locate；/api/l6/queue；/api/l6/run；/api/l6/scan；/api/l6/status" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="104" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/l6/stop" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="279" width="980" height="100" />
+        </mxCell>
+        <mxCell id="s2" value="&lt;b&gt;填写 · HTML 控件索引 1–14&lt;/b&gt;&lt;br&gt;#btnStop · button · L555&lt;br&gt;#btnRun · button · L556 · 初始停用&lt;br&gt;#btnScan · button · L592&lt;br&gt;#btnAddUnit · button · L593 · 扫描源目录，把不在清单里的单元加进来（运行中可加，排队尾执行）&lt;br&gt;#addPick · select · L594&lt;br&gt;#btnSrcClear · button · L595&lt;br&gt;#folderSp · select · L615 · 特殊层&lt;br&gt;#folderGr · select · L616 · 组层&lt;br&gt;#folderDt · select · L617 · 日期层&lt;br&gt;#btnFolders · button · L618 · 刷新目录树&lt;br&gt;#folderCustom · text · L620&lt;br&gt;#cateSel · select · L627 · 建组目录（图文素材分类）*&lt;br&gt;#btnCate · button · L628 · 重新加载建组目录&lt;br&gt;#timeoutInput · number · L636 · 单步超时（分钟） · min=5 / max=120 / step=1" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="409" width="980" height="356" />
+        </mxCell>
+        <mxCell id="s3" value="&lt;b&gt;填写 · HTML 控件索引 15–27&lt;/b&gt;&lt;br&gt;#delLocal · checkbox · L641&lt;br&gt;#dryRun · checkbox · L643&lt;br&gt;#clUser · text · L652&lt;br&gt;#clPass · password · L653&lt;br&gt;#btnClEye · button · L656&lt;br&gt;#btnDraft · button · L662&lt;br&gt;#btnConfirm · button · L663&lt;br&gt;#btnUnlock · button · L664&lt;br&gt;#btnRefresh · button · L674&lt;br&gt;#btnClearMon · button · L675 · 清掉当前批次表；结果仓库不受影响&lt;br&gt;#btnClearShelf · button · L706 · 清掉结果台账（先备份）；运行监控不受影响&lt;br&gt;#btnCancel · button · L736&lt;br&gt;#btnOk · button · L737" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="795" width="980" height="335" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p25" name="附录 · l7.html">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;附录 · l7.html&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l7.html&lt;br&gt;静态控件索引补充操作图。动态控件见对应平台页及前端生成函数。" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/l7；/api/l7/info" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="100" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · HTML 控件索引 1–3&lt;/b&gt;&lt;br&gt;#input · textarea · L303&lt;br&gt;#go · button · L307&lt;br&gt;#clear · button · L308" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="275" width="980" height="125" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p26" name="附录 · l8.html">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;附录 · l8.html&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l8.html&lt;br&gt;静态控件索引补充操作图。动态控件见对应平台页及前端生成函数。" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/accsets；/api/l8；/api/l8/auto-follow；/api/l8/run" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="100" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · HTML 控件索引 1–13&lt;/b&gt;&lt;br&gt;#autoInterval · number · L366 · 跟投派发间隔 秒 · min=1 / max=86400 / step=1 / 初始停用&lt;br&gt;#autoPreview · button · L369 · 初始停用&lt;br&gt;#autoPause · button · L370&lt;br&gt;#autoContinue · button · L371&lt;br&gt;#autoStop · button · L372&lt;br&gt;#autoReportOpen · button · L375&lt;br&gt;#autoAck · checkbox · L383&lt;br&gt;#go · button · L399&lt;br&gt;#reload · button · L400&lt;br&gt;#autoReportClose · button · L426&lt;br&gt;#closeMaterialGroup · button · L440&lt;br&gt;#followMaterial · button · L449&lt;br&gt;#sendFollowMaterial · submit · L452 · 初始停用" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="275" width="980" height="335" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p27" name="附录 · l1params.html">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;附录 · l1params.html&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/l1params.html&lt;br&gt;静态控件索引补充操作图。动态控件见对应平台页及前端生成函数。" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/accsets；/api/l1params；/api/l1probe" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="100" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · HTML 控件索引 1–3&lt;/b&gt;&lt;br&gt;#reload · button · L287&lt;br&gt;#preview · button · L289&lt;br&gt;#save · button · L290 · 初始停用" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="275" width="980" height="125" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p28" name="附录 · scql.html">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;附录 · scql.html&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/scql.html&lt;br&gt;静态控件索引补充操作图。动态控件见对应平台页及前端生成函数。" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/scql；/api/scql/sessions" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="100" />
+        </mxCell>
+        <mxCell id="s1" value="&lt;b&gt;填写 · HTML 控件索引 1–8&lt;/b&gt;&lt;br&gt;#targets · textarea · L344 · 账户（批量 · 名称 / ID / 名称=ID / 名称,ID）&lt;br&gt;#setSel · select · L346 · 投放账户档（L1 巨量会话）&lt;br&gt;#delUnplayed · checkbox · L349 · 默认勾选&lt;br&gt;#delStuck · checkbox · L350&lt;br&gt;#dry · checkbox · L351 · 默认勾选&lt;br&gt;#confirm · checkbox · L352&lt;br&gt;#go · button · L355&lt;br&gt;#stop · button · L356" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#eef0fa;strokeColor=#a5a6cf;">
+          <mxGeometry as="geometry" x="50" y="275" width="980" height="230" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p29" name="附录 · ctrl.html">
+    <mxGraphModel dx="1024" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="&lt;b&gt;附录 · ctrl.html&lt;/b&gt;" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=27;fontColor=#233e31;">
+          <mxGeometry as="geometry" x="50" y="18" width="980" height="56" />
+        </mxCell>
+        <mxCell id="source" value="源码定位　runner/panel/ctrl.html&lt;br&gt;静态控件索引补充操作图。动态控件见对应平台页及前端生成函数。" vertex="1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#52665b;">
+          <mxGeometry as="geometry" x="50" y="72" width="980" height="58" />
+        </mxCell>
+        <object id="back" label="返回目录" link="data:page/index">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#edf3eb;strokeColor=#a5b5a0;fontSize=13;">
+            <mxGeometry as="geometry" x="895" y="32" width="120" height="34" />
+          </mxCell>
+        </object>
+        <mxCell id="s0" value="&lt;b&gt;数据 · 页面引用的 Panel API（静态索引）&lt;/b&gt;&lt;br&gt;/api/page；/api/pages；/api/port；/api/ports；/api/s7conc" vertex="1" parent="1" style="rounded=1;arcSize=10;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacingLeft=19;spacingRight=19;fontSize=15;fontColor=#203a2e;fillColor=#e8f2ec;strokeColor=#92b39d;">
+          <mxGeometry as="geometry" x="50" y="145" width="980" height="100" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

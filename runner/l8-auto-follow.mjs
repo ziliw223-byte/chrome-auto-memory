@@ -130,6 +130,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     state = next;
   }
   if (state) {
+    if (state.status === 'stopping') prepareStop();
     state.intervalSeconds ??= DEFAULT_FOLLOW_INTERVAL_SECONDS;
     state.snapshotAt ??= 0;
     // Old previews could persist a book made entirely of pre-dispatch duplicate placeholders.
@@ -209,7 +210,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       refresh:{status:'done',note:'已切换到最新起量素材'}});
   }
   function requestCollection(task) {
-    if (collect && !collection && !task.targets.some(target=>target.status === 'queued')) {
+    if (state.status !== 'stopping' && collect && !collection && !task.targets.some(target=>target.status === 'queued')) {
       state.collectRequested = true;
     }
   }
@@ -268,14 +269,33 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     }
     throw Error('该失败记录已变更，请查看最新队列');
   }
+  function prepareStop() {
+    for (const task of state.tasks) {
+      if (task.started || task.targets.some(target => target.runId || target.retryOf)) continue;
+      for (const target of task.targets.filter(target => target.status === 'queued')) {
+        Object.assign(target,{status:'skipped',reason:'已结束本轮，未开始跟投'});
+      }
+    }
+    state.collectRequested = false;
+    delete state.refresh;
+    state.status = 'stopping';
+  }
+  function finishStop() {
+    if (state.status === 'stopping' && !state.tasks.some(task =>
+      task.targets.some(target => ['queued','running','review'].includes(target.status)))) state.status = 'stopped';
+  }
   function control(action) {
     if (!state || !['running','paused','stopping'].includes(state.status)) throw Error('当前没有运行中的队列');
     if (action === 'pause' && state.status === 'running') state.status='paused';
     else if (action === 'continue' && state.status === 'paused' && enabled()) {
-      state.status = 'running';
+      state.status = state.resumeStopping ? 'stopping' : 'running';
+      delete state.resumeStopping;
       if (state.refresh?.status === 'failed') delete state.refresh;
     }
-    else if (action === 'stop') state.status=active ? 'stopping' : 'stopped';
+    else if (action === 'stop') {
+      prepareStop();
+      finishStop();
+    }
     else throw Error('该操作与当前队列状态不符');
     save(state);
     return view();
@@ -310,13 +330,18 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
         save(state);
       }
     }
-    if (state.status === 'stopping') { state.status='stopped';save(state);return; }
-    if (!enabled() || state.status !== 'running') return;
-    applyLatestSnapshot();
-    startCollection();
+    if (state.status === 'stopping') {
+      finishStop();
+      if (state.status === 'stopped') { save(state); return; }
+    }
+    if (!enabled() || !['running','stopping'].includes(state.status)) return;
+    if (state.status === 'running') {
+      applyLatestSnapshot();
+      startCollection();
+    }
     const task = state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
     if (!task) {
-      if (!collection && !state.collectRequested) { state.status='finished';save(state); }
+      if (state.status === 'running' && !collection && !state.collectRequested) { state.status='finished';save(state); }
       return;
     }
     if (now() < state.nextAt) return;
@@ -325,6 +350,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     try {
       missingTiers = selectedTiers().filter(tier=>!configured(state.account,tier,task.platformName));
     } catch {
+      state.resumeStopping = state.status === 'stopping';
       state.status = 'paused';
       state.refresh = {status:'failed',note:'无法读取投放账户档，已暂停派发'};
       save(state);
@@ -339,6 +365,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       save(state);
       return;
     }
+    task.started = true;
     if (materialMissing(materialChecksFile,state.account,task,target)) {
       Object.assign(target,{status:'skipped',reason:'创意云无素材（精确核验未命中）'});
       save(state);
@@ -381,7 +408,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
         }
       }
       deferDispatch(result);
-      if (state.status === 'stopping') state.status = 'stopped';
+      finishStop();
       save(state);
     } finally { active=false; }
   }

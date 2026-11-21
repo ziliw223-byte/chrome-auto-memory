@@ -267,6 +267,40 @@ try {
   await resumed.tick();
   assert.equal(resumed.view().status,'finished');
 
+  // 结束按钮在第一档派发过程中点击，重载后还须按原间隔完成同书第二档。
+  const stopFile = path.join(root,'finish-selected-bids.json');
+  const dispatchedTiers = [];
+  let releaseFirst, reviewResult;
+  const stopOptions = {...options, reconcile:()=>reviewResult, execute:async(_acc,task,target)=>{
+    dispatchedTiers.push([task.book,target.tier]);
+    if (dispatchedTiers.length === 1) {
+      await new Promise(resolve=>{releaseFirst=resolve;});
+      return {status:'accepted',at:now};
+    }
+    return {status:'review',at:now};
+  }};
+  const stopping = openAutoFollow(stopFile,stopOptions);
+  stopping.start(plan);
+  const firstBid = stopping.tick();
+  assert.equal(stopping.control('stop').status,'stopping');
+  releaseFirst();
+  await firstBid;
+  const reloadedStop = openAutoFollow(stopFile,{...stopOptions,
+    readUpdate:()=>assert.fail('收尾期间不能切换素材'),collect:()=>assert.fail('收尾期间不能采集')});
+  const deadline = reloadedStop.view().nextAt;
+  now=deadline-1;
+  await reloadedStop.tick();
+  assert.equal(dispatchedTiers.length,1);
+  now=deadline;
+  await reloadedStop.tick();
+  assert.deepEqual(dispatchedTiers,plan.tasks[0].targets.map(t=>[plan.tasks[0].book,t.tier]));
+  assert.equal(reloadedStop.view().status,'stopping');
+  reviewResult={status:'accepted',at:now};
+  now+=30000;
+  await reloadedStop.tick();
+  assert.equal(reloadedStop.view().status,'stopped');
+  assert(reloadedStop.view().tasks[1].targets.every(t=>t.status==='skipped'));
+
   const interrupted=resumed.view();
   interrupted.status='running';
   interrupted.tasks[1].targets[0].status='running';

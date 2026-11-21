@@ -1,4 +1,4 @@
-import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import { Handle, Position, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
 import { catalog, groups } from '../catalog';
 
 import { useContext } from 'react';
@@ -10,13 +10,14 @@ export type Business = Node<{ kind: string }, 'business'>;
 
 export function BusinessNode({ id, data, selected }: NodeProps<Business>) {
   const live=useContext(Live)!;
+  const {deleteElements}=useReactFlow();
   const status=live.snap?.nodes.find(n=>n.id===id);
   const wait=live.snap?.waiting.find(w=>w.nodeId===id);
   const spec = catalog[data.kind];
   const group = groups.find(item => item.id === spec.group)!;
   return (
     <article data-state={status?.state} className={selected ? 'node selected' : 'node'} style={{ '--node-color': group.color } as React.CSSProperties}>
-      <header><span>{group.icon}</span>{spec.title}<small className="capsule">{label(status)}</small></header>
+      <header><span>{group.icon}</span>{spec.title}<small className="capsule">{label(status)}</small><button type="button" className="nodrag nopan" aria-label={'删除'+spec.title} title="删除节点及相连的线" disabled={live.busy} onClick={()=>void deleteElements({nodes:[{id}]})}>×</button></header>
       <div className="node-form nodrag nopan nowheel">
       {data.kind.endsWith('-direct') && <PlatformRun id={id} disabled={live.busy} platform={novels[data.kind.split('-')[0]]}/>}
       {['ingest-flow','strategy-flow'].includes(data.kind)&&<Delivery id={id} kind={data.kind} disabled={live.busy}/>}

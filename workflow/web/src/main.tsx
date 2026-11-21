@@ -6,26 +6,56 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './style.css';
-import { catalog, groups } from './catalog';
+import { catalog, groups, novels } from './catalog';
 import { BusinessNode, type Business } from './canvas/BusinessNode';
 import { Archive, Live, label, useLive } from './execution/live';
 import { AccountDrawer } from './Accounts';
 import type { Edge } from '@xyflow/react';
-const initialNodes:Business[]=[{id:'books',type:'business',position:{x:0,y:80},data:{kind:'books'}}];
+function defaultWorkflow() {
+  const nodes: Business[] = [];
+  const edges: Edge[] = [];
+  function place(kind: string, x: number, y: number) {
+    nodes.push({id:kind, type:'business', position:{x,y}, data:{kind}});
+  }
+  function wire(source: string, target: string, port: string) {
+    edges.push({id:[source,target,port].join(':'), source, target, sourceHandle:port, targetHandle:port});
+  }
+  place('books', 0, 0);
+  place('settings', 0, 320);
+  // Keep the complete delivery path in the first row. Other channels independently produce links.
+  const channels = ['qm', ...Object.keys(novels).filter(key => key !== 'qm')];
+  channels.forEach((key, i) => {
+    const kind = key + '-direct';
+    place(kind, 420 + (i % 3) * 400, (Math.floor(i / 3) + (i ? 1 : 0)) * 820);
+    wire('books', kind, 'books');
+    wire('settings', kind, 'settings');
+  });
+  place('ingest-flow', 840, 320);
+  place('strategy-flow', 1260, 0);
+  place('l4', 1680, 0);
+  place('follow-flow', 1680, 300);
+  wire('qm-direct','ingest-flow','links');
+  wire('qm-direct','strategy-flow','links');
+  wire('ingest-flow','strategy-flow','products');
+  wire('strategy-flow','l4','strategies');
+  wire('strategy-flow','follow-flow','strategies');
+  return {nodes,edges};
+}
 const nodeTypes = { business: BusinessNode };
 
 const fitPadding = { left: '8%', right: '25%', top: '12%', bottom: '10%' } as const;
 
 function App() {
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [initial] = useState(defaultWorkflow);
+  const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
 
   const [open, setOpen] = useState(true);
   const [concurrency, setConcurrency] = useState(3);
   const live=useLive(), running=live.busy;
   const tasks=(live.snap?.nodes||[]).map(s=>({id:s.id,title:catalog[s.kind]?.title||s.kind,state:label(s),detail:s.errors[0]?.error}));
   const sequence = useRef(0);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, fitView, deleteElements } = useReactFlow();
   const canvas = useRef<HTMLElement>(null);
   const completed = tasks.filter(task => ['完成','异常'].includes(task.state)).length;
 
@@ -76,6 +106,17 @@ function App() {
     <Live.Provider value={live}><div className="workspace">
       <header className="topbar">
         <div className="brand"><div className="brand-mark">⌘</div><div><strong>工作流画布</strong><small>一分传媒</small></div></div>
+        <button className="back" disabled={running} onClick={()=>{
+          if (!window.confirm('恢复默认节点、位置和连线？当前画布的结构调整将被替换。')) return;
+          const graph=defaultWorkflow();
+          setNodes(graph.nodes.map(node => ({...node, data:nodes.find(current=>current.id===node.id)?.data ?? node.data})));
+          setEdges(graph.edges);
+          live.reset();
+          requestAnimationFrame(()=>void fitView({padding:0.12,minZoom:0.1}));
+        }}>恢复默认流程</button>
+        <button className="back" disabled={running || !(nodes.some(n=>n.selected)||edges.some(e=>e.selected))} onClick={()=>{
+          void deleteElements({nodes:nodes.filter(n=>n.selected),edges:edges.filter(e=>e.selected)});
+        }}>删除选中项</button>
         <AccountDrawer/>
         <a className="back" href="/jz1.html">返回书单出参 ↗</a>
       </header>
@@ -116,7 +157,7 @@ function App() {
           onConnect={connection => { setEdges(items => addEdge(connection, items)); }}
           defaultEdgeOptions={{ style: { stroke: '#718597', strokeWidth: 1.7 } }}
           nodesDraggable={!running} nodesConnectable={!running} deleteKeyCode={running ? null : ['Backspace', 'Delete']}
-          fitView fitViewOptions={{ padding: fitPadding }} minZoom={0.18} maxZoom={2.2} colorMode="dark"
+          fitView fitViewOptions={{ padding: fitPadding, minZoom:0.1 }} minZoom={0.1} maxZoom={2.2} colorMode="dark"
         >
           <Background variant={BackgroundVariant.Dots} gap={23} size={1.2} color="#303b4a" />
           <Controls showInteractive={false} />

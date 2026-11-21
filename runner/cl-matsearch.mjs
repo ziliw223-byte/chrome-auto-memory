@@ -95,7 +95,7 @@ const groupList = async (term) => {
     // 单词扫全（分页 ≤20 页 × 100）；空结果加重试（防索引延迟漏检——cl-unitprobe6 同款口径）
     for (let attempt = 1; attempt <= GROUP_RETRY; attempt++) {
       const rows = [];
-      let total = 0, code = null;
+      let total = 0;
       for (let page = 1; page <= 20; page++) {
         const raw = await apiPost('/Toutiao/Carousel/list', {
           file_name: '', media_account_id: 0, cate_ids: [], owner_user_id: '',
@@ -104,12 +104,12 @@ const groupList = async (term) => {
           report_media_type: 'toutiao_oc',
         });
         const j = J(raw);
-        if (!j || j.__err || badCode(j)) {
-          if (j && j.code === -10002) { console.error(guardWhy('组检索', j, raw)); process.exit(3); }
-          code = j && j.code; break;
+        if (!j || j.__err || badCode(j) || !Array.isArray(j.data?.list)) {
+          console.error(guardWhy('图文组检索（第' + page + '页）', j, raw));
+          process.exit(j?.code === -10002 ? 3 : 2);
         }
-        const d = j.data || {};
-        const list = d.list || [];
+        const d = j.data;
+        const list = d.list;
         rows.push(...list);
         total = (d.page_info && d.page_info.total_count) ?? rows.length;
         if (!list.length || rows.length >= total) break;
@@ -119,7 +119,7 @@ const groupList = async (term) => {
         break;
       }
       if (attempt < GROUP_RETRY) {
-        console.error(`  ↻ 组检索「${vt}」第${attempt}轮 0 行${code != null ? '（code=' + code + '）' : ''} → ${GROUP_RETRY_GAP}ms 后重试（防索引延迟漏检）`);
+        console.error(`  ↻ 组检索「${vt}」第${attempt}轮 0 行 → ${GROUP_RETRY_GAP}ms 后重试（防索引延迟漏检）`);
         if (GROUP_RETRY_GAP) await new Promise(r => setTimeout(r, GROUP_RETRY_GAP));
       }
     }

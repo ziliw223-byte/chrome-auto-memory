@@ -30,6 +30,17 @@ export function materialBookTitle(name) {
   return /\p{Script=Han}/u.test(title) && !/-\d{5,}\s*$/u.test(title) ? title : '';
 }
 
+// 合集素材必须用同一采集行的投放剧集确认书名。保留素材原名供创意云精确匹配。
+export function followMaterialBook(name, series, platformName) {
+  const title = materialBookTitle(name);
+  if (!/[+＋]/u.test(title)) return title;
+  if (!platformName || followPlatform(series) !== platformName) return '';
+  const seriesBook = String(series).trim().replace(/[-－][^-－]+[-－][^-－]+$/u, '').trim();
+  if (seriesBook === title) return title;
+  const parts = title.split(/[+＋]/u).map(part => part.trim());
+  return parts.every(Boolean) && parts.includes(seriesBook) ? seriesBook : '';
+}
+
 export function followQueueBookTitle(book, targets = []) {
   const prefix = book?.match(numberedCreatorPrefix) ?? book?.match(newNumberPrefix);
   if (prefix) {

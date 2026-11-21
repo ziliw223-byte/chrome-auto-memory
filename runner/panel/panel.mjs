@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { DEFAULT_FOLLOW_INTERVAL_SECONDS, openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
 import { followContract } from './l1-l4-contract.mjs';
-import { materialBookTitle } from './l8-material-title.mjs';
+import { followMaterialBook } from './l8-material-title.mjs';
 // 跑书工作台 · 零依赖本地服务（Node ≥ 22）
 // 用法：node runner/panel/panel.mjs [端口=19223]
 // 安全：只绑 127.0.0.1；/api/run 仅接受白名单脚本（platforms.js 内 script 字段）；
@@ -2618,7 +2618,7 @@ function l8FollowResult(result, at) {
 async function executeL8Follow(account,task,target,stage) {
   if (target.dadui !== '3') return {status:'skipped',reason:'旧队列缺少 C 大队来源，请重新采集'};
   const {book,platform,platformName}=task;
-  if (target.names.some(name=>materialBookTitle(name)!==book)) {
+  if (target.names.some(name=>followMaterialBook(name,task.seriesByName?.[name],platformName)!==book)) {
     return {status:'skipped',reason:'书籍身份待核对：素材解析书名已变化，请重新预览'};
   }
   const scope = {acc:account,chain:'std',platform,accSet:target.tier};

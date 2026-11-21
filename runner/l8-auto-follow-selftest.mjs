@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { openAutoFollow, planAutoFollow as buildPlan } from './l8-auto-follow.mjs';
-import { materialBookTitle, followQueueBookTitle, followBookStatus, followTargetResult, followTargetStatus, followResultCopy, followResultSummary } from './panel/l8-material-title.mjs';
+import { followMaterialBook, materialBookTitle, followQueueBookTitle, followBookStatus, followTargetResult, followTargetStatus, followResultCopy, followResultSummary } from './panel/l8-material-title.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'l8-auto-follow-'));
 const planAutoFollow = options => buildPlan({materialChecks:[], ...options});
@@ -23,6 +23,22 @@ try {
   ];
   const plan = planAutoFollow({hits,account:'A',tiers:['bid-1','bid-2'],
     eligible:()=>({contextDigest:'fixture'}),accepted:new Map()});
+  {
+    const name = '新-12-retop-爱琴海最美的日落+雇主爱上我是大忌-261117';
+    const series = '雇主爱上我是大忌-凤凰网-微小';
+    const makePlan = 剧集 => planAutoFollow({hits:[{素材名称:name,剧集,消耗:12}],account:'A',
+      tiers:['bid-2','bid-3'],eligible:()=>({contextDigest:'fixture'}),accepted:new Map()});
+    const [task] = JSON.parse(JSON.stringify(makePlan(series))).tasks;
+    assert.equal(task.book,'雇主爱上我是大忌');
+    assert.deepEqual(task.targets.map(t=>t.names),[[name],[name]]);
+    assert.equal(followMaterialBook(name,task.seriesByName[name],task.platformName),task.book);
+    assert.equal(followMaterialBook(name,undefined,task.platformName),'');
+    assert.equal(followMaterialBook(name,series,'七猫'),'');
+    const conflict = makePlan('无关剧名-凤凰网-微小');
+    assert.deepEqual(conflict.tasks,[]);
+    assert.equal(conflict.identityConflicts.length,1);
+    assert.equal(followMaterialBook(name,'爱琴海最美的日落-凤凰网-微小','凤凰网'),'爱琴海最美的日落');
+  }
   const initialPlan=structuredClone(plan);
   {
     const file=path.join(root,'retry.json');
@@ -462,7 +478,7 @@ try {
     withAccountWork:async(_a,_k,fn)=>fn(),assertExecutionContext:()=>{},selectedSession:async()=>({ok:true,port:1}),
     withL8ProjectPage:async(_port,fn)=>fn({}),findFollowProjects:async()=>[], l8Appends:{rows:()=>[]},
     receiptBook, ncBook, L1_PLATS:{qm:{name:'七猫'},yy:{name:'宜阅'},fh:{name:'凤凰网'}},
-    followContract, materialBookTitle, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫','宜阅','凤凰网'], makeRunContext:()=>({ public:context }),
+    followContract, followMaterialBook, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫','宜阅','凤凰网'], makeRunContext:()=>({ public:context }),
     l4Run:async(_row,opt)=>opt.preflightOnly?{ok:true}:outcomes[attempts++],
     l4TakePort:async()=>1234, l4Busy:new Set(), l4PortLeases:new Map(), releaseLease:()=>{}, l4ArmIdle:()=>{},
     l8FollowPost:async (route, body) => {

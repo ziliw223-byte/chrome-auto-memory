@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { accSetConfiguredPlatforms, bSetOf } from './acc-sets.mjs';
-import { materialBookTitle, followPlatforms, followPlatform } from './panel/l8-material-title.mjs';
+import { followMaterialBook, materialBookTitle, followPlatforms, followPlatform } from './panel/l8-material-title.mjs';
 
 export const DEFAULT_FOLLOW_INTERVAL_SECONDS = 120;
 const FOLLOW_POOL_SIZE = 3;
@@ -77,16 +77,26 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
     throw Error('跟投派发间隔须为 1 到 86400 秒的整数');
   }
   const groups = new Map();
+  const identityConflicts = new Set();
   for (const row of [...hits].sort((a,b) => Number(b.消耗) - Number(a.消耗))) {
     const spend = Number(row.消耗);
     const platformName = followPlatform(row.剧集);
     const platform = followPlatforms[platformName];
     const name = String(row.素材名称 || '').trim();
-    const book = materialBookTitle(name);
-    if (!book || book.length > 100 || !name || row.消耗 == null || !Number.isFinite(spend) || spend >= 50 || !platform || platform === 'ga') continue;
+    if (!name || row.消耗 == null || !Number.isFinite(spend) || spend >= 50 || !platform || platform === 'ga') continue;
+    const book = followMaterialBook(name, row.剧集, platformName);
+    if (!book || book.length > 100) {
+      if (!book && /[+＋]/u.test(materialBookTitle(name))) identityConflicts.add(name+'（'+row.剧集+'）');
+      continue;
+    }
     const key = JSON.stringify([platform, book]);
     if (!groups.has(key)) groups.set(key, { book, platform, platformName, materials: new Map(), kinds: Object.create(null) });
     const {materials,kinds} = groups.get(key);
+    if (/[+＋]/u.test(materialBookTitle(name))) {
+      const group = groups.get(key);
+      group.seriesByName ??= Object.create(null);
+      group.seriesByName[name] = row.剧集;
+    }
     kinds[name] = row.素材类型 === '图文' ? 'carousel' : 'ordinary';
     const id = String(row.素材id ?? '').trim();
     if (!materials.has(name) || (id && !materials.get(name))) materials.set(name, id);
@@ -100,7 +110,11 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
     const checks = checksByPlatform.get(group.platformName);
     if (checks.some(check => check.reason)) continue;
     const targets = checks.map(({ tier, contextDigest }) => {
-      const prior = accepted.get(JSON.stringify([account,tier,group.platform,group.book]));
+      const prior = new Set(accepted.get(JSON.stringify([account,tier,group.platform,group.book])));
+      for (const name of Object.keys(group.seriesByName || {})) {
+        const legacyBook = materialBookTitle(name);
+        if (accepted.get(JSON.stringify([account,tier,group.platform,legacyBook]))?.has(name)) prior.add(name);
+      }
       const missing = missingNames(materialChecks,account,group,tier);
       const knownIds = new Set();
       for (const name of prior || []) {
@@ -127,7 +141,7 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
     const missing = checks.filter(check => check.reason).map(check => check.tier);
     return missing.length ? [{ platform, tiers: missing }] : [];
   });
-  return { account, tiers, tasks, excludedPlatforms, intervalSeconds, token: digest([account,tiers,tasks,excludedPlatforms,intervalSeconds]) };
+  return { account, tiers, tasks, excludedPlatforms, identityConflicts:[...identityConflicts], intervalSeconds, token: digest([account,tiers,tasks,excludedPlatforms,intervalSeconds]) };
 }
 
 export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, now = Date.now, enabled = () => true,
@@ -221,6 +235,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
         const attempted = new Set(prior.flatMap(target=>target.names));
         const names = candidate.names.filter(name=>!attempted.has(name));
         if (names.length) {
+          if (fresh.seriesByName) task.seriesByName = {...task.seriesByName,...fresh.seriesByName};
           task.kinds = {...task.kinds,...fresh.kinds};
           task.targets.push({...candidate,names});
         }

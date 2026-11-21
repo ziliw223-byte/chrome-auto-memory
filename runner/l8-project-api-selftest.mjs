@@ -43,6 +43,33 @@ test('bulk API append validates identity and forwards acceptance, rejection or l
   }
 });
 
+test('an older exact-name video reaches the project append even when a newer derivative is listed first',async()=>{
+  const original={material_id:13677877620,material_name:'fixture original',create_time:'2026-06-26 11:08:14',
+    material_type:'video',file_md5:'fixture-original-md5',file_uri:'fixture/original.mp4'};
+  const derivative={...original,material_id:15081932400,material_name:'fixture original-衍生',create_time:'2026-11-10 20:53:19'};
+  const api=await openProjectApi(snapshot,'fixture',transport((route,body)=>{
+    if (route==='/Material/Manage/lists') {
+      assert.equal(body.search_keyword,original.material_name);
+      return {code:0,data:{list:[derivative,original],page_info:{total_count:2}}};
+    }
+    if (route==='/Material/Manage/detail') {
+      assert.equal(body.material_id,original.material_id);
+      return {code:0,data:original};
+    }
+    if (route.endsWith('/getList')) return {code:0,data:{list:[row],total_count:1}};
+    assert.equal(route,'/Toutiao/OcProjectMaterial/submit');
+    const videos=body.groups[0].video_materials;
+    assert.deepEqual(videos.map(v=>[v.material_id,v.material_name,v.file_md5]),
+      [[String(original.material_id),original.material_name,original.file_md5]]);
+    return {code:0,data:{task_id:'fixture-task'}};
+  }));
+  const {found,entry}=await api.material(original.material_name,'ordinary');
+  assert.equal(found,true);
+  const projects=await findFollowProjects(api.query,selection);
+  const result=await api.submit(appendPayload(projects,[entry],'91'),projects);
+  assert.equal(result.task_id,'fixture-task');
+});
+
 test('disabled cleanup requires disabled identity, batch receipt and deleted status',async()=>{
   let status='PROJECT_STATUS_DISABLE', deletes=0;
   const api=await openProjectApi(snapshot,'fixture',transport((route,body)=>{

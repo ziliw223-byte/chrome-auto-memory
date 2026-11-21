@@ -295,6 +295,19 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 .af-targets{display:grid;gap:8px;padding:4px 6px;color:var(--text-2)}
 .af-explanation{margin-top:2px;font-size:.9em;color:var(--muted);overflow-wrap:anywhere}
 .af-result-summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
+.af-accepted-time{white-space:nowrap;font-variant-numeric:tabular-nums}
+.af-status-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:12px 0}
+.af-status-line p{margin:0}
+#autoReport{position:fixed;inset:0;margin:auto}
+#autoReport[open]{display:flex;flex-direction:column}
+#autoReport .suite-dialog-head{padding:16px clamp(14px,4vw,28px)}
+#autoReport .suite-dialog-body{padding:16px clamp(14px,4vw,28px) 24px}
+#autoReport table{width:100%}
+#autoReport :is(th,td){text-align:left}
+#autoReport td{vertical-align:top;overflow-wrap:anywhere}
+#autoReport :is(th,td):nth-child(2){white-space:nowrap}
+.af-report-receipt{display:flex;flex-wrap:wrap;gap:2px 10px}
+.af-report-receipt + .af-report-receipt{margin-top:4px}
 .stat{background:var(--card-deep);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center}
 .stat b{display:block;font:500 22px/1.2 var(--font-display);color:var(--text)}
 .stat span{font-size:11px;color:var(--muted)}
@@ -357,7 +370,10 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
     <button type="button" id="autoPause" hidden>暂停派发</button>
     <button type="button" id="autoContinue" hidden>继续</button>
     <button type="button" id="autoStop" hidden>结束本轮</button>
-    <p id="autoStatus" role="status">等待预览</p>
+    <div class="af-status-line">
+      <p id="autoStatus" role="status">等待预览</p>
+      <button type="button" id="autoReportOpen" class="mini" aria-haspopup="dialog" aria-controls="autoReport" hidden>本轮跟投统计</button>
+    </div>
     <div id="autoRows" style="max-height:380px;overflow:auto" hidden>
       <table><thead><tr><th>书名</th><th>平台</th><th>投放子任务</th><th>状态</th><th>结果</th></tr></thead><tbody></tbody></table>
     </div>
@@ -403,6 +419,20 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
 </div>
 
 <div class="footer-note">L8 · 起量素材数据抓取 · 只读抓包（素材消耗统计）· 独立监控，不碰跑书链路</div>
+
+<dialog id="autoReport" class="suite-dialog" aria-labelledby="autoReportTitle">
+  <div class="suite-dialog-head">
+    <h2 id="autoReportTitle">本轮跟投统计</h2>
+    <button type="button" id="autoReportClose" autofocus>关闭</button>
+  </div>
+  <div class="suite-dialog-body">
+    <p id="autoReportCount" role="status"></p>
+    <table data-suite-fit="true">
+      <thead><tr><th scope="col">书名</th><th scope="col">平台</th><th scope="col">受理档次与北京时间</th></tr></thead>
+      <tbody id="autoReportRows"></tbody>
+    </table>
+  </div>
+</dialog>
 
 <dialog id="materialGroup" class="suite-dialog" style="position:fixed;inset:0;margin:auto" aria-labelledby="materialGroupTitle">
   <div class="suite-dialog-head">
@@ -462,6 +492,42 @@ function loadAutoTiers(tiers) {
   }));
   autoTiersLoaded = true;
 }
+const beijingTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit',
+  hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23',
+});
+const acceptedAt = target => Number.isFinite(target.at) && target.at > 0 && target.at <= 8.64e15 ? target.at : 0;
+const acceptedTargets = task => task.targets.filter(target=>target.status==='accepted')
+  .sort((a,b)=>acceptedAt(b)-acceptedAt(a));
+
+function renderAcceptedTime(target, label = '') {
+  const at = acceptedAt(target);
+  return at
+    ? '<time class="af-accepted-time" datetime="'+new Date(at).toISOString()+'">'+label+beijingTime.format(at)+'</time>'
+    : '<span class="af-accepted-time">'+label+'未记录</span>';
+}
+
+function renderAutoReport() {
+  const books = (autoState?.tasks || []).map(task=>({task, targets:acceptedTargets(task)}))
+    .filter(({targets})=>targets.length)
+    .sort((a,b)=>acceptedAt(b.targets[0])-acceptedAt(a.targets[0]));
+  const count = books.reduce((sum, {targets})=>sum+targets.length,0);
+  const summary = '已受理 '+books.length+' 本书 · '+count+' 条受理记录';
+  const rows = books.map(({task,targets})=>'<tr><td>'+esc(followQueueBookTitle(task.book))+'</td><td>'+
+    esc(task.platformName)+'</td><td>'+targets.map(target=>'<div class="af-report-receipt"><span>'+
+      esc(target.tier)+'</span>'+renderAcceptedTime(target)+'</div>').join('')+'</td></tr>').join('');
+  const countNode = $('#autoReportCount');
+  const rowsNode = $('#autoReportRows');
+  const content = rows || '<tr><td class="empty" colspan="3">本轮暂无创量受理记录</td></tr>';
+  if (countNode.textContent!==summary) countNode.textContent=summary;
+  if (rowsNode.innerHTML!==content) rowsNode.innerHTML=content;
+}
+$('#autoReportOpen').addEventListener('click',()=>{
+  renderAutoReport();
+  $('#autoReport').showModal();
+});
+$('#autoReportClose').addEventListener('click',()=>$('#autoReport').close());
+
 function renderAutoFollow() {
   const status=autoState?.status;
   const busy=autoBusy();
@@ -489,6 +555,8 @@ function renderAutoFollow() {
   $('#autoPause').hidden=status!=='running';
   $('#autoContinue').hidden=status!=='paused';
   $('#autoStop').hidden=!busy || status==='stopping';
+  $('#autoReportOpen').hidden=!autoState || !!autoPlan;
+  if ($('#autoReport').open) renderAutoReport();
   const selectedCount=selectedAutoTiers().length;
   $('#autoPreview').disabled=busy || autoPosting || !autoIntervalLoaded || selectedCount===0 || selectedCount>10;
   interval.disabled=busy || autoPosting || !autoIntervalLoaded;
@@ -509,15 +577,18 @@ function renderAutoFollow() {
     const detailId='auto-follow-detail-'+index;
     const detailButton='<button type="button" class="mini af-result-toggle" aria-expanded="'+open+
       '" aria-controls="'+detailId+'">'+(open?'收起详情':'查看详情')+'</button>';
+    const latestAccepted=acceptedTargets(task)[0];
+    const time=latestAccepted ? renderAcceptedTime(latestAccepted,'北京时间 ') : '';
     const main='<tr class="af-book" data-af-key="'+esc(key)+'">'
       +[followQueueBookTitle(task.book),task.platformName,[...new Set(task.targets.map(target=>target.tier))].join('、'),followBookStatus(task)]
       .map(value=>'<td>'+esc(value || '—')+'</td>').join('')
-      +'<td><div class="af-result-summary">'+esc(followResultSummary(task.targets) || '—')+detailButton+'</div></td></tr>';
+      +'<td><div class="af-result-summary">'+esc(followResultSummary(task.targets) || '—')+time+detailButton+'</div></td></tr>';
     const detail='<tr id="'+detailId+'" class="af-detail"'+(open?'':' hidden')+'><td colspan="5"><div class="af-targets">'
       +task.targets.map(target=>{
         const label=followResultCopy(target);
         const explanation=target.status==='accepted' && target.taskId ? '任务 '+target.taskId : target.reason;
         return '<div><strong>'+esc(target.tier)+'</strong> · '+esc(label)+
+          (target.status==='accepted' ? ' · '+renderAcceptedTime(target,'北京时间 ') : '')+
           (explanation && explanation!==label ? '<div class="af-explanation">'+esc(explanation)+'</div>' : '')+'</div>';
       }).join('')+'</div></td></tr>';
     return main+detail;

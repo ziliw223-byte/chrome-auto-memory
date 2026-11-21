@@ -8,6 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-21 | 第三方图文素材 / L4图文全部相同 | `runner/cl-carousel.mjs`、`runner/cl-matsearch.mjs`、`runner/cl-submit-api.mjs` | 从创意云本地图文组检索，按组 ID 与全名复核后分配给各创意组。 |
 | 2026-11-21 | L4检索素材 / 素材检索 | `runner/panel/l4.html` 选素材弹层 → `runner/panel/panel.mjs` 的 `/api/l4/mat-search`、`/api/l4/mat-check` → `runner/cl-matsearch.mjs` | 按待发行的创量会话查创意云素材候选，另支持按完整素材名或 ID 核验。 |
 | 2026-11-21 | repot 前缀 / L8 跟投书名问题 | `runner/panel/l8-material-title.mjs`、`runner/l8-auto-follow-selftest.mjs` | 识别带序号的 repot 素材前缀，用完整书名查书，创意云仍按素材原名核验。 |
 | 2026-11-21 | L8 橙色标记 / 旧素材查重 / 同书的新素材 | `runner/l8-auto-follow.mjs`、`runner/panel/panel.mjs` | 自动跟投按历史提交记录过滤旧素材，同书有可派发的新素材才进入队列。 |

@@ -279,6 +279,8 @@ export function envelope(payloadObj) {
 
 // ───────────────────────── 素材条目构造（P2.5 选素材：Material/Manage/detail 行 → 33 字段 materials 条目） ─────────────────────────
 
+import { carouselLookup } from './cl-carousel.mjs';
+
 const tosUrl = u => !u ? '' : (/^https?:\/\//.test(u) ? u : 'https://tos.mobgi.com/' + String(u).replace(/^\//, ''));
 
 /** detail 行 → materials[] 条目（映射=金标准 diff 实证；cover 三键同源=detail.thumbnail_uri） */
@@ -574,7 +576,16 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     let mats = materials || null;
     if (!mats && Array.isArray(matIds) && matIds.length) {
       mats = [];
-      for (const mid of matIds) {
+      for (const [index, mid] of matIds.entries()) {
+        if (process.env.CL_MAT_KIND === 'carousel') {
+          const name = JSON.parse(process.env.CL_MAT_NAMES || '[]')[index];
+          const result = await carouselLookup(async body => JSON.parse(await inPagePost(ev,
+            'https://cli1.mobgi.com/Toutiao/Carousel/list', JSON.stringify(body), { envelopeFamily: false, ms: 30000 })),
+            name, { id: mid });
+          if (!result.found) throw fail(`图文素材 ${mid} 名称与 ID 核验失败`, 4);
+          mats.push(result.entry);
+          continue;
+        }
         const raw = await inPagePost(ev, 'https://cli1.mobgi.com/Material/Manage/detail', JSON.stringify({ material_id: Number(mid) }), { envelopeFamily: false, ms: 30000 });
         const j = JSON.parse(raw);
         const row = j && j.data && (j.data.material_id ? j.data : ((j.data.list || [])[0] || null));

@@ -8,12 +8,13 @@
 //
 // stdout=单行 JSON；进度日志全在 stderr。
 // 退出码：0 成功（含 found:false）／1 连接或用法／2 接口失败／3 未登录
+import { carouselLookup } from './cl-carousel.mjs';
 import { buildMaterialEntry } from './cl-submit-api.mjs';
 
 const [portArg, mode, kwArg, dayArg] = process.argv.slice(2);
 const PORT = +(portArg || process.env.CL_PORT || 9225);
 const DAY = String(dayArg ?? '7');
-if (!['search', 'check', 'entry'].includes(mode) || !kwArg) {
+if (!['search', 'check', 'entry', 'carousel-search', 'carousel-check'].includes(mode) || !kwArg) {
   console.error('用法: node runner/cl-matsearch.mjs <port> <search 关键词|check 素材名|entry material_id> [day_time]');
   process.exit(1);
 }
@@ -57,6 +58,7 @@ const apiPost = (path, body) => ev(`(async()=>{
   try{
     const ls=JSON.parse(localStorage.getItem("login_user")||"{}");
     const h={"client-user":String(ls.user_id||""),"ff-request-id":String(Date.now()),"Content-Type":"application/json"};
+    const token=localStorage.getItem("qf_token"); if(token) h["Qf-Access-Token"]=token;
     const r=await fetch("https://cli1.mobgi.com${path}",{method:"POST",headers:h,credentials:"include",body:${JSON.stringify(JSON.stringify(body))}});
     return await r.text();
   }catch(e){ return JSON.stringify({__err:String(e).slice(0,200)}); }
@@ -81,7 +83,13 @@ const pickLite = r => ({
 });
 
 let out;
-if (mode === 'search') {
+if (mode.startsWith('carousel-')) {
+  try {
+    out = await carouselLookup(async body => J(await apiPost('/Toutiao/Carousel/list', body)), kwArg, {
+      search: mode === 'carousel-search', id: dayArg,
+    });
+  } catch (error) { console.error(error.message); process.exit(error.exit || 2); }
+} else if (mode === 'search') {
   const raw = await apiPost('/Material/Manage/lists', SEARCH_BODY(kwArg));
   const j = J(raw);
   if (!j || j.__err || badCode(j)) { console.error(guardWhy('检索', j, raw)); process.exit(j && j.code === -10002 ? 3 : 2); }

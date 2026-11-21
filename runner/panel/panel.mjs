@@ -1979,6 +1979,8 @@ function l4Validate(row) {
   if (!String(m[7] || '').trim()) return { error: 'bad-nc', note: '命名码缺 FG 段' };
   // 2026-11-17 L4 自动提交·选素材（设计 §9.1）：行级素材闸——matIds 数字数组（≤20）随行下发，
   //   有值=A 账号存策略后自动提交链带这些素材；无值=不跑提交链（现行为零变化）
+  const matKind = row.matKind ?? 'ordinary';
+  if (!['ordinary', 'carousel'].includes(matKind)) return { error: 'bad-material-kind' };
   let matIds = [], matNames = [];
   if (row.matIds != null) {
     if (!Array.isArray(row.matIds) || row.matIds.length > 20 || row.matIds.some(x => !Number.isInteger(Number(x)) || Number(x) <= 0)) {
@@ -1994,7 +1996,7 @@ function l4Validate(row) {
       //   productName 同理（C·NB 组合账记账用；商品=入库书行 1:1）
       productId: String((row && row.ingest && row.ingest.productId) || (row && row.productId) || '').trim(),
       productName: String((row && row.ingest && row.ingest.productName) || (row && row.productName) || '').trim(),
-      matIds, matNames, l8Follow: row.l8Follow?.platform === platform && typeof row.l8Follow.book === 'string'
+      matKind, matIds, matNames, l8Follow: row.l8Follow?.platform === platform && typeof row.l8Follow.book === 'string'
         ? { book: row.l8Follow.book.trim().slice(0, 100), platform } : null,   // 2026-11-17 选素材闸产物（CL_MAT_IDS/CL_MAT_NAMES 注入源）
     }
   };
@@ -2139,7 +2141,7 @@ async function l4Run(v, opt) {
   const LINK = v.params ? `${v.page}?${v.params}` : v.page;
   const isCNb = (acc === 'C' || acc === 'A' || cust) && v.chain === 'nb';   // 2026-11-09 客户机 NB 分库同 C 口径（machine assets nbLibId/nbLibName 供数）；2026-11-10 作者令 A·NB 接入库段 → A 并入分库口径（cfg.nbLibId=智擎版-汪自立-抖小）
   const base = {
-    CL_RECOVERY_ACTION:'',CL_RECOVERY_ID:'',CL_SUBMIT: '0', CL_SUBMIT_GO: '0', CL_MAT_IDS: '', CL_MAT_NAMES: '', // Do not inherit a previous process-level submission intention.
+    CL_RECOVERY_ACTION:'',CL_RECOVERY_ID:'',CL_SUBMIT: '0', CL_SUBMIT_GO: '0', CL_MAT_KIND: v.matKind || 'ordinary', CL_MAT_IDS: '', CL_MAT_NAMES: '', // Do not inherit a previous process-level submission intention.
     ACCOUNT: acc, CL_LINK: LINK, CL_BOOK_FULL: v.book, CL_SAVE_NETRETRY: '0', // 网页版写请求未知态零运行内重发。
     CL_NAME_SUFFIX: v.slot ? '-槽' + v.slot : '',
     // 2026-11-09 C·NB 库分流（design §5.3）：NB 商品查找库=鹏市新-王伟-超超小（nbLibId 3485980577367850），
@@ -6011,6 +6013,9 @@ const server = http.createServer((req, res) => {
       let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ ok: false, error: 'bad json' }), MIME['.json']); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return send(res, 400, JSON.stringify({ ok: false, error: 'bad-json' }), MIME['.json']);
       const accM = body.acc == null ? L4_ACC()[0] : body.acc;
+      if (body.matKind != null && !['ordinary', 'carousel'].includes(body.matKind)) {
+        return send(res, 400, JSON.stringify({ ok: false, error: 'bad-material-kind' }), MIME['.json']);
+      }
       const isSearch = url.pathname.endsWith('mat-search');
       const mode = isSearch ? 'search' : (body.material_id != null ? 'entry' : 'check');
       const kw = String(isSearch ? body.keyword || '' : (mode === 'entry' ? body.material_id : body.name || '')).trim();
@@ -6057,12 +6062,18 @@ const server = http.createServer((req, res) => {
               if (session.exitCode !== 0) return fail('material-session-unavailable', `创意云端口 ${port} 会话校验失败，本次未检索素材`);
             }
           }
-          const r = await portSpawn(script, [String(port), mode, kw], {}, 90000);
+          const carousel = body.matKind === 'carousel';
+          const args = carousel
+            ? [String(port), isSearch ? 'carousel-search' : 'carousel-check', isSearch ? kw : String(body.name || '').trim()]
+            : [String(port), mode, kw];
+          if (carousel && mode === 'entry') args.push(kw);
+          const r = await portSpawn(script, args, {}, 90000);
           if (r.exitCode === 3) return fail('material-login-required', entry && !entry.builtin
             ? `创意云会话已失效，请在投放账户重新验证 ${entry.id} 的创量登录`
             : `创意云要求登录（端口 ${port}），本次未取得素材结果`);
           const line = String(r.stdout || '').trim().split('\n').filter(Boolean).pop() || '';
           let j = null; try { j = JSON.parse(line); } catch {}
+          if (carousel && j?.ok) j.matKind = 'carousel';
           const book = typeof body.l8FollowBook === 'string' ? body.l8FollowBook.trim() : '';
           if (mode === 'check' && entry && book && book.length <= 150 && r.exitCode === 0 && j?.ok === true &&
               ((j.found === true && j.entry?.material_name === kw) || (j.found === false && j.exactLookupComplete === true))) {

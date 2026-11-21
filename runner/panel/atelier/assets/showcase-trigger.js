@@ -9,7 +9,7 @@
  // Refresh always presents it. A direct first visit does too; normal work-page navigation stays direct.
  if(navigation?.type!=='reload'&&internal)return;
  const css=document.createElement('style');css.textContent=`
- .suite-showcase-dialog{width:min(1440px,calc(100vw - 32px));height:calc(100dvh - 32px);max-width:none;max-height:none;padding:0;border:1px solid #cbd3c2;border-radius:12px;background:#f5f4ef;color:#26382c;box-shadow:0 28px 80px -28px #14251ccc;overflow:hidden}
+ .suite-showcase-dialog{margin:auto;width:min(1440px,calc(100vw - 32px));height:calc(100dvh - 32px);max-width:none;max-height:none;padding:0;border:1px solid #cbd3c2;border-radius:12px;background:#f5f4ef;color:#26382c;box-shadow:0 28px 80px -28px #14251ccc;overflow:hidden}
  .suite-showcase-dialog::backdrop{background:#182b22b8}
  .suite-showcase-dialog[open]{display:flex;flex-direction:column}
  .suite-showcase-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 20px;background:#294f3d;color:#fffefa;font:13px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}

@@ -8,6 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-21 | Mac 就是执行机 / Mac 执行账号 A / GitHub 协作者 | `RULES.md` §0、`AGENTS.md`、`CLAUDE.md` | Mac 本机 `main` 开发并执行账号 A，各机通过同一个 GitHub 仓库协作，各自保留运行数据。 |
 | 2026-11-21 | 跟投派发间隔 / 自己决定间隔时间 / 120s | `runner/panel/l8.html`、`runner/l8-auto-follow.mjs` | L8 自动跟投按本轮预览确认的秒数派发，默认 120 秒并记住本机上轮用值。 |
 | 2026-11-21 | Windows 旧会话 / 快照权限不安全 / 客户机登录状态过期 | `runner/browser-session-state.mjs`、`runner/windows-snapshot-acl.mjs` | Windows 用本机 NTFS ACL 判断会话快照能否读取，新快照写入当前用户专有目录。 |
 | 2026-11-21 | 旧账户档案兼容 / 所有客户机升级 / 本机账户预检 | `runner/account-compat.mjs`、`GET /api/account-compat` | 本机只读检查账户档案与旧参数入口，返回状态和缺失字段路径。 |

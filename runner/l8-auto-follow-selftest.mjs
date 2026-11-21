@@ -761,13 +761,19 @@ try {
   await nextDispatch;
   assert.equal(resumedPool.view().nextAt,now+120000);
   await resumedPool.tick();
-  assert.equal(resumedPool.view().snapshotAt,Date.parse(latestSuccessAt));
-  assert.equal(resumedPool.view().tasks[0].book,'测试新书');
-  assert.equal(resumedPool.view().tasks.find(task=>task.book==='测试乙书').targets.some(target=>target.status==='queued'),false);
+  assert.equal(resumedPool.view().snapshotAt,priorSnapshot);
+  assert.deepEqual(resumedPool.view().tasks[0].targets.filter(t=>t.status==='queued').map(t=>t.names),
+    [['retop-测试乙书-261121']]);
   assert.equal(dispatched.length,5);
   now=resumedPool.view().nextAt;
-  await resumedPool.tick();
-  assert.deepEqual(dispatched[5].slice(0,2),['测试新书','bid-1']);
+  const betweenTiers=openAutoFollow(refreshFile,background);
+  await betweenTiers.tick();
+  assert.deepEqual(dispatched[5],['测试乙书','bid-2','retop-测试乙书-261121']);
+  await betweenTiers.tick();
+  assert.equal(betweenTiers.view().snapshotAt,Date.parse(latestSuccessAt));
+  now=betweenTiers.view().nextAt;
+  await betweenTiers.tick();
+  assert.deepEqual(dispatched[6].slice(0,2),['测试新书','bid-1']);
 
   // 采集失败只报状态，队列照常派发。新一轮成功信号仍可接管。
   const failurePool=openAutoFollow(path.join(root,'background-failure.json'),{

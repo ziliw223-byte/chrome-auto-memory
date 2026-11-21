@@ -7,11 +7,12 @@ import { materialBookTitle, followPlatforms, followPlatform } from './panel/l8-m
 
 export const DEFAULT_FOLLOW_INTERVAL_SECONDS = 120;
 const FOLLOW_POOL_SIZE = 3;
+const taskKey = task => JSON.stringify([task.platform,task.book]);
 const inPool = task => task.targets.some(target => ['running','queued'].includes(target.status));
 
-function limitFollowPool(tasks) {
+function limitFollowPool(tasks, dispatchBook = null) {
   // Reserve slots for work already running and explicit retries before admitting fresh books.
-  const kept = new Set(tasks.filter(task => task.targets.some(target =>
+  const kept = new Set(tasks.filter(task => (taskKey(task) === dispatchBook && inPool(task)) || task.targets.some(target =>
     target.status === 'running' || (target.status === 'queued' && target.retryOf))));
   return tasks.filter(task => {
     if (!inPool(task) || kept.has(task)) return true;
@@ -148,6 +149,10 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     state = next;
   }
   if (state) {
+    if (!Object.hasOwn(state,'dispatchBook')) {
+      const unfinished = state.tasks.find(task => task.started && inPool(task));
+      state.dispatchBook = unfinished ? taskKey(unfinished) : null;
+    }
     if (state.status === 'stopping') prepareStop();
     state.intervalSeconds ??= DEFAULT_FOLLOW_INTERVAL_SECONDS;
     state.snapshotAt ??= 0;
@@ -155,7 +160,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     state.tasks = state.tasks.filter(task => !task.targets.length || !task.targets.every(target =>
       target.status === 'skipped' && !target.runId &&
       (target.reason === ALREADY_TRACKED || target.reason?.startsWith('创意云无素材'))));
-    state.tasks = limitFollowPool(state.tasks);
+    state.tasks = limitFollowPool(state.tasks,state.dispatchBook);
     state.collectRequested ??= !!collect && state.recheck === true;
     if (collect && ['running','waiting'].includes(state.refresh?.status)) state.collectRequested = true;
   }
@@ -164,7 +169,6 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     const delay = result.status === 'accepted' || result.status === 'review' ? intervalSeconds * 1000 : SHORT_WAIT;
     state.nextAt = Math.max(state.nextAt, (result.at || now()) + delay);
   }
-  const taskKey = task => JSON.stringify([task.platform,task.book]);
   const scopeKey = (task,target) => JSON.stringify([task.platform,target.tier]);
   function rememberContexts(contexts, tasks) {
     for (const task of tasks) {
@@ -355,11 +359,17 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       if (state.status === 'stopped') { save(state); return; }
     }
     if (!enabled() || !['running','stopping'].includes(state.status)) return;
+    // Finish the selected book with its original materials before applying a newer snapshot.
+    const unfinished = state.tasks.find(task => taskKey(task) === state.dispatchBook &&
+      task.targets.some(target => target.status === 'queued'));
     if (state.status === 'running') {
-      applyLatestSnapshot();
+      if (!unfinished) {
+        state.dispatchBook = null;
+        applyLatestSnapshot();
+      }
       startCollection();
     }
-    const task = state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
+    const task = unfinished || state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
     if (!task) {
       if (state.status === 'running' && !collection && !state.collectRequested) { state.status='finished';save(state); }
       return;
@@ -385,6 +395,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       save(state);
       return;
     }
+    state.dispatchBook = taskKey(task);
     task.started = true;
     if (materialMissing(materialChecksFile,state.account,task,target)) {
       Object.assign(target,{status:'skipped',reason:'创意云无素材（精确核验未命中）'});

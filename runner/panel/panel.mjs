@@ -2807,7 +2807,23 @@ async function recoverL4(body) {
   if(requested==='reconcile'&&expected==='create-retry')return {...record.result,ok:false,recovery:L4_RECOVERY.view(record)};
   if(requested!==expected && !(requested==='reconcile'&&record.prepared))return {ok:false,error:'recovery-action-changed',note:'恢复权限已变化，请按最新状态操作',recovery:L4_RECOVERY.view(record)};
   const {row:original,opt}=record.input;
-  const checked=l4Validate(original);
+  let retryRow = original;
+  if (requested !== 'reconcile' && opt.autoSubmit && original.matIds?.length && original.matKind == null) {
+    // Older receipts omitted the material library. Recover it only from the original dispatch.
+    const round = L8_AUTO.view();
+    const task = round?.account === opt.acc && round.tasks.find(item =>
+      item.platform === original.platform && item.book === original.l8Follow?.book &&
+      item.targets.some(target => target.runId && 'l8-l4-'+target.runId === record.clientRunId &&
+        target.tier === opt.accSet && target.contextDigest === opt.accSetContext?.executionDigest &&
+        JSON.stringify(target.checkedNames) === JSON.stringify(original.matNames)));
+    const kinds = new Set((original.matNames || []).map(name => task?.kinds?.[name]));
+    const [kind] = kinds;
+    if (original.matNames?.length !== original.matIds.length || kinds.size !== 1 || !['ordinary','carousel'].includes(kind)) {
+      return {ok:false,error:'recovery-material-kind-unknown',note:'旧回执缺少可核验的素材类型，请核对原素材选择',recovery:L4_RECOVERY.view(record)};
+    }
+    retryRow = {...original, matKind:kind};
+  }
+  const checked=l4Validate(retryRow);
   if(checked.error)return {ok:false,error:checked.error,note:checked.note,recovery:L4_RECOVERY.view(record)};
   const v=checked.v;
   if(requested==='create-retry')return durableL4Run(v,{...opt,confirmReal:true},{record});

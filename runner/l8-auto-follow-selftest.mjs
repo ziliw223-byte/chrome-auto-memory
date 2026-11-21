@@ -445,6 +445,12 @@ try {
     section('function l8FollowResult(', 'const L8_AUTO ='),
     'globalThis.validateL4 = l4Validate; globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext; globalThis.readUpdate = readL8FollowUpdate; globalThis.collectSnapshot = collectL8FollowSnapshot;',
   ].join('\n'), fixture);
+  const executeFollow = fixture.runFollow;
+  const legacyResult = await executeFollow('A',{book:'夹具书'},{names:['top-夹具书-261120']},()=>{});
+  assert.equal(legacyResult.status,'skipped');
+  assert.match(legacyResult.reason,/C 大队/);
+  assert.equal(routes.length,0);
+  fixture.runFollow = (account,task,target,stage) => executeFollow(account,task,{...target,dadui:'3'},stage);
   const runFollow = () => fixture.runFollow('A', {book:'夹具书',platform:'qm',platformName:'七猫'},
     {tier:'bid-2',contextDigest:'fixture',names:['新-retop-夹具书-261120'],runId:'fixture'}, ()=>{});
   const staleTitle = await fixture.runFollow('A', {book:'新-retop-夹具书',platform:'qm',platformName:'七猫'},

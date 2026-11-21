@@ -1,6 +1,6 @@
 // runner/l8-fetch.mjs —— L8 起量素材数据抓取（2026-11-18 作者令「开始执行」）
 //
-// 只读采集：CDP 连 9240（.central-profile）→ 页内 fetch 回放 GET /admin/DpAdvMaterialCostNew
+// 只读采集：CDP 连 9240（.central-profile）→ 页内 fetch 回放 GET /admin/DpAdvMaterialCostNewData?dadui=3
 //   （不带日期参数＝平台默认「当天」）→ 按模式采集全量统计或在平台侧按最高客单价预筛
 //   → 按表头名取列（禁固定下标）→ 判据 → 原子落盘 runner/tmp/l8-state.json
 //
@@ -19,12 +19,12 @@ const manualLogin = process.env.L8_MANUAL_LOGIN === '1';
 const CFG = manualLogin ? {} : JSON.parse(fs.readFileSync(path.join(ROOT, 'runner', 'config-central.json'), 'utf8')); // 凭据：只在内存用，禁打印禁落盘
 const PORT = +(process.env.CENTRAL_PORT || CFG.port || 9240);
 const CENTRAL_ORIGIN = 'https://central.server68.cn';
-const TARGET = new URL('/admin/DpAdvMaterialCostNew', CENTRAL_ORIGIN).href;
+const TARGET = new URL('/admin/DpAdvMaterialCostNewData?dadui=3', CENTRAL_ORIGIN).href;
 const STATE = path.join(ROOT, 'runner', 'tmp', 'l8-state.json');
 const PRICE = JSON.parse(fs.readFileSync(path.join(ROOT, 'runner', 'l8-price.json'), 'utf8'));
 const MAX_PAGE = +(process.env.L8_MAX_PAGE || 120); // 2026-11-19 作者令「调大到120」（原 60；2026-11-18 实测顶到 60 页上限 rows=6000 疑截尾）
 
-const HEADERS = ['剧集', '素材id', '素材类型', '素材名称', '总绑定计划数', '今日绑定计划数', '消耗',
+const HEADERS = ['投放', '剧集', '素材id', '素材类型', '素材名称', '总绑定计划数', '今日绑定计划数', '消耗',
   '转化数(计费时间)', '转化成本(计费时间)', '时速', '激活数', '激活成本', '编辑', '剪辑', '剪辑分组'];
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -130,6 +130,8 @@ async function grabAll(maxCandidateCost) {
         if (r.status !== 200) return { error: 'http ' + r.status + '（第 ' + page + ' 页）' };
         const d = new DOMParser().parseFromString(await r.text(), 'text/html');
         if (new URL(r.url).pathname.includes('/login') || d.querySelector('input[type=password]')) return { error: 'login-required' };
+        const team = d.querySelector('select[name="dadui"] option:checked');
+        if (team?.value !== '3' || team.textContent.trim() !== 'C队') return { error: '未确认后台已选中 C 队' };
         const th = [...d.querySelectorAll('table thead th')].map(x => (x.innerText || '').replace(/\\s+/g, ' ').trim()).filter(Boolean);
         if (JSON.stringify(th) !== JSON.stringify(headers)) return { error: 'header-mismatch', th };
         const rows = [...d.querySelectorAll('table tbody tr')]
@@ -229,7 +231,7 @@ export async function runOnce({ candidateOnly = false, statePath = STATE } = {})
     const conv = num(get('转化数(计费时间)'));
     const cost = num(get('转化成本(计费时间)'));
     const base = {
-      剧集: series, 档位: tier, 客单价: price ?? null,
+      投放: get('投放'), 剧集: series, 档位: tier, 客单价: price ?? null,
       素材id: get('素材id'), 素材类型: get('素材类型'), 素材名称: get('素材名称'),
       总绑定计划数: get('总绑定计划数'), 今日绑定计划数: get('今日绑定计划数'),
       消耗: get('消耗'), 转化数: conv, 转化成本: cost,
@@ -256,7 +258,7 @@ export async function runOnce({ candidateOnly = false, statePath = STATE } = {})
     let previous;
     try { previous = J(fs.readFileSync(statePath, 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const sameDay = previous?.date === date;
+    const sameDay = previous?.date === date && previous.dadui === '3';
     const previousFullAt = previous && (Object.hasOwn(previous, 'fullStatsAt') ? previous.fullStatsAt
       : previous.ok === true ? previous.ts : previous.lastSuccessAt);
     const hasFullStats = sameDay && Number.isFinite(Date.parse(previousFullAt));
@@ -270,8 +272,8 @@ export async function runOnce({ candidateOnly = false, statePath = STATE } = {})
     };
   }
   const state = {
-    ok: true, ts, date, fullStatsAt,
-    src: new URL(TARGET).host + new URL(TARGET).pathname, port: PORT,
+    ok: true, ts, date, fullStatsAt, dadui: '3',
+    src: new URL(TARGET).host + new URL(TARGET).pathname + new URL(TARGET).search, port: PORT,
     pages, totalRows, minConv, priceMap: PRICE.price,
     hits, unpriced: fullUnpriced,
     stats: { hits: hits.length, ...fullStats },

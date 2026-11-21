@@ -2521,7 +2521,11 @@ function l8FollowContext(account, tier, platform) {
   } catch { return { reason:'账户档配置无法用于投放' }; }
 }
 function readL8Snapshot() {
-  try { return JSON.parse(fs.readFileSync(l8StateFile, 'utf8')); }
+  try {
+    const state = JSON.parse(fs.readFileSync(l8StateFile, 'utf8'));
+    if (state.dadui === '3') return state;
+    return {ok:false, hits:[], alert:state.ok === false ? state.alert : '请重新采集 C 大队素材'};
+  }
   catch (error) {
     if (error.code !== 'ENOENT') throw Error('无法读取 L8 起量数据');
     return null;
@@ -2579,7 +2583,7 @@ function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excl
     if (receipt?.status==='settled' && l8FollowResult(receipt.result,receipt.updatedAt).status==='failed') continue;
     excludeMaterials('A',target.tier,platform,book,target.checkedNames || target.names);
   }
-  const plan = planAutoFollow({hits,account:'A',tiers,accepted,intervalSeconds,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
+  const plan = planAutoFollow({hits,dadui:snapshot.dadui,account:'A',tiers,accepted,intervalSeconds,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
   return {...plan,snapshotAt:Date.parse(snapshot.ts) || 0};
 }
 async function l8FollowPost(route,body) {
@@ -2598,6 +2602,7 @@ function l8FollowResult(result, at) {
   return {status,reason:result?.note || result?.error || (status==='review'?'提交结果待核对':'创量未受理'),at};
 }
 async function executeL8Follow(account,task,target,stage) {
+  if (target.dadui !== '3') return {status:'skipped',reason:'旧队列缺少 C 大队来源，请重新采集'};
   const {book,platform,platformName}=task;
   if (target.names.some(name=>materialBookTitle(name)!==book)) {
     return {status:'skipped',reason:'书籍身份待核对：素材解析书名已变化，请重新预览'};

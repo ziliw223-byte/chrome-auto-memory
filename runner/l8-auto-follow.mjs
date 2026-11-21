@@ -52,7 +52,7 @@ function confirmedNoBook(platform, target, result) {
     /^(?:内容库无此书|双账号均无此书|书库查询空态已渲染（真无书）)/u.test(reason);
 }
 
-export function planAutoFollow({ hits, account, tiers, eligible, accepted,
+export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, accepted,
   intervalSeconds = DEFAULT_FOLLOW_INTERVAL_SECONDS, materialChecks = readMaterialChecks(materialChecksPath) }) {
   if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 86400) {
     throw Error('跟投派发间隔须为 1 到 86400 秒的整数');
@@ -99,7 +99,7 @@ export function planAutoFollow({ hits, account, tiers, eligible, accepted,
         if (pending.length === 20) break;
       }
       const reason = pending.length ? '' : unsubmitted.length ? '创意云无素材（精确核验未命中）' : ALREADY_TRACKED;
-      return { tier, names: pending, contextDigest: contextDigest || '', status: reason ? 'skipped' : 'queued', reason };
+      return { tier, dadui, names: pending, contextDigest: contextDigest || '', status: reason ? 'skipped' : 'queued', reason };
     });
     if (!targets.some(target=>target.status === 'queued')) continue;
     tasks.push({ ...group, targets });
@@ -259,8 +259,8 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     for (const task of state.tasks) {
       const index = task.targets.findIndex(target => target.runId === runId && target.status === 'failed');
       if (index < 0) continue;
-      const {tier,names,contextDigest} = task.targets[index];
-      task.targets[index] = {tier,names,contextDigest,status:'queued',retryOf:runId};
+      const {tier,names,contextDigest,dadui} = task.targets[index];
+      task.targets[index] = {tier,names,contextDigest,dadui,status:'queued',retryOf:runId};
       if (state.status === 'finished') state.status = 'running';
       if (state.status === 'stopped') state.status = 'paused';
       save(state);

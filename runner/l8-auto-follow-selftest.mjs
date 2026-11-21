@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { appendMissingAds, readAdAssets } from './l8-ad-assets.mjs';
 import { materialNameMatches } from './cl-carousel.mjs';
 import { followContract, l4ContractFields } from './panel/l1-l4-contract.mjs';
 import { ncBook } from './nc.mjs';
 import { randomUUID } from 'node:crypto';
-import { receiptBook, findFollowProjects, remainingProjects, appendJournal, appendPayload, submitAppend } from './l8-project-material.mjs';
+import { receiptBook, findFollowProjects, appendJournal, appendPayload } from './l8-project-material.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -401,10 +402,10 @@ try {
   intervalFixture.fs={existsSync:()=>true,readdirSync:()=>['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.json']};
   intervalFixture.L4_RECOVERY={read:()=>receipt};
   const filteredPreview=intervalRequest({action:'preview',intervalSeconds:45}).data.plan;
-  assert.deepEqual(filteredPreview.tasks.map(task=>task.platform),['fh']);
+  assert.deepEqual(filteredPreview.tasks.map(task=>task.platform),['jz','fh']);
   const oldAndNew={ok:true,hits:[hits[0],{...hits[0],素材名称:newName}]};
   const newOnly=intervalFixture.l8FollowPlan(intervalOptions.tiers,oldAndNew,45);
-  assert.deepEqual(newOnly.tasks[0].targets.map(target=>target.names),[[newName],[newName]]);
+  assert.deepEqual(newOnly.tasks[0].targets.map(target=>target.names),[[oldName,newName],[oldName,newName]]);
   intervalFixture.L8_AUTO={view:()=>({account:'A',tasks:[{book:'测试甲书',platform:'jz',targets:[
     {tier:'bid-1',status:'accepted',runId:'earlier',names:[oldName]},
     {tier:'bid-2',status:'queued',names:[oldName]},
@@ -537,17 +538,23 @@ try {
     {...baseRow,project_id:'7710000000000000004',product_id:'82',advertiser_id:'2'},
     {...baseRow,project_id:'7710000000000000005',product_id:'82',project_name:makeNamingCode('夹具书外传','七猫')},
   ];
+  const present=new Map(projectList.map(row=>[row.project_id,new Set()]));
   let clicks=0, loseReply=false;
-  Object.assign(fixture,{findFollowProjects,remainingProjects,appendPayload,submitAppend,l8Appends:testJournal,
+  Object.assign(fixture,{findFollowProjects,appendMissingAds,scqlOceanCredentials:()=>({}),inspectFollowAds:async()=>present,l8Appends:testJournal,
     readRecoveryStrategy:async()=>({configAreaData:{advertiserId:'91'}}),
     withL8ProjectPage:async(_port,fn)=>fn({
       query:async()=>({list:projectList,total_count:projectList.length}),
+      removeDisabled:async rows=>{
+        assert.deepEqual(Array.from(rows,row=>row.project_id),[projectList[2].project_id]);
+        projectList[2].status_first='PROJECT_STATUS_DELETE';
+      },
       submit:async body=>{
         clicks++;
         assert.equal(body.ebp_advertiser_id,'91');
         assert.deepEqual(body.groups.map(g=>g.project_ids),[[projectList[0].project_id],[projectList[1].project_id]]);
         assert(body.groups.every(g=>g.carousel_materials[0].material_id==='42'));
         if (loseReply) throw Error('模拟受理后断线');
+        for (const names of present.values()) names.add(asset);
         return {task_id:'123'};
       },
     }),
@@ -569,8 +576,25 @@ try {
   fixture.l8Appends=appendJournal(path.join(root,'other-appends'));
   assert.equal((await appendRun()).status,'accepted');
   assert.equal(clicks,2);
-  assert.equal((await appendRun()).status,'skipped');
+  const verified=await appendRun();
+  assert.equal(verified.stage,'ad-verified');
+  assert.equal(followTargetStatus(verified),'已跟投');
   assert.equal(clicks,2);
+  projectList[0].status_first='PROJECT_STATUS_DELETE';
+  projectList[1].status_first='PROJECT_STATUS_DELETE';
+  projectList[2].status_first='PROJECT_STATUS_DISABLE';
+  assert.match((await appendRun()).reason,/已删除 1 个未启用项目，本档无启用项目/);
+  assert.equal(clicks,2);
+  const mediaProject={project_id:'10',project_name:'book'};
+  const read=async(route,body)=>{
+    if (route.endsWith('/detail')) return {project_id:'10'};
+    if (route.endsWith('/projects/list')) return {rows:[{...mediaProject,promotion_id:'20'}]};
+    assert.equal(body.filter.materialFilter.type,3);
+    assert.deepEqual(body.filter.promotion.promotionIds,['20']);
+    return {rows:[{material_name:asset}]};
+  };
+  assert((await readAdAssets(read,[mediaProject],[{material_type:'video',material_name:asset}])).get('10').has(asset));
+  await assert.rejects(()=>readAdAssets(async()=>({rows:[]}),[mediaProject],[]),/未查到/);
   const video=appendPayload(projectList.slice(0,2),[{material_type:'video',material_id:'42',material_name:'v',
     file_uri:'fixture',file_md5:'fixture'}],'91');
   assert(video.groups.every(g=>g.video_materials[0].material_id==='42' && !g.carousel_materials.length));

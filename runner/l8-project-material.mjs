@@ -15,7 +15,7 @@ export function receiptBook(row) {
 }
 
 
-const enabled = 'PROJECT_STATUS_ENABLE';
+const appendable = ['PROJECT_STATUS_ENABLE','PROJECT_STATUS_DISABLE'];
 const projectFields = ['project_id','project_name','status_first','advertiser_id','product_id','product_name',
   'delivery_medium','landing_type','instance_id','micro_app_name','package_name','app_name'];
 
@@ -31,7 +31,7 @@ export async function findFollowProjects(query, {book, platformName, advertisers
   const allowed = new Set(advertisers.map(id => requiredId(id,'媒体账户')));
   if (!keyword || !allowed.size) throw Error('缺书名或本档媒体账户池');
   const seen = new Set(), projects = [];
-  const conditions = {search_field:'project_name',search_keyword:keyword,status_first:[enabled],advertiser_ids:[...allowed]};
+  const conditions = {search_field:'project_name',search_keyword:keyword,status_first:appendable,advertiser_ids:[...allowed]};
   let total;
   for (let page=1; page<=500; page++) {
     const data = await query({page,page_size:100,data_type:'list',start_date:day,end_date:day,
@@ -46,7 +46,7 @@ export async function findFollowProjects(query, {book, platformName, advertisers
       const id = requiredId(row.project_id,'项目');
       if (seen.has(id)) throw Error('智擎项目分页重复');
       seen.add(id);
-      if (!allowed.has(requiredId(row.advertiser_id,'媒体账户')) || row.status_first !== enabled) continue;
+      if (!allowed.has(requiredId(row.advertiser_id,'媒体账户')) || !appendable.includes(row.status_first)) continue;
       const name=String(row.project_name || '');
       const marker='-B'+keyword+'-P'+platformName+'-';
       const provenByReceipt=codes.some(code=>name.includes(code));

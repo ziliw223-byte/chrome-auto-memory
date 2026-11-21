@@ -4,9 +4,9 @@ import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { authFingerprint, retainedProof } from './retained-session.mjs';
 import { windowsSnapshotPermissions } from './windows-snapshot-acl.mjs';
-export async function connectSessionPage(port, { host = '', timeoutMs = 10000 } = {}) {
+export async function connectSessionPage(port, { host = '', targetId = '', timeoutMs = 10000 } = {}) {
   const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list', {signal:AbortSignal.timeout(timeoutMs)})).json();
-  const page = pages.find(p=>p.type==='page' && (!host || (()=>{try{return new URL(p.url).hostname===host}catch{return false}})()));
+  const page = pages.find(p=>p.type==='page' && (!targetId || p.id===targetId) && (!host || (()=>{try{return new URL(p.url).hostname===host}catch{return false}})()));
   if(!page)throw new Error('session-page-missing');
   const ws=new WebSocket(page.webSocketDebuggerUrl), pending=new Map();let id=0;
   await new Promise((resolve,reject)=>{const t=setTimeout(()=>{ws.close();reject(Error('session-connect-timeout'))},timeoutMs);ws.onopen=()=>{clearTimeout(t);resolve()};ws.onerror=()=>{clearTimeout(t);reject(Error('session-connect-failed'))}});

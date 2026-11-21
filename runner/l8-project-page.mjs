@@ -111,7 +111,7 @@ async function projectControls(lookupVideo) {
   async function query(body) {
     const c=JSON.parse(body.conditions);
     // Use the table's cross-page selection query. It loads the fields required by the append dialog.
-    Object.assign(panel.model,{search_field:'project_name',search_keyword:c.search_keyword,
+    Object.assign(panel.model,{search_field:c.search_field,search_keyword:c.search_keyword,
       status_first:c.status_first,advertiser_id:c.advertiser_ids,created:[]});
     await panel.$nextTick();
     const result=await panel.query({pagination:{pageSize:body.page_size,currentPage:body.page},
@@ -122,6 +122,44 @@ async function projectControls(lookupVideo) {
       projects.set(String(row.project_id),row);
     }
     return {list:result.data,total_count:result.total};
+  }
+
+  async function readProject(row) {
+    const result=await query({page:1,page_size:100,conditions:JSON.stringify({search_field:'project_id',
+      search_keyword:String(row.project_id),status_first:[],advertiser_ids:[String(row.advertiser_id)]})});
+    const hits=result.list.filter(item=>String(item.project_id)===String(row.project_id) &&
+      String(item.advertiser_id)===String(row.advertiser_id) && item.project_name===row.project_name);
+    if (hits.length!==1 || Number(result.total_count)!==result.list.length) throw Error('项目身份或查询结果有变，请重新核对');
+    return hits[0];
+  }
+
+  async function removeDisabled(rows) {
+    const selected=[];
+    for (const expected of rows) {
+      const current=await readProject(expected);
+      if (current.status_first!==panel.PROJECT_FIRST_STATUS.DISABLE) throw Error('项目已不处于未启用状态，已取消批量删除');
+      selected.push(current);
+    }
+    const option=panel.operate.batchOptions.filter(item=>item.label==='批量删除');
+    if (!selected.length || option.length!==1) throw Error('未找到项目批量删除菜单');
+    option[0].handler(selected);
+    const confirm=await wait(()=>[...document.querySelectorAll('.el-message-box')].filter(box=>box.offsetWidth).find(box=>
+      box.innerText.includes('已选中 '+selected.length+' 个项目执行删除操作') && box.innerText.includes('已删除的项目无法恢复')),
+      '项目删除确认摘要不符');
+    const buttons=[...confirm.querySelectorAll('button')].filter(el=>el.innerText.trim()==='确定' && !el.disabled);
+    if (buttons.length!==1) throw Error('无法确认项目删除按钮');
+    awaitingReceipt=true;
+    buttons[0].click();
+    const outstanding=new Map(selected.map(row=>[String(row.project_id),row]));
+    const deadline=Date.now()+45000;
+    do {
+      await sleep(1000);
+      for (const [id,row] of outstanding) {
+        if ((await readProject(row)).status_first===panel.PROJECT_FIRST_STATUS.DELETE) outstanding.delete(id);
+      }
+      if (!outstanding.size) {awaitingReceipt=false;return selected.length;}
+    } while (Date.now()<deadline);
+    throw Error('已请求批量删除，项目删除结果待核对');
   }
 
   async function selectMaterials(dialog,type,entries) {
@@ -175,7 +213,12 @@ async function projectControls(lookupVideo) {
   let awaitingReceipt=false;
   async function submit(payload,entries,previewOnly) {
     const ids=payload.groups.flatMap(g=>g.project_ids);
-    const rows=ids.map(id=>projects.get(String(id)));
+    const rows=[];
+    for (const id of ids) {
+      const row=projects.get(String(id));
+      if (!row) throw Error('找不到本次核对的项目');
+      rows.push(await readProject(row));
+    }
     if (!rows.length || rows.some(r=>!r || r.status_first!==panel.PROJECT_FIRST_STATUS.ENABLE)) throw Error('项目查询结果已变化');
     panel.operate.openAppendMaterial(rows);
     const dialog=await wait(()=>component('OcAppendMaterialDialog'),'批量追加素材面板未就绪');
@@ -209,7 +252,7 @@ async function projectControls(lookupVideo) {
     return {};
   }
   return async (method,args)=>{
-    try {return {ok:true,data:await (method==='query'?query(...args):submit(...args))};}
+    try {return {ok:true,data:await (method==='query'?query(...args):method==='removeDisabled'?removeDisabled(...args):submit(...args))};}
     catch (e) {return {ok:false,message:e.message,rejected:!awaitingReceipt};}
   };
 }
@@ -269,7 +312,10 @@ export async function withL8ProjectPage(port,action,{previewOnly=false}={}) {
       if (!value?.ok) throw Object.assign(Error(value?.message || '项目页无回执'),{rejected:value?.rejected===true});
       return value.data;
     }
-    return await action({query:body=>call('query',body),submit:(payload,entries)=>call('submit',payload,entries,previewOnly)});
+    return await action({query:body=>call('query',body),removeDisabled:rows=>{
+      if (previewOnly) throw Error('预览仅可读取项目');
+      return call('removeDisabled',rows);
+    },submit:(payload,entries)=>call('submit',payload,entries,previewOnly)});
   } finally {
     for (const c of calls.values()) clearTimeout(c.timer);
     ws?.close();

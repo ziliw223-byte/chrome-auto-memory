@@ -951,6 +951,11 @@ const materialScope = row => ({
   accSet: row.accSet || '', accSetContext: row.accSetContext || null,
 });
 const materialPicks = () => [...$mat('matCands').querySelectorAll('.mat-pick')];
+function bulkMaterialIds(picks){
+  const visible = new Set(picks.map(pick => Number(pick.dataset.mid)));
+  const hiddenCount = [...MAT.sel.keys()].filter(id => !visible.has(id)).length;
+  return new Set([...visible].slice(0, Math.max(0, MAT_LIMIT - hiddenCount)));
+}
 function matchingMaterialRows(row){
   const book = String(row.book || '').trim();
   return qrows.filter(candidate => candidate !== row && candidate._queueState === 'pending'
@@ -1071,15 +1076,10 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
   });
   $mat('matAll').addEventListener('change', e => {
     const picks = materialPicks();
-    const ids = new Set(picks.map(pick => Number(pick.dataset.mid)));
-    if (e.target.checked && new Set([...MAT.sel.keys(), ...ids]).size > MAT_LIMIT) {
-      $mat('matMsg').textContent = `全选会超过每行 ${MAT_LIMIT} 个素材的上限，请手动选择。`;
-      renderMatSel();
-      return;
-    }
+    const targets = e.target.checked ? bulkMaterialIds(picks) : new Set();
     for (const pick of picks) {
       const id = Number(pick.dataset.mid);
-      if (!e.target.checked) MAT.sel.delete(id);
+      if (!targets.has(id)) MAT.sel.delete(id);
       else if (!MAT.sel.has(id)) MAT.sel.set(id, { name: pick.dataset.name, entry: null });
     }
     renderMatSel();
@@ -1210,9 +1210,10 @@ function renderMatSel(){
   for (const pick of picks) pick.checked = MAT?.sel.has(Number(pick.dataset.mid)) === true;
   const checked = picks.filter(pick => pick.checked).length;
   const all = $mat('matAll');
-  all.disabled = !picks.length;
-  all.checked = picks.length > 0 && checked === picks.length;
-  all.indeterminate = checked > 0 && checked < picks.length;
+  const targets = MAT ? bulkMaterialIds(picks) : new Set();
+  all.disabled = targets.size === 0;
+  all.checked = targets.size > 0 && [...targets].every(id => MAT.sel.has(id));
+  all.indeterminate = checked > 0 && !all.checked;
   const box = $mat('matSel');
   if (!MAT || (!MAT.sel.size && !MAT.gsel.size)) { box.innerHTML = '<span class="dim">未选素材（不跑自动提交链）</span>'; return; }
   const mats = [...MAT.sel.entries()].map(([id, m]) =>
@@ -1642,7 +1643,7 @@ setInterval(pollL4Progress, 2000);
   </form>
   <div id="matKeywords" class="bar" role="group" aria-label="自定义素材关键词列表"></div>
   <div id="matFilterCount" class="dim" role="status"></div>
-  <label><input type="checkbox" id="matAll" disabled> 全选可见候选（每行最多 20 个）</label>
+  <label><input type="checkbox" id="matAll" disabled> 全选可见候选（按顺序取前 20 个）</label>
   <div id="matCands" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px"></div>
   <div style="display:flex;gap:8px;align-items:center;margin:12px 0 8px">
     <input id="matManual" placeholder="或手给精确素材名（如 徐丹妮03-…-261117-解压）" style="flex:1">

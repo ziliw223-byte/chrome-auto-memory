@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { openAutoFollow, planAutoFollow as buildPlan } from './l8-auto-follow.mjs';
+import { NO_APPEND_PROJECT, openAutoFollow, planAutoFollow as buildPlan } from './l8-auto-follow.mjs';
 import { followMaterialBook, materialBookTitle, followQueueBookTitle, followBookStatus, followTargetResult, followTargetStatus, followResultCopy, followResultSummary } from './panel/l8-material-title.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'l8-auto-follow-'));
@@ -257,6 +257,28 @@ try {
       accepted:new Map(),missingBookKeys:emptyQueue.view().missingBookKeys,forRefresh});
     assert.deepEqual(filtered.tasks.map(t=>t.platform),['fh']);
   }
+  const projectFile=path.join(root,'project-miss.json');
+  const projectQueue=openAutoFollow(projectFile,{...options,execute:async(_account,_task,target,stage)=>{
+    stage('projects',[target.names[0]]);
+    return {status:'failed',reason:NO_APPEND_PROJECT};
+  }});
+  projectQueue.start(initialPlan);
+  await projectQueue.tick();
+  const projectState=projectQueue.view();
+  assert.throws(()=>projectQueue.retry(projectState.id,projectState.tasks[0].targets[0].runId),/未找到同书可追加/);
+  delete projectState.blockedMaterialKeys;
+  projectState.status='finished';
+  fs.writeFileSync(projectFile,JSON.stringify(projectState));
+  const projectReload=openAutoFollow(projectFile,options);
+  for (const forRefresh of [false,true]) {
+    const params={account:'A',tiers:['bid-1'],accepted:new Map(),eligible:()=>({}),forRefresh,
+      blockedMaterialKeys:projectReload.view().blockedMaterialKeys};
+    assert.equal(planAutoFollow({...params,hits:[hits[0]]}).tasks.length,0);
+    assert.equal(planAutoFollow({...params,tiers:['bid-2'],hits:[hits[0]]}).tasks.length,1);
+    assert.deepEqual(planAutoFollow({...params,hits:[hits[0],{...hits[0],素材名称:newName}]}).tasks[0].targets[0].names,[newName]);
+  }
+  projectReload.start(initialPlan);
+  assert.deepEqual(openAutoFollow(projectFile,options).view().blockedMaterialKeys,projectReload.view().blockedMaterialKeys);
   const missesFile=path.join(root,'misses.json');
   const materialFile=path.join(root,'l8-material-checks.json');
   fs.writeFileSync(materialFile,JSON.stringify([exactMiss]));

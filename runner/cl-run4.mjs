@@ -61,6 +61,7 @@
 //   6. 弹窗「确定」后常残留，再关一次；摘要回读为准
 //   7. 行文本取 textContent；zsh 双引号内 $ 会被 shell 展开，Vue 表达式走脚本文件
 
+import { mediaIds, selectedPool } from './l8-media-pool.mjs';
 import { spawnSync } from 'node:child_process';
 import { createSaveState } from './l4-save-state.mjs';
 import { openRecoveryStore, strategyFingerprint } from './l4-recovery-store.mjs';
@@ -155,6 +156,8 @@ const B_SET = B_SET_RAW ? (
   : (B_SET_RAW.chain === 'nb' && VARIANT === 'NB') ? B_SET_RAW
   : (() => { throw new Error(`档链不匹配停问：CL_ACC_SET=${B_SET_RAW.id} 是 ${B_SET_RAW.chain} 档，但 CL_VARIANT=${VARIANT}——panel 注入错链，禁回落`); })()
 ) : null;
+const requestedAdvertisers = process.env.CL_FOLLOW_ADVERTISERS ? mediaIds(JSON.parse(process.env.CL_FOLLOW_ADVERTISERS)) : null;
+if(requestedAdvertisers && B_SET?.chain!=='std') throw Error('所选媒体账户只支持常规账户档');
 const STD_ROTATE_B = !!(B_SET && B_SET.chain === 'std');
 const NB_ROT_B = !!(B_SET && B_SET.chain === 'nb');
 // 2026-11-14 作者令「NB链弄两个选项，一个轮换，一个复用（单账户可建多个策略）」：档 nbMode 随档定池用法——
@@ -891,9 +894,10 @@ if (process.env.CL_UI !== '1') {
       const recoveryStore=openRecoveryStore(), recovery=recoveryStore.read(process.env.CL_RECOVERY_ID);
       const expected=recovery.prepared;let sid=String(recovery.result?.strategyId||'');
       if (expected?.direct && process.env.CL_RECOVERY_ACTION === 'reconcile') {
-        const { directSubmitJournal } = await import('./l4-submit-journal.mjs');
+        const { directSubmitJournal,mediaSubmitJournal } = await import('./l4-submit-journal.mjs');
         const chain = process.env.L1_CHAIN || (VARIANT === 'NB' ? 'nb' : 'std');
-        const fact = directSubmitJournal(acc(), BOOK_FULL || BOOK, chain, recovery.input.row.platform, recovery.input.opt.accSet).read();
+        const fact = expected.advertiserIds ? mediaSubmitJournal(acc(),recovery.input.row.l8Follow?.book || BOOK_FULL || BOOK,chain,recovery.input.row.platform,expected.advertiserIds,recovery.input.opt.replayRound).read()
+          : directSubmitJournal(acc(), BOOK_FULL || BOOK, chain, recovery.input.row.platform, recovery.input.opt.accSet, recovery.createdAt).read();
         const accepted = fact?.requestId === recovery.id && fact.status === 'accepted' && /^[1-9][0-9]{0,31}$/.test(String(fact.taskId));
         console.log('[submit-state] ' + JSON.stringify(submitState(accepted ? 'accepted' : 'unknown', {
           taskId: accepted ? fact.taskId : '', reason: accepted ? 'accepted' : 'submit-response-unknown',
@@ -1203,7 +1207,7 @@ if (process.env.CL_UI !== '1') {
     //    位置同 ROTATE（商品确认后、抖音号/路径参数填入前）；cid-1 不进本分支=模板 50 逐字节原样。
     if (STD_ROTATE) {
       const tplAcc = sel.map(a => a.advertiser_nick).join('/');
-      const pool = STD_ROTATE_C ? JSON.parse(fs.readFileSync(STD2_POOL_URL, 'utf8')) : B_SET.pool; // C=assets 池文件（逐字节不动）；B=档内 pool（缺失已在入口 throw）
+      const pool = STD_ROTATE_C ? JSON.parse(fs.readFileSync(STD2_POOL_URL, 'utf8')) : requestedAdvertisers ? selectedPool(B_SET.pool,requestedAdvertisers) : B_SET.pool; // C=assets 池文件（逐字节不动）；B=档内 pool（缺失已在入口 throw）
       // 2026-11-14 v2 作者令「有几个上几个、不硬性要求50」：B=档池**整池**注入（N=池长，≥1 保存期已校验）；C=cid-2 表序前50 逐字节原语义
       const want = STD_ROTATE_C ? (Array.isArray(pool) ? pool : []).slice(0, STD2_N) : (Array.isArray(pool) ? pool : []);
       const N = want.length;
@@ -1372,7 +1376,7 @@ if (process.env.CL_UI !== '1') {
     }
     if(process.env.CL_RECOVERY_ID) {
       const store=openRecoveryStore(),record=store.read(process.env.CL_RECOVERY_ID);
-      record.prepared={fingerprint:strategyFingerprint(cfg),strategyName:finalName,namingCode:String(cfg.namingRule?.projectName||''),direct:process.env.CL_SUBMIT==='1'};
+      record.prepared={...(STD_ROTATE_B ? {advertiserIds:mediaIds(cfg.selectAccountList.map(r=>r.advertiser_id))} : {}),fingerprint:strategyFingerprint(cfg),strategyName:finalName,namingCode:String(cfg.namingRule?.projectName||''),direct:process.env.CL_SUBMIT==='1'};
       store.write(record); // Persist proof before any save request; failure stops before saving.
     }
     const payload = { strategyId: '', strategyName: finalName, strategyDescribe: det.strategyDescribe || '', configAreaData: cfg };

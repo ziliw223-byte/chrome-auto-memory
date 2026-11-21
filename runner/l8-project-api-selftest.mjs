@@ -91,6 +91,7 @@ test('follow checks exact carousel identity across pages and rechecks the manual
   rows[0].file_name+='已改名';
   assert.equal((await lookup({recordId,selectedId:['102','101']})).found,undefined);
   assert.deepEqual((await lookup({recordId,selectedId:'101'})).choice.candidates.map(c=>c.id),['102']);
+  assert.equal((await lookup({recordId})).entry.material_id,102);
   assert.equal((await lookup({})).entry.material_id,102);
 });
 

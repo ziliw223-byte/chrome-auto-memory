@@ -25,6 +25,7 @@
 // ⛔ 机器1冻结件（skill m1-nosync）：本文件只回流 Mac 真源，不推电脑D/机器C。
 import fs from 'node:fs';
 import { loadMachine, resolveRole } from './machine.mjs';
+import { readPoolHistory, rememberPool } from './l8-media-pool.mjs';
 import { mergeProductTable } from './product-axis.mjs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -681,6 +682,15 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
       if (fs.existsSync(ledgerFile)) changes.push({ target: ledgerFile, bytes: null });
     }
     changes.push({ target: libFile, bytes: tableBytes });
+  }
+  const oldEntry = raw && JSON.parse(raw).sets.find(row=>row.acc===acc && row.id===(deleteId || e?.id));
+  const nextEntry = d.sets.find(row=>row.acc===acc && row.id===(deleteId || e?.id));
+  if ([oldEntry,nextEntry].some(row=>row?.chain==='std' && row.pool?.length)) {
+    const historyFile=path.join(path.dirname(REGISTRY_JOURNAL),'l8-media-pools.json');
+    const history=readPoolHistory(historyFile), before=JSON.stringify(history), at=Date.now();
+    rememberPool(history,oldEntry,at-1);
+    rememberPool(history,nextEntry,at);
+    if(JSON.stringify(history)!==before)changes.push({target:historyFile,bytes:JSON.stringify(history)});
   }
   changes.push({ target: ACC_SET_PATH, bytes: JSON.stringify(d, null, 1) });
   const committed = commitFiles(changes, { journal: REGISTRY_JOURNAL, fault });

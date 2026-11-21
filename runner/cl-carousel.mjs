@@ -42,9 +42,14 @@ export async function carouselLookup(post, name, { search = false, id, follow } 
       if (matched && String(matched.id) !== String(row.id)) throw new Error('图文全名匹配多个 ID，请按 ID 选择');
       matched = row;
     }
-    const complete = list.length < 50 || page * 50 >= Number(page_info?.total_count ?? Infinity);
+    const total = page_info?.total_count;
+    if (total != null && (!Number.isSafeInteger(Number(total)) || Number(total) < 0 ||
+        (list.length < 50 && (page - 1) * 50 + list.length < Number(total)))) {
+      throw Error('图文列表分页不完整，核验未完成');
+    }
+    const complete = list.length < 50 || page * 50 >= Number(total ?? Infinity);
     if (follow && complete && choices.size &&
-        (desiredIds.size ? selectedRows.size !== desiredIds.size : choices.size > 1)) {
+        (selection ? selectedRows.size !== desiredIds.size : choices.size > 1 && !selectedRows.size)) {
       return {ok:false, note:'请选择与采集记录对应的创量图文 ID', choice:{name,recordId:follow.recordId || '',candidates:[...choices.values()]}};
     }
     if (follow?.selectedId && complete && !matched) throw Error('所选图文已不可用，本档未投放');

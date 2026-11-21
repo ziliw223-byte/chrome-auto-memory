@@ -379,6 +379,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
       秒
     </label>
     <button type="button" id="autoPreview" disabled>预览本轮</button>
+    <button type="button" id="replayPreview" disabled>预览手动复投</button>
     <button type="button" id="autoPause" hidden>暂停派发</button>
     <button type="button" id="autoContinue" hidden>继续</button>
     <button type="button" id="autoStop" hidden>结束本轮</button>
@@ -394,8 +395,9 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
     </div>
     <p id="autoReview" class="hint" role="status" hidden></p>
     <form id="autoConfirm" hidden>
-      <p>按所选常规档跟投最新 L8 素材，排除掌阅。同书已有启用项目时，将新图文或视频按「全部相同」追加到各组。每批最多三本。后台采集期间按原清单派发，整批所选档位全部处理完后，再从最新采集结果选下一批。创量受理或结果待核对后，至少等 <strong id="autoConfirmInterval"></strong> 秒再派下一条任务。</p>
-      <label><input type="checkbox" required id="autoAck"> 确认给启用中的同书项目补素材，或首次跟投时提交广告</label>
+      <p id="normalConfirmHelp">按所选常规档跟投最新 L8 素材，排除掌阅。同书已有启用项目时，将新图文或视频按「全部相同」追加到各组。每批最多三本。后台采集期间按原清单派发，整批所选档位全部处理完后，再从最新采集结果选下一批。创量受理或结果待核对后，至少等 <strong id="autoConfirmInterval"></strong> 秒再派下一条任务。</p>
+      <p id="replayConfirmHelp" hidden>从历史已受理的跟投书籍中勾选本次要重投的书。每本书在所列媒体账户各重投一次，选定书单完成后自动结束。</p>
+      <label><input type="checkbox" required id="autoAck"> <span id="autoAckText">确认给启用中的同书项目补素材，或首次跟投时提交广告</span></label>
       <button type="submit" class="primary">开始自动跟投</button>
     </form>
   </div>
@@ -588,6 +590,12 @@ $('#autoFailureRows').addEventListener('change',event=>{
 function renderFailures() {
   const task = autoState?.id === failureScope?.roundId && autoState.tasks.find(item=>
     item.book===failureScope.book && item.platform===failureScope.platform);
+  for (const target of task?.targets || []) {
+    if (!target.materialChoices || failureSelections.has(target.runId)) continue;
+    const defaults = target.materialChoices.filter(choice =>
+      choice.candidates.length === 1 && !target.selectedIds?.[choice.name]);
+    failureSelections.set(target.runId,Object.fromEntries(defaults.map(choice=>[choice.name,[choice.candidates[0].id]])));
+  }
   const rows = (task?.targets || []).filter(target=>target.status==='failed').map(target=>
     '<tr><td>'+esc(followQueueBookTitle(task.book,task.targets))+'</td><td>'+esc(task.platformName)+'</td><td>'+
     esc(target.tier)+'</td><td>'+esc(target.reason || '未记录原因')+choiceFields(target)+'</td><td><button type="button" class="mini" data-run="'+
@@ -614,6 +622,8 @@ $('#autoFailureRows').addEventListener('click',async event=>{
   finally { autoPosting=false;renderAutoFollow(); }
 });
 
+const replayBooks=new Set();
+const replayBookKey=t=>JSON.stringify([t.platform,t.book]);
 let historyRound = null;
 $('#autoHistory').addEventListener('click',()=>{
   historyRound = historyRound === autoState?.id ? null : autoState?.id;
@@ -626,7 +636,7 @@ function renderAutoFollow() {
   const allTasks=(autoPlan || autoState)?.tasks || [];
   const pending=task=>task.targets.some(target=>['queued','running'].includes(target.status));
   const keys=new Set(autoState?.poolKeys || []);
-  const pool=autoPlan ? allTasks.slice(0,3) : allTasks.filter(task=>
+  const pool=autoPlan ? (autoPlan.manualReplay ? allTasks : allTasks.slice(0,3)) : allTasks.filter(task=>
     keys.has(JSON.stringify([task.platform,task.book])) || pending(task)).slice(0,3);
   const history=$('#autoHistory');
   history.hidden=!!autoPlan || allTasks.length<=pool.length;
@@ -647,7 +657,8 @@ function renderAutoFollow() {
   const refreshNote=busy || ['done','failed'].includes(refresh?.status) ? refresh?.note : '';
   const nextDispatch=['running','stopping'].includes(status) && queued.length && seconds ? ` · ${nextLabel} ${seconds} 秒` : '';
   $('#autoStatus').textContent=autoError || (autoPlan
-    ? (submits.length ? `本轮 ${tasks.length} 本书 · 预计提交 ${submits.length} 次 · 派发间隔 ${autoPlan.intervalSeconds} 秒` : '本轮没有可跟投的书') +
+    ? (autoPlan.manualReplay ? `历史书单可复投 ${tasks.length} 本 · 已勾选 ${replayBooks.size} 本` : submits.length ? `本轮 ${tasks.length} 本书 · 预计提交 ${submits.length} 次 · 派发间隔 ${autoPlan.intervalSeconds} 秒` : '本次采集暂时没有新的可派发素材') +
+      (autoPlan.heldBooks?.length ? ' · 历史账户归属或结果待核对：'+autoPlan.heldBooks.join('、') : '') +
       (excluded.length ? ' · 缺配置已排除：'+excluded.map(({platform,tiers})=>platform+'（'+tiers.join('、')+'）').join('、') : '')
       + (autoPlan.identityConflicts?.length ? ' · 组合素材与剧集归属待核对：'+autoPlan.identityConflicts.join('、') : '')
     : status ? `${autoLabels[status]} · 当前池 ${pool.length} 本 · 剩余 ${allTasks.filter(pending).length} 本 · 派发间隔 ${autoState.intervalSeconds} 秒` +
@@ -674,7 +685,13 @@ function renderAutoFollow() {
   }
   $('#autoConfirm').hidden=!autoPlan || busy || !queued.length;
   $('#autoConfirmInterval').textContent=autoPlan?.intervalSeconds ?? '';
-  $('#autoConfirm button').disabled=autoPosting;
+  const replay=autoPlan?.manualReplay===true;
+  $('#replayPreview').disabled=$('#autoPreview').disabled;
+  $('#normalConfirmHelp').hidden=replay;
+  $('#replayConfirmHelp').hidden=!replay;
+  $('#autoAckText').textContent=replay?'确认将勾选的书再次提交广告':'确认给启用中的同书项目补素材，或首次跟投时提交广告';
+  $('#autoConfirm button').textContent=replay?'确认复投所选 '+replayBooks.size+' 本':'开始自动跟投';
+  $('#autoConfirm button').disabled=autoPosting || (replay && !replayBooks.size);
   $('#autoRows').hidden=!tasks.length;
   const rows=tasks.map((task,index)=>{
     const key=autoKey(task) + '|' + index;
@@ -691,7 +708,8 @@ function renderAutoFollow() {
     const resultState=task.targets.some(target=>target.status==='running') ? 'running' : autoResultStates[bookStatus];
     const names=[...new Set(task.targets.flatMap(target=>target.names || []).filter(Boolean))];
     const title=followQueueBookTitle(task.book,task.targets);
-    const book=title ? '<span class="af-title">'+esc(title)+'</span> <button type="button" class="mini af-copy-title" aria-label="复制书名《'+esc(title)+'》">复制</button>' : '—';
+    const pick=replay ? '<label><input type="checkbox" data-replay-index="'+index+'" aria-label="复投《'+esc(title)+'》"'+(replayBooks.has(replayBookKey(task))?' checked':'')+'> 复投</label> ' : '';
+    const book=title ? pick+'<span class="af-title">'+esc(title)+'</span> <button type="button" class="mini af-copy-title" aria-label="复制书名《'+esc(title)+'》">复制</button>' : '—';
     const materials=names.length
       ? '<ul class="af-material-list" role="list">'+names.map(name=>'<li>'+esc(name)+'</li>').join('')+'</ul>'+
         '<button type="button" class="mini af-copy-materials" aria-label="复制《'+
@@ -699,7 +717,7 @@ function renderAutoFollow() {
       : '—';
     const main='<tr class="af-book" data-af-key="'+esc(key)+'" data-af-state="'+resultState+'">'
       +'<td>'+book+'</td>'
-      +[task.platformName,[...new Set(task.targets.map(target=>target.tier))].join('、')]
+      +[task.platformName,[...new Set(task.targets.map(target=>target.tier+(target.mediaMode==='replay'?' · 复投 '+target.advertiserIds.length+' 户':'')))].join('、')]
       .map(value=>'<td>'+esc(value || '—')+'</td>').join('')
       +'<td class="af-materials">'+materials+'</td><td>'+esc(bookStatus)+'</td>'
       +'<td class="af-result"><div class="af-result-summary">'+esc(followResultSummary(task.targets,task.book) || '—')+time+failureButton+detailButton+'</div></td></tr>';
@@ -707,7 +725,7 @@ function renderAutoFollow() {
       +task.targets.map(target=>{
         const label=followResultCopy(target,task.book);
         const explanation=target.status==='accepted' && target.taskId ? '任务 '+target.taskId : target.reason;
-        return '<div><strong>'+esc(target.tier)+'</strong> · '+esc(label)+
+        return '<div><strong>'+esc(target.tier)+'</strong> · '+(target.advertiserIds ? (target.mediaMode==='append'?'补素材':target.mediaMode==='replay'?'复投':'首投')+' '+target.advertiserIds.length+' 个媒体账户 · ' : '')+esc(label)+
           (target.status==='accepted' ? ' · '+renderAcceptedTime(target,'北京时间 ') : '')+
           (explanation && explanation!==label ? '<div class="af-explanation">'+esc(explanation)+'</div>' : '')+'</div>';
       }).join('')+'</div></td></tr>';
@@ -749,6 +767,7 @@ $('#autoLocate').addEventListener('click',()=>{
   }
 });
 $('#autoRows').addEventListener('click',async event=>{
+  if(event.target.closest('label')?.querySelector('[data-replay-index]'))return;
   const row=event.target.closest('tr.af-book');
   if (!row?.dataset.afKey) return;
   const failureButton=event.target.closest('.af-failures');
@@ -831,13 +850,14 @@ async function autoAction(action) {
   if (autoPosting) return;
   const tiers=selectedAutoTiers();
   const interval=$('#autoInterval');
-  if (['preview','start'].includes(action) &&
+  if (['preview','start','preview-replay','start-replay'].includes(action) &&
       (!tiers.length || tiers.length>10 || autoBusy() || !autoIntervalLoaded || !interval.reportValidity())) return;
   autoPosting=true;
   autoError='';
   renderAutoFollow();
   try {
-    const data=await autoRequest({action,tiers,intervalSeconds:interval.valueAsNumber,token:autoPlan?.token,confirmReal:action==='start' && $('#autoAck').checked});
+    const data=await autoRequest({action,tiers,intervalSeconds:interval.valueAsNumber,token:autoPlan?.token,previewId:autoPlan?.previewId,books:[...replayBooks],confirmReal:['start','start-replay'].includes(action) && $('#autoAck').checked});
+    replayBooks.clear();
     autoPlan=data.plan || null;
     if (data.state) autoState=data.state;
     $('#autoAck').checked=false;
@@ -845,15 +865,24 @@ async function autoAction(action) {
   finally { autoPosting=false;renderAutoFollow(); }
 }
 function resetAutoPreview() {
+  replayBooks.clear();
   autoPlan=null;
   autoError='';
   $('#autoAck').checked=false;
   renderAutoFollow();
 }
+$('#autoRows').addEventListener('change',event=>{
+  const index=event.target.dataset.replayIndex;
+  if(index===undefined || !autoPlan?.manualReplay)return;
+  const key=replayBookKey(autoPlan.tasks[Number(index)]);
+  if(event.target.checked)replayBooks.add(key);else replayBooks.delete(key);
+  $('#autoAck').checked=false;
+  renderAutoFollow();
+});
 $('#autoTiers').addEventListener('change', resetAutoPreview);
 $('#autoInterval').addEventListener('input', resetAutoPreview);
-$('#autoConfirm').addEventListener('submit',event=>{event.preventDefault();void autoAction('start');});
-for (const [id,action] of [['autoPreview','preview'],['autoPause','pause'],['autoContinue','continue'],['autoStop','stop']]) {
+$('#autoConfirm').addEventListener('submit',event=>{event.preventDefault();void autoAction(autoPlan?.manualReplay?'start-replay':'start');});
+for (const [id,action] of [['autoPreview','preview'],['replayPreview','preview-replay'],['autoPause','pause'],['autoContinue','continue'],['autoStop','stop']]) {
   $('#'+id).addEventListener('click',()=>autoAction(action));
 }
 

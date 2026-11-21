@@ -43,7 +43,11 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireLease, releaseLease } from './operation-lease.mjs';
 import { buildRuntimeFixture, assertPreviewLaunch } from './cl-runtime-fixture.mjs';
-import { directSubmitJournal, submitJournal } from './l4-submit-journal.mjs';
+import { assertMediaEcho, covers, mediaHistory, readPoolHistory, readMediaRecords, checkMediaSend } from './l8-media-pool.mjs';
+import { accSetsRead } from './acc-sets.mjs';
+import { executionDigest } from './acc-set-context.mjs';
+import { openRecoveryStore } from './l4-recovery-store.mjs';
+import { mediaSubmitJournal, directPoolSince, directSubmitJournal, submitJournal } from './l4-submit-journal.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TMP = path.join(HERE, 'tmp');
@@ -474,10 +478,10 @@ function inPagePost(ev, url, bodyStr, { envelopeFamily, ms }) {
 // 2026-11-17 B/C 解禁后按 acct 隔离（AB 对发同书同链互不误撞 12h 窗）；旧行无 acct 字段按 'A' 兼容。
 
 const LEDGER = path.join(TMP, 'cl-submit-ledger.json');
-function ledgerCheck(bookName, chainKey, acct) {
+function ledgerCheck(bookName, chainKey, acct, since = 0, applies = () => true) {
   try {
     const rows = JSON.parse(fs.readFileSync(LEDGER, 'utf8'));
-    return rows.find(r => r.bookName === bookName && (r.chainKey || '') === (chainKey || '') && (r.acct || 'A') === (acct || 'A') && Date.now() - (r.t || 0) < 12 * 3600e3 && r.taskId) || null;
+    return rows.find(r => !(r.t < since) && r.bookName === bookName && (r.chainKey || '') === (chainKey || '') && (r.acct || 'A') === (acct || 'A') && Date.now() - (r.t || 0) < 12 * 3600e3 && r.taskId && applies(r)) || null;
   } catch { return null; }
 }
 function ledgerAppend(rec) {
@@ -575,7 +579,10 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     if (autoPath == null || autoParams == null || !String(autoPath)) throw fail(`真发缺启动两参（autoPath/autoParams）——P4 空链接事故根因，禁发（autoPath=${autoPath} autoParams=${autoParams ? '有' : '空'}）`, 4);
   }
 
-  const journal = direct ? directSubmitJournal(acct, bookName, chainKey, platform, bid) : submitJournal(acct, sid);
+  const source = direct && go && chainKey==='std' && requestId ? openRecoveryStore().read(requestId) : null;
+  const expectedIds = source?.prepared?.advertiserIds;
+  const mediaBook = source?.input.row.l8Follow?.book || bookName;
+  const journal = expectedIds ? mediaSubmitJournal(acct,mediaBook,chainKey,platform,expectedIds,source.input.opt.replayRound) : direct ? directSubmitJournal(acct, bookName, chainKey, platform, bid) : submitJournal(acct, sid);
   const transport = await connectSubmitTransport(port);
   const ev = transport.ev || transport.http;
   let submitAttempted = false, submittedTaskId = '', releaseJournal = null;
@@ -637,6 +644,10 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     // ③ checkUnique（只读）
     console.log('[api] POST checkUnique …');
     const dedupe = buildDedupe(thinTpl, preResp);
+    if(expectedIds){
+      assertMediaEcho(source.input.row.l8Follow?.advertiserIds || expectedIds,expectedIds,
+        dedupe.dedupe_projects.map(p=>p.advertiser_id),Object.values(fatTpl.advertiser_ids));
+    }
     const cuRaw = await inPagePost(ev, EP.checkUnique, envelope(dedupe), { envelopeFamily: true });
     const cu = safeParse(cuRaw);
     if (cu.__err || cu.code !== 0) throw fail('checkUnique 失败：' + cuRaw.slice(0, 300), 5);
@@ -678,7 +689,7 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     // ── 真写段（P4；CL_SUBMIT_GO=1 双闸，CLI 与程序化同闸） ──
     if (process.env.CL_SUBMIT_GO !== '1') throw fail('真发需 env CL_SUBMIT_GO=1 双闸', 2);
     const key = chainKey || `${bookName}|${strategyId}`;
-    const hit = ledgerCheck(bookName, key, acct);
+    const hit = expectedIds ? null : ledgerCheck(bookName, key, acct, direct ? directPoolSince(acct,chainKey,bid) : 0);
     if (hit) {
       throw fail(`⛔ 12h 内同书同链已有提交（task_id=${hit.taskId} @ ${new Date(hit.t).toISOString()}）→ 不自动重发，停问用户「是否再次提交」`, 5);
     }
@@ -692,6 +703,26 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     const submitLease = await waitForSubmitSlot();
     try {
       fs.writeFileSync(SUBMIT_CLOCK, '', { mode: 0o600 });
+      if(expectedIds){
+        const opt=source.input.opt;
+        const live=accSetsRead().sets.find(entry=>entry.acc===acct && entry.id===bid && entry.chain===chainKey);
+        if(!live || executionDigest(live,opt.accSetContext?.platform)!==opt.accSetContext?.executionDigest ||
+          !expectedIds.every(id=>live.pool.some(row=>String(row.id)===id)))throw fail('账户档配置已变化，请重新预览',4);
+        const records=readMediaRecords();
+        const facts=mediaHistory({account:acct,records,history:readPoolHistory(),ignoreId:requestId});
+        const legacy=directSubmitJournal(acct,bookName,chainKey,platform,bid).read();
+        if(legacy && !records.some(r=>r.id===legacy.requestId))throw fail('历史提交缺少媒体账户归属，请核对',6);
+        const oldLedgerHit=ledgerCheck(bookName,key,acct,0,row=>{
+          const receipt=records.find(r=>String(r.result?.submitState?.taskId || r.result?.taskId || '')===String(row.taskId));
+          if(!receipt)return true;
+          if(receipt.input.row.platform!==platform)return false;
+          const fact=facts(platform,bookName).find(f=>f.requestId===receipt.id);
+          if(opt.replayRound && fact?.accepted && fact.replayRound!==opt.replayRound)return false;
+          return !fact || expectedIds.some(id=>covers(fact,id));
+        });
+        if(oldLedgerHit)throw fail('submit-duplicate-blocked：历史提交命中当前媒体账户或归属待核对',5);
+        for(const title of new Set([bookName,mediaBook]))checkMediaSend(facts(platform,title),expectedIds,Date.now(),opt.replayRound);
+      }
       releaseJournal = direct ? journal.begin(requestId) : journal.begin(); // Durable unknown BEFORE the network write.
       console.log('[api] POST submit（真写）…');
       submitAttempted = true;

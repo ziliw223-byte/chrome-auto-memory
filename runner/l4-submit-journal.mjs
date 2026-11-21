@@ -25,11 +25,33 @@ export function legacyDirectSubmissions(acct, bookName, chainKey, platform, read
   });
 }
 
-export function directSubmitJournal(acct, bookName, chainKey, platform, bid) {
+// The local full-pool replacement boundary is shared with the L8 planner.
+export function directPoolSince(acct, chain, bid, at = Date.now()) {
+  if (chain !== 'std') return 0;
+  const file = path.join(path.dirname(DEFAULT), 'l8-pool-cutovers.json');
+  let cutovers;
+  try { cutovers = JSON.parse(fs.readFileSync(file,'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') return 0; throw error; }
+  const since = cutovers[acct]?.[bidKey(bid)];
+  if (since == null) return 0;
+  if (!Number.isSafeInteger(since) || since <= 0) throw Error('账户池切换时间无效');
+  return at >= since ? since : 0;
+}
+
+export function directSubmitJournal(acct, bookName, chainKey, platform, bid, at = Date.now()) {
   if (!bookName || !chainKey || !/^[a-z]+$/.test(platform || '')) throw Error('submit-journal-identity-invalid');
   const scopeBid = bidKey(bid);
-  const journal = submitJournal(acct, directKey([bookName, chainKey, platform, scopeBid]));
-  const legacy = () => legacyDirectSubmissions(acct, bookName, chainKey, platform);
+  const since = directPoolSince(acct,chainKey,bid,at);
+  const fields = [bookName,chainKey,platform,scopeBid];
+  const journal = submitJournal(acct, directKey(since ? [...fields,since] : fields));
+  const legacy = () => {
+    const rows = legacyDirectSubmissions(acct,bookName,chainKey,platform);
+    if (!since) return rows;
+    const previous = submitJournal(acct,directKey(fields)).read();
+    if (previous) rows.unshift({fact:previous,platform,bid:scopeBid});
+    // Pre-upgrade sends on the replacement pool used the old key. Keep them and any uncertain sends.
+    return rows.filter(({fact}) => fact.status !== 'accepted' || !Number.isFinite(fact.at) || fact.at >= since);
+  };
   const matches = item => item.platform === platform && item.bid === scopeBid;
   return {
     ...journal,
@@ -48,6 +70,9 @@ export function directSubmitJournal(acct, bookName, chainKey, platform, bid) {
       return journal.begin(requestId);
     },
   };
+}
+export function mediaSubmitJournal(acct,book,chain,platform,ids,replayRound) {
+  return submitJournal(acct,directKey(['advertisers',book,chain,platform,[...ids].sort(),...(replayRound?[replayRound]:[])]));
 }
 export function submitJournal(acct,strategyId,dir=process.env.L4_SUBMIT_JOURNAL_DIR||DEFAULT) {
   const direct = /^direct-[a-f0-9]{64}$/.test(String(strategyId));

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { appendFollowMaterials } from './l8-ad-assets.mjs';
+import { mediaIds,selectedPool,covers } from './l8-media-pool.mjs';
 import { materialNameMatches } from './cl-carousel.mjs';
 import { followContract, l4ContractFields } from './panel/l1-l4-contract.mjs';
 import { ncBook } from './nc.mjs';
@@ -101,7 +102,7 @@ try {
   assert(!configurationPlan.tasks.some(task=>task.platform==='zh'));
   const exactMiss={account:'A',chain:'std',tier:'bid-1',platform:'jz',book:'测试甲书',name:'top-测试甲书-261120'};
   const materialPlan=planAutoFollow({hits,account:'A',tiers:['bid-1'],eligible:()=>({}),accepted:new Map(),
-    materialChecks:[exactMiss]});
+    materialChecks:[{...exactMiss,platform:'九州'}]});
   assert.deepEqual(materialPlan.tasks.map(task=>task.platform),['fh']);
   assert(planAutoFollow({hits,account:'A',tiers:['bid-2'],eligible:()=>({}),accepted:new Map(),
     materialChecks:[exactMiss]}).tasks.some(task=>task.platform==='jz'));
@@ -306,6 +307,13 @@ try {
     assert.equal(check([{...hits[0],素材名称:newName}]).tasks.length,0);
     assert.equal(check([hits[0]]).tasks.length,0);
   }
+  const rotatedInputs={account:'A',tiers:['bid-3'],poolSince:{'bid-3':1000},eligible:()=>({}),accepted:new Map(),
+    hits:[hits[0]],admittedRecordKeys:seen,blockedMaterialKeys:projectReload.view().blockedMaterialKeys};
+  const rotatedPlan=planAutoFollow(rotatedInputs);
+  assert.equal(rotatedPlan.tasks.length,1);
+  const rotatedQueue=openAutoFollow(path.join(root,'rotated.json'),options);
+  rotatedQueue.start(rotatedPlan);
+  assert.equal(planAutoFollow({...rotatedInputs,admittedRecordKeys:rotatedQueue.view().admittedRecordKeys}).tasks.length,0);
   const missesFile=path.join(root,'misses.json');
   const materialFile=path.join(root,'l8-material-checks.json');
   fs.writeFileSync(materialFile,JSON.stringify([exactMiss]));
@@ -449,9 +457,11 @@ try {
   };
   vm.createContext(intervalFixture);
   const handler=section("  if (url.pathname === '/api/l8/auto-follow') {","  if (req.method === 'POST' && url.pathname === '/api/l8/run')");
-  const planSection=section('function l8FollowPlan(', 'async function l8FollowPost(');
+  const planSection=section('const poolCutoversFile =', 'async function l8FollowPost(');
   vm.runInContext(planSection+section('function l8FollowResult(', 'async function executeL8Follow(')+
     'globalThis.handle=(req,res,url)=>{'+handler+'}',intervalFixture);
+  // Exercise the legacy plan fixtures separately from the media-account integration suite.
+  intervalFixture.planForSelectedPool=intervalFixture.l8FollowPlan;
   const intervalRequest = body => {
     const url = new URL('http://fixture/api/l8/auto-follow');
     const res = {};
@@ -678,6 +688,27 @@ try {
       routes.splice(0);
     } finally { fixture.checkFollowMaterial=originalCheck;fixture.l8FollowPost=originalPost; }
   }
+  {
+    const before={post:fixture.l8FollowPost,find:fixture.findFollowProjects,pool:entry.pool};
+    Object.assign(fixture,{mediaIds,selectedPool,covers,liveMediaFacts:()=>()=>[]});
+    entry.pool=[{id:'101'},{id:'102'}];
+    let reached=false;
+    fixture.findFollowProjects=async (_query,options)=>{
+      assert.deepEqual(Array.from(options.advertisers),['102']);return [];
+    };
+    fixture.l8FollowPost=async (route,body)=>{
+      if(route!=='/api/l4')return before.post(route,body);
+      const checked=fixture.validateL4(body.row);
+      assert.deepEqual(Array.from(checked.v.l8Follow.advertiserIds),['102']);
+      reached=true;return accepted;
+    };
+    try {
+      const r=await fixture.runFollow('A',{book:'夹具书',platform:'qm',platformName:'七猫'},
+        {tier:'bid-2',contextDigest:'fixture',names:['新-retop-夹具书-261120'],runId:'fixture',
+          mediaMode:'launch',advertiserIds:['102']},()=>{});
+      assert.equal(r.status,'accepted');assert(reached);
+    } finally {fixture.l8FollowPost=before.post;fixture.findFollowProjects=before.find;entry.pool=before.pool;routes.splice(0);}
+  }
   // Exercise the existing-project branch through the Panel executor with inert page controls.
   const legacy={book:'夹具，书名有截',nc:makeNamingCode('夹具，书名有截断','七猫'),matNames:['top-夹具，书名有截断-261121']};
   assert.equal(receiptBook(legacy),'夹具，书名有截断');
@@ -850,7 +881,7 @@ try {
       collections++;
       await new Promise(resolve=>{ finishCollection=resolve; });
     },
-    l8FollowPlan: (_tiers,data) => {
+    planForSelectedPool: (_tiers,data) => {
       assert.equal(data.ok,true);
       assert.equal(data.ts,snapshot.ok ? snapshot.ts : snapshot.lastSuccessAt);
       return freshPlan;

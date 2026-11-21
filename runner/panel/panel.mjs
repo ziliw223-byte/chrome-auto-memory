@@ -5060,6 +5060,8 @@ async function workflowIngest(body) {
   }
 }
 
+const { accountStore } = await import('../../workflow/server/accounts.mjs');
+const flowAccounts = accountStore();
 let workflowRoutes;
 async function loadWorkflowRoutes() {
   const [{ createWorkflowRoutes }, { panelNodes }] = await Promise.all([
@@ -5097,7 +5099,31 @@ async function loadWorkflowRoutes() {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   res.corsOrigin = String(req.headers.origin || ''); // 总控页跨机调用（CORS 闸见 send()）
-  if (url.pathname.startsWith('/api/workflow/')) {
+  const flowLogin = url.pathname === '/api/workflow/login' && req.method === 'POST';
+  if (flowLogin || url.pathname === '/api/workflow/accounts') {
+    const host = req.headers.host || '';
+    if (!/^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host) ||
+        (req.headers.origin && req.headers.origin !== 'http://' + host) ||
+        (req.method === 'POST' && !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || ''))) {
+      return send(res,403,JSON.stringify({error:'local-request-required'}),MIME['.json']);
+    }
+    res.setHeader('Cache-Control','no-store');
+    if (!flowLogin) {
+      if (req.method === 'GET') {
+        try { return send(res,200,JSON.stringify({accounts:flowAccounts.list()}),MIME['.json']); }
+        catch { return send(res,500,JSON.stringify({error:'本机账号库读取失败'}),MIME['.json']); }
+      }
+      if (req.method !== 'POST') return send(res,405,'{}',MIME['.json']);
+      let raw = '';
+      req.on('data', chunk => {raw += chunk; if (raw.length > 16384) req.destroy();});
+      req.on('end', () => {
+        try { return send(res,201,JSON.stringify({account:flowAccounts.save(JSON.parse(raw))}),MIME['.json']); }
+        catch { return send(res,400,JSON.stringify({error:'账号保存失败，请检查填写内容和本机目录权限'}),MIME['.json']); }
+      });
+      return;
+    }
+  }
+  if (!flowLogin && url.pathname.startsWith('/api/workflow/')) {
     const origin = req.headers.origin;
     if (origin) {
       let host;
@@ -5158,12 +5184,21 @@ const server = http.createServer((req, res) => {
       return send(res, 200, JSON.stringify({ ok: true, acc: account, plats: accSetPlatforms(account), templatePlats: accSetTemplatePlatforms(), builtin: B_BUILTIN, setNameHint: { std: '常规-<面板>', nb: 'NB-<面板>' }, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: credDraftRead(account), reservedIds: reserved.retiredIds, reservedSuffixes: reserved.retiredSuffixes }), MIME['.json']);
     } catch (error) { console.error('[accsets] read refused: ' + String(error?.code || 'registry-invalid')); return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-registry-invalid', note: '本机账户档损坏或不可读，未回落为空表' }), MIME['.json']); }
   }
-  if (req.method === 'POST' && url.pathname === '/api/accsets') {
+  if (req.method === 'POST' && (url.pathname === '/api/accsets' || flowLogin)) {
     let raw = '';
     req.on('data', c => { raw += c; if (raw.length > 2e6) req.destroy(); });
     req.on('end', async () => {
       let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ error: 'bad json' }), MIME['.json']); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return send(res, 400, JSON.stringify({ ok: false, error: 'bad-json' }), MIME['.json']);
+      if (flowLogin) {
+        if (process.env.L1_PROBE_ALLOW !== '1') return send(res,403,JSON.stringify({error:'run-disabled'}),MIME['.json']);
+        const {plat, slot, owner, credentialId, username, password} = body;
+        if (typeof owner !== 'string' || !/^[a-f0-9-]{36}$/.test(owner)) return send(res,400,JSON.stringify({error:'invalid-login-owner'}),MIME['.json']);
+        let credentials;
+        try { credentials = credentialId ? flowAccounts.forLogin(credentialId,plat) : {username,password}; }
+        catch { return send(res,400,JSON.stringify({error:'账号不可用'}),MIME['.json']); }
+        body = {op:'testlogin',plat,slot,ownerDraft:'flow-'+owner,account:credentials.username,password:credentials.password};
+      }
       const account = String(body.entry?.acc || body.acc || L4_ACC().find(accSetsSupported) || '');
       const diagnostic = beginAccsetDiagnostic(PROJECT_ROOT, { account, op: body.op, plat: body.plat, slot: body.slot });
       res.accsetDiagnostic = diagnostic;
@@ -5305,7 +5340,7 @@ const server = http.createServer((req, res) => {
           const SYS_PLATS = ['巨量', '创量'];
           if (!accSetPlatforms(account).includes(plat) && !SYS_PLATS.includes(plat)) return send(res, 200, JSON.stringify({ ok: false, error: 'bad-plat' }), MIME['.json']);
           const bid = String(body.bid || '');
-          if (CUSTOMER_PANEL && !automaticSession(plat) && !/^(?:bid|nbid)-[1-9]\d*$/.test(bid)) return send(res, 400, JSON.stringify({ok:false,error:'acc-set-required'}), MIME['.json']);
+          if (!flowLogin && CUSTOMER_PANEL && !automaticSession(plat) && !/^(?:bid|nbid)-[1-9]\d*$/.test(bid)) return send(res, 400, JSON.stringify({ok:false,error:'acc-set-required'}), MIME['.json']);
           // 规则3·换账号 clearSession：前移到九州判之前（2026-11-19 spec §3.3——原顺序九州提前 return，
           //   九州点「更换账号」会走 testJzSession 复用旧窗，与规则3相反；bid 闸仍在此前，clearSession 请求必须带 bid）
           if (body.clearSession === true) {
@@ -5315,7 +5350,7 @@ const server = http.createServer((req, res) => {
           if (plat === '九州') {
             const owner = String(body.ownerDraft || '');
             const scope = /^(?:bid|nbid)-[1-9]\d*$/.test(bid) ? bid : owner;
-            const key = CUSTOMER_PANEL ? jzSessionKey(account, bid) : String(body.sessionKey || '') || jzSessionKey(account, scope);
+            const key = CUSTOMER_PANEL && !flowLogin ? jzSessionKey(account, bid) : String(body.sessionKey || '') || jzSessionKey(account, scope);
             if(!body.ownerDraft || !/^[a-f0-9]{64}$/.test(key))return send(res,200,JSON.stringify({ok:false,error:'session-owner-required'}),MIME['.json']);
             const old=LOGIN_TEST_SESSIONS.get(key);if(old&&old.servedAccount!==account)return send(res,400,JSON.stringify({ok:false,error:'account-mismatch'}),MIME['.json']);
             if(old)holdWorkPort(old.port,null,requestWork);

@@ -13,12 +13,15 @@ const channel = (title: string): NodeSpec => ({
 
 export const groups = [
   { id: 'sources', title: '输入源', detail: '档位与书单', color: '#7faeff', icon: '↳' },
+  { id:'sessions',title:'平台登录',detail:'账号与扫码验证',color:'#69e2c6',icon:'◇' },
   { id: 'novels', title: '小说平台出参', detail: '跨平台推广链接', color: '#69e2c6', icon: '◇' },
   { id: 'ads', title: '投放平台', detail: '商品入库与策略', color: '#ffbc77', icon: '▤' },
   { id: 'queues', title: '策略归档', detail: 'L4 与 L8 队列', color: '#c5aaff', icon: '▥' },
 ];
 
+import { platforms } from './Accounts';
 export const catalog: Record<string, NodeSpec> = {
+  ...Object.fromEntries(platforms.map(p=>['login-'+p,{title:p+'登录',group:'sessions',inputs:[],outputs:[]} ])),
   tier: { title: '投放档位', group: 'sources', inputs: [], outputs: [tier] },
   books: { title: '书单草稿', group: 'sources', inputs: [], outputs: [books] },
   dz: channel('点众出参'),

@@ -9,6 +9,7 @@ import './style.css';
 import { catalog, groups } from './catalog';
 import { BusinessNode, type Business } from './canvas/BusinessNode';
 import { Archive, Live, label, useLive } from './execution/live';
+import { AccountDrawer } from './Accounts';
 import standard from './presets/standard.json';
 import automatic from './presets/automatic.json';
 import placement from './presets/placement.json';
@@ -80,7 +81,9 @@ function App() {
   }
 
   async function run() {
-    await live.start(nodes,edges,concurrency);
+    const executable = nodes.filter(node => !node.data.kind.startsWith('login-'));
+    if (!executable.length) { live.msg('请在平台登录节点上点击登录并验证'); return; }
+    await live.start(executable,edges,concurrency);
   }
 
   return (
@@ -91,6 +94,7 @@ function App() {
           <span>流程预设</span>
           {presets.map(template => <button key={template.title} disabled={running} className={preset === template.title ? 'active' : ''} onClick={() => loadPreset(template.title)}>{template.title}</button>)}
         </div>
+        <AccountDrawer/>
         <a className="back" href="/jz1.html">返回书单出参 ↗</a>
       </header>
       <aside className="library">

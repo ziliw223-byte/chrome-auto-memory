@@ -2,6 +2,7 @@ import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { catalog, groups } from '../catalog';
 
 import { useContext } from 'react';
+import { PlatformLogin } from '../Accounts';
 import { Live, label } from '../execution/live';
 export type Business = Node<{ kind: string }, 'business'>;
 
@@ -18,7 +19,7 @@ export function BusinessNode({ id, data, selected }: NodeProps<Business>) {
       <header><span>{group.icon}</span>{spec.title}<small className="capsule">{label(status)}</small></header>
       <div className="node-form nodrag nopan nowheel">
       {data.kind==='tier' && <select aria-label="投放档位" multiple value={live.picked} disabled={live.busy} onChange={e=>live.select(Array.from(e.target.selectedOptions,o=>o.value))}>{live.tiers.map(t=><option key={t.id} value={t.id}>{t.name} · {t.id}</option>)}</select>}
-      {data.kind==='tier' && <a href={'/jz1.html?view=accounts'+(live.picked.length===1?'&bid='+encodeURIComponent(live.picked[0]):'')} target="_blank" rel="noopener">填写 / 管理平台账号密码 ↗</a>}
+      {data.kind.startsWith('login-') && <PlatformLogin platform={data.kind.slice(6)}/>}
       {group.id==='novels' && !live.busy && !live.picked.length && <button disabled>先选择投放档位，再登录</button>}
       {group.id==='novels' && !live.busy && live.picked.filter(t=>!loginTiers.has(t)).map(t=><button key={t} onClick={()=>live.login(data.kind,t)}>{data.kind==='jz'?'扫码登录':'登录'+spec.title.replace('出参','')} · {t}</button>)}
       {data.kind==='books' && <textarea aria-label="待推书单" placeholder="每行一本书" value={live.books} disabled={live.busy} onChange={e=>live.write(e.target.value)} />}

@@ -4494,7 +4494,8 @@ function handleL5Pause(res) {
 const L6_PORT = process.env.L6_PORT || '9251';                       // 第六阶段专用有头口（CLAUDE.md 端口表）
 const L6_CACHE = path.join(PROJECT_ROOT, 'runner', 'tmp', 'cl-folders-l6.json');
 const L6_CATE_CACHE = path.join(PROJECT_ROOT, 'runner', 'tmp', 'cl-cate6.json');
-const L6_SRC_ROOT = process.env.L6_SRC_ROOT || L6S.DEFAULT_SRC;   // 2026-11-10 win32 适配：真值由 l6-status 按平台取（机器1=WSL 路径、客户机=Windows 桌面），禁再写死
+const L6_LAST_SRC = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l6-lastsrc.txt');
+const L6_SRC_ROOT = process.env.L6_SRC_ROOT;   // 2026-11-10 win32 适配：真值由 l6-status 按平台取（机器1=WSL 路径、客户机=Windows 桌面），禁再写死
 const j6 = (res, code, obj) => send(res, code, JSON.stringify(obj), MIME['.json']);
 
 // 通用子进程（只读工具；stdout 末行 JSON 或裸串都收）
@@ -4579,7 +4580,9 @@ async function l6Cate(url, res) {
 
 // —— 扫单元：含 jpg 的最深层目录 = 一个单元（一本书的一套文案） ——
 function l6Scan(url, res) {
-  const dir = path.resolve(url.searchParams.get('dir') || L6_SRC_ROOT);
+  const source = url.searchParams.get('dir') || L6_SRC_ROOT;
+  if (!source) return j6(res, 400, { ok: false, error: '缺源目录，请拖入素材文件夹' });
+  const dir = path.resolve(source);
   const dateISO = (url.searchParams.get('dateiso') || '').trim();
   if (!L5_DIR_OK(dir)) return j6(res, 400, { ok: false, error: `目录不存在: ${dir}` });
   const found = [];
@@ -4623,6 +4626,7 @@ function l6Scan(url, res) {
       name, kw, date_seg: dseg, warns
     };
   }).sort((a, b) => a.key.localeCompare(b.key, 'zh'));
+  if (units.length) { try { fs.writeFileSync(L6_LAST_SRC, dir); } catch { /* 上次目录仅作定位提示 */ } }
   j6(res, 200, { ok: true, dir, units, count: units.length });
 }
 
@@ -4630,29 +4634,60 @@ function l6Scan(url, res) {
 function l6Locate(req, res) {
   let raw = '';
   req.on('data', c => { raw += c; if (raw.length > 1e6) req.destroy(); });
-  req.on('end', () => {
-    let p; try { p = JSON.parse(raw || '{}'); } catch { return j6(res, 400, { ok: false, error: 'bad json' }); }
-    const name = String(p.name || '').trim();
-    const jpgs = Number(p.jpgs) || 0;
-    const root = path.resolve(String(p.root || '').trim() || L6_SRC_ROOT);
-    if (!name) return j6(res, 400, { ok: false, error: '缺文件夹名' });
-    if (!L5_DIR_OK(root)) return j6(res, 400, { ok: false, error: `根目录不存在: ${root}` });
-    const hits = [];
-    const walk = (d, depth) => {
-      if (depth > 8 || hits.length >= 30) return;
-      let ents; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-      for (const e of ents) {
-        if (!e.isDirectory()) continue;
-        const sub = path.join(d, e.name);
-        if (e.name === name) {
-          let n = 0; try { n = fs.readdirSync(sub).filter(f => /\.jpg$/i.test(f)).length; } catch { /* 忽略 */ }
-          if (n > 0 && (!jpgs || n === jpgs)) hits.push({ path: sub, jpgs: n });
+  req.on('end', async () => {
+    let p;
+    try { p = JSON.parse(raw); } catch { return j6(res, 400, { ok: false, error: 'bad json' }); }
+    const name = String(p?.name || '').trim();
+    if (!name || name === '.' || name === '..' || path.basename(name) !== name)
+      return j6(res, 400, { ok: false, error: '缺文件夹名或名称无效' });
+    try {
+      let last = '';
+      try { last = (await fs.promises.readFile(L6_LAST_SRC, 'utf8')).trim(); } catch { /* 首次定位 */ }
+      const roots = [...new Set((p.root ? [p.root] : [last, last && path.dirname(last),
+        ...(process.env.L6_LOCATE_ROOTS || '').split(path.delimiter), L6S.DESKTOP, L6_SRC_ROOT])
+        .filter(Boolean).map(root => path.resolve(root)))];
+      const samples = Array.isArray(p.sample) ? p.sample.slice(0, 8) : [];
+      const deadline = Date.now() + 1500;
+      const seen = new Set();
+      let layer = roots;
+      for (let depth = 0; depth <= 8 && layer.length; depth++) {
+        const hits = [];
+        const next = [];
+        // 同层优先核对同名目录，避免先遍历桌面上无关的大目录。
+        layer.sort((a, b) => Number(path.basename(b) === name) - Number(path.basename(a) === name));
+        for (const dir of layer) {
+          if (seen.has(dir)) continue;
+          if (Date.now() > deadline || seen.size >= 20000) break;
+          seen.add(dir);
+          let entries;
+          try { entries = await fs.promises.readdir(dir, { withFileTypes:true }); } catch { continue; }
+          if (path.basename(dir) === name) {
+            const files = [];
+            let level = [entries];
+            for (let n = 0; level.length && n <= 4; n++) {
+              const children = [];
+              for (const items of level) for (const e of items) {
+                if (e.isFile() && /\.jpg$/i.test(e.name)) files.push(e.name);
+                if (e.isDirectory() && n < 4) children.push(path.join(e.parentPath ?? e.path, e.name));
+              }
+              level = [];
+              for (const child of children) {
+                if (Date.now() > deadline) throw Error('定位超时，请将 L6_LOCATE_ROOTS 指向素材所在目录');
+                level.push(await fs.promises.readdir(child, { withFileTypes:true }));
+              }
+            }
+            if (files.length && (!p.jpgs || files.length === Number(p.jpgs)) && samples.every(f => files.includes(f)))
+              hits.push({ path:dir, jpgs:files.length });
+          }
+          for (const e of entries) if (e.isDirectory()) next.push(path.join(dir, e.name));
+          if (hits.length && path.basename(dir) !== name) break;
         }
-        walk(sub, depth + 1);
+        if (hits.length) return j6(res, 200, { ok:true, roots, hits, count:hits.length });
+        if (Date.now() > deadline || seen.size >= 20000) throw Error('定位超时，请将 L6_LOCATE_ROOTS 指向素材所在目录');
+        layer = next;
       }
-    };
-    walk(root, 0);
-    j6(res, 200, { ok: true, name, jpgs, root, hits, count: hits.length });
+      j6(res, 200, { ok:true, roots, hits:[], count:0 });
+    } catch (error) { j6(res, 400, { ok:false, error:String(error.message || error) }); }
   });
 }
 
@@ -4751,7 +4786,9 @@ async function handleL6Run(req, res) {
     try {
     let p; try { p = JSON.parse(raw || '{}'); } catch { return j6(res, 400, { ok: false, error: 'bad json' }); }
     if (p.confirm !== true) return j6(res, 400, { ok: false, error: '需 confirm:true（已过二次确认）' });
-    const dir = path.resolve(String(p.dir || '').trim() || L6_SRC_ROOT);
+    const source = String(p.dir || '').trim() || L6_SRC_ROOT;
+    if (!source) return j6(res, 400, { ok: false, error: '缺源目录，请拖入素材文件夹' });
+    const dir = path.resolve(source);
     const dateDir = String(p.dateDir || '').trim();
     const dateISO = String(p.dateISO || '').trim();
     const special = String(p.special || '').trim();

@@ -409,9 +409,13 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       if (!selections || typeof selections!=='object' || Array.isArray(selections) ||
           Object.keys(selections).some(name=>!choices.some(choice=>choice.name===name))) throw Error('素材选择与本档失败记录不符');
       for (const {name,candidates} of choices) {
-        const id=selections[name];
-        if (!candidates.some(candidate=>candidate.id===id)) throw Error('请为每条冲突素材选择一个候选 ID');
-        selectedIds[name]=id;
+        const value=selections[name];
+        const ids=[...new Set(Array.isArray(value)?value:[value])];
+        if (!ids.length || ids.some(id=>!candidates.some(candidate=>candidate.id===id))) throw Error('请为每条冲突素材选择有效的候选 ID');
+        selectedIds[name]=ids;
+      }
+      if (names.reduce((count,name)=>count+(Array.isArray(selectedIds[name])?selectedIds[name].length:1),0)>20) {
+        throw Error('单档每次最多可投 20 个素材 ID，请减少勾选');
       }
       task.targets[index] = {tier,names,contextDigest,dadui,recordIds:target.recordIds,selectedIds,status:'queued',retryOf:runId};
       if (!state.poolKeys.includes(taskKey(task))) {

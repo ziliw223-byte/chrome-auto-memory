@@ -2686,9 +2686,12 @@ async function executeL8Follow(account,task,target,stage) {
       const result=await checkFollowMaterial(api,scope,book,name,matKind,followIdentity(target,name));
       if (result.choice) { materialChoices.push(result.choice); continue; }
       if (!result.ok) return {status:'failed',reason:result.note || result.error || '素材核验失败'};
-      const id=Number(result.entry?.material_id);
-      if (result.found && materialNameMatches(result.entry,name) && Number.isSafeInteger(id) && id>0 && !matIds.includes(id)) {
-        entries.push(result.entry);matIds.push(id);matNames.push(name);
+      if (!result.found) continue;
+      for (const material of result.entries || [result.entry]) {
+        const id=Number(material?.material_id);
+        if (materialNameMatches(material,name) && Number.isSafeInteger(id) && id>0 && !matIds.includes(id)) {
+          entries.push(material);matIds.push(id);matNames.push(name);
+        }
       }
     }
     if (materialChoices.length) return {status:'failed',reason:'请选择与采集记录对应的创量图文 ID',materialChoices};

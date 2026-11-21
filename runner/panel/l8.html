@@ -567,18 +567,22 @@ const failureSelections=new Map();
 const legacyChoicesPending=target=>target.reason==='图文全名匹配多个 ID，请按 ID 选择' && !target.materialChoices;
 function choiceFields(target) {
   return (target.materialChoices || []).map(({name,recordId,candidates})=>{
-    const selected=failureSelections.get(target.runId)?.[name];
-    const options=candidates.map(({id,createdAt})=>'<option value="'+esc(id)+'"'+(selected===id?' selected':'')+'>'+
-      esc(id)+(createdAt?' · '+esc(createdAt):'')+'</option>').join('');
-    return '<div><label>'+esc(name)+'（采集 ID '+esc(recordId || '未记录')+'）<select data-run="'+esc(target.runId)+
-      '" data-name="'+esc(name)+'"><option value="">选择创量图文 ID</option>'+options+'</select></label></div>';
+    const selected=failureSelections.get(target.runId)?.[name] || [];
+    const options=candidates.map(({id,createdAt})=>'<div><label><input type="checkbox" data-id="'+esc(id)+'"'+
+      (selected.includes(id)?' checked':'')+'> '+esc(id)+(createdAt?' · '+esc(createdAt):'')+'</label></div>').join('');
+    return '<fieldset data-run="'+esc(target.runId)+'" data-name="'+esc(name)+'"><legend>'+esc(name)+
+      '（采集 ID '+esc(recordId || '未记录')+'）</legend><label><input type="checkbox" data-all'+
+      (selected.length===candidates.length?' checked':'')+'> 全选</label>'+options+'</fieldset>';
   }).join('');
 }
 $('#autoFailureRows').addEventListener('change',event=>{
-  const select=event.target.closest('select[data-run]');
-  if (!select) return;
-  const {run,name}=select.dataset;
-  failureSelections.set(run,{...failureSelections.get(run),[name]:select.value});
+  const group=event.target.closest('fieldset[data-run]');
+  if (!group) return;
+  const {run,name}=group.dataset;
+  const inputs=[...group.querySelectorAll('input[data-id]')];
+  if (event.target.hasAttribute('data-all')) inputs.forEach(input=>{input.checked=event.target.checked;});
+  const ids=inputs.filter(input=>input.checked).map(input=>input.dataset.id);
+  failureSelections.set(run,{...failureSelections.get(run),[name]:ids});
   renderFailures();
 });
 function renderFailures() {
@@ -588,7 +592,7 @@ function renderFailures() {
     '<tr><td>'+esc(followQueueBookTitle(task.book,task.targets))+'</td><td>'+esc(task.platformName)+'</td><td>'+
     esc(target.tier)+'</td><td>'+esc(target.reason || '未记录原因')+choiceFields(target)+'</td><td><button type="button" class="mini" data-run="'+
     esc(target.runId || '')+'"'+(autoPosting || !target.runId || legacyChoicesPending(target) ||
-      target.materialChoices?.some(c=>!failureSelections.get(target.runId)?.[c.name]) || autoState.status==='stopping' ? ' disabled' : '')+
+      target.materialChoices?.some(c=>!failureSelections.get(target.runId)?.[c.name]?.length) || autoState.status==='stopping' ? ' disabled' : '')+
     '>重试排队</button></td></tr>').join('');
   const body=$('#autoFailureRows');
   const content=rows || '<tr><td colspan="5" class="empty">当前没有失败档次</td></tr>';

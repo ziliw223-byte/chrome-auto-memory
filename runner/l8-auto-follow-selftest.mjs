@@ -62,11 +62,12 @@ try {
     const choiceQueue=openAutoFollow(conflictFile,opts);
     const choose=ids=>choiceQueue.retry(round.id,conflict.runId,ids);
     assert.throws(()=>choose({}),/先查看/);
-    await choiceQueue.loadChoices(round.id,conflict.runId,async()=>[{name,recordId:'external-id',candidates:[{id:'123'}]}]);
+    await choiceQueue.loadChoices(round.id,conflict.runId,async()=>[{name,recordId:'external-id',candidates:[{id:'123'},{id:'124'}]}]);
     assert.throws(()=>choose({[name]:'456'}),/选择/);
-    choose({[name]:'123'});
+    assert.throws(()=>choose({[name]:[]}),/选择/);
+    choose({[name]:['123','124']});
     const replay=openAutoFollow(conflictFile,opts).view().tasks[0].targets;
-    assert.equal(replay[0].selectedIds[name],'123');
+    assert.deepEqual(replay[0].selectedIds[name],['123','124']);
     assert.equal(replay[0].recordIds[name],'external-id');
     assert.deepEqual(replay[1],accepted);
     const restored=openAutoFollow(file,opts);
@@ -652,6 +653,30 @@ try {
     assert.equal(attempts,results.length);
     assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
     if (status==='failed') assert.match(result.reason,/456、789/);
+  }
+  {
+    const name='top-夹具书-261120';
+    const originalCheck=fixture.checkFollowMaterial, originalPost=fixture.l8FollowPost;
+    const ids=['42','43'];
+    const entries=ids.map(id=>({material_type:'carousel',material_id:Number(id),material_name:name}));
+    fixture.checkFollowMaterial=async (_api,_scope,_book,_name,_kind,identity)=>{
+      assert.deepEqual(identity.selectedId,ids);
+      return {ok:true,found:true,entry:entries[0],entries};
+    };
+    let sent=false;
+    fixture.l8FollowPost=async (route,body)=>{
+      if (route!=='/api/l4') return originalPost(route,body);
+      assert.deepEqual(Array.from(body.row.matIds),[42,43]);
+      assert.deepEqual(Array.from(body.row.matNames),[name,name]);
+      sent=true;
+      return accepted;
+    };
+    try {
+      await fixture.runFollow('A',{book:'夹具书',platform:'qm',platformName:'七猫',kinds:{[name]:'carousel'}},
+        {tier:'bid-2',contextDigest:'fixture',names:[name],selectedIds:{[name]:ids},runId:'fixture'},()=>{});
+      assert(sent);
+      routes.splice(0);
+    } finally { fixture.checkFollowMaterial=originalCheck;fixture.l8FollowPost=originalPost; }
   }
   // Exercise the existing-project branch through the Panel executor with inert page controls.
   const legacy={book:'夹具，书名有截',nc:makeNamingCode('夹具，书名有截断','七猫'),matNames:['top-夹具，书名有截断-261121']};

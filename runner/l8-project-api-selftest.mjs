@@ -84,7 +84,12 @@ test('follow checks exact carousel identity across pages and rechecks the manual
   assert.deepEqual(conflict.choice.candidates.map(c=>c.id),['101','102']);
   assert.equal(conflict.choice.recordId,recordId);
   assert.equal((await lookup({recordId,selectedId:'101'})).entry.material_id,101);
+  const selected=await lookup({recordId,selectedId:['102','101']});
+  assert.deepEqual(selected.entries.map(e=>e.material_id),[102,101]);
+  assert.deepEqual(selected.entries.map(e=>e.material_name),[name,name]);
+  assert.deepEqual(appendPayload([row],selected.entries,'91').groups[0].carousel_materials.map(c=>c.material_id),['102','101']);
   rows[0].file_name+='已改名';
+  assert.equal((await lookup({recordId,selectedId:['102','101']})).found,undefined);
   assert.deepEqual((await lookup({recordId,selectedId:'101'})).choice.candidates.map(c=>c.id),['102']);
   assert.equal((await lookup({})).entry.material_id,102);
 });

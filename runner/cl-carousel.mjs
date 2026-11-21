@@ -12,7 +12,9 @@ export async function carouselLookup(post, name, { search = false, id, follow } 
   const seen = new Set();
   let matched;
   const choices = new Map();
-  const desiredId = follow?.selectedId || follow?.recordId;
+  const selection = follow?.selectedId;
+  const desiredIds = new Set(Array.isArray(selection) ? selection : [selection || follow?.recordId].filter(Boolean));
+  const selectedRows = new Map();
   for (let page = 1; ; page++) {
     const response = await post({ file_name: keyword, page, page_size: 50 });
     if (response?.code == null) throw new Error('图文检索响应缺少业务码');
@@ -33,7 +35,8 @@ export async function carouselLookup(post, name, { search = false, id, follow } 
         const key = String(row.id);
         if (!Number.isSafeInteger(Number(key)) || Number(key) <= 0) throw Error('图文候选 ID 无效');
         choices.set(key, {id:key, createdAt:String(row.create_time || '')});
-        if (!matched || key === desiredId) matched = row;
+        if (desiredIds.has(key)) selectedRows.set(key,row);
+        matched ??= row;
         continue;
       }
       if (matched && String(matched.id) !== String(row.id)) throw new Error('图文全名匹配多个 ID，请按 ID 选择');
@@ -41,18 +44,18 @@ export async function carouselLookup(post, name, { search = false, id, follow } 
     }
     const complete = list.length < 50 || page * 50 >= Number(page_info?.total_count ?? Infinity);
     if (follow && complete && choices.size &&
-        (desiredId ? !choices.has(desiredId) : choices.size > 1)) {
+        (desiredIds.size ? selectedRows.size !== desiredIds.size : choices.size > 1)) {
       return {ok:false, note:'请选择与采集记录对应的创量图文 ID', choice:{name,recordId:follow.recordId || '',candidates:[...choices.values()]}};
     }
     if (follow?.selectedId && complete && !matched) throw Error('所选图文已不可用，本档未投放');
     if (matched && (id != null || complete)) {
-      const hit = matched;
-      const cover = hit.images[0].file_uri;
-      return { ok: true, found: true, entry: {
+      const hits = selectedRows.size ? [...desiredIds].map(key=>selectedRows.get(key)) : [matched];
+      const entries = hits.map(hit=>({
         material_type: 'carousel', material_id: hit.id, carousel_id: hit.id, carousel_source: 'LOCAL',
-        material_name: hit.file_name, file_name: hit.file_name, image_url: cover, poster_url: cover,
+        material_name: hit.file_name, file_name: hit.file_name, image_url: hit.images[0].file_uri, poster_url: hit.images[0].file_uri,
         item_id: '', aweme_item_id: '', aweme_id: '', aweme_name: '', file_md5: '', signature: '',
-      } };
+      }));
+      return {ok:true, found:true, entry:entries[0], ...(follow ? {entries} : {})};
     }
     if (complete) {
       return { ok: true, found: false, exactLookupComplete: true };

@@ -104,6 +104,7 @@ export function followResultCopy(target, book) {
   if (/L1 跑手退出码|L1 未返回单条可投放参数/u.test(reason)) return '未能生成推广参数';
   if (/未找到本书的跟投素材/u.test(reason)) return '创意云未找到素材';
   if (/槽位|双槽/u.test(reason)) return '需核对点众槽位';
+  if (/^七猫(?:读取会话快照|恢复会话快照|核验会话身份)失败/u.test(reason)) return '七猫会话核验失败';
   if (/身份锚|身份不符|登录|会话/u.test(reason)) return '需核对账户或登录状态';
   if (target.status === 'skipped') return /配置|未登记/u.test(reason) ? '账户档配置待补齐' : '已跳过';
   return followTargetStatus(target);

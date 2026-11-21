@@ -213,7 +213,23 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
   const selectedScope = scopeOverride || ACCOUNT_WORK.getStore();
   const materialSession = platform === '创量' && selectedScope?.kind === 'l4-material';
   const useLiveMaterialSession = materialSession && record && await loginTestAlive(record.port);
-  if(record && automaticSession(platform) && !useLiveMaterialSession){const old=record;const lane=selectedScope?.kind==='l4' ? String(selectedScope.l4Lane||'main') : 'main';try{record=await ACCOUNT_SESSIONS.load(key,{account:user,password},selectedScope,{lane,restoreOnly:selectedScope?.kind==='l1'||materialSession,onAuthentication});retireLegacyAutomatic(key,old,selectedScope);}catch(e){console.error(`[accsets] selectedSession 拒绝 plat=${platform} acc=${account} lane=${lane} error=${e.message} stage=${e.stage||''} exit=${Number.isInteger(e.exitCode)?e.exitCode:''} signal=${e.signal||''} timeout=${e.timeout===true}`);return {ok:false,error:e.message,note:selectedScope?.kind==='l1'?'本档会话无法恢复，请在书单出参登录后再生成参数':'自动会话未就绪，未执行任务或切换在途账号'};}}
+  if (record && automaticSession(platform) && !useLiveMaterialSession) {
+    const old = record;
+    const lane = selectedScope?.kind === 'l4' ? String(selectedScope.l4Lane || 'main') : 'main';
+    try {
+      record = await ACCOUNT_SESSIONS.load(key, {account:user,password}, selectedScope, {
+        lane, restoreOnly:selectedScope?.kind==='l1'||materialSession, onAuthentication
+      });
+      retireLegacyAutomatic(key, old, selectedScope);
+    } catch (e) {
+      console.error(`[accsets] selectedSession 拒绝 plat=${platform} acc=${account} lane=${lane} error=${e.message} stage=${e.stage||''} detail=${e.detail||''} exit=${Number.isInteger(e.exitCode)?e.exitCode:''} signal=${e.signal||''} timeout=${e.timeout===true}`);
+      const step = {'snapshot-read':'读取会话快照','snapshot-restore':'恢复会话快照','identity-check':'核验会话身份'}[e.stage];
+      const note = step && e.detail ? `${platform}${step}失败（${e.detail}）`
+        : selectedScope?.kind === 'l1' ? `${platform}会话未就绪，请查看 Panel 日志`
+        : '自动会话未就绪，未执行任务或切换在途账号';
+      return { ok:false, error:e.message, note };
+    }
+  }
   if (record) record.loginAccount = user; // Credential-derived key binds the receipt; plaintext login names are not persisted.
   if (!record || record.servedAccount !== account || record.closing) return { ok: false, error: 'login-test-required', note: platform + '缺本账号已验证独立会话，未回落生产口' };
   // Reserve before the first await so cleanup cannot remove a session being verified.
@@ -233,6 +249,10 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
     }
     if (!(await ownsLoginTestProcess(record))) return { ok: false, error: 'session-process-changed', needHuman: !automaticSession(platform), note: '登录窗口已关闭或会话进程已更换，请重新测试登录' };
     const verified = await verifiedLoginTestSession(record);
+    if (!verified.ok && platform === '七猫' && scope?.kind === 'l1') {
+      return { ok:false, error:verified.reason, port:record.port, needHuman:false,
+        note:`七猫核验会话身份失败（${verified.detail || verified.reason}）` };
+    }
     if (!verified.ok) return { ok: false, error: verified.reason, port:record.port, needHuman:!automaticSession(platform), note: '请在原有头窗口完成登录后重新测试；原窗口已保留，未更换端口' };
     let fqCookie;
     if (detachedFq) {
@@ -2668,7 +2688,8 @@ async function executeL8Follow(account,task,target,stage) {
   const l1=await l8FollowPost('/api/jz1',{...scope,books:[book],confirmReal:true,clientRunId:'l8-l1-'+target.runId});
   const {book:contractBook,fields,context: runContext,reason: handoffReason}=followContract(l1,{book,platform,account,contextDigest});
   if (!fields) return {status:'failed',reason:handoffReason,
-    ...(['account-mismatch','identity-anchor-required','login-test-required','session-stale','jz-login-test-required','jz-ticket-invalid'].includes(l1.error) ? {sessionError:l1.error} : {})};
+    ...(['account-mismatch','identity-anchor-required','login-test-required','session-stale','jz-login-test-required','jz-ticket-invalid'].includes(l1.error) ||
+      (platform === 'qm' && l1.note?.startsWith('七猫核验会话身份失败')) ? {sessionError:l1.error} : {})};
   if (runContext.libIn !== false) return {status:'failed',reason:'此档需要入库，请走手动流程'};
   // L4 用生成命名码的契约书名校验，素材书名仍用作跟投去重键。
   const row={book:contractBook,...fields,platform,chain:'std',matKind,matIds,matNames,l8Follow:{book,platform}};

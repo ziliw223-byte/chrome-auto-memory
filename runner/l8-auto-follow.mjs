@@ -95,7 +95,7 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
     const platformName = followPlatform(row.剧集);
     const platform = followPlatforms[platformName];
     const name = String(row.素材名称 || '').trim();
-    if (!name || row.消耗 == null || !Number.isFinite(spend) || spend >= 50 || !platform || platform === 'ga') continue;
+    if (!name || row.消耗 == null || !Number.isFinite(spend) || spend >= 100 || !platform || platform === 'ga') continue;
     const id = String(row.素材id ?? '').trim().replace(/^(?:--?|—)$/u,'');
     if (tiers.every(tier=>previouslyAdmitted(admittedRecords,poolAccount(account,tier,poolSince[tier]),platform,name,id))) continue;
     const book = followMaterialBook(name, row.剧集, platformName);

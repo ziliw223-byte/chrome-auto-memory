@@ -364,7 +364,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
   <div class="sub">
     轮询小说后台 <b>素材统计-带投手 · C 大队</b>（默认＝当天）→ <b>转化数 ≥ 2 且 转化成本 &lt; 客单价</b> → 起量素材清单。
     5 分钟一轮 · 全天 · 端口 9240 · 客单价表 <code>runner/l8-price.json</code>；未配置档位一律不判、单列下方。
-    展示层过滤：<b>两表只展示消耗 &lt; 50 的素材</b>（数据与统计口径不变，仅列表隐藏消耗 ≥ 50 的行）。
+    展示层过滤：<b>两表只展示消耗 &lt; 100 的素材</b>（数据与统计口径不变，仅列表隐藏消耗 ≥ 100 的行）。
   </div>
 
   <div class="card" id="autoFollowPanel" hidden>
@@ -408,8 +408,8 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
       <div class="stat"><b id="st-ts">—</b><span>候选更新于</span></div>
       <div class="stat"><b id="st-poll">—</b><span>轮询守护</span></div>
       <div class="stat"><b id="st-rows">—</b><span>当天行数</span></div>
-      <div class="stat"><b id="st-hits">—</b><span>起量素材（展示&lt;50）</span></div>
-      <div class="stat"><b id="st-unp">—</b><span>未配置档位（展示&lt;50）</span></div>
+      <div class="stat"><b id="st-hits">—</b><span>起量素材（展示&lt;100）</span></div>
+      <div class="stat"><b id="st-unp">—</b><span>未配置档位（展示&lt;100）</span></div>
     </div>
     <div class="hint" id="st-alert"></div>
     <div class="hint" id="st-full"></div>
@@ -422,7 +422,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
   </div>
 
   <div class="card">
-    <h2>起量素材清单（每书一行 · 消耗 &lt; 50 的素材中取消耗最高一条）</h2>
+    <h2>起量素材清单（每书一行 · 消耗 &lt; 100 的素材中取消耗最高一条）</h2>
     <div id="hitPlatforms" role="group" aria-label="按投放平台查看起量素材"></div>
     <div class="tblwrap"><table id="hits"><thead><tr>
       <th>剧集</th><th>档位</th><th class="l8-number">客单价</th><th>素材书名</th><th>素材名称</th><th>素材id</th><th class="l8-number">消耗</th><th class="l8-number">转化数</th><th class="l8-number">转化成本</th><th class="l8-number">时速</th><th class="l8-number">激活数</th><th class="l8-number">激活成本</th><th>剪辑</th><th>剪辑分组</th>
@@ -430,7 +430,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
   </div>
 
   <div class="card">
-    <h2>未配置档位（不判 · 待补客单价 · 仅展示消耗 &lt; 50）</h2>
+    <h2>未配置档位（不判 · 待补客单价 · 仅展示消耗 &lt; 100）</h2>
     <div class="tblwrap"><table id="unp"><thead><tr>
       <th>剧集</th><th>尾段</th><th>素材书名</th><th>素材名称</th><th class="l8-number">消耗</th><th class="l8-number">转化数</th><th class="l8-number">转化成本</th>
     </tr></thead><tbody><tr><td colspan="7" class="empty">读取中…</td></tr></tbody></table></div>
@@ -495,9 +495,9 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cell = v => esc(v === null || v === undefined || v === '' ? '—' : v);
 
-// 展示层过滤（2026-11-18 作者令「只展示消耗50以下的素材」）：仅列表隐藏消耗 ≥ 50 的行，数据/统计口径不变
+// 两张列表只展示消耗低于 100 的素材。
 const numv = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[^\d.-]/g, '')); return Number.isFinite(n) ? n : null; };
-const under50 = rows => (rows || []).filter(h => { const n = numv(h.消耗); return n != null && n < 50; });
+const under100 = rows => (rows || []).filter(h => { const n = numv(h.消耗); return n != null && n < 100; });
 const numberCell = value => '<td class="l8-number">' + cell(value) + '</td>';
 
 
@@ -1004,11 +1004,11 @@ function paintHitPlatforms(rows) {
 function paintHits(rows) {
   const tb = $('#hits tbody');
   currentHits = rows || [];
-  const visible = under50(currentHits);
+  const visible = under100(currentHits);
   paintHitPlatforms(visible);
   rows = activeHitPlatform ? visible.filter(row => hitPlatform(row) === activeHitPlatform) : visible;
   rows = bookRepresentatives(rows);
-  if (!rows.length) { tb.innerHTML = '<tr><td colspan="14" class="empty">本轮无命中（或命中行消耗均 ≥ 50）</td></tr>'; return; }
+  if (!rows.length) { tb.innerHTML = '<tr><td colspan="14" class="empty">本轮无命中（或命中行消耗均 ≥ 100）</td></tr>'; return; }
   tb.innerHTML = rows.map(h => '<tr class="hit">'
     + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td>' + numberCell(h.客单价)
     + materialBookCell(h, true) + '<td>' + cell(h.素材名称) + '</td><td class="l8-material-id">' + cell(h.素材id) + '</td>' + numberCell(h.消耗)
@@ -1020,8 +1020,8 @@ function paintUnp(rows, hasFullStats) {
   const tb = $('#unp tbody');
   if (!hasFullStats) { tb.innerHTML = '<tr><td colspan="7" class="empty">当天全量统计待更新</td></tr>'; return; }
   if (!rows || !rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">无（全部档位已配置客单价）</td></tr>'; return; }
-  rows = under50(rows);
-  if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">无消耗 &lt; 50 的行（或命中行消耗均 ≥ 50）</td></tr>'; return; }
+  rows = under100(rows);
+  if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">无消耗 &lt; 100 的行（或命中行消耗均 ≥ 100）</td></tr>'; return; }
   tb.innerHTML = rows.map(h => '<tr>'
     + '<td>' + cell(h.剧集) + '</td><td>' + cell(h.档位) + '</td>' + materialBookCell(h) + '<td>' + cell(h.素材名称) + '</td>'
     + numberCell(h.消耗) + numberCell(h.转化数) + numberCell(h.转化成本) + '</tr>').join('');
@@ -1055,7 +1055,7 @@ function paint(j) {
   $('#st-ts').textContent = Number.isFinite(Date.parse(lastSuccess)) ? formatTime(lastSuccess) : '暂无成功时间';
   $('#st-full').textContent = hasFullStats ? '全量统计更新于 ' + formatTime(fullAt) : '当天全量统计待更新';
   $('#st-rows').textContent = s.totalRows == null ? '—' : s.totalRows;
-  const fh = under50(s.hits).length, fu = under50(s.unpriced).length;
+  const fh = under100(s.hits).length, fu = under100(s.unpriced).length;
   $('#st-hits').textContent = (s.stats && s.stats.hits != null) ? (fh === s.stats.hits ? String(fh) : fh + '（共 ' + s.stats.hits + '）') : '—';
   $('#st-unp').textContent = (s.stats && s.stats.unpricedRows != null) ? (fu === s.stats.unpricedRows ? String(fu) : fu + '（共 ' + s.stats.unpricedRows + '）') : '—';
   const al = $('#st-alert');

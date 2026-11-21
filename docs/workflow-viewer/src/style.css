@@ -18,7 +18,7 @@ nav button:hover,nav button[aria-pressed=true]{border-color:#365577;background:#
 .canvas-status{position:absolute;left:50%;bottom:16px;translate:-50% 0;z-index:5;padding:6px 12px;border:1px solid #333747;border-radius:8px;background:#11131eee;font-size:12px;display:flex;gap:8px;align-items:center;max-width:calc(100% - 130px)}
 .canvas-status code{color:#93d6ff}
 .canvas-status button{border-color:#43556f;padding:4px 7px}
-.workflow-node{--accent:#426a90;display:grid;grid-template-rows:42px 36px minmax(0,1fr) 34px;border:1px solid #3b4356;border-radius:10px;background:#18181b;box-shadow:0 10px 28px #0007}
+.workflow-node{--accent:#426a90;display:grid;grid-template-rows:42px 35px minmax(0,1fr);border:1px solid #3b4356;border-radius:10px;background:#18181b;box-shadow:0 10px 28px #0007}
 .workflow-node.logic{--accent:#315d64}
 .workflow-node.branch{--accent:#82522d}
 .workflow-node.storage{--accent:#5a467d}
@@ -29,15 +29,16 @@ nav button:hover,nav button[aria-pressed=true]{border-color:#365577;background:#
 .workflow-node header strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
 .workflow-node header small{font-size:10px;opacity:.82}
 .workflow-node p{padding:0 12px;align-self:center;margin:0;font-size:12px;color:#bdc3d4}
-.port-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:0}
+.port-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:0;padding-bottom:10px}
 .ports{min-width:0}
-.port{height:30px;position:relative;display:flex;gap:5px;align-items:center;padding:0 9px;font-size:11px;white-space:nowrap}
-.outputs .port{flex-direction:row-reverse;text-align:right}
-.port-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.port code{max-width:107px;overflow:hidden;text-overflow:ellipsis;border-radius:4px;background:#282b3a;color:#9ac3e6;padding:2px 4px;font-size:9px}
-.port .react-flow__handle.socket{width:9px;height:9px;background:#b19af6;border:2px solid #151621}
-.port .react-flow__handle.socket.string{background:#63c9e8}
-.workflow-node footer{font:10px ui-monospace,monospace;color:#9da8bd;padding:9px 11px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-top:1px solid #292a36}
+.port{height:50px;position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:6px;padding:0 12px;min-width:0}
+.outputs .port .port-name{text-align:left}
+.port-example{text-align:right}
+.port-name{font-size:12px;line-height:1.35;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.port-example{color:#a9b2c4;font-size:10px;line-height:1.35;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.port .react-flow__handle.socket{width:10px;height:10px;background:#63c9e8;border:2px solid #151621}
+.outputs .port .react-flow__handle.socket{background:#b19af6}
+.view-caption{position:absolute;z-index:4;top:14px;left:15px;max-width:calc(100% - 30px);padding:7px 11px;border-radius:7px;border:1px solid #333747;background:#11131eee;font-size:12px;color:#c9d8e9;pointer-events:none}
 .muted-node{opacity:.22}
 .drawer{width:min(415px,42vw);flex:none;overflow:auto;background:#14161d;border-left:1px solid #333746;padding:19px 18px;font-size:13px}
 .drawer-head{display:flex;align-items:start;justify-content:space-between;gap:10px}
@@ -52,5 +53,8 @@ nav button:hover,nav button[aria-pressed=true]{border-color:#365577;background:#
 .drawer pre{padding:12px;background:#0b0d13;border:1px solid #303646;border-radius:7px;overflow:auto;font-size:10px;line-height:1.65}
 .contract{padding:6px 0;border-top:1px solid #343747}
 .contract div{display:flex;justify-content:space-between;gap:10px;margin:6px 0;overflow-wrap:anywhere}
-.contract code{color:#9ac3e6}
+.contract div span{color:#a9b2c4;text-align:right}
 @media(max-width:720px){.drawer{position:absolute;right:0;top:0;bottom:0;width:min(90vw,390px);z-index:10}.app-head{padding:0 16px}.canvas-status{bottom:82px}}
+
+.platform-filter{display:flex;align-items:center;gap:6px;margin-left:auto;color:#aab3c7;font-size:12px;white-space:nowrap}
+.platform-filter select{background:#182735;color:#c7e9ff;border:1px solid #365577;border-radius:6px;padding:4px 6px}

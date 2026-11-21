@@ -23,10 +23,10 @@ function Drawer({ node, close }: { node: WorkflowNodeData; close: () => void }) 
       {(['inputs', 'outputs'] as const).map(direction => <div key={direction} className="contract">
         <h4>{direction === 'inputs' ? '输入' : '输出'}</h4>
         {node[direction].length === 0 ? <span>无已标注端口</span> : node[direction].map(port =>
-          <div key={port.id}><strong>{port.name}</strong><code>{port.type}</code></div>)}
+          <div key={port.id}><strong>{port.name}</strong><span>{port.example}</span></div>)}
       </div>)}
     </section>
-    <section><h3>关键源码</h3><pre><code>{node.snippet}</code></pre></section>
+    <section><h3>源码依据</h3><pre><code>{node.snippet}</code></pre></section>
   </aside>;
 }
 
@@ -59,6 +59,7 @@ function Canvas({ view }: { view: WorkflowView }) {
   const input = target?.inputs.find(port => port.id === edge?.targetHandle);
   return <main className="workspace" onKeyDown={event => { if (event.key === 'Escape') select(null); }}>
     <div className="canvas">
+      <div className="view-caption">{view.subtitle}</div>
       <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: .2, maxZoom: .86 }}
         nodesDraggable={false} nodesConnectable={false} minZoom={.07} maxZoom={2}
         colorMode="dark" onPaneClick={() => select(null)}
@@ -73,7 +74,7 @@ function Canvas({ view }: { view: WorkflowView }) {
           nodeColor={item => traced && !traced.nodes.has(item.id) ? '#323647' : '#5a82ac'} />
       </ReactFlow>
       <div className="canvas-status" role="status">
-        {edge && source && target ? <><strong>{source.title}</strong> <code>{output?.name}</code> → <strong>{target.title}</strong> <code>{input?.name}</code>{edge.label && <span> · {edge.label}</span>}</>
+        {edge && source && target ? <><strong>{source.title}</strong> <b>{output?.name}</b> → <strong>{target.title}</strong> <b>{input?.name}</b>{edge.label && <span> · {edge.label}</span>}</>
           : selection ? <span>链路追踪 · {traced?.nodes.size} 个节点</span>
             : <span>{view.nodes.length} 个节点 · {view.edges.length} 条端口连线</span>}
         {selection && <button type="button" onClick={() => select(null)}>清除高亮</button>}
@@ -85,14 +86,27 @@ function Canvas({ view }: { view: WorkflowView }) {
 
 function App() {
   const [viewId, setView] = useState(views[0].id);
-  const view = views.find(item => item.id === viewId)!;
+  const [platform, setPlatform] = useState('');
+  const selected = views.find(item => item.id === viewId)!;
+  const platforms = [...new Set(selected.nodes.flatMap(node => node.platform ? [node.platform] : []))];
+  const view = useMemo(() => {
+    if (selected.id !== 'l1' || !platform) return selected;
+    const nodes = selected.nodes.filter(node => !node.platform || node.platform === platform);
+    const ids = new Set(nodes.map(node => node.id));
+    return { ...selected, nodes, edges: selected.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target)) };
+  }, [selected, platform]);
   return <div className="app">
     <div className="app-head"><h1>Panel 工作流</h1><code>{data.revision}</code></div>
     <nav aria-label="工作流视图">
       {views.map(item => <button type="button" aria-pressed={item.id === viewId}
-        key={item.id} onClick={() => setView(item.id)}>{item.title}</button>)}
+        key={item.id} onClick={() => { setView(item.id); setPlatform(''); }}>{item.title}</button>)}
+      {selected.id === 'l1' && <label className="platform-filter">平台
+        <select aria-label="筛选小说平台" value={platform} onChange={event => setPlatform(event.target.value)}>
+          <option value="">全部</option>{platforms.map(name => <option key={name}>{name}</option>)}
+        </select>
+      </label>}
     </nav>
-    <ReactFlowProvider key={view.id}><Canvas view={view} /></ReactFlowProvider>
+    <ReactFlowProvider key={view.id + platform}><Canvas view={view} /></ReactFlowProvider>
   </div>;
 }
 

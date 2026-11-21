@@ -20,7 +20,7 @@ for (const view of views) {
     assert(source[Number(line) - 1]?.includes(symbol), 'Source location changed: ' + node.sourceFile);
     for (const portList of [node.inputs, node.outputs]) {
       assert.equal(new Set(portList.map(port => port.id)).size, portList.length, node.id);
-      for (const port of portList) assert(port.id && port.name && port.type, node.id);
+      for (const port of portList) assert(port.id && /[\p{Script=Han}]/u.test(port.name) && port.example && port.type, node.id);
     }
     nodes++;
   }

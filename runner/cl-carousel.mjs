@@ -13,9 +13,11 @@ export async function carouselLookup(post, name, { search = false, id } = {}) {
   let matched;
   for (let page = 1; ; page++) {
     const response = await post({ file_name: keyword, page, page_size: 50 });
-    if (response?.code !== 0 || !Array.isArray(response.data?.list)) {
-      throw Object.assign(new Error('图文检索失败，code=' + response?.code), { exit: response?.code === -10002 ? 3 : 2 });
+    if (response?.code == null) throw new Error('图文检索响应缺少业务码');
+    if (response.code !== 0) {
+      throw Object.assign(new Error('图文检索失败，code=' + response.code), { exit: response.code === -10002 ? 3 : 2 });
     }
+    if (!Array.isArray(response.data?.list)) throw new Error('图文检索响应缺少素材列表');
     const { list, page_info } = response.data;
     const available = list.filter(row => !Number(row.is_delete) && !Number(row.is_invalid) &&
       row.images?.length && row.images.every(image => !Number(image.is_invalid) && image.file_uri));

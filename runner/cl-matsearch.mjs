@@ -23,7 +23,8 @@ const base = `http://127.0.0.1:${PORT}`;
 let pages;
 try { pages = (await (await fetch(`${base}/json`)).json()).filter(x => x.type === 'page'); }
 catch (e) { console.error(`[${PORT}] CDP 不可达: ${String(e)}`); process.exit(1); }
-const t = pages.find(p => /cl\.mobgi\.com|cli1\.mobgi\.com/.test(p.url || '')) || pages[pages.length - 1];
+const isBusinessPage = url => /^https:\/\/cl\.mobgi\.com(?:\/|$)/.test(url || '');
+const t = pages.find(p => isBusinessPage(p.url)) || pages[pages.length - 1];
 if (!t) { console.error(`[${PORT}] 无页面`); process.exit(1); }
 const ws = new WebSocket(t.webSocketDebuggerUrl);
 let id = 0; const pend = new Map();
@@ -36,6 +37,7 @@ const ev = async (e, ms = 60000) => {
     new Promise(r2 => setTimeout(() => r2({ timeout: true }), ms)),
   ]);
   if (r && r.timeout) throw new Error('ev 超时');
+  if (r.error || r.result?.exceptionDetails) throw new Error('创量页面执行失败，请检查业务页是否已切换或关闭');
   return r.result?.result?.value;
 };
 const J = s => { try { return JSON.parse(s); } catch { return null; } };
@@ -46,7 +48,7 @@ const guardWhy = (seg, j, raw) => `${seg}失败` + (j && j.code === -10002 ? '�
 
 // 会话就绪：页面须在 mobgi 域（fetch 跨域会被 CORS 挡）；不在则导航创编页（非业务写入）
 const href = await ev('location.href');
-if (!/mobgi\.com/.test(String(href))) {
+if (!isBusinessPage(href)) {
   console.error(`[导航] 当前页 ${String(href).slice(0, 60)} 非 mobgi 域 → 导航创编页`);
   await send('Page.enable');
   await send('Page.navigate', { url: 'https://cl.mobgi.com/promotion/ad/toutiao-oc/batch' });
@@ -54,13 +56,16 @@ if (!/mobgi\.com/.test(String(href))) {
 }
 
 /** 页内 POST（cli1 直连，plain 头——素材接口非 envelope 家族，禁加 Content-Encoding 假头） */
-const apiPost = (path, body) => ev(`(async()=>{
+const apiPost = (path, body, inspect = false) => ev(`(async()=>{
   try{
+    if (location.origin !== 'https://cl.mobgi.com') return JSON.stringify({__err:'创量业务页未就绪'});
     const ls=JSON.parse(localStorage.getItem("login_user")||"{}");
     const h={"client-user":String(ls.user_id||""),"ff-request-id":String(Date.now()),"Content-Type":"application/json"};
     const token=localStorage.getItem("qf_token"); if(token) h["Qf-Access-Token"]=token;
     const r=await fetch("https://cli1.mobgi.com${path}",{method:"POST",headers:h,credentials:"include",body:${JSON.stringify(JSON.stringify(body))}});
-    return await r.text();
+    const text=await r.text();
+    if (${inspect}) return {status:r.status, type:(r.headers.get('content-type') || '').split(';')[0], text};
+    return text;
   }catch(e){ return JSON.stringify({__err:String(e).slice(0,200)}); }
 })()`);
 
@@ -85,7 +90,24 @@ const pickLite = r => ({
 let out;
 if (mode.startsWith('carousel-')) {
   try {
-    out = await carouselLookup(async body => J(await apiPost('/Toutiao/Carousel/list', body)), kwArg, {
+    out = await carouselLookup(async body => {
+      const reply = await apiPost('/Toutiao/Carousel/list', body, true);
+      if (typeof reply === 'string') {
+        const why = J(reply)?.__err;
+        throw new Error(why === '创量业务页未就绪' ? why : '图文请求未取得响应，请检查创量业务页与网络连接');
+      }
+      if (!reply) throw new Error('图文请求未取得页面执行结果');
+      const status = reply.status;
+      const type = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(reply.type) ? reply.type : '未知类型';
+      if (status === 401) throw Object.assign(new Error('图文接口要求登录（HTTP 401）'), { exit: 3 });
+      if (status < 200 || status >= 300) throw new Error('图文接口请求失败（HTTP ' + status + '，' + type + '）');
+      const result = J(reply.text);
+      if (result?.code == null) {
+        const reason = !reply.text?.trim() ? '空响应' : result == null ? '未取得有效 JSON 对象' : '响应缺少业务码';
+        throw new Error('图文检索失败：' + reason + '（HTTP ' + status + '，' + type + '）');
+      }
+      return result;
+    }, kwArg, {
       search: mode === 'carousel-search', id: dayArg,
     });
   } catch (error) { console.error(error.message); process.exit(error.exit || 2); }

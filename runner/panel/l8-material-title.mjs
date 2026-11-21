@@ -3,7 +3,7 @@ const retopPrefix = /^(?:新\s*-\s*)?(?:\d+\s*-\s*)?(?:retop|repot)\s*-\s*/iu;
 // 制作人标记可写在编号前后，也可带括号别名。只在素材另有尾标时识别。
 const numberedCreatorPrefix = /^(?:[\p{Script=Han}]{2,4}\d{2}|\d{1,2}\s*-\s*A[\p{Script=Han}]{1,3}|A[\p{Script=Han}]{1,3}(?:\([\p{Script=Han}]{1,3}\)|（[\p{Script=Han}]{1,3}）)(?:\d{2})?)\s*-\s*/iu;
 
-const newNumberPrefix = /^新\s*-\s*\d+\s*-\s*/u;
+const newMaterialPrefix = /^新\s*-\s*(?:\d+\s*-\s*)?/u;
 
 function stripProductionSuffix(title) {
   return title.replace(/\s*-\s*AIGC$/iu, '').trimEnd().replace(/【改】$/u, '').trimEnd();
@@ -13,7 +13,7 @@ export function materialBookTitle(name) {
   const raw = String(name ?? '').trim();
   const prefix = /^(?:A[\p{Script=Han}]{1,3}\d{0,2}|dxm\d+|(?:\d+-)?top|(?:AIGC-)?adx|[\p{Script=Han}]{1,4}组)\s*-\s*/iu;
   const boundary = /\s*-\s*(?:X[\p{Script=Han}]{1,4}\d{1,2}|(?:\d{4}|\d{6})(?:\s*\(\d+\))?|图文(?:新)?|滚屏|漫剧AIGC|解压AIGC|解压|衍生)(?=\s*(?:-|$))/iu;
-  const matchedPrefix = raw.match(retopPrefix) ?? raw.match(prefix) ?? (boundary.test(raw) ? raw.match(numberedCreatorPrefix) ?? raw.match(newNumberPrefix) : null);
+  const matchedPrefix = raw.match(retopPrefix) ?? raw.match(prefix) ?? (boundary.test(raw) ? raw.match(numberedCreatorPrefix) ?? raw.match(newMaterialPrefix) : null);
   let body = raw.slice(matchedPrefix?.[0].length ?? 0);
   if (/^(?:A[\p{Script=Han}]{1,3}|dxm\d+)\s*-/iu.test(raw)) {
     body = body.replace(/^\d{1,2}\s*-\s*|^0[1-9](?=[\p{Script=Han}《])/u, '');
@@ -42,7 +42,7 @@ export function followMaterialBook(name, series, platformName) {
 }
 
 export function followQueueBookTitle(book, targets = []) {
-  const prefix = book?.match(numberedCreatorPrefix) ?? book?.match(newNumberPrefix);
+  const prefix = book?.match(numberedCreatorPrefix) ?? book?.match(newMaterialPrefix);
   if (prefix) {
     const title = book.slice(prefix[0].length);
     const names = targets.flatMap(target => target.names || []);

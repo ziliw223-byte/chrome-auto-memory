@@ -125,6 +125,13 @@ try {
   }
   assert.equal(materialBookTitle('retop-我的-AIGC-生活-261117'),'我的-AIGC-生活');
   assert.equal(materialBookTitle('retop-《案卷-01》-261117'),'案卷-01');
+  const newTitle = '我的头顶只会说是或不是';
+  const staleTitleWithPrefix = '新-' + newTitle;
+  const newMaterial = staleTitleWithPrefix + '-261118';
+  assert.equal(materialBookTitle(newMaterial), newTitle);
+  assert.equal(followQueueBookTitle(staleTitleWithPrefix, [{names:[newMaterial]}]), newTitle);
+  assert.equal(followQueueBookTitle(staleTitleWithPrefix), staleTitleWithPrefix);
+  assert.equal(materialBookTitle('top-' + newMaterial), staleTitleWithPrefix);
   const realTitle = '档案02-张三的故事';
   assert.equal(materialBookTitle('top-'+realTitle+'-261120'),realTitle);
   assert.equal(followQueueBookTitle(realTitle,[{names:['top-'+realTitle+'-261120']}]),realTitle);

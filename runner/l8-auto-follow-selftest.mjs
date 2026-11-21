@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { openAutoFollow, planAutoFollow as buildPlan } from './l8-auto-follow.mjs';
-import { materialBookTitle, followQueueBookTitle, followBookStatus, followTargetResult, followTargetStatus } from './panel/l8-material-title.mjs';
+import { materialBookTitle, followQueueBookTitle, followBookStatus, followTargetResult, followTargetStatus, followResultCopy, followResultSummary } from './panel/l8-material-title.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'l8-auto-follow-'));
 const planAutoFollow = options => buildPlan({materialChecks:[], ...options});
@@ -42,6 +42,21 @@ try {
     account:'A',tiers:['bid-1'],eligible:()=>({}),accepted:new Map()});
   assert.deepEqual(retopPlan.tasks.map(task=>task.book),['测试甲书']);
   assert.deepEqual(retopPlan.tasks[0].targets[0].names,retopNames);
+  const repotBook = '远山风雨终有情';
+  const repotName = '161-repot-远山风雨终有情-261119';
+  const staleRepotBook = '161-repot-远山风雨终有情';
+  assert.equal(materialBookTitle('新-161-repot-远山风雨终有情-261119'),repotBook);
+  assert.equal(materialBookTitle('top-测试-repot-书名-261120'),'测试-repot-书名');
+  assert.equal(followQueueBookTitle(staleRepotBook),repotBook);
+  const noBook = {status:'skipped',stage:'l1',reason:'平台无书'};
+  assert.equal(followResultCopy(noBook,staleRepotBook),'旧版书名解析有误');
+  assert.equal(followResultSummary([noBook,noBook],staleRepotBook),'旧版书名解析有误（2 档）');
+  assert.equal(followResultCopy(noBook,repotBook),'已跳过');
+  assert.equal(followQueueBookTitle('测试-repot-书名'),'测试-repot-书名');
+  const repotPlan = planAutoFollow({hits:[{剧集:'远山风雨终-凤凰网-抖小',素材名称:repotName,消耗:12}],
+    account:'A',tiers:['bid-2','bid-3'],eligible:()=>({contextDigest:'fixture'}),accepted:new Map()});
+  assert.deepEqual(repotPlan.tasks.map(task=>task.book),[repotBook]);
+  for (const target of repotPlan.tasks[0].targets) assert.deepEqual(target.names,[repotName]);
   assert.equal(plan.tasks[0].targets[0].names.length,1);
   const oldName = hits[0].素材名称;
   const known = new Map([[JSON.stringify(['A','bid-1','jz','测试甲书']),new Set([oldName])]]);
@@ -401,6 +416,31 @@ try {
 
   entry.plats.凤凰网 = entry.plats.七猫;
   entry.clTpl.凤凰网 = entry.clTpl.七猫;
+  const repotQueueOptions = {configured:()=>true,execute:fixture.runFollow,reconcile:()=>null,now:()=>1000};
+  const repotCalls = [];
+  const followPost = fixture.l8FollowPost;
+  fixture.l8FollowPost = async (route, body) => {
+    if (route === '/api/l4/mat-check') repotCalls.push([route,body.name,body.l8FollowBook]);
+    if (route === '/api/jz1') {
+      repotCalls.push([route,body.books[0]]);
+      return {results:[{ok:false,exitCode:5}]};
+    }
+    return followPost(route,body);
+  };
+  const staleRepotFile = path.join(root,'stale-repot.json');
+  openAutoFollow(staleRepotFile,repotQueueOptions).start({...repotPlan,
+    tasks:[{...repotPlan.tasks[0],book:staleRepotBook}]});
+  const staleRepotQueue = openAutoFollow(staleRepotFile,repotQueueOptions);
+  await staleRepotQueue.tick();
+  assert.match(staleRepotQueue.view().tasks[0].targets[0].reason,/重新预览/);
+  assert.equal(staleRepotQueue.view().tasks[0].book,staleRepotBook);
+  assert.deepEqual(repotCalls,[]);
+  const repotQueue = openAutoFollow(path.join(root,'repot.json'),repotQueueOptions);
+  repotQueue.start(repotPlan);
+  await repotQueue.tick();
+  assert.deepEqual(repotCalls,[['/api/l4/mat-check',repotName,repotBook],['/api/jz1',repotBook]]);
+  assert.deepEqual(routes.splice(0),['/api/l4/mat-check']);
+  fixture.l8FollowPost = followPost;
   const phoenix = fs.readFileSync(new URL('./fh-api.mjs', import.meta.url), 'utf8');
   const phoenixBook = '凤凰网完整书名回执测试';
   const phoenixFixture = {

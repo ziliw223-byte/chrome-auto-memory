@@ -1,21 +1,23 @@
+const retopPrefix = /^(?:新\s*-\s*)?(?:\d+\s*-\s*)?(?:retop|repot)\s*-\s*/iu;
+
 export function materialBookTitle(name) {
   const raw = String(name ?? '').trim();
-  const prefix = /^(?:A[\p{Script=Han}]{1,3}\d{0,2}|dxm\d+|(?:新\s*-\s*)?(?:\d+\s*-\s*)?retop|(?:\d+-)?top|(?:AIGC-)?adx|[\p{Script=Han}]{1,4}组)\s*-\s*/iu;
+  const prefix = /^(?:A[\p{Script=Han}]{1,3}\d{0,2}|dxm\d+|(?:\d+-)?top|(?:AIGC-)?adx|[\p{Script=Han}]{1,4}组)\s*-\s*/iu;
   const boundary = /\s*-\s*(?:X[\p{Script=Han}]{1,4}\d{1,2}|(?:\d{4}|\d{6})(?:\s*\(\d+\))?|图文(?:新)?|滚屏|漫剧AIGC|解压AIGC|解压|衍生)(?=\s*(?:-|$))/iu;
-  const prefixed = prefix.test(raw);
-  let body = raw.replace(prefix, '');
+  const matchedPrefix = raw.match(retopPrefix) ?? raw.match(prefix);
+  let body = raw.slice(matchedPrefix?.[0].length ?? 0);
   if (/^(?:A[\p{Script=Han}]{1,3}|dxm\d+)\s*-/iu.test(raw)) {
     body = body.replace(/^\d{1,2}\s*-\s*|^0[1-9](?=[\p{Script=Han}《])/u, '');
     if (/^dxm/iu.test(raw)) body = body.replace(/^1(?=[\p{Script=Han}《])/u, '');
   }
   const end = body.search(boundary);
-  if (!prefixed && end < 0) return '';
+  if (!matchedPrefix && end < 0) return '';
   const title = (end < 0 ? body : body.slice(0, end)).trim().replace(/^《(.+)》$/u, '$1');
   return /\p{Script=Han}/u.test(title) && !/-\d{5,}\s*$/u.test(title) ? title : '';
 }
 
 export function followQueueBookTitle(book) {
-  return /^新\s*-\s*(?:\d+\s*-\s*)?retop\s*-/iu.test(book) ? materialBookTitle(book) || book : book;
+  return retopPrefix.test(book) ? materialBookTitle(book) || book : book;
 }
 
 export const followPlatforms = { 九州:'jz', 点众:'dz', 七猫:'qm', 知乎:'zh', 番茄:'fq', 边锋:'sw', 掌阅:'ga', 凤凰网:'fh', 宜阅:'yy' };
@@ -59,8 +61,9 @@ export function followBookStatus(task = {}) {
   return '失败';
 }
 
-export function followResultCopy(target) {
+export function followResultCopy(target, book) {
   const reason = String(target.reason || '');
+  if (target.stage === 'l1' && reason === '平台无书' && followQueueBookTitle(book) !== book) return '旧版书名解析有误';
   if (target.status === 'accepted') return '创量已受理';
   if (target.status === 'review') return '提交结果待确认';
   if (target.status === 'running' || target.status === 'queued') return followTargetStatus(target);
@@ -74,10 +77,10 @@ export function followResultCopy(target) {
   return followTargetStatus(target);
 }
 
-export function followResultSummary(targets) {
+export function followResultSummary(targets, book) {
   const counts = new Map();
   for (const target of targets) {
-    const label = followResultCopy(target);
+    const label = followResultCopy(target, book);
     counts.set(label, (counts.get(label) || 0) + 1);
   }
   return [...counts].map(([label, count]) => targets.length > 1 ? `${label}（${count} 档）` : label).join(' · ');

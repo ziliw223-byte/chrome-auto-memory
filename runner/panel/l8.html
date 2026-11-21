@@ -610,10 +610,10 @@ function renderAutoFollow() {
       +[followQueueBookTitle(task.book),task.platformName,[...new Set(task.targets.map(target=>target.tier))].join('、')]
       .map(value=>'<td>'+esc(value || '—')+'</td>').join('')
       +'<td class="af-materials">'+materials+'</td><td>'+esc(bookStatus)+'</td>'
-      +'<td class="af-result"><div class="af-result-summary">'+esc(followResultSummary(task.targets) || '—')+time+detailButton+'</div></td></tr>';
+      +'<td class="af-result"><div class="af-result-summary">'+esc(followResultSummary(task.targets,task.book) || '—')+time+detailButton+'</div></td></tr>';
     const detail='<tr id="'+detailId+'" class="af-detail"'+(open?'':' hidden')+'><td colspan="6"><div class="af-targets">'
       +task.targets.map(target=>{
-        const label=followResultCopy(target);
+        const label=followResultCopy(target,task.book);
         const explanation=target.status==='accepted' && target.taskId ? '任务 '+target.taskId : target.reason;
         return '<div><strong>'+esc(target.tier)+'</strong> · '+esc(label)+
           (target.status==='accepted' ? ' · '+renderAcceptedTime(target,'北京时间 ') : '')+

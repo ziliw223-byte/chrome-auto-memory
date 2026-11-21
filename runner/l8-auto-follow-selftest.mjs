@@ -111,6 +111,17 @@ try {
   const realTitle = '档案02-张三的故事';
   assert.equal(materialBookTitle('top-'+realTitle+'-261120'),realTitle);
   assert.equal(followQueueBookTitle(realTitle,[{names:['top-'+realTitle+'-261120']}]),realTitle);
+  const aliasBook = '骨还父，肉还母';
+  const aliasOldBook = 'A薇(奕)-' + aliasBook;
+  const aliasName = aliasOldBook + '-X卓01-261117-图文-新';
+  const aliasPlan = planAutoFollow({hits:[{剧集:'投放书-凤凰网-抖小',素材名称:aliasName,消耗:12}],
+    account:'A',tiers:['bid-2','bid-3'],eligible:()=>({}),accepted:new Map()});
+  assert.deepEqual(aliasPlan.tasks.map(task=>task.book),[aliasBook]);
+  assert.deepEqual(aliasPlan.tasks[0].targets.map(target=>target.names),[[aliasName],[aliasName]]);
+  assert.equal(followQueueBookTitle(aliasOldBook,aliasPlan.tasks[0].targets),aliasBook);
+  assert.equal(followResultCopy({stage:'l1',reason:'平台无书',names:[aliasName]},aliasOldBook),'旧版书名解析有误');
+  assert.equal(followQueueBookTitle(aliasOldBook,[]),aliasOldBook);
+  assert.equal(materialBookTitle('top-'+aliasOldBook+'-261117'),aliasOldBook);
   const repotBook = '远山风雨终有情';
   const repotName = '161-repot-远山风雨终有情-261119';
   const staleRepotBook = '161-repot-远山风雨终有情';

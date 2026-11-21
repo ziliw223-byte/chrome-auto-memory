@@ -1,7 +1,7 @@
 const retopPrefix = /^(?:新\s*-\s*)?(?:\d+\s*-\s*)?(?:retop|repot)\s*-\s*/iu;
 
 // 制作人标记可写在编号前后，也可带括号别名。只在素材另有尾标时识别。
-const numberedCreatorPrefix = /^(?:[\p{Script=Han}]{2,4}\d{2}|\d{1,2}\s*-\s*A[\p{Script=Han}]{1,3}|A[\p{Script=Han}]{1,3}(?:\([\p{Script=Han}]{1,3}\)|（[\p{Script=Han}]{1,3}）)\d{2})\s*-\s*/iu;
+const numberedCreatorPrefix = /^(?:[\p{Script=Han}]{2,4}\d{2}|\d{1,2}\s*-\s*A[\p{Script=Han}]{1,3}|A[\p{Script=Han}]{1,3}(?:\([\p{Script=Han}]{1,3}\)|（[\p{Script=Han}]{1,3}）)(?:\d{2})?)\s*-\s*/iu;
 
 const newNumberPrefix = /^新\s*-\s*\d+\s*-\s*/u;
 

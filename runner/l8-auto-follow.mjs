@@ -6,6 +6,24 @@ import { accSetConfiguredPlatforms, bSetOf } from './acc-sets.mjs';
 import { materialBookTitle, followPlatforms, followPlatform } from './panel/l8-material-title.mjs';
 
 export const DEFAULT_FOLLOW_INTERVAL_SECONDS = 120;
+const FOLLOW_POOL_SIZE = 3;
+const inPool = task => task.targets.some(target => ['running','queued'].includes(target.status));
+
+function limitFollowPool(tasks) {
+  // Reserve slots for work already running and explicit retries before admitting fresh books.
+  const kept = new Set(tasks.filter(task => task.targets.some(target =>
+    target.status === 'running' || (target.status === 'queued' && target.retryOf))));
+  return tasks.filter(task => {
+    if (!inPool(task) || kept.has(task)) return true;
+    if (kept.size < FOLLOW_POOL_SIZE) {
+      kept.add(task);
+      return true;
+    }
+    task.targets = task.targets.filter(target => target.status !== 'queued');
+    return task.started || task.targets.some(target => target.runId);
+  });
+}
+
 const SHORT_WAIT = 5000;
 const ALREADY_TRACKED = '本档已有提交或待核对记录';
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -53,7 +71,7 @@ function confirmedNoBook(platform, target, result) {
 }
 
 export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, accepted,
-  intervalSeconds = DEFAULT_FOLLOW_INTERVAL_SECONDS, materialChecks = readMaterialChecks(materialChecksPath) }) {
+  forRefresh = false, intervalSeconds = DEFAULT_FOLLOW_INTERVAL_SECONDS, materialChecks = readMaterialChecks(materialChecksPath) }) {
   if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 86400) {
     throw Error('跟投派发间隔须为 1 到 86400 秒的整数');
   }
@@ -102,7 +120,7 @@ export function planAutoFollow({ hits, dadui = null, account, tiers, eligible, a
       return { tier, dadui, names: pending, contextDigest: contextDigest || '', status: reason ? 'skipped' : 'queued', reason };
     });
     if (!targets.some(target=>target.status === 'queued')) continue;
-    tasks.push({ ...group, targets });
+    if (forRefresh || tasks.length < FOLLOW_POOL_SIZE) tasks.push({ ...group, targets });
   }
   const excludedPlatforms = [...checksByPlatform].flatMap(([platform, checks]) => {
     const missing = checks.filter(check => check.reason).map(check => check.tier);
@@ -137,6 +155,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     state.tasks = state.tasks.filter(task => !task.targets.length || !task.targets.every(target =>
       target.status === 'skipped' && !target.runId &&
       (target.reason === ALREADY_TRACKED || target.reason?.startsWith('创意云无素材'))));
+    state.tasks = limitFollowPool(state.tasks);
     state.collectRequested ??= !!collect && state.recheck === true;
     if (collect && ['running','waiting'].includes(state.refresh?.status)) state.collectRequested = true;
   }
@@ -205,7 +224,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       history.delete(key);
     }
     tasks.push(...[...history.values()].filter(task=>task.targets.length));
-    save({...state,tasks,snapshotAt:update.at,collectRequested:false,
+    save({...state,tasks:limitFollowPool(tasks),snapshotAt:update.at,collectRequested:false,
       contexts:rememberContexts(contexts,tasks),
       refresh:{status:'done',note:'已切换到最新起量素材'}});
   }
@@ -251,7 +270,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     save({id:randomUUID(),account:plan.account,status:'running',snapshotAt:plan.snapshotAt ?? 0,
       collectRequested:false,contexts:rememberContexts({},plan.tasks),nextAt:Math.max(now(),state?.nextAt || 0),
       intervalSeconds:plan.intervalSeconds ?? DEFAULT_FOLLOW_INTERVAL_SECONDS,
-      tiers:plan.tiers, tasks:structuredClone(plan.tasks),reviewHolds});
+      tiers:plan.tiers, tasks:limitFollowPool(structuredClone(plan.tasks)),reviewHolds});
     return view();
   }
   function retry(roundId, runId) {
@@ -260,6 +279,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     for (const task of state.tasks) {
       const index = task.targets.findIndex(target => target.runId === runId && target.status === 'failed');
       if (index < 0) continue;
+      if (!inPool(task) && state.tasks.filter(inPool).length >= FOLLOW_POOL_SIZE) throw Error('跟投池已满，请等有空位后重试');
       const {tier,names,contextDigest,dadui} = task.targets[index];
       task.targets[index] = {tier,names,contextDigest,dadui,status:'queued',retryOf:runId};
       if (state.status === 'finished') state.status = 'running';

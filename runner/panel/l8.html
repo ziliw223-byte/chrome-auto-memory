@@ -486,6 +486,7 @@ const numberCell = value => '<td class="l8-number">' + cell(value) + '</td>';
 
 let materialsByBook = new Map();
 let followedByBook = new Map();
+let appendedPlatformsByBook = new Map();
 let materialChecksByBook = new Map();
 let autoState = null, autoPlan = null, autoError = '';
 let autoPosting = false;
@@ -495,7 +496,7 @@ const autoBusy = () => ['running','paused','stopping'].includes(autoState?.statu
 const autoKey = task => task.book + '|' + task.platformName;
 const autoExpanded = new Set();
 let autoRowsMarkup = '';
-const autoResultStates = { '已跟投':'success', '部分成功':'partial', '待核对':'review', '跳过':'skipped', '失败':'failed', '排队中':'queued' };
+const autoResultStates = { '已跟投':'success', '已补素材':'success', '部分成功':'partial', '待核对':'review', '跳过':'skipped', '失败':'failed', '排队中':'queued' };
 const selectedAutoTiers = () => Array.from($('#autoTiers').querySelectorAll('input:checked'), input => input.value);
 function loadAutoTiers(tiers) {
   $('#autoTierOptions').replaceChildren(...tiers.map(({ id, name }) => {
@@ -782,7 +783,7 @@ function materialBookCell(row, isHit = false) {
     ? ` <button type="button" class="mini" data-material-book="${esc(title)}" data-follow-platform="${esc(followPlatform(row.剧集))}" aria-haspopup="dialog">素材归类（${materialsByBook.get(title).length}）</button>`
     : '';
   const badges = followedByBook.has(title)
-    ? ' <span class="tag ok">已跟投</span>' + (isHit && materialsByBook.get(title)?.some(item => isNewFollowMaterial(title, item.素材名称)) ? ' <span class="tag">新素材</span>' : '')
+    ? ' <span class="tag ok">'+followLabel+'</span>' + (isHit && materialsByBook.get(title)?.some(item => isNewFollowMaterial(title, item.素材名称)) ? ' <span class="tag">新素材</span>' : '')
     : '';
   const missing = materialsByBook.get(title)?.some(item =>
     materialChecksByBook.get(title)?.has(String(item.素材名称 || '').trim()));
@@ -794,6 +795,8 @@ function materialBookCell(row, isHit = false) {
 
   return '<td><div class="l8-book-cell"><span>' + cell(title) + '</span>' + badges + availability + autoBadge + button + '</div></td>';
 }
+  const platform = followPlatforms[followPlatform(row.剧集)];
+  const followLabel = appendedPlatformsByBook.get(title)?.has(platform) ? '已补素材' : '已跟投';
 
 function showMaterialGroup(title, platform) {
   const materials = materialsByBook.get(title);
@@ -926,6 +929,7 @@ function paint(j) {
   paintUnp(s.unpriced, hasFullStats);
 }
 async function load() {
+  appendedPlatformsByBook = new Map((j.followed || []).map(row => [row.book,new Set(row.appendedPlatforms || [])]));
   try { const r = await fetch('/api/l8'); paint(await r.json()); }
   catch (e) { $('#st-alert').textContent = '读取失败: ' + e; }
 }

@@ -57,7 +57,7 @@ export function followPlatform(series) {
    纯函数：l8.html 总表与 l8-auto-follow-selftest.mjs 共用，禁带 IO。 ── */
 export function followTargetStatus(target = {}) {
   if (target.stage === 'append' && target.status === 'running') return '正在补素材';
-  if (target.stage === 'append' && target.status === 'accepted') return '补素材已受理';
+  if (target.stage === 'append' && target.status === 'accepted') return '已补素材';
   if (target.status === 'running') return target.stage === 'materials' ? '核验素材中' : target.stage === 'submit' ? '提交中' : '生成参数中';
   if (target.status === 'accepted') return '创量已受理';
   if (target.status === 'review') return '待核对';
@@ -79,7 +79,8 @@ export function followBookStatus(task = {}) {
   if (running) return followTargetStatus(running);
   if (targets.some(target => target.status === 'queued')) return '排队中';
   if (targets.some(target => target.status === 'accepted')) {
-    return targets.every(target => target.status === 'accepted') ? '已跟投' : '部分成功';
+    if (!targets.every(target => target.status === 'accepted')) return '部分成功';
+    return targets.some(target => target.stage === 'append') ? '已补素材' : '已跟投';
   }
   if (targets.some(target => target.status === 'review')) return '待核对';
   // 计划书 2-1：两档都没有可用素材（素材核验失败/缺配置跳过）→ 跳过这本并标明原因

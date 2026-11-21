@@ -114,12 +114,15 @@ export function appendPayload(projects, entries, org) {
 
 export function followedWithAppends(followed, receipts, accounts) {
   const byBook=new Map(followed.map(row=>[row.book,new Set(row.names)]));
+  const appendedPlatforms=new Map();
   for (const row of receipts) {
     if (row.status!=='accepted' || !accounts.includes(row.account)) continue;
     if (!byBook.has(row.book)) byBook.set(row.book,new Set());
+    if (!appendedPlatforms.has(row.book)) appendedPlatforms.set(row.book,new Set());
+    appendedPlatforms.get(row.book).add(row.platform);
     for (const name of row.names) byBook.get(row.book).add(name);
   }
-  return [...byBook].map(([book,names])=>({book,names:[...names]}));
+  return [...byBook].map(([book,names])=>({book,names:[...names],appendedPlatforms:[...(appendedPlatforms.get(book) || [])]}));
 }
 
 export function appendJournal(dir) {

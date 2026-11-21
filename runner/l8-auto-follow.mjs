@@ -127,7 +127,10 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
   function control(action) {
     if (!state || !['running','paused','stopping'].includes(state.status)) throw Error('当前没有运行中的队列');
     if (action === 'pause' && state.status === 'running') state.status='paused';
-    else if (action === 'continue' && state.status === 'paused' && enabled()) state.status='running';
+    else if (action === 'continue' && state.status === 'paused' && enabled()) {
+      state.status = 'running';
+      if (state.refresh?.status === 'failed') delete state.refresh;
+    }
     else if (action === 'stop') state.status=active ? 'stopping' : 'stopped';
     else throw Error('该操作与当前队列状态不符');
     save(state);
@@ -141,7 +144,10 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
         const result = reconcile(target);
         if (result.running) return;
         Object.assign(target,result);
-        if (refresh) state.recheck = true;
+        if (refresh) {
+          state.recheck = true;
+          state.recheckAfter = result.at || now();
+        }
         const delay = result.status === 'accepted' || result.status === 'review' ? WAIT : SHORT_WAIT;
         state.nextAt = Math.max(state.nextAt,(result.at || now()) + delay);
         save(state);
@@ -170,10 +176,28 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
     // 已开始的书先处理完剩余档。runId 随队列保存，重启后仍能识别同一本书。
     if (refresh && state.recheck !== false && !task.targets.some(target=>target.runId)) {
       active = true;
-      state.refresh = { status:'running', note:'正在更新起量素材并重新筛选剩余书单' };
-      save(state);
+      const attemptedAt = now();
+      let needsSave = false;
       try {
-        const plan = await refresh(selectedTiers());
+        // 兼容更新前保存的队列，用前一次派发结果时间恢复刷新门槛。
+        state.recheckAfter ??= state.tasks.flatMap(item=>item.targets).findLast(target=>target.runId)?.at || attemptedAt;
+        const waitingSince = state.refresh?.status === 'waiting' ? state.refresh.since : null;
+        const plan = await refresh(selectedTiers(), {
+          after: state.recheckAfter,
+          waitingSince,
+          onCollect: () => {
+            state.refresh = {status:'running', note:'正在更新起量素材并重新筛选剩余书单'};
+            save(state);
+          },
+        });
+        if (plan === null) {
+          if (waitingSince == null) {
+            state.refresh = {status:'waiting', since:attemptedAt, note:'等待 L8 采集端口空闲，空闲后自动继续'};
+            needsSave = true;
+          }
+          return;
+        }
+        needsSave = true;
         const fresh = new Map(plan.tasks.map(task=>[JSON.stringify([task.platform,task.book]),task]));
         const excluded = new Map((plan.excludedPlatforms || []).map(item=>[item.platform,item.tiers]));
         for (const task of state.tasks) {
@@ -193,12 +217,16 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
         state.recheck = false;
         state.refresh = {status:'done', note:'已按最新起量数据筛选剩余书单'};
       } catch (error) {
+        needsSave = true;
         if (state.status === 'running') state.status = 'paused';
         state.refresh = {status:'failed', note:'起量数据未更新，已暂停派发。'+error.message};
       } finally {
         active = false;
-        if (state.status === 'stopping') state.status = 'stopped';
-        save(state);
+        if (state.status === 'stopping') {
+          state.status = 'stopped';
+          needsSave = true;
+        }
+        if (needsSave) save(state);
       }
       return;
     }
@@ -250,7 +278,10 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
         result = {status:'skipped',reason:'创意云无素材（精确核验未命中）'};
       }
       Object.assign(target, result);
-      if (refresh) state.recheck = true;
+      if (refresh) {
+        state.recheck = true;
+        state.recheckAfter = result.at || now();
+      }
       if (result.sessionError) {
         const failures = state.tasks.filter(item => item.platform === task.platform)
           .flatMap(item => item.targets)

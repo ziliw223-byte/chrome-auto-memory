@@ -92,7 +92,9 @@ function recordL8MaterialCheck(scope, found) {
 
 async function runL8Manual(lease, { automatic = false } = {}) {
   const port = L8_MANUAL_PORT;
-  const set = (phase, note, running = true) => { l8Manual = { phase, running, note, port }; };
+  const set = (phase, note, running = true) => {
+    l8Manual = { phase, running, note, port, ...(running ? {} : { finishedAt: Date.now() }) };
+  };
   try {
     const status = await portForm(port);
     if (status.up && !(await findOwnedSessionProcess({ profilePath: chromeCtl.profilePath('.central-profile'), port }))) {
@@ -126,11 +128,9 @@ async function runL8Manual(lease, { automatic = false } = {}) {
     });
     if (exit.timedOut) throw new Error('采集超时，请检查小说后台后再试');
     if (exit.code !== 0) throw new Error(exit.code === 3 ? '登录未就绪，请在专用窗口登录后再试' : `本轮未完成（退出码 ${exit.code ?? '未知'}），请查看采集提示`);
-    set('done', '本轮采集完成。', false);
+    set('done', '上次单轮采集已完成。', false);
   } catch (error) {
     set('failed', String(error.message || error).slice(0, 220), false);
-  } finally {
-    releaseLease(lease);
   }
 }
 const PORT = +(process.argv[2] || 19223);
@@ -2513,10 +2513,16 @@ function l8FollowContext(account, tier, platform) {
     return { context,contextDigest:context.executionDigest };
   } catch { return { reason:'账户档配置无法用于投放' }; }
 }
-function l8FollowPlan(tiers, snapshot) {
-  let hits;
-  try { hits = (snapshot ?? JSON.parse(fs.readFileSync(l8StateFile,'utf8'))).hits; }
-  catch { throw Error('尚无可读取的 L8 起量素材'); }
+function readL8Snapshot() {
+  try { return JSON.parse(fs.readFileSync(l8StateFile, 'utf8')); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw Error('无法读取 L8 起量数据');
+    return null;
+  }
+}
+function l8FollowPlan(tiers, snapshot = readL8Snapshot()) {
+  if (snapshot?.ok !== true || !Array.isArray(snapshot.hits)) throw Error('请先成功采集一轮 L8 起量素材');
+  const { hits } = snapshot;
   const accepted = new Map();
   const dir = path.join(PROJECT_ROOT,'runner','tmp','l4-recovery');
   for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
@@ -2542,7 +2548,7 @@ function l8FollowPlan(tiers, snapshot) {
     if (!accepted.has(key)) accepted.set(key,new Set());
     for (const name of target.checkedNames || target.names) accepted.get(key).add(name);
   }
-  return planAutoFollow({hits:Array.isArray(hits)?hits:[],account:'A',tiers,accepted,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
+  return planAutoFollow({hits,account:'A',tiers,accepted,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
 }
 async function l8FollowPost(route,body) {
   const host = HOST === '0.0.0.0' ? '127.0.0.1' : HOST === '::' ? '[::1]' : HOST;
@@ -2590,17 +2596,33 @@ async function executeL8Follow(account,task,target,stage) {
     confirmReal:true,autoSubmit:true,clientRunId:'l8-l4-'+target.runId});
   return l8FollowResult(l4,Date.now());
 }
-async function refreshL8FollowPlan(tiers) {
-  if (l8Manual.running) throw Error('L8 正在采集，请完成后继续');
+async function refreshL8FollowPlan(tiers, { after, waitingSince, onCollect }) {
+  if (l8Manual.running) return null;
   const lease = acquireLease('port:' + L8_MANUAL_PORT, { purpose: 'l8-auto-refresh' });
-  if (!lease) throw Error('L8 采集端口正在使用，请稍后继续');
-  const started = Date.now();
-  l8Manual = { phase:'opening',running:true,port:L8_MANUAL_PORT,note:'自动跟投正在更新起量数据…' };
-  await runL8Manual(lease, { automatic:true });
-  if (l8Manual.phase !== 'done') throw Error(l8Manual.note);
-  const latest = JSON.parse(fs.readFileSync(l8StateFile,'utf8'));
-  if (latest.ok !== true || !(Date.parse(latest.ts) >= started)) throw Error('未取得本次成功采集的清单');
-  return l8FollowPlan(tiers, latest);
+  if (!lease) return null;
+  try {
+    const snapshot = readL8Snapshot();
+    const snapshotAt = Date.parse(snapshot?.ts) || 0;
+    if (waitingSince != null && l8Manual.phase === 'failed' &&
+        l8Manual.finishedAt >= waitingSince && l8Manual.finishedAt >= snapshotAt) {
+      throw Error(l8Manual.note);
+    }
+    if (snapshotAt >= after && snapshot?.ok === true) return l8FollowPlan(tiers, snapshot);
+    if (waitingSince != null && snapshotAt >= waitingSince && snapshot?.ok === false) {
+      throw Error(snapshot.alert || '等待中的 L8 采集失败');
+    }
+
+    onCollect();
+    const started = Date.now();
+    l8Manual = { phase:'opening',running:true,port:L8_MANUAL_PORT,note:'自动跟投正在更新起量数据…' };
+    await runL8Manual(lease, { automatic:true });
+    if (l8Manual.phase !== 'done') throw Error(l8Manual.note);
+    const latest = readL8Snapshot();
+    if (latest?.ok !== true || !(Date.parse(latest.ts) >= started)) throw Error('未取得本次成功采集的清单');
+    return l8FollowPlan(tiers, latest);
+  } finally {
+    releaseLease(lease);
+  }
 }
 const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-follow.json'),{
   enabled:l8AutoEnabled,execute:executeL8Follow,refresh:refreshL8FollowPlan,reconcile:target=>{
@@ -6169,16 +6191,15 @@ const server = http.createServer((req, res) => {
   }
   // L8 起量素材（2026-11-18 作者令「开始执行」）：GET 读轮询态+起量清单 / POST 立即采集一轮
   if (req.method === 'GET' && url.pathname === '/api/l8') {
-    const stateFile = l8StateFile;
     const pidFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-poll.pid');
     let state = null;
-    try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { /* 首轮未跑 */ }
+    try { state = readL8Snapshot(); } catch { /* 保留采集进程和端口状态 */ }
     let poller = { running: false };
     try {
       const pid = +fs.readFileSync(pidFile, 'utf8').trim();
       if (pid) { try { process.kill(pid, 0); poller = { running: true, pid }; } catch { poller = { running: false, pid, dead: true }; } }
     } catch { /* 无 pid 文件 */ }
-    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, followed: L4_RECOVERY.followedMaterials(L4_ACC()), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, portBusy: leaseActive('port:' + L8_MANUAL_PORT), followed: L4_RECOVERY.followedMaterials(L4_ACC()), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
   }
   if (url.pathname === '/api/l8/auto-follow') {
     const reply=(result,status=200)=>send(res,status,JSON.stringify(result),MIME['.json']);
@@ -6228,7 +6249,7 @@ const server = http.createServer((req, res) => {
     const lease = acquireLease('port:' + L8_MANUAL_PORT, { purpose: 'l8-manual' });
     if (!lease) return send(res, 409, JSON.stringify({ ok: false, note: 'L8 浏览器正在使用，请等当前采集结束' }), MIME['.json']);
     l8Manual = { phase: 'opening', running: true, port: L8_MANUAL_PORT, note: '正在准备 L8 专用浏览器…' };
-    void runL8Manual(lease);
+    void runL8Manual(lease).finally(() => releaseLease(lease));
     return send(res, 200, JSON.stringify({ ok: true, started: true, manual: l8Manual }), MIME['.json']);
   }
   if (req.method === 'GET') {

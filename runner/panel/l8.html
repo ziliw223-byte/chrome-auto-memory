@@ -365,7 +365,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
   <div class="card">
     <h2>轮询状态</h2>
     <div class="stat-grid">
-      <div class="stat"><b id="st-ts">—</b><span>上次采集</span></div>
+      <div class="stat"><b id="st-ts">—</b><span>上次成功采集</span></div>
       <div class="stat"><b id="st-poll">—</b><span>轮询守护</span></div>
       <div class="stat"><b id="st-rows">—</b><span>当天行数</span></div>
       <div class="stat"><b id="st-hits">—</b><span>起量素材（展示&lt;50）</span></div>
@@ -472,7 +472,7 @@ function renderAutoFollow() {
     : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本` +
       (active ? ` · 当前《${followQueueBookTitle(active.book)}》· ${activeTarget?.tier || ''}` : '') +
       (status==='running' && seconds && queued.length ? ` · ${nextLabel} ${seconds} 秒` : '') +
-      (['running','failed'].includes(autoState.refresh?.status) ? ` · ${autoState.refresh.note}` : '')
+      (['waiting','running','failed'].includes(autoState.refresh?.status) ? ` · ${autoState.refresh.note}` : '')
       : '等待预览');
   $('#autoPause').hidden=status!=='running';
   $('#autoContinue').hidden=status!=='paused';
@@ -707,12 +707,13 @@ function paintUnp(rows) {
     + numberCell(h.消耗) + numberCell(h.转化数) + numberCell(h.转化成本) + '</tr>').join('');
 }
 let starting = false;
-function paintManual(manual) {
-  $('#go').disabled = starting || manual?.running === true;
-  if (!starting && manual?.note) $('#go-msg').textContent = manual.note;
+function paintManual(manual, portBusy) {
+  $('#go').disabled = starting || portBusy === true || manual?.running === true;
+  if (starting) return;
+  $('#go-msg').textContent = portBusy && !manual?.running ? 'L8 采集端口正在使用。' : manual?.note || '';
 }
 function paint(j) {
-  paintManual(j.manual);
+  paintManual(j.manual, j.portBusy);
   const s = j.state;
   const p = j.poller || {};
   $('#st-poll').textContent = p.running ? ('运行中 · pid ' + p.pid) : (p.dead ? ('已停（残留 pid ' + p.pid + '）') : '未运行');
@@ -724,14 +725,19 @@ function paint(j) {
     }
     return;
   }
-  const d = new Date(s.ts);
-  $('#st-ts').textContent = isNaN(d) ? String(s.ts) : d.toLocaleString('zh-CN', { hour12: false });
+  const formatTime = value => new Date(value).toLocaleString('zh-CN', { hour12: false });
+  const lastSuccess = s.ok === true ? s.ts : s.lastSuccessAt;
+  $('#st-ts').textContent = Number.isFinite(Date.parse(lastSuccess)) ? formatTime(lastSuccess) : '暂无成功时间';
   $('#st-rows').textContent = s.totalRows == null ? '—' : s.totalRows;
   const fh = under50(s.hits).length, fu = under50(s.unpriced).length;
   $('#st-hits').textContent = (s.stats && s.stats.hits != null) ? (fh === s.stats.hits ? String(fh) : fh + '（共 ' + s.stats.hits + '）') : '—';
   $('#st-unp').textContent = (s.stats && s.stats.unpricedRows != null) ? (fu === s.stats.unpricedRows ? String(fu) : fu + '（共 ' + s.stats.unpricedRows + '）') : '—';
   const al = $('#st-alert');
-  if (s.ok === false && s.alert) { al.textContent = '⚠ ' + s.alert; al.className = 'hint bad'; }
+  if (s.ok === false && s.alert) {
+    const failedAt = Number.isFinite(Date.parse(s.ts)) ? '（' + formatTime(s.ts) + '）' : '';
+    al.textContent = '⚠ 最近采集失败' + failedAt + ' · ' + s.alert;
+    al.className = 'hint bad';
+  }
   else { al.textContent = ''; al.className = 'hint'; }
   followedByBook = new Map((j.followed || []).map(({ book, names }) => [book, new Set(names.map(name => name.trim()))]));
   materialChecksByBook = new Map();

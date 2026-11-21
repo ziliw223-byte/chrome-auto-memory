@@ -244,7 +244,7 @@ if (isMain) {
     console.error(`L8 采集失败 exit=${e.code || 1}: ${e.message}`);
     try { // 登录/页面类失败也留痕到 state，供面板展示
       const prev = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : {};
-      const next = { ...prev, ok: false, ts: new Date().toISOString(), alert: `exit=${e.code || 1} ${e.message}` };
+      const next = { ...prev, ok: false, ts: new Date().toISOString(), lastSuccessAt: prev.ok === true ? prev.ts : prev.lastSuccessAt, alert: `exit=${e.code || 1} ${e.message}` };
       fs.writeFileSync(STATE + '.tmp', JSON.stringify(next, null, 1));
       fs.renameSync(STATE + '.tmp', STATE);
     } catch {}

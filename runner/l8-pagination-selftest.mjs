@@ -109,3 +109,32 @@ test('基准各组独立留证，分页漂移或 ID 不一致时拒绝给出速�
     }
   }
 });
+
+test('基准保留超时阶段与并发成功请求',async()=>{
+  process.env.L8_MAX_PAGE='3';
+  const {grabAll:threePages}=await import('./l8-fetch.mjs?timeout-three-pages');
+  process.env.L8_MAX_PAGE='1';
+  for(const failure of ['headers','body','http']) {
+    const stages=[];
+    async function fetchImpl(raw,options) {
+      const url=new URL(raw);
+      if(url.pathname==='/admin/auth/login') return options.method==='POST'?new Response(null,{status:302}):
+        new Response('<form method="post"><input type="password" name="password"><input name="_token" value="fixture"></form>');
+      const page=Number(url.searchParams.get('page') || 1);
+      if(page===2) {
+        if(failure==='headers') throw Error('模拟响应头超时');
+        if(failure==='http') return new Response(null,{status:503});
+        return {ok:true,status:200,headers:new Headers(),text:async()=>{throw Error('模拟正文超时');}};
+      }
+      return new Response(reportHtml(page===1?{rows:1,total:3,more:true}:{rows:1,total:3}));
+    }
+    await assert.rejects(()=>verifyCentralReports({credentials:{username:'fixture',password:'fixture'},
+      target:'https://central.server68.cn/admin/DpAdvMaterialCostNewData?dadui=3',headers,maxPage:3,maxCost:100,
+      benchmark:true,eligible:()=>true,grabAll:threePages,fetchImpl,onStage:s=>stages.push(s)}),/第 2 页读取失败/);
+    const stage=stages.at(-1);
+    assert.equal(stage.complete,false);assert.equal(stage.readyMs,undefined);
+    assert.equal(stage.requests,3);assert.equal(stage.completedRequests,2);assert.equal(stage.failedRequests,1);
+    assert.deepEqual(stage.pageTimings.map(t=>[t.page,t.stage]),[[1,'complete'],[2,failure],[3,'complete']]);
+    assert(stage.pageTimings.every(t=>Number.isFinite(t.waitMs) && Number.isFinite(t.bodyMs)));
+  }
+});

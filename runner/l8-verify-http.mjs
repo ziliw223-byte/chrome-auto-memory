@@ -40,6 +40,9 @@ export async function verifyCentralReports({credentials,target,headers,maxPage,m
       const timings=[];
       let parseMs=0;
       const readTimings=()=>({requests:timings.length,
+        completedRequests:timings.filter(t=>t.stage==='complete').length,
+        failedRequests:timings.filter(t=>t.stage!=='complete').length,
+        pageTimings:timings.map(t=>({page:t.page,stage:t.stage,waitMs:Math.round(t.wait),bodyMs:Math.round(t.body)})),
         waitSumMs:Math.round(timings.reduce((s,t)=>s+t.wait,0)),bodySumMs:Math.round(timings.reduce((s,t)=>s+t.body,0)),
         parseMs:Math.round(parseMs)});
       class TimedParser extends browser.window.DOMParser {
@@ -53,14 +56,27 @@ export async function verifyCentralReports({credentials,target,headers,maxPage,m
         assert.equal(url.pathname,new URL(target).pathname);
         assert.equal(url.searchParams.get('dadui'),'3');
         const page=Number(url.searchParams.get('page') || 1);
+        const timing={page,stage:'headers',wait:0,body:0};
+        timings.push(timing);
         const before=performance.now();
-        const response=await request(url.href);
-        const received=performance.now();
-        if(!response.ok) throw Error('报表请求未通过（HTTP '+response.status+'）');
-        const html=await response.text();
-        timings.push({wait:received-before,body:performance.now()-received});
-        captured.set(page,html);
-        return {status:200,url:url.href,text:async()=>html};
+        let received;
+        try {
+          const response=await request(url.href);
+          received=performance.now();
+          timing.wait=received-before;
+          if(!response.ok) {
+            timing.stage='http';
+            throw Error('报表请求未通过（HTTP '+response.status+'）');
+          }
+          timing.stage='body';
+          const html=await response.text();
+          timing.stage='complete';
+          captured.set(page,html);
+          return {status:200,url:url.href,text:async()=>html};
+        } finally {
+          if(received===undefined) timing.wait=performance.now()-before;
+          else if(timing.stage!=='http') timing.body=performance.now()-received;
+        }
       };
       // Replay the actual browser collector using Node HTTPS and a detached DOM, without CDP.
       let result;

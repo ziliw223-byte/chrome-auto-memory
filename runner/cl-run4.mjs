@@ -77,6 +77,7 @@ import { apOr, customerMode } from './account-params.mjs'; // 2026-01-08 PACKAGE
 import { l1Miniapp, l4MiniappMatches } from './l1-params.mjs'; // 2026-11-02 T0 修订：L4 小程序直读 L1 三参数真源 l1-params.json（与 L1 同一份数据；文件缺失/非A·B/frozen → null 落回硬编码零变化）
 import { claim as accClaim, preview as accPreview, claimCycle as accClaimCycle, previewCycle as accPreviewCycle } from './cl-acc-rotate.mjs'; // 2026-11-10 作者令：C·NB 模板媒体账户轮换账本（一账户一策略、表序发放）；2026-11-14 +Cycle 复用循环（档 nbMode=reuse）
 import { bSetOf } from './acc-sets.mjs'; // 2026-11-14 B·常规投放账户档：CL_ACC_SET=bid-N → 档池前50 注入 + 策略名 nameTag（bid-1/无 env=现行为）
+import { runnerClHttp } from './cl-http.mjs';
 import { probeRenderer, hardRestartPort, machineSnapshot, diagCdp } from './cdp-heal.mjs'; // 2026-11-07 根治 cdp-send-timeout：开跑前就绪闸 + 超时判因（只读探针/自愈，零平台分支）
 const emitSaveState = createSaveState();
 const reportSaveState = (state,id='',stage='') => {
@@ -302,66 +303,71 @@ console.log(`[vars] 书=${BOOK} 平台=${PLATFORM} 档=${isT1() ? '一类' : '�
 //   重跑），不再空耗满超时才吐一个无法归因的错。注意本闸位于 stop() 定义之前 → 只能 console.error+exit。
 // 2026-11-07 作者令「先解决质量再解决速度」：120s → 240s（页内 fetch 上限 90s，CDP 层须留足余量，
 //   只给一个超时必炸另一层——见 memories/创量平台.md 2026-10-27 两层超时配对）。
-const CDP_TIMEOUT = +(process.env.CL_CDP_TIMEOUT || 240000);
-let t = null;
-const _w = ms => new Promise(r => setTimeout(r, ms));   // 本闸位于 sleep 定义（L276）之前 → 就地定义等待
-const listPages = async () => (await (await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(Math.min(CDP_TIMEOUT, 30000)) })).json()).filter(x => x.type === 'page' && !/chrome:/.test(x.url));
-const pickT = async () => { try { const ts = await listPages(); return ts[ts.length - 1] || null; } catch { return 'unreachable'; } };
-const PROBE_MS = 6000;                       // 健康渲染进程回应 evaluate '1' 是毫秒级；6s 只有真僵才吃满
-let ok = false;
-t = await pickT();
-if (t === 'unreachable') { console.error(`[${PORT}] 口不可达（/json 探测失败）｜${machineSnapshot()}`); process.exit(5); }
-if (!t) { console.error(`[${PORT}] 无页面，先复活实例`); process.exit(2); }
-ok = !!(t && await probeRenderer(PORT, { ms: PROBE_MS, target: t }));
-if (!ok) {                                   // 宽限一发：冷启/首屏未落地不算僵（防误杀刚拉起的口）
-  await _w(3000);
+async function browserConnection() {
+  const CDP_TIMEOUT = +(process.env.CL_CDP_TIMEOUT || 240000);
+  let t = null;
+  const _w = ms => new Promise(r => setTimeout(r, ms));   // 本闸位于 sleep 定义（L276）之前 → 就地定义等待
+  const listPages = async () => (await (await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(Math.min(CDP_TIMEOUT, 30000)) })).json()).filter(x => x.type === 'page' && !/chrome:/.test(x.url));
+  const pickT = async () => { try { const ts = await listPages(); return ts[ts.length - 1] || null; } catch { return 'unreachable'; } };
+  const PROBE_MS = 6000;                       // 健康渲染进程回应 evaluate '1' 是毫秒级；6s 只有真僵才吃满
+  let ok = false;
   t = await pickT();
-  ok = !!(t && t !== 'unreachable' && await probeRenderer(PORT, { ms: PROBE_MS, target: t }));
-}
-if (!ok) {
-  const h = await hardRestartPort(PORT);
-  console.error(`[ready] 目标页 CDP 无响应（僵）→ 自愈重拉 ${PORT}：${h.ok ? h.msg : '未过——' + h.msg}`);
-  if (!h.ok) { console.error(`[${PORT}] CDP 就绪闸未过（自愈被拒）：${h.msg}｜${machineSnapshot()}`); process.exit(5); }
-  const dl = Date.now() + 20000;            // 重拉后给 Chrome+创量首屏落地留窗：1s 一探、最多 20s
-  while (Date.now() < dl) {
-    await _w(1000);
+  if (t === 'unreachable') { console.error(`[${PORT}] 口不可达（/json 探测失败）｜${machineSnapshot()}`); process.exit(5); }
+  if (!t) { console.error(`[${PORT}] 无页面，先复活实例`); process.exit(2); }
+  ok = !!(t && await probeRenderer(PORT, { ms: PROBE_MS, target: t }));
+  if (!ok) {                                   // 宽限一发：冷启/首屏未落地不算僵（防误杀刚拉起的口）
+    await _w(3000);
     t = await pickT();
-    if (t && t !== 'unreachable' && await probeRenderer(PORT, { ms: PROBE_MS, target: t })) { ok = true; break; }
+    ok = !!(t && t !== 'unreachable' && await probeRenderer(PORT, { ms: PROBE_MS, target: t }));
   }
+  if (!ok) {
+    const h = await hardRestartPort(PORT);
+    console.error(`[ready] 目标页 CDP 无响应（僵）→ 自愈重拉 ${PORT}：${h.ok ? h.msg : '未过——' + h.msg}`);
+    if (!h.ok) { console.error(`[${PORT}] CDP 就绪闸未过（自愈被拒）：${h.msg}｜${machineSnapshot()}`); process.exit(5); }
+    const dl = Date.now() + 20000;            // 重拉后给 Chrome+创量首屏落地留窗：1s 一探、最多 20s
+    while (Date.now() < dl) {
+      await _w(1000);
+      t = await pickT();
+      if (t && t !== 'unreachable' && await probeRenderer(PORT, { ms: PROBE_MS, target: t })) { ok = true; break; }
+    }
+  }
+  if (!ok) { console.error(`[${PORT}] CDP 就绪闸未过（宽限+重拉后仍僵）｜${machineSnapshot()}`); process.exit(5); }
+  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  let id = 0; const pend = new Map();
+  // 2026-10-27 根治（作者令「找出根因-根治问题」；batch-20261027-0112 t14《众人哄笑》NB 单元 exit124 实锤 +
+  //   batch-20261026-2210-B t15-nb《消失十年》同形状）：病灶=send 无超时、无 ws close/error 兜底 →
+  //   renderer 假活（Page.navigate/evaluate 不返回）或 ws 断连时 pend 永不 settle → 顶层 await 挂死，
+  //   600s 后被池 CL_BOOK_TIMEOUT 强杀记 code=124（且 124 禁重试）→ 该本 L4 必死、只能人工补跑。
+  //   同 dz-run1 2026-10-19「ws 断连/超时即死」形状（当时 exit 2，本跑手对齐口径）。
+  //   修：① send 超时 reject（CL_CDP_TIMEOUT 可调，缺省 120s——2026-10-28 由 90s 上调：getIesAccountSearch
+  //        页内超时放宽到 90s 后，send 必须 > 页内否则 CDP 层先杀）→ 明确报错 exit 1 → 池按 code=1 记账 → 自动重试 1 轮换端口实例大概率自愈；
+  //       ② ws onclose/onerror 全量 reject pending + 后续 send 即死快败；③ ws 连接失败即死（原 onopen 永悬）。
+  let wsDead = '';
+  const rejectAll = why => { for (const [i, rj] of [...pend]) { pend.delete(i); try { rj(new Error('cdp-dead:' + why)); } catch {} } };
+  await new Promise((r, rj) => {
+    const to = setTimeout(() => rj(new Error('cdp-ws-connect-timeout')), Math.min(CDP_TIMEOUT, 20000)); // 2026-10-31 RCA：握手既不开也不错（半死主进程）→ 超时快败（原永悬）；CDP_TIMEOUT 已上移 /json 探测前
+    ws.onopen = () => { clearTimeout(to); r(); };
+    ws.onerror = () => { clearTimeout(to); rj(new Error('cdp-ws-connect-fail')); };
+  });
+  ws.onclose = () => { if (!wsDead) { wsDead = 'ws-close'; rejectAll(wsDead); } };
+  ws.onerror = () => { if (!wsDead) { wsDead = 'ws-error'; rejectAll(wsDead); } };
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } };
+  const send = (m, p = {}) => new Promise((r, rj) => {
+    if (wsDead) return rj(new Error('cdp-dead:' + wsDead));
+    const i = ++id;
+    const to = setTimeout(() => { if (pend.has(i)) { pend.delete(i); rj(new Error(`cdp-send-timeout:${m}(${CDP_TIMEOUT / 1000}s)`)); } }, CDP_TIMEOUT);
+    pend.set(i, res => { clearTimeout(to); r(res); });
+    try { ws.send(JSON.stringify({ id: i, method: m, params: p })); } catch (e) { clearTimeout(to); pend.delete(i); rj(new Error('cdp-send-throw:' + String(e && e.message || e))); }
+  });
+  const ev = async e => {
+    const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true });
+    if (r.result?.exceptionDetails) return 'EXC:' + JSON.stringify(r.result.exceptionDetails).slice(0, 200);
+    return r.result?.result?.value;
+  };
+  return {ws,send,ev};
 }
-if (!ok) { console.error(`[${PORT}] CDP 就绪闸未过（宽限+重拉后仍僵）｜${machineSnapshot()}`); process.exit(5); }
-const ws = new WebSocket(t.webSocketDebuggerUrl);
-let id = 0; const pend = new Map();
-// 2026-10-27 根治（作者令「找出根因-根治问题」；batch-20261027-0112 t14《众人哄笑》NB 单元 exit124 实锤 +
-//   batch-20261026-2210-B t15-nb《消失十年》同形状）：病灶=send 无超时、无 ws close/error 兜底 →
-//   renderer 假活（Page.navigate/evaluate 不返回）或 ws 断连时 pend 永不 settle → 顶层 await 挂死，
-//   600s 后被池 CL_BOOK_TIMEOUT 强杀记 code=124（且 124 禁重试）→ 该本 L4 必死、只能人工补跑。
-//   同 dz-run1 2026-10-19「ws 断连/超时即死」形状（当时 exit 2，本跑手对齐口径）。
-//   修：① send 超时 reject（CL_CDP_TIMEOUT 可调，缺省 120s——2026-10-28 由 90s 上调：getIesAccountSearch
-//        页内超时放宽到 90s 后，send 必须 > 页内否则 CDP 层先杀）→ 明确报错 exit 1 → 池按 code=1 记账 → 自动重试 1 轮换端口实例大概率自愈；
-//       ② ws onclose/onerror 全量 reject pending + 后续 send 即死快败；③ ws 连接失败即死（原 onopen 永悬）。
-let wsDead = '';
-const rejectAll = why => { for (const [i, rj] of [...pend]) { pend.delete(i); try { rj(new Error('cdp-dead:' + why)); } catch {} } };
-await new Promise((r, rj) => {
-  const to = setTimeout(() => rj(new Error('cdp-ws-connect-timeout')), Math.min(CDP_TIMEOUT, 20000)); // 2026-10-31 RCA：握手既不开也不错（半死主进程）→ 超时快败（原永悬）；CDP_TIMEOUT 已上移 /json 探测前
-  ws.onopen = () => { clearTimeout(to); r(); };
-  ws.onerror = () => { clearTimeout(to); rj(new Error('cdp-ws-connect-fail')); };
-});
-ws.onclose = () => { if (!wsDead) { wsDead = 'ws-close'; rejectAll(wsDead); } };
-ws.onerror = () => { if (!wsDead) { wsDead = 'ws-error'; rejectAll(wsDead); } };
-ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } };
-const send = (m, p = {}) => new Promise((r, rj) => {
-  if (wsDead) return rj(new Error('cdp-dead:' + wsDead));
-  const i = ++id;
-  const to = setTimeout(() => { if (pend.has(i)) { pend.delete(i); rj(new Error(`cdp-send-timeout:${m}(${CDP_TIMEOUT / 1000}s)`)); } }, CDP_TIMEOUT);
-  pend.set(i, res => { clearTimeout(to); r(res); });
-  try { ws.send(JSON.stringify({ id: i, method: m, params: p })); } catch (e) { clearTimeout(to); pend.delete(i); rj(new Error('cdp-send-throw:' + String(e && e.message || e))); }
-});
-const ev = async e => {
-  const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true });
-  if (r.result?.exceptionDetails) return 'EXC:' + JSON.stringify(r.result.exceptionDetails).slice(0, 200);
-  return r.result?.result?.value;
-};
+const http=await runnerClHttp();
+const {ws,send,ev}=http ? {} : await browserConnection();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const J = v => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { return null; } };
 
@@ -376,7 +382,7 @@ const runSubmitChain = async ({ strategyId, products, autoPath, autoParams, awem
   if (process.env.CL_SUBMIT !== '1') { emit(submitState('not-requested', { requested: false, reason: 'not-requested' })); return null; }
   emit(submitState('pending', { reason: 'awaiting-submit' }));
   const matIds = (process.env.CL_MAT_IDS || '').split(',').filter(Boolean);
-  if (!matIds.length) { emit(submitState('failed', { reason: 'materials-required' })); console.error('[submit] CL_SUBMIT=1 但 CL_MAT_IDS 空'); ws.close(); process.stdout.write('', () => process.exit(6)); return null; }
+  if (!matIds.length) { emit(submitState('failed', { reason: 'materials-required' })); console.error('[submit] CL_SUBMIT=1 但 CL_MAT_IDS 空'); ws?.close(); process.stdout.write('', () => process.exit(6)); return null; }
   if (process.env.CL_SUBMIT_DUMP === '1') console.error('[submit][warn] CL_SUBMIT_DUMP 已随 UI 链退役（金标准已封存）→ 忽略');
   try {
     const { submitChainApi } = await import('./cl-submit-api.mjs');
@@ -413,7 +419,7 @@ const runSubmitChain = async ({ strategyId, products, autoPath, autoParams, awem
   } catch (e) {
     emit(submitFailure(e));
     console.error('[submit] 提交链失败，保留提交事实：' + String((e && e.message) || e));
-    ws.close();
+    ws?.close();
     // 失败退出码恒 6（2026-11-17 批级勾选接线时修正）：提交链在策略保存**之后**跑，任何失败都不能报 5——
     //   panel/pool 的 exit 5=「保存前 CDP 基础设施失败→自愈重跑」，此处重跑=重复建策略（同名防重窗只会拦成 exit 9 错态）；
     //   2/3/4/9 被池当保存前失败重试/退格、7 被当成功，此前已禁用，5 一并封死。原始 exit 在上一行日志里可追。
@@ -428,6 +434,7 @@ const stop = (msg, code = 2) => { console.error('STOP:', msg); process.exit(code
 //   调用位（两处，均早于 pickTpl 调用点与 strategySave、ledgerAppend）：
 //     ① API 主路 mark('nav') 之后（页面已落 cl.mobgi.com）；② UI 回落路 step0 导航之后。
 const clIdGate = async (where) => {
+  if (http) return; // openClHttp already verified this immutable task session.
   const wantAcc = acc();
   if (accountForPort(PORT) && accountForPort(PORT) !== wantAcc) stop('[id闸] 端口账号归属冲突，未执行', 4);
   let wantCfg = '';
@@ -731,12 +738,17 @@ const clFetch = async (p, body, opt = {}) => {
     }
     let rr;
     for (let i = 0; i < netTries; i++) {
-      rr = J(await ev(expr));
+      if (http) {
+        try {
+          const raw=await http.rawPost(p,JSON.stringify(body),{ms:FETCH_TIMEOUT});
+          rr={body:J(raw),raw:raw.slice(0,500000)};
+        } catch (error) {rr={err:error.message};}
+      } else rr=J(await ev(expr));
       if (rr && !rr.err) break;
       if (i < netTries - 1) { console.error(`  [重试] ${p} 网络级失败(${String((rr && rr.err) || '').slice(0, 60)})，2s 后重发 ${i + 1}/2…`); await sleep(2000); }
     }
     // -10002 自愈：重登一次再试（禁循环；重登后 localStorage/cookie 已刷新，落页后重发即可）
-    if (rr?.body && typeof rr.body === 'object' && +rr.body.code === -10002 && !__clRelogined) {
+    if (rr?.body && typeof rr.body === 'object' && +rr.body.code === -10002 && !http && !__clRelogined) {
       __clRelogined = true;
       if (!(await clRelogin())) throw new Error(`${p} 业务失败: ` + JSON.stringify(rr.body).slice(0, 240));
       rr = J(await ev(expr));
@@ -836,7 +848,7 @@ const ebpWechatApp = async (wantName, wantIid = '') => {
   console.log(`  [小程序取数] ${wantName} → 自动判据 instance_id=${a.instance_id}（权威表无此名，请回填）`);
   return { id: a.id, instance_id: String(a.instance_id), user_name: a.user_name };
 };
-if (process.env.CL_SUBMIT === '1' && process.env.CL_UI === '1') stop('submit-config-invalid:自动提交需要 API 配置', 2);
+if ((http || process.env.CL_SUBMIT === '1') && process.env.CL_UI === '1') stop('submit-config-invalid:自动提交需要 API 配置', 2);
 if (process.env.CL_UI !== '1') {
   let saved = false;
   let saveRequested = false;
@@ -851,7 +863,7 @@ if (process.env.CL_UI !== '1') {
     // 2026-11-03 ZERO_RW：零改写档不同步不选商品 → 不再依赖 CL_EBPID/CL_LIB_ID（L2 已冻结，ocean-env 可能不再刷新）；
     //   非零改写档（C/D、NB 手跑）维持原硬校验不变。
     if (!process.env.CL_RECOVERY_ACTION && !ZERO_RW && (!CL_EBPID || !CL_LIB_ID)) throw new Error('缺 ebpid/商品库ID：先跑 runner/ocean-login.mjs（或 CL_EBPID/CL_LIB_ID 直传）');
-    if (!process.env.CL_SKIP_NAV) {
+    if (!http && !process.env.CL_SKIP_NAV) {
       console.log('[api0] 导航创编页（会话就绪）');
       await send('Page.enable');
       await send('Page.navigate', { url: 'https://cl.mobgi.com/promotion/ad/toutiao-oc/batch' });
@@ -886,7 +898,7 @@ if (process.env.CL_UI !== '1') {
         console.log('[submit-state] ' + JSON.stringify(submitState(accepted ? 'accepted' : 'unknown', {
           taskId: accepted ? fact.taskId : '', reason: accepted ? 'accepted' : 'submit-response-unknown',
         })));
-        ws.close(); process.stdout.write('', () => process.exit(accepted ? 0 : 6));
+        ws?.close(); process.stdout.write('', () => process.exit(accepted ? 0 : 6));
         await new Promise(() => {});
       }
       if(!expected || !['submit-resume','reconcile'].includes(process.env.CL_RECOVERY_ACTION)) stop('恢复证据不足，仅保留待核对',4);
@@ -901,14 +913,14 @@ if (process.env.CL_UI !== '1') {
       reportSaveState('verified',sid,'api-verified');
       const vars={strategyId:sid,products:cfg.selectedProducts||[],autoPath:cfg.microLink?.autoPath||'',autoParams:cfg.microLink?.autoParams||'',awemes:(cfg.selectedAwemes||[]).map(x=>({aweme_id:x.aweme_id,aweme_name:x.aweme_name})),config:cfg};
       if(process.env.CL_RECOVERY_ACTION==='reconcile' && recovery.input.opt.autoSubmit===false) {
-        ws.close();process.stdout.write('',()=>process.exit(0));await new Promise(()=>{});
+        ws?.close();process.stdout.write('',()=>process.exit(0));await new Promise(()=>{});
       }
       if(process.env.CL_RECOVERY_ACTION==='reconcile') {
         const result=await api.reconcileSubmitApi({port:PORT,acct:acc(),strategyId:sid,namingCode:expected.namingCode,products:vars.products,awemes:vars.awemes,bookName:BOOK_FULL||BOOK,chainKey:process.env.L1_CHAIN||''});
         console.log('[submit-state] '+JSON.stringify(submitState(result.ok?'verified':'unknown',{requested:true,taskId:result.taskId||'',reason:result.ok?'verified':'verification-failed'})));
-        ws.close();process.stdout.write('',()=>process.exit(result.ok?0:6));
+        ws?.close();process.stdout.write('',()=>process.exit(result.ok?0:6));
       } else {
-        await runSubmitChain(vars);ws.close();process.stdout.write('',()=>process.exit(0));
+        await runSubmitChain(vars);ws?.close();process.stdout.write('',()=>process.exit(0));
       }
       await new Promise(()=>{}); // Never fall through to creation while stdout exit drains.
     }
@@ -1368,7 +1380,7 @@ if (process.env.CL_UI !== '1') {
     // 2026-10-31 硬断言（新建语义自证）：本跑手只准「存为新策略」（strategyId=''）；
     //   非空=就地更新语义，那是返工工具（backfill-*，须作者明令）的专属姿势，跑手本体绝不允许静默改策略。
     if (payload.strategyId !== '') stop(`payload.strategyId 非空（更新语义，值=${payload.strategyId}）——cl-run4 只准新建，禁静默改策略`, 2);
-    if (process.env.CL_NO_SAVE === '1') { dumpTiming({ exit: 0, dry: 1 }); console.log(`[api][预演] 载荷就绪 ${JSON.stringify(payload).length} bytes（策略名=${finalName} 库=${CL_LIB_ID} 账户=${accIds.join('/')} 抖音=${dySel.map(r => r.aweme_name).join('/')}），跳过保存`); ws.close(); 
+    if (process.env.CL_NO_SAVE === '1') { dumpTiming({ exit: 0, dry: 1 }); console.log(`[api][预演] 载荷就绪 ${JSON.stringify(payload).length} bytes（策略名=${finalName} 库=${CL_LIB_ID} 账户=${accIds.join('/')} 抖音=${dySel.map(r => r.aweme_name).join('/')}），跳过保存`); ws?.close();
       // 2026-10-30 根治：stdout=管道异步写，写完立即 exit(0) 会截断未刷出的缓冲 → 等排空再退（同 zh-api/jz-api 口径）
       process.stdout.write('', () => process.exit(0)); }
     if (process.env.CL_NO_SAVE === '1') await new Promise(() => {});
@@ -1378,7 +1390,7 @@ if (process.env.CL_UI !== '1') {
       const submitted = await runSubmitChain({ ...submitBookVars, direct: true });
       if (submitted) {
         dumpTiming({ exit: 0, total: Date.now() - T0 });
-        ws.close();
+        ws?.close();
         process.stdout.write('', () => process.exit(0));
       }
       await new Promise(() => {});
@@ -1411,23 +1423,23 @@ if (process.env.CL_UI !== '1') {
         if (st === 'yes') { saved = true; console.error(`[save-net] 第${saveSent}次网络级失败，实盘探活已见本次落库 → 零重发，续走原回查段（回查不过=既有 exit 7）`); break; }
         if (st === 'unknown') {
           console.error('[save-net] 实盘探活状态未知 → 不重发（结果未知一律作废，宁可浪费不可复用；runner/combo.mjs:20）→ 快败 exit 1');
-          ws.close(); process.exit(1);
+          ws?.close(); process.exit(1);
         }
         // st === 'no'：3s 落定窗后实盘仍无本次产物 = 确定未落库
         const retryable = /Failed to fetch|NetworkError|Load failed/.test(String(se.errText || ''));
         if (!retryable) {
           console.error(`[save-net] 确定未落库但错误非「请求未达」传输层（errText=${String(se.errText || '').slice(0, 80)}，疑超时/请求已达服务端）→ 禁重发（宁停不重）→ 快败 exit 2`);
-          ws.close(); process.exit(2);
+          ws?.close(); process.exit(2);
         }
         if (saveSent > MAX_SAVENET) {
           console.error(`[save-net] 网络级重发已用尽（${MAX_SAVENET} 次）仍确认未落库 → 快败 exit 2＝保存前确定性失败：面板格子退回+池重试；重跑由 dupGate 12h 窗兜底（其实已落库→exit 9 停问手查，真没落库→正常新建，双向安全）`);
-          ws.close(); process.exit(2);
+          ws?.close(); process.exit(2);
         }
         const st2 = await probeSaved(finalName, t0); // 重发前必须再探活一次仍为 'no'（防两探间隙已落库）
         if (st2 === 'yes') { saved = true; console.error('[save-net] 重发前二次探活已见本次落库 → 零重发，续走原回查段'); break; }
         if (st2 !== 'no') {
           console.error(`[save-net] 重发前二次探活=${st2} → 不重发，按状态未知处理 → 快败 exit 1`);
-          ws.close(); process.exit(1);
+          ws?.close(); process.exit(1);
         }
         console.error(`[save-net] 第${saveSent}次网络级失败（${String(se.errText || '').slice(0, 60)}）二次探活确认未落库 → 重发 ${saveSent}/${MAX_SAVENET}…`);
       }
@@ -1479,7 +1491,7 @@ if (process.env.CL_UI !== '1') {
         mark('verify'); dumpTiming({ exit: 0, total: Date.now() - T0 });
         console.log(`[done] ${finalName} API 段全部完成并存为新策略，台账已落。素材/预览/提交=人工段（CL_SUBMIT=1 自动提交链路除外，2026-11-17 作者令）。`);
         await runSubmitChain({ strategyId: hit2.strategyId, ...(submitBookVars || {}) }); // L4 自动提交广告（CL_SUBMIT≠1 时零动作）
-        ws.close(); 
+        ws?.close();
         // 2026-10-30 根治（pool 靠 stdout.match(/策略id=/) 解析本行）：stdout=管道异步写，立即 exit(0) 会截断 → 等排空再退
         process.stdout.write('', () => process.exit(0));
       }
@@ -1488,19 +1500,19 @@ if (process.env.CL_UI !== '1') {
     throw new Error('回查未见新策略（可能索引滞后）');
   } catch (e) {
     console.error('API路径失败:', (e && e.message) || e);
-    if(process.env.CL_RECOVERY_ACTION){console.error('恢复失败，保留原策略与占用，禁止回落建策略');ws.close();process.exit(6);}
+    if(process.env.CL_RECOVERY_ACTION){console.error('恢复失败，保留原策略与占用，禁止回落建策略');ws?.close();process.exit(6);}
     dumpTiming({ exit: 'err', err: String((e && e.message) || e).slice(0, 160) });
-    if (saved) { console.error('⚠ 策略已保存，仅回查未过——不回落 UI（防重复策略），平台手查确认'); ws.close(); process.exit(7); } // 2026-10-17：exit 7=已保存禁重试标记（池/网关不重跑）
-    if (saveRequested) { reportSaveState('unknown', '', 'api-save-failed'); console.error('保存请求已发出，结果未确认，禁止回落UI再次保存'); ws.close(); process.exit(1); }
-    if (process.env.CL_NO_SAVE === '1') { ws.close(); process.exit(1); }
-    if (process.env.CL_SUBMIT === '1' || process.env.CL_FALLBACK_UI === '0') { ws.close(); process.exit(1); }
+    if (saved) { console.error('⚠ 策略已保存，仅回查未过——不回落 UI（防重复策略），平台手查确认'); ws?.close(); process.exit(7); } // 2026-10-17：exit 7=已保存禁重试标记（池/网关不重跑）
+    if (saveRequested) { reportSaveState('unknown', '', 'api-save-failed'); console.error('保存请求已发出，结果未确认，禁止回落UI再次保存'); ws?.close(); process.exit(1); }
+    if (process.env.CL_NO_SAVE === '1') { ws?.close(); process.exit(1); }
+    if (http || process.env.CL_SUBMIT === '1' || process.env.CL_FALLBACK_UI === '0') { ws?.close(); process.exit(1); }
     // 2026-10-28 根治（batch-20261028-0150-a 幼宁 attempt1 实锤）：限流退避耗尽/上游 Server error 耗尽 →
     //   旧逻辑回落 UI → UI 保底路不支持小程序改写 → STOP「小程序与平台不匹配」exit 2 必死
     //   （模板内=卓雅故事汇、知乎应绑=栀清短篇）。改为快败 exit 1 → 池重试轮时限流窗已过，API 主路走通。
     const emsg = String((e && e.message) || '');
     if (isRateBody({ message: emsg }) || isSrvErrBody({ message: emsg })) {
       console.error('限流/上游错误退避耗尽 → 不回落 UI（回落必死于小程序不匹配），快败 exit 1 待池重试');
-      ws.close(); process.exit(1);
+      ws?.close(); process.exit(1);
     }
     // 2026-10-29 根治（batch-20261029-1218-a 九块九/旧年樱/前夫婚礼 三本同形实锤）：
     //   -10002 会话失效 → clRelogin 失败（exit=null 超时 / exit=4 登录未跳）→ 旧逻辑回落 UI →
@@ -1508,7 +1520,7 @@ if (process.env.CL_UI !== '1') {
     //   让池换口重试（重登成功前禁回落）。
     if (/请先登录|code.-10002|-10002|会话失效/.test(emsg)) {
       console.error('会话失效且重登未成功 → 不回落 UI（无会话 UI 必死），快败 exit 1 待池换口重试');
-      ws.close(); process.exit(1);
+      ws?.close(); process.exit(1);
     }
     // 2026-11-05 RCA 步骤4（jz1 第四阶段）：读接口网络级失败耗尽 → 不再回落 UI。
     //   论证：读失败（strategyList/detail 等）未发生任何写入 → 结果确定未保存 → 按 combo release 语义
@@ -1516,7 +1528,7 @@ if (process.env.CL_UI !== '1') {
     //   saved=true 的回查段网络失败已被 catch 顶部 `if (saved) exit 7` 先接住，不会误入本分支。
     if (e && e.net && !saved) {
       console.error('读接口网络级失败耗尽 → 不回落 UI（UI 保底路脆且不支持小程序改写），快败 exit 2＝保存前确定性失败：格子退回+池重试+重跑 dupGate 兜底');
-      ws.close(); process.exit(2);
+      ws?.close(); process.exit(2);
     }
     // ⛔ 2026-11-07 作者令「根治 cdp-send-timeout:Runtime.evaluate」：CDP 通道/页面类失败 → **不回落 UI**。
     //   论证：通道半开/页面僵时 UI 保底路同样要发 CDP 命令 → 必死（实证 backfill-20261027-1453-t7：
@@ -1529,7 +1541,7 @@ if (process.env.CL_UI !== '1') {
       const dg = await diagCdp(PORT, { ms: 8000, match: 'mobgi' });
       console.error(`[diag] step=${step} saved=${saved} ${dg}`);
       console.error('CDP 通道/页面异常 → 不回落 UI（通道死 UI 必死），快败 exit 5＝保存前基础设施失败：可安全重跑');
-      ws.close(); process.exit(5);
+      ws?.close(); process.exit(5);
     }
     // ⛔ 2026-11-10 轮换档（C·NB 账户轮换）不回落 UI：UI 表单未换号，回落会把模板预绑账户存进策略=错绑。
     if (ROTATE || STD_ROTATE) {
@@ -1537,7 +1549,7 @@ if (process.env.CL_UI !== '1') {
       //   exit 码保持 1 不变、不新增 exit 码（池重试判据在 cl-stage4-pool.mjs:534=范围外，取舍=只修文案不改语义）。
       if (/快照未同步|同名行存在但 ID|行未进快照/.test(emsg)) console.error('[商品段根因] ' + emsg);
       console.error(`${ROTATE ? '轮换档（C·NB 账户轮换）' : `换套档（${STD_SET_ID} 常规前50）`}不回落 UI（UI 表单未换号会存错账户）——快败 exit 1 待重跑`);
-      ws.close(); process.exit(1);
+      ws?.close(); process.exit(1);
     }
     console.error('回落 UI 路径（原流程不变）');
   }

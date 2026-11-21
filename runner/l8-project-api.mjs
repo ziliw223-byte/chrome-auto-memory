@@ -1,35 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { openClHttp } from './cl-http.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildMaterialEntry } from './cl-submit-api.mjs';
 import { carouselLookup } from './cl-carousel.mjs';
 import { materialSearchBody } from './cl-material-query.mjs';
 
-const host='cli1.mobgi.com';
 export async function openProjectApi(snapshot,login,request=fetch) {
-  const user=JSON.parse(snapshot.local.login_user || '{}');
-  if (snapshot.origin!=='https://cl.mobgi.com' || !login || !user.user_id ||
-      user.email?.trim().toLowerCase()!==login.trim().toLowerCase()) throw Error('创量快照账户不符，请重新测试登录');
-  async function post(route,body) {
-    const cookie=snapshot.cookies.filter(c=>{
-      const domain=c.domain.replace(/^\./,'');
-      return (host===domain || (c.domain.startsWith('.') && host.endsWith('.'+domain))) &&
-        (route===c.path || route.startsWith(c.path.endsWith('/')?c.path:c.path+'/')) &&
-        (!(c.expires>0) || c.expires>Date.now()/1000);
-    }).sort((a,b)=>b.path.length-a.path.length).map(c=>c.name+'='+c.value).join('; ');
-    const now=new Date();
-    const timestamp=[now.getFullYear(),now.getMonth()+1,now.getDate(),now.getHours(),now.getMinutes(),now.getSeconds()].map(v=>String(v).padStart(2,'0')).join('');
-    const headers={'Content-Type':'application/json','client-user':String(user.user_id),'main-user-id':String(user.main_user_id || ''),
-      'ff-request-id':timestamp+randomUUID().replaceAll('-','')+'ff',Origin:snapshot.origin,Referer:snapshot.origin+'/',Cookie:cookie};
-    if (snapshot.local.qf_token) headers['Qf-Access-Token']=snapshot.local.qf_token;
-    const response=await request('https://'+host+route,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(30000)});
-    if (!response.ok) throw Error('创量接口 HTTP '+response.status);
-    const result=JSON.parse(await response.text(),(_key,value,context)=>
-      Number.isInteger(value) && !Number.isSafeInteger(value) ? context.source : value);
-    if (!Number.isInteger(result?.code)) throw Error('创量接口缺业务回执');
-    if (result.code!==0) throw Object.assign(Error(String(result.message || result.msg || '创量未受理')+'（'+result.code+'）'),{rejected:true});
-    return result.data;
-  }
-  await post('/User/AdminUser/getMainUserInfo',{});
+  const {post}=await openClHttp(snapshot,login,request);
   const query=body=>post('/Toutiao/OcProjectPanel/getList',body);
   const pickLite = r => ({
   material_id: r.material_id, material_name: r.material_name, material_type: r.material_type,

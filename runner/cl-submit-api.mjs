@@ -36,6 +36,7 @@
 // ⛔ 红线: submit=真写，任何回放/试探禁止；失败只重试 API ≤2 次（限网络级瞬时错误），响应未知先回查定性；
 //    回查未过 exit 7 禁重试防重复提交。
 import fs from 'node:fs';
+import { runnerClHttp } from './cl-http.mjs';
 import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -421,6 +422,11 @@ function extractTpl(dumpFile, outFile) {
 
 // ───────────────────────── CDP 页内 fetch 传输（会话复用） ─────────────────────────
 
+async function connectSubmitTransport(port) {
+  const http=await runnerClHttp();
+  if (http) return {http};
+  return connectPage(port);
+}
 async function connectPage(PORT) {
   const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(x => x.type === 'page');
   // 2026-11-18：优先 toutiao-oc/batch（机器常挂多 mobgi 标签/死渲染进程，「取第一个」会全 __timeout__）
@@ -444,6 +450,7 @@ async function connectPage(PORT) {
 
 /** 页内 fetch：envelope 家族带 Content-Encoding: gzip 假头（§8 配方）；plain 端点（OcTask/list）用普通头 */
 function inPagePost(ev, url, bodyStr, { envelopeFamily, ms }) {
+  if (ev.rawPost) return ev.rawPost(url,bodyStr,{envelopeFamily,ms});
   return ev(`(async()=>{
     try{
       const t0=Date.now();
@@ -569,7 +576,8 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
   }
 
   const journal = direct ? directSubmitJournal(acct, bookName, chainKey, platform, bid) : submitJournal(acct, sid);
-  const { ws, ev } = await connectPage(port);
+  const transport = await connectSubmitTransport(port);
+  const ev = transport.ev || transport.http;
   let submitAttempted = false, submittedTaskId = '', releaseJournal = null;
   try {
     // 素材条目：matIds（选素材人工闸产物）→ Material/Manage/detail 行 → 33 字段条目（detail 无行=存在性核验不过，禁入）
@@ -711,19 +719,21 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
   } catch (error) {
     if (submitAttempted) { error.submitAttempted = true; if (submittedTaskId) error.taskId = submittedTaskId; }
     throw error;
-  } finally { if(releaseJournal) releaseJournal(); ws.close(); }
+  } finally { if(releaseJournal) releaseJournal(); transport.ws?.close(); }
 }
 
 export async function reconcileSubmitApi({port,acct,strategyId,namingCode,products,awemes,bookName,chainKey}) {
   const journal=submitJournal(acct,strategyId),fact=journal.read();
   if(!fact?.taskId) return {ok:false,unknown:true,taskId:'',note:'提交请求结果未知且无任务ID，未重发'};
   if(!fact.previewVerified) return {ok:false,unknown:true,taskId:String(fact.taskId),note:'缺原始预览校验事实，仅保留待核对'};
-  const {ws,ev}=await connectPage(port);
-  try { await verifySubmittedTask({ev,taskId:fact.taskId,namingCode,products,awemes,bookName,key:chainKey||'',sid:Number(strategyId),acct,readOnly:true}); journal.write({...fact,status:'verified'});return {ok:true,taskId:String(fact.taskId)}; } finally {ws.close();}
+  const transport=await connectSubmitTransport(port);
+  const ev=transport.ev || transport.http;
+  try { await verifySubmittedTask({ev,taskId:fact.taskId,namingCode,products,awemes,bookName,key:chainKey||'',sid:Number(strategyId),acct,readOnly:true}); journal.write({...fact,status:'verified'});return {ok:true,taskId:String(fact.taskId)}; } finally {transport.ws?.close();}
 }
 
 export async function readRecoveryStrategy(port,strategyId,expected=null) {
-  const {ws,ev}=await connectPage(port);
+  const transport=await connectSubmitTransport(port);
+  const ev=transport.ev || transport.http;
   const detail=async id=>{const raw=await inPagePost(ev,'https://cli1.mobgi.com/Toutiao/OcBatch/strategyDetail',JSON.stringify({id:Number(id)}),{envelopeFamily:false,ms:30000});const j=safeParse(raw);if(j.code!==0||!j.data?.configAreaData)throw Object.assign(Error('恢复策略详情未命中'),{exit:4});return {...j.data,strategyId:String(id)};};
   try {
     if(strategyId)return await detail(strategyId);
@@ -739,7 +749,7 @@ export async function readRecoveryStrategy(port,strategyId,expected=null) {
     }
     if(found.length!==1)throw Object.assign(Error('精确策略候选非唯一或未见，保持结果未知，未重新保存'),{exit:4});
     return await detail(found[0].strategyId);
-  } finally {ws.close();}
+  } finally {transport.ws?.close();}
 }
 
 /** 程序化入口（cl-run4 runSubmitChain 消费；UI 退役后生产终点=本函数）：
@@ -784,7 +794,8 @@ async function verifyMat(port, dumpFile) {
   const { goldSub } = extractGolden(dumpFile);
   const goldEntry = goldSub.material_config.groups[0].materials[0];
   const mid = goldEntry.material_id;
-  const { ws, ev } = await connectPage(port);
+  const transport = await connectSubmitTransport(port);
+  const ev = transport.ev || transport.http;
   try {
     const raw = await inPagePost(ev, 'https://cli1.mobgi.com/Material/Manage/detail', JSON.stringify({ material_id: mid }), { envelopeFamily: false, ms: 30000 });
     const j = JSON.parse(raw);
@@ -800,7 +811,7 @@ async function verifyMat(port, dumpFile) {
     }
     console.log(`✅ 材料条目逐键一致（material_id=${mid}，detail 行 → 33 字段映射验收通过）`);
     return 0;
-  } finally { ws.close(); }
+  } finally { transport.ws?.close(); }
 }
 
 const argv = process.argv.slice(2);

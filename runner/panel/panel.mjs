@@ -2096,21 +2096,14 @@ async function l4Run(v, opt) {
   let port = Number(opt.port) || cfg.port;   // 2026-11-06 L1 并行：闸分的口；单发请求=缺省口（零扰动）
 
   const customSet=bsetStd||bsetNb;
-  let selectedCl=null;
-  if(customSet&&!customSet.builtin){
-    const scope=ACCOUNT_WORK.getStore();scope.l4Lane=String(opt.port||'main');
-    // 2026-11-19 观测补强（方案A）：L4 路径原本不传 onAuthentication → 会话拒绝的 exitCode/stage/signal 不落诊断 jsonl、panel.log 亦零行
-    //   （D 机 0adf7b98 实证：只能看到 automatic-login-failed 结果，看不到 cred-login-test 那 16 秒为何失败）。
-    //   op 不在 accset-diagnostics 封闭词表 OPS 内 → 落 'unknown'（该兜底为既有设计），不改 OPS 以免扩大改动面。
-    const accDiag=beginAccsetDiagnostic(PROJECT_ROOT,{account:acc,op:'l4-session',plat:'创量'});
-    const observeAuthentication=safe=>{accDiag.stage(safe.stage);accDiag.child(safe,{ok:safe.ok,error:safe.reason,stage:safe.stage,retained:safe.retained});};
-    selectedCl=await selectedSession('创量',acc,customSet.sysCred?.cl,'',null,'',observeAuthentication);
-    if(!selectedCl.ok){accDiag.finish({ok:false,error:selectedCl.error,stage:selectedCl.stage});return selectedCl;}
-    port=selectedCl.port;
+  let directSession;
+  if (customSet && !customSet.builtin) {
+    try { directSession=clSnapshotFor(customSet); }
+    catch (error) { return {ok:false,error:'material-session-unavailable',note:error.message}; }
   }
   // 1) 端口保活（拉不起来=不带病跑；同样在分配前）
   const ep = path.join(PROJECT_ROOT, 'runner', 'ensure-port.mjs');
-  if (!selectedCl && fs.existsSync(ep)) {
+  if (!directSession && fs.existsSync(ep)) {
     const e = await l1Spawn(ep, [String(port)], { ENSURE_FORM: 'headless' }, 150000);
     if (e.exitCode !== 0) return { ok: false, error: 'ensure-port-failed', ports: [port], exitCode: e.exitCode, stderrTail: String(e.stderr || '').slice(-800) };
   }
@@ -2166,6 +2159,7 @@ async function l4Run(v, opt) {
   const isCNb = (acc === 'C' || acc === 'A' || cust) && v.chain === 'nb';   // 2026-11-09 客户机 NB 分库同 C 口径（machine assets nbLibId/nbLibName 供数）；2026-11-10 作者令 A·NB 接入库段 → A 并入分库口径（cfg.nbLibId=智擎版-汪自立-抖小）
   const base = {
     CL_RECOVERY_ACTION:'',CL_RECOVERY_ID:'',CL_SUBMIT: '0', CL_SUBMIT_GO: '0', CL_MAT_KIND: v.matKind || 'ordinary', CL_MAT_IDS: '', CL_MAT_NAMES: '', // Do not inherit a previous process-level submission intention.
+    CL_HTTP_SESSION_KEY:directSession?.key || '', CL_HTTP_SESSION_VERSION:directSession?.snapshot.sessionVersion || '',
     ACCOUNT: acc, CL_LINK: LINK, CL_BOOK_FULL: v.book, CL_SAVE_NETRETRY: '0', // 网页版写请求未知态零运行内重发。
     CL_NAME_SUFFIX: v.slot ? '-槽' + v.slot : '',
     // 2026-11-09 C·NB 库分流（design §5.3）：NB 商品查找库=鹏市新-王伟-超超小（nbLibId 3485980577367850），
@@ -2521,7 +2515,7 @@ const L4_RECOVERY_ACTIVE=new Set();
 const l8Appends = appendJournal(path.join(PROJECT_ROOT,'runner','tmp','l8-project-appends'));
 const l8StateFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-state.json');
 const l8AutoEnabled = () => !CUSTOMER_PANEL && L4_ACC().includes('A') && process.env.L1_PROBE_ALLOW === '1';
-async function l8ProjectApi(entry) {
+function clSnapshotFor(entry) {
   const {account:login,password}=entry.sysCred.cl;
   const key=loginTestKey('创量','',login,password,entry.acc);
   const record=LOGIN_TEST_SESSIONS.get(key);
@@ -2531,6 +2525,10 @@ async function l8ProjectApi(entry) {
   try {snapshot=readBrowserSnapshot(PROJECT_ROOT,key);} catch {throw Error('本档缺创量登录快照，请重新测试登录');}
   if (snapshot.platform!=='创量' || snapshot.servedAccount!==entry.acc || snapshot.sessionVersion!==record.sessionVersion ||
       snapshot.identity!==record.identity || snapshot.authFingerprint!==record.authFingerprint) throw Error('本档创量快照与登录记录不符');
+  return {key,snapshot,login};
+}
+async function l8ProjectApi(entry) {
+  const {snapshot,login}=clSnapshotFor(entry);
   return openProjectApi(snapshot,login);
 }
 async function checkFollowMaterial(api,scope,book,name,matKind) {

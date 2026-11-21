@@ -535,6 +535,27 @@ try {
     assert.equal(routes.length,0);
   }
   entry.libIn=false;
+  {
+    const originalClient=fixture.l8ProjectApi, originalCheck=fixture.checkFollowMaterial;
+    let opened=0, checked=0, listed=0;
+    const api={query:async()=>({list:[],total_count:0})};
+    fixture.l8ProjectApi=async()=>{opened++;return api;};
+    fixture.checkFollowMaterial=async(client,_scope,_book,name)=>{
+      assert.equal(client,api);
+      return {ok:true,found:true,entry:{material_name:name,material_id:++checked}};
+    };
+    const originalFind=fixture.findFollowProjects;
+    fixture.findFollowProjects=async query=>{assert.equal(query,api.query);listed++;return [];};
+    try {
+      returnedContext={...context,libIn:true};
+      await fixture.runFollow('A',{book:'夹具书',platform:'qm',platformName:'七猫'},
+        {tier:'bid-2',contextDigest:'fixture',names:Array.from({length:20},(_,i)=>'top-夹具书-261120-'+i),runId:'fixture'},()=>{});
+      assert.deepEqual([opened,checked,listed],[1,20,1]);
+      assert.deepEqual(routes.splice(0),['/api/jz1']);
+    } finally {
+      fixture.l8ProjectApi=originalClient;fixture.checkFollowMaterial=originalCheck;fixture.findFollowProjects=originalFind;
+    }
+  }
   returnedContext={...context,libIn:true};
   assert.equal((await runFollow()).status,'failed');
   assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1']);

@@ -5009,9 +5009,107 @@ async function l7RenderGrab(url) {
   }
 }
 
+async function workflowJzSession(tier, resumed, expectedKey, onScan) {
+  const entry = bSetOf(tier.id, tier.acc, tier.chain);
+  if (entry?.builtin) return { ok: true };
+  const key = entry?.plats?.九州?.sessionKey;
+  if (!key || !entry.plats.九州.idAnchor || (CUSTOMER_PANEL && key !== jzSessionKey(tier.acc, tier.id))) {
+    return { ok: false, needHuman: true, error: 'jz-login-test-required' };
+  }
+  if (expectedKey && expectedKey !== key) return { ok: false, error: 'jz-session-changed' };
+  return withAccountWork(tier.acc, 'workflow-jz', async () => {
+    try {
+      await selectedJzTicket(tier.acc, key);
+      return { ok: true, sessionKey: key };
+    } catch (error) {
+      if (!['jz-login-test-required', 'jz-ticket-invalid'].includes(error.message)) throw error;
+      onScan();
+      const result = await testJzSession({
+        root: PROJECT_ROOT, account: tier.acc, key, owner: 'workflow-' + tier.id,
+        records: LOGIN_TEST_SESSIONS, chrome: chromeCtl, spawn: probeSpawn,
+        version: getCurrentSessionVersion(), reopenClosed: !resumed,
+      });
+      if (result.ok) {
+        refreshSessionReferences(tier.acc);
+        return { ok: true, sessionKey: key };
+      }
+      return { ok: false, needHuman: true, error: 'jz-ticket-invalid' };
+    }
+  });
+}
+
+async function workflowIngest(body) {
+  if (NB_ING.running || NB_ING.queue.length || NB_VRF.running) return { ok: false, error: 'ingest-busy' };
+  NB_ING.running = true;
+  nbCloseCancel(body.acc);
+  try {
+    const result = await nbIngest(body);
+    if (!result.ok) return { ...result, uncertain: result.timeout === true };
+    const productName = result.contract?.['商品行名'] || body.book;
+    const productId = result.contract?.['商品行ID'];
+    if (productId) return { ok: true, product: { productId, productName } };
+    const verified = await nbVerify({ ...body, books: [{ book: body.book, rowName: productName, platform: body.platform }] });
+    const product = verified.results?.[0];
+    return verified.ok && product?.productId ? { ok: true, product } : { ok: false, error: 'product-id-unverified', uncertain: true };
+  } catch {
+    return { ok: false, error: 'ingest-result-unknown', uncertain: true };
+  } finally {
+    NB_ING.running = false;
+    nbCloseIdle(body.acc);
+    nbPump();
+  }
+}
+
+let workflowRoutes;
+async function loadWorkflowRoutes() {
+  const [{ createWorkflowRoutes }, { panelNodes }] = await Promise.all([
+    import('../../workflow/server/http.mjs'),
+    import('../../workflow/server/panel-nodes.mjs'),
+  ]);
+  const reject = (status, message) => { throw Object.assign(new Error(message), { status }); };
+  return createWorkflowRoutes({
+    authorize(body, action) {
+      if (action === 'continue' && body.cancel === true) return;
+      if (process.env.L1_PROBE_ALLOW !== '1') reject(403, 'run-disabled');
+      if (body.confirmReal !== true) reject(400, 'confirm-required');
+      if (accountArchiveReport(false).issues.length) reject(409, 'account-archives-not-ready');
+    },
+    verifyTier(tier) {
+      if (!L4_ACC().includes(tier.acc) || !bSetOf(tier.id, tier.acc, tier.chain)) reject(400, 'invalid-local-tier');
+    },
+    sendJson: (res, status, value) => send(res, status, JSON.stringify(value), MIME['.json']),
+    laneFor(kind, unit) {
+      if (kind === 'ocean') return 'ocean';
+      if (kind === 'ga' || kind === 'yy') return unit.tier.acc + ':gaia';
+      return Object.hasOwn(L1_PLATS, kind) ? unit.tier.acc + ':' + kind : null;
+    },
+    handlers: panelNodes({
+      platforms: Object.keys(L1_PLATS), runL1, jzSession: workflowJzSession, ingest: workflowIngest,
+      saveStrategy(body) {
+        const checked = l4Validate(body.row);
+        if (!checked.ok) return { ok: false, error: checked.error, saveState: 'not-sent' };
+        return l4Gate(() => durableL4Run(checked.v, recoveryOptions(body, body.acc), { clientRunId: body.clientRunId }));
+      },
+    }),
+  });
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   res.corsOrigin = String(req.headers.origin || ''); // 总控页跨机调用（CORS 闸见 send()）
+  if (url.pathname.startsWith('/api/workflow/')) {
+    const origin = req.headers.origin;
+    if (origin) {
+      let host;
+      try { host = new URL(origin).host; } catch { /* malformed origin */ }
+      if (!host || host !== req.headers.host) return send(res, 403, JSON.stringify({ ok: false, error: 'workflow-origin-denied' }), MIME['.json']);
+    }
+    workflowRoutes ??= loadWorkflowRoutes().catch(error => { workflowRoutes = undefined; throw error; });
+    void workflowRoutes.then(route => route(req, res, url.pathname)).catch(() => {
+      if (!res.headersSent) send(res, 503, JSON.stringify({ ok: false, error: 'workflow-server-unavailable' }), MIME['.json']);
+    });
+    return;
+  }
   if (req.method === 'OPTIONS') return send(res, 204, ''); // 预检（POST application/json 先发 OPTIONS）
   if (req.method === 'GET' && url.pathname === '/platforms.js') {
     return send(res, 200, fs.readFileSync(path.join(PANEL_DIR, 'platforms.js')), MIME['.js']);

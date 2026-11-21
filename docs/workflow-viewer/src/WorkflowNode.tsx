@@ -1,9 +1,9 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import type { Category, Port, WorkflowNodeData } from './types';
 
-export const NODE_WIDTH = 424;
-export const PORT_HEIGHT = 30;
-export const CHROME_HEIGHT = 112;
+export const NODE_WIDTH = 500;
+export const PORT_HEIGHT = 50;
+export const CHROME_HEIGHT = 88;
 export const nodeHeight = (node: WorkflowNodeData) =>
   CHROME_HEIGHT + PORT_HEIGHT * Math.max(1, node.inputs.length, node.outputs.length);
 
@@ -20,10 +20,10 @@ export type FlowNode = Node<WorkflowNodeData, 'workflow'>;
 
 function Ports({ ports, output }: { ports: Port[]; output?: boolean }) {
   return <div className={output ? 'ports outputs' : 'ports inputs'}>
-    {ports.map(port => <div className="port" key={port.id} title={port.name + ' · ' + port.type}>
+    {ports.map(port => <div className="port" key={port.id} title={port.name + ' · ' + port.example}>
       <Handle type={output ? 'source' : 'target'} position={output ? Position.Right : Position.Left}
-        id={port.id} isConnectable={false} className={'socket ' + (port.type === 'string' ? 'string' : '')} />
-      <span className="port-name">{port.name}</span><code>{port.type}</code>
+        id={port.id} isConnectable={false} className="socket" />
+      <strong className="port-name">{port.name}</strong><span className="port-example">{port.example}</span>
     </div>)}
   </div>;
 }
@@ -35,6 +35,5 @@ export function WorkflowNode({ data, selected }: NodeProps<FlowNode>) {
     <header><span aria-hidden="true">{category.icon}</span><strong>{data.title}</strong><small>{category.label}</small></header>
     <p>{data.description}</p>
     <div className="port-grid"><Ports ports={data.inputs} /><Ports ports={data.outputs} output /></div>
-    <footer title={data.sourceFile}>{data.sourceFile}</footer>
   </article>;
 }

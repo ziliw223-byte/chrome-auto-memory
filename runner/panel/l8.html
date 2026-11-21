@@ -601,13 +601,16 @@ function renderAutoFollow() {
     const bookStatus=followBookStatus(task);
     const resultState=task.targets.some(target=>target.status==='running') ? 'running' : autoResultStates[bookStatus];
     const names=[...new Set(task.targets.flatMap(target=>target.names || []).filter(Boolean))];
+    const title=followQueueBookTitle(task.book,task.targets);
+    const book=title ? '<span class="af-title">'+esc(title)+'</span> <button type="button" class="mini af-copy-title" aria-label="复制书名《'+esc(title)+'》">复制</button>' : '—';
     const materials=names.length
       ? '<ul class="af-material-list" role="list">'+names.map(name=>'<li>'+esc(name)+'</li>').join('')+'</ul>'+
         '<button type="button" class="mini af-copy-materials" aria-label="复制《'+
-        esc(followQueueBookTitle(task.book,task.targets))+'》的素材名">复制</button>'
+        esc(title)+'》的素材名">复制</button>'
       : '—';
     const main='<tr class="af-book" data-af-key="'+esc(key)+'" data-af-state="'+resultState+'">'
-      +[followQueueBookTitle(task.book,task.targets),task.platformName,[...new Set(task.targets.map(target=>target.tier))].join('、')]
+      +'<td>'+book+'</td>'
+      +[task.platformName,[...new Set(task.targets.map(target=>target.tier))].join('、')]
       .map(value=>'<td>'+esc(value || '—')+'</td>').join('')
       +'<td class="af-materials">'+materials+'</td><td>'+esc(bookStatus)+'</td>'
       +'<td class="af-result"><div class="af-result-summary">'+esc(followResultSummary(task.targets,task.book) || '—')+time+detailButton+'</div></td></tr>';
@@ -624,8 +627,8 @@ function renderAutoFollow() {
   const body=$('#autoRows tbody');
   if (autoRowsMarkup!==rows) {
     autoRowsMarkup=rows;
-    const focusSelector = document.activeElement?.matches('.af-copy-materials') ? '.af-copy-materials' : '.af-result-toggle';
-    const focusKey = document.activeElement?.closest(focusSelector)?.closest('tr')?.dataset.afKey;
+    const focusSelector = ['.af-copy-title','.af-copy-materials','.af-result-toggle'].find(selector=>document.activeElement?.matches(selector));
+    const focusKey = focusSelector && document.activeElement.closest('tr')?.dataset.afKey;
     body.innerHTML=rows;
     if (focusKey) [...body.querySelectorAll('.af-book')].find(row=>row.dataset.afKey===focusKey)
       ?.querySelector(focusSelector)?.focus({preventScroll:true});
@@ -657,27 +660,30 @@ $('#autoRows').addEventListener('click',async event=>{
   const row=event.target.closest('tr.af-book');
   if (!row?.dataset.afKey) return;
   const materialCell=event.target.closest('.af-materials');
-  if (materialCell) {
-    if (!event.target.closest('.af-copy-materials')) return;
-    const list=materialCell.querySelector('.af-material-list');
-    const names=Array.from(list.children,item=>item.textContent);
+  const copyTitle=event.target.closest('.af-copy-title');
+  if (copyTitle || materialCell) {
+    if (!copyTitle && !event.target.closest('.af-copy-materials')) return;
+    const source=copyTitle ? row.querySelector('.af-title') : materialCell.querySelector('.af-material-list');
+    const values=copyTitle ? [source.textContent] : Array.from(source.children,item=>item.textContent);
     let copied=false;
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(names.join('\n'));
+        await navigator.clipboard.writeText(values.join('\n'));
         copied=true;
       }
     } catch {}
-    if (!copied && list.isConnected) {
+    if (!copied && source.isConnected) {
       const selection=window.getSelection();
       const range=document.createRange();
-      range.selectNodeContents(list);
+      range.selectNodeContents(source);
       selection.removeAllRanges();
       selection.addRange(range);
       try { copied=document.execCommand('copy'); } catch {}
       if (copied) selection.removeAllRanges();
     }
-    $('#autoCopyStatus').textContent=copied ? '已复制 '+names.length+' 个素材名' : '复制失败，请手动选中素材名复制';
+    $('#autoCopyStatus').textContent=copied
+      ? (copyTitle ? '已复制书名' : '已复制 '+values.length+' 个素材名')
+      : '复制失败，请手动选中'+(copyTitle ? '书名' : '素材名')+'复制';
     return;
   }
   const key=row.dataset.afKey;

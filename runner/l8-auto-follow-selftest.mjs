@@ -683,6 +683,47 @@ try {
   const freshStatus = rows => planAutoFollow({
     hits:rows,account:'A',tiers:initialPlan.tiers,eligible:()=>({contextDigest:'fixture'}),accepted:new Map(),
   });
+  {
+    const file=path.join(root,'three-book-batch.json');
+    const makeBatch=books=>freshStatus(books.map((book,i)=>({
+      剧集:'投放书-九州-抖小',素材名称:'top-'+book+'-261121',消耗:30-i,
+    })));
+    const original=['原池甲书','原池乙书','原池丙书'];
+    const latest=['新池甲书','新池乙书','新池丙书'];
+    const calls=[];
+    let time=1000, update=null, reviewed=false;
+    const opts={configured:()=>true,now:()=>time,readUpdate:()=>update,
+      reconcile:()=>reviewed ? {status:'failed'} : null,
+      execute:async (_account,task,target)=>{
+        calls.push([task.book,target.tier]);
+        const status=['accepted','failed','review','skipped','failed','accepted'][calls.length-1] || 'accepted';
+        return {status,at:time};
+      }};
+    let batch=openAutoFollow(file,opts);
+    batch.start(makeBatch(original));
+    for (let i=0;i<6;i++) {
+      if (i===2) {
+        update={at:2,plan:makeBatch(['中途快照'])};
+        batch.control('pause');
+        batch=openAutoFollow(file,opts);
+        batch.control('continue');
+      }
+      if (i===4) update={at:3,plan:makeBatch(latest)};
+      time+=120001;
+      await batch.tick();
+      assert.equal(batch.view().snapshotAt,0);
+    }
+    assert.deepEqual(calls,original.flatMap(book=>initialPlan.tiers.map(tier=>[book,tier])));
+    time+=120001;
+    await batch.tick();
+    assert.equal(calls.length,6);
+    reviewed=true;
+    time+=120001;
+    await batch.tick();
+    assert.equal(batch.view().snapshotAt,3);
+    assert.deepEqual(batch.view().tasks.filter(t=>t.targets.some(v=>v.status==='queued')).map(t=>t.book),latest);
+    assert.deepEqual(calls[6],[latest[0],initialPlan.tiers[0]]);
+  }
   const refreshFile=path.join(root,'refresh.json');
   const dispatched=[];
   let finishDispatch;
@@ -770,10 +811,18 @@ try {
   await betweenTiers.tick();
   assert.deepEqual(dispatched[5],['测试乙书','bid-2','retop-测试乙书-261121']);
   await betweenTiers.tick();
-  assert.equal(betweenTiers.view().snapshotAt,Date.parse(latestSuccessAt));
+  assert.equal(betweenTiers.view().snapshotAt,priorSnapshot);
   now=betweenTiers.view().nextAt;
   await betweenTiers.tick();
   assert.deepEqual(dispatched[6].slice(0,2),['测试新书','bid-1']);
+  now=betweenTiers.view().nextAt;
+  await betweenTiers.tick();
+  assert.deepEqual(dispatched[7].slice(0,2),['测试新书','bid-2']);
+  fixture.l8Manual={phase:'failed',running:false,note:'沿用上次成功快照'};
+  finishCollection();
+  await new Promise(setImmediate);
+  await betweenTiers.tick();
+  assert.equal(betweenTiers.view().snapshotAt,Date.parse(latestSuccessAt));
 
   // 采集失败只报状态，队列照常派发。新一轮成功信号仍可接管。
   const failurePool=openAutoFollow(path.join(root,'background-failure.json'),{

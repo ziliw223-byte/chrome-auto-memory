@@ -359,11 +359,13 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       if (state.status === 'stopped') { save(state); return; }
     }
     if (!enabled() || !['running','stopping'].includes(state.status)) return;
-    // Finish the selected book with its original materials before applying a newer snapshot.
+    // Keep the entire admitted batch until all its dispatches have settled.
     const unfinished = state.tasks.find(task => taskKey(task) === state.dispatchBook &&
       task.targets.some(target => target.status === 'queued'));
+    const awaitingReview = readUpdate && state.tasks.some(task =>
+      task.targets.some(target => target.status === 'review'));
     if (state.status === 'running') {
-      if (!unfinished) {
+      if (!state.tasks.some(inPool) && !awaitingReview && !collection) {
         state.dispatchBook = null;
         applyLatestSnapshot();
       }
@@ -371,7 +373,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     }
     const task = unfinished || state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
     if (!task) {
-      if (state.status === 'running' && !collection && !state.collectRequested) { state.status='finished';save(state); }
+      if (state.status === 'running' && !awaitingReview && !collection && !state.collectRequested) { state.status='finished';save(state); }
       return;
     }
     if (now() < state.nextAt) return;
@@ -392,6 +394,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
           Object.assign(pending,{status:'skipped',reason:'平台配置未齐：'+missingTiers.join('、')});
         }
       }
+      requestCollection(task);
       save(state);
       return;
     }
@@ -399,6 +402,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     task.started = true;
     if (materialMissing(materialChecksFile,state.account,task,target)) {
       Object.assign(target,{status:'skipped',reason:'创意云无素材（精确核验未命中）'});
+      requestCollection(task);
       save(state);
       return;
     }

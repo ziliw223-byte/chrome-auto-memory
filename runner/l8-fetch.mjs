@@ -104,27 +104,44 @@ async function ensureLogin() {
   throw fail(3, '登录未成功（需人工处理，停问）');
 }
 
-// 全量翻页采集（页内 fetch，同源带 cookie；返回扁平行数组）
+// 首页校验通过后分批并发翻页，按页码消费结果。
 async function grabAll() {
   const raw = await ev(`(async () => {
-    const out = []; let headers = null; let pages = 0;
-    for (let p = 1; p <= ${MAX_PAGE}; p++) {
-      const q = p === 1 ? '' : ('?page=' + p);
-      if (location.origin !== ${JSON.stringify(CENTRAL_ORIGIN)}) return JSON.stringify({ error: 'page-not-ready' });
-      const r = await fetch(${JSON.stringify(TARGET)} + q, { credentials: 'include' });
-      if (r.status === 401 || r.status === 403) return JSON.stringify({ error: 'login-required', pages });
-      if (r.status !== 200) return JSON.stringify({ error: 'http ' + r.status, pages });
-      const html = await r.text();
-      const d = new DOMParser().parseFromString(html, 'text/html');
-      if (new URL(r.url).pathname.includes('/login') || d.querySelector('input[type=password]')) return JSON.stringify({ error: 'login-required', pages });
-      const th = [...d.querySelectorAll('table thead th')].map(x => (x.innerText || '').replace(/\\s+/g, ' ').trim()).filter(Boolean);
-      if (!headers) headers = th;
-      else if (th.join('|') !== headers.join('|')) return JSON.stringify({ error: 'header-mismatch', headers, th, pages });
-      const rows = [...d.querySelectorAll('table tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => (td.textContent || '').replace(/\\s+/g, ' ').trim()));
-      pages++;
-      if (!rows.length) break;
-      out.push(...rows);
-      if (rows.length < 100) break;
+    const maxPage = ${MAX_PAGE};
+    const concurrency = 3;
+    const headers = ${JSON.stringify(HEADERS)};
+    const out = [];
+    let pages = 0;
+
+    async function readPage(page) {
+      const q = page === 1 ? '' : '?page=' + page;
+      if (location.origin !== ${JSON.stringify(CENTRAL_ORIGIN)}) return { error: 'page-not-ready' };
+      try {
+        const r = await fetch(${JSON.stringify(TARGET)} + q, { credentials: 'include' });
+        if (r.status === 401 || r.status === 403) return { error: 'login-required' };
+        if (r.status !== 200) return { error: 'http ' + r.status + '（第 ' + page + ' 页）' };
+        const d = new DOMParser().parseFromString(await r.text(), 'text/html');
+        if (new URL(r.url).pathname.includes('/login') || d.querySelector('input[type=password]')) return { error: 'login-required' };
+        const th = [...d.querySelectorAll('table thead th')].map(x => (x.innerText || '').replace(/\\s+/g, ' ').trim()).filter(Boolean);
+        if (JSON.stringify(th) !== JSON.stringify(headers)) return { error: 'header-mismatch', th };
+        const rows = [...d.querySelectorAll('table tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => (td.textContent || '').replace(/\\s+/g, ' ').trim()));
+        return { rows };
+      } catch (error) {
+        return { error: '第 ' + page + ' 页读取失败：' + error.message };
+      }
+    }
+
+    for (let start = 1; start <= maxPage;) {
+      const count = start === 1 ? 1 : Math.min(concurrency, maxPage - start + 1);
+      const batch = await Promise.all(Array.from({ length: count }, (_, offset) => readPage(start + offset)));
+      for (const result of batch) {
+        if (result.error) return JSON.stringify(result);
+        pages++;
+        out.push(...result.rows);
+        // 同批可能已请求末页之后的页，只消费到首个不足 100 行的页。
+        if (result.rows.length < 100) return JSON.stringify({ headers, rows: out, pages });
+      }
+      start += count;
     }
     return JSON.stringify({ headers, rows: out, pages });
   })()`);

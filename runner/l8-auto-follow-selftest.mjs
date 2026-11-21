@@ -43,9 +43,20 @@ try {
   assert.deepEqual(retopPlan.tasks.map(task=>task.book),['测试甲书']);
   assert.deepEqual(retopPlan.tasks[0].targets[0].names,retopNames);
   assert.equal(plan.tasks[0].targets[0].names.length,1);
-  assert.equal(planAutoFollow({hits,account:'A',tiers:['bid-1'],
-    eligible:()=>({}),accepted:new Map([[JSON.stringify(['A','bid-1','jz','测试甲书']),new Set(['top-测试甲书-261120'])]])})
-    .tasks[0].targets[0].status,'skipped');
+  const oldName = hits[0].素材名称;
+  const known = new Map([[JSON.stringify(['A','bid-1','jz','测试甲书']),new Set([oldName])]]);
+  const dedupPlan = {hits,account:'A',tiers:['bid-1'],eligible:()=>({}),accepted:known};
+  assert.deepEqual(planAutoFollow(dedupPlan).tasks.map(task=>task.platform),['fh']);
+  const newName = 'top-测试甲书-261122';
+  const identifiedHits = [
+    {...hits[0],素材id:'100'},
+    {...hits[0],素材id:'100',素材名称:'top-测试甲书-261121',消耗:15},
+    {...hits[0],素材id:'101',素材名称:newName,消耗:13},
+    {...hits[0],素材id:'101',素材名称:'top-测试甲书-261122-副本',消耗:12},
+  ];
+  assert.deepEqual(planAutoFollow({...dedupPlan,hits:identifiedHits}).tasks[0].targets[0].names,[newName]);
+  assert.deepEqual(planAutoFollow({...dedupPlan,tiers:['bid-1','bid-2']})
+    .tasks[0].targets.map(target=>target.status),['skipped','queued']);
 
   const contract = {书名:' 《测试 Ａ》 ',账号:'A',槽位:'1234',槽位键:'B',命名码:'fixture',启动页面:'pages/fixture',启动参数:''};
   const query = {book:'测试 A',platform:'dz',account:'A',contextDigest:'digest'};
@@ -83,6 +94,13 @@ try {
     reconcile:()=>({status:'review',reason:'fixture unknown',at:now}),
   };
   const queue=openAutoFollow(filename,options);
+  const legacyDuplicateFile=path.join(root,'legacy-duplicate.json');
+  const duplicateTarget={tier:'bid-1',status:'skipped',reason:'本档已有提交或待核对记录',names:[]};
+  fs.writeFileSync(legacyDuplicateFile,JSON.stringify({ ...initialPlan,status:'finished',tasks:[
+    {...initialPlan.tasks[0],targets:[duplicateTarget]},
+    {...initialPlan.tasks[1],targets:[{...duplicateTarget,runId:'fixture-run',reason:'平台无书'}]},
+  ] }));
+  assert.deepEqual(openAutoFollow(legacyDuplicateFile,options).view().tasks.map(task=>task.platform),['fh']);
   const preflightFile=path.join(root,'preflight.json');
   fs.writeFileSync(preflightFile,JSON.stringify({ ...initialPlan,status:'running',nextAt:0 }));
   let dispatches=0;
@@ -201,7 +219,8 @@ try {
   vm.createContext(intervalFixture);
   const handler=section("  if (url.pathname === '/api/l8/auto-follow') {","  if (req.method === 'POST' && url.pathname === '/api/l8/run')");
   const planSection=section('function l8FollowPlan(', 'async function l8FollowPost(');
-  vm.runInContext(planSection+'globalThis.handle=(req,res,url)=>{'+handler+'}',intervalFixture);
+  vm.runInContext(planSection+section('function l8FollowResult(', 'async function executeL8Follow(')+
+    'globalThis.handle=(req,res,url)=>{'+handler+'}',intervalFixture);
   const intervalRequest = body => {
     const url = new URL('http://fixture/api/l8/auto-follow');
     const res = {};
@@ -247,6 +266,24 @@ try {
   customReloaded.control('stop');
   intervalFixture.L8_AUTO=openAutoFollow(customFile,customOptions);
   assert.equal(intervalRequest().data.intervalSeconds,45);
+  const receipt = {status:'settled',clientRunId:'l8-l4-earlier',input:{opt:{acc:'A',accSet:'bid-1'},row:{
+    book:'测试甲书_20261114',platform:'jz',l8Follow:{book:'测试甲书',platform:'jz'},matNames:[' '+oldName+' '],
+  }},result:{submitState:{status:'accepted',taskId:'1'}}};
+  intervalFixture.fs={existsSync:()=>true,readdirSync:()=>['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.json']};
+  intervalFixture.L4_RECOVERY={read:()=>receipt};
+  const filteredPreview=intervalRequest({action:'preview',intervalSeconds:45}).data.plan;
+  assert.deepEqual(filteredPreview.tasks.map(task=>task.platform),['fh']);
+  const oldAndNew={ok:true,hits:[hits[0],{...hits[0],素材名称:newName}]};
+  const newOnly=intervalFixture.l8FollowPlan(intervalOptions.tiers,oldAndNew,45);
+  assert.deepEqual(newOnly.tasks[0].targets.map(target=>target.names),[[newName],[newName]]);
+  intervalFixture.L8_AUTO={view:()=>({account:'A',tasks:[{book:'测试甲书',platform:'jz',targets:[
+    {tier:'bid-1',status:'accepted',runId:'earlier',names:[oldName]},
+    {tier:'bid-2',status:'queued',names:[oldName]},
+  ]}]})};
+  const sameRound=intervalFixture.l8FollowPlan(intervalOptions.tiers,{ok:true,hits},45,{excludeRoundAttempts:true});
+  assert.deepEqual(sameRound.tasks[0].targets.map(target=>target.names),[[],[oldName]]);
+  intervalFixture.fs={existsSync:()=>false};
+
   const seenNames=Array.from({length:20},(_,i)=>`top-测试甲书-261121-${i}`);
   const availableNames=[...seenNames,'top-测试甲书-261121-20'];
   intervalFixture.L8_AUTO={view:()=>({account:'A',tasks:[{book:'测试甲书',platform:'jz',targets:[

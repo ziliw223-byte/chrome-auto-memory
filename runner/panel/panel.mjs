@@ -2523,11 +2523,18 @@ function readL8Snapshot() {
 function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excludeRoundAttempts = false} = {}) {
   if (snapshot?.ok !== true || !Array.isArray(snapshot.hits)) throw Error('请先成功采集一轮 L8 起量素材');
   const { hits } = snapshot;
+  const previous = L8_AUTO.view();
+  const roundClients = new Set(excludeRoundAttempts
+    ? (previous?.tasks || []).flatMap(task => task.targets.filter(target => target.runId)
+      .map(target => 'l8-l4-'+target.runId))
+    : []);
   const accepted = new Map();
   function excludeMaterials(account,tier,platform,book,names) {
     const key = JSON.stringify([account,tier,platform,book]);
     if (!accepted.has(key)) accepted.set(key,new Set());
-    for (const name of names) accepted.get(key).add(name);
+    for (const name of names) {
+      if (typeof name === 'string' && name.trim()) accepted.get(key).add(name.trim());
+    }
   }
   const dir = path.join(PROJECT_ROOT,'runner','tmp','l4-recovery');
   for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
@@ -2539,9 +2546,15 @@ function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excl
     if (opt?.acc !== 'A' || !row?.matNames?.length ||
         !(['pending','accepted','verified','unknown'].includes(submission.status) ||
           (opt.autoSubmit && (record.status === 'running' || result.saveState === 'unknown')))) continue;
-    excludeMaterials(opt.acc,opt.accSet || 'bid-1',row.platform,row.book,row.matNames);
+    const followBook = row.l8Follow?.platform === row.platform ? row.l8Follow.book : '';
+    const book = followBook || row.book;
+    excludeMaterials(opt.acc,opt.accSet || 'bid-1',row.platform,book,row.matNames);
+    // An L8 receipt marks the material as used in later rounds. During the current
+    // round, keep any other selected tiers that are still scheduled for the same book.
+    if (followBook && !roundClients.has(record.clientRunId) && l8FollowResult(result).status === 'accepted') {
+      for (const tier of tiers) excludeMaterials(opt.acc,tier,row.platform,book,row.matNames);
+    }
   }
-  const previous = L8_AUTO.view();
   if (excludeRoundAttempts) {
     for (const task of previous?.tasks || []) {
       for (const target of task.targets) {

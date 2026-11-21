@@ -7,6 +7,7 @@ import { materialBookTitle, followPlatforms, followPlatform } from './panel/l8-m
 
 export const DEFAULT_FOLLOW_INTERVAL_SECONDS = 120;
 const SHORT_WAIT = 5000;
+const ALREADY_TRACKED = '本档已有提交或待核对记录';
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const noBookExit5 = new Set(['dz', 'qm', 'zh', 'fq', 'sw', 'fh']);
 const materialChecksPath = fileURLToPath(new URL('./tmp/l8-material-checks.json', import.meta.url));
@@ -65,12 +66,14 @@ export function planAutoFollow({ hits, account, tiers, eligible, accepted,
     const book = materialBookTitle(name);
     if (!book || book.length > 100 || !name || row.消耗 == null || !Number.isFinite(spend) || spend >= 50 || !platform || platform === 'ga') continue;
     const key = JSON.stringify([platform, book]);
-    if (!groups.has(key)) groups.set(key, { book, platform, platformName, names: new Set() });
-    groups.get(key).names.add(name);
+    if (!groups.has(key)) groups.set(key, { book, platform, platformName, materials: new Map() });
+    const materials = groups.get(key).materials;
+    const id = String(row.素材id ?? '').trim();
+    if (!materials.has(name) || (id && !materials.get(name))) materials.set(name, id);
   }
   const checksByPlatform = new Map();
   const tasks = [];
-  for (const { names, ...group } of groups.values()) {
+  for (const { materials, ...group } of groups.values()) {
     if (!checksByPlatform.has(group.platformName)) {
       checksByPlatform.set(group.platformName, tiers.map(tier => ({ tier, ...eligible(tier, group.platformName) })));
     }
@@ -79,12 +82,23 @@ export function planAutoFollow({ hits, account, tiers, eligible, accepted,
     const targets = checks.map(({ tier, contextDigest }) => {
       const prior = accepted.get(JSON.stringify([account,tier,group.platform,group.book]));
       const missing = missingNames(materialChecks,account,group,tier);
-      const unsubmitted = [...names].filter(name => !prior?.has(name));
-      const pending = unsubmitted.filter(name=>!missing.has(name)).slice(0,20);
-      const reason = pending.length ? '' : unsubmitted.length ? '创意云无素材（精确核验未命中）' : '本档已有提交或待核对记录';
+      const knownIds = new Set();
+      for (const name of prior || []) {
+        const id = materials.get(name);
+        if (id) knownIds.add(id);
+      }
+      const unsubmitted = [...materials].filter(([name,id]) => !prior?.has(name) && !knownIds.has(id));
+      const pending = [];
+      for (const [name,id] of unsubmitted) {
+        if (missing.has(name) || (id && knownIds.has(id))) continue;
+        pending.push(name);
+        if (id) knownIds.add(id);
+        if (pending.length === 20) break;
+      }
+      const reason = pending.length ? '' : unsubmitted.length ? '创意云无素材（精确核验未命中）' : ALREADY_TRACKED;
       return { tier, names: pending, contextDigest: contextDigest || '', status: reason ? 'skipped' : 'queued', reason };
     });
-    if (targets.every(target=>target.reason.startsWith('创意云无素材'))) continue;
+    if (!targets.some(target=>target.status === 'queued')) continue;
     tasks.push({ ...group, targets });
   }
   const excludedPlatforms = [...checksByPlatform].flatMap(([platform, checks]) => {
@@ -115,6 +129,10 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
   if (state) {
     state.intervalSeconds ??= DEFAULT_FOLLOW_INTERVAL_SECONDS;
     state.snapshotAt ??= 0;
+    // Old previews could persist a book made entirely of pre-dispatch duplicate placeholders.
+    state.tasks = state.tasks.filter(task => !task.targets.length || !task.targets.every(target =>
+      target.status === 'skipped' && !target.runId &&
+      (target.reason === ALREADY_TRACKED || target.reason?.startsWith('创意云无素材'))));
     state.collectRequested ??= !!collect && state.recheck === true;
     if (collect && ['running','waiting'].includes(state.refresh?.status)) state.collectRequested = true;
   }

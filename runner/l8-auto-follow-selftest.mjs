@@ -476,7 +476,7 @@ try {
     materialNameMatches,
     path,PROJECT_ROOT:root,fs:{existsSync:()=>false},
     withAccountWork:async(_a,_k,fn)=>fn(),assertExecutionContext:()=>{},selectedSession:async()=>({ok:true,port:1}),
-    withL8ProjectPage:async(_port,fn)=>fn({}),findFollowProjects:async()=>[], l8Appends:{rows:()=>[]},
+    l8ProjectApi:async()=>({query:async()=>({list:[],total_count:0})}),findFollowProjects:async()=>[], l8Appends:{rows:()=>[]},
     receiptBook, ncBook, L1_PLATS:{qm:{name:'七猫'},yy:{name:'宜阅'},fh:{name:'凤凰网'}},
     followContract, followMaterialBook, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫','宜阅','凤凰网'], makeRunContext:()=>({ public:context }),
     l4Run:async(_row,opt)=>opt.preflightOnly?{ok:true}:outcomes[attempts++],
@@ -558,8 +558,8 @@ try {
   let clicks=0, loseReply=false;
   Object.assign(fixture,{findFollowProjects,appendFollowMaterials,
     selectedSession:async platform=>{assert.equal(platform,'创量');return {ok:true,port:1};},l8Appends:testJournal,
-    readRecoveryStrategy:async()=>({configAreaData:{advertiserId:'91'}}),
-    withL8ProjectPage:async(_port,fn)=>fn({
+    l8ProjectApi:async()=>({
+      strategy:async()=>({configAreaData:{advertiserId:'91'}}),
       query:async()=>({list:projectList,total_count:projectList.length}),
       removeDisabled:async rows=>{
         assert.deepEqual(Array.from(rows,row=>row.project_id),[projectList[2].project_id]);

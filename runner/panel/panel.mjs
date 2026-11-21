@@ -23,9 +23,8 @@ import { beginAccsetDiagnostic, diagnosticReason, diagnosticStage } from '../acc
 import { sendResponseOnce } from '../http-response-once.mjs';
 import path from 'node:path';
 import { receiptBook, findFollowProjects, followedWithAppends, appendJournal } from '../l8-project-material.mjs';
-import { readRecoveryStrategy } from '../cl-submit-api.mjs';
 import { appendFollowMaterials } from '../l8-ad-assets.mjs';
-import { withL8ProjectPage } from '../l8-project-page.mjs';
+import { openProjectApi } from '../l8-project-api.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -2522,6 +2521,18 @@ const L4_RECOVERY_ACTIVE=new Set();
 const l8Appends = appendJournal(path.join(PROJECT_ROOT,'runner','tmp','l8-project-appends'));
 const l8StateFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-state.json');
 const l8AutoEnabled = () => !CUSTOMER_PANEL && L4_ACC().includes('A') && process.env.L1_PROBE_ALLOW === '1';
+async function l8ProjectApi(entry) {
+  const {account:login,password}=entry.sysCred.cl;
+  const key=loginTestKey('创量','',login,password,entry.acc);
+  const record=LOGIN_TEST_SESSIONS.get(key);
+  if (!record || record.closing || record.plat!=='创量' || record.servedAccount!==entry.acc ||
+      !sessionReusable(record,getCurrentSessionVersion())) throw Error('请在本档重新测试创量登录');
+  let snapshot;
+  try {snapshot=readBrowserSnapshot(PROJECT_ROOT,key);} catch {throw Error('本档缺创量登录快照，请重新测试登录');}
+  if (snapshot.platform!=='创量' || snapshot.servedAccount!==entry.acc || snapshot.sessionVersion!==record.sessionVersion ||
+      snapshot.identity!==record.identity || snapshot.authFingerprint!==record.authFingerprint) throw Error('本档创量快照与登录记录不符');
+  return openProjectApi(snapshot,login);
+}
 function l8FollowContext(account, tier, platform) {
   const entry = bSetOf(tier, account, 'std');
   if (account !== 'A' || !entry || entry.builtin) return { reason: '自动跟投仅支持 A 账号常规自建档' };
@@ -2641,8 +2652,7 @@ async function executeL8Follow(account,task,target,stage) {
     assertExecutionContext(entry,context,{id:target.tier,acc:account,chain:'std',platform:platformName},{requireIngest:false});
     const binding=entry.templateBindings?.[platformName];
     if (binding?.route!=='zy' || !binding.strategyId) throw Error('缺本档 L4 智擎模板绑定');
-    const session=await selectedSession('创量',account,entry.sysCred.cl,'',null,entry.id);
-    if (!session.ok) throw Error(session.note || session.error);
+    const api=await l8ProjectApi(entry);
     const codes=[];
     let pendingSubmission=false;
     const dir=path.join(PROJECT_ROOT,'runner','tmp','l4-recovery');
@@ -2654,30 +2664,28 @@ async function executeL8Follow(account,task,target,stage) {
       if (['accepted','verified'].includes(rec.result?.submitState?.status)) codes.push(row.nc);
       else if (opt.autoSubmit && (rec.status==='running' || ['pending','unknown'].includes(rec.result?.submitState?.status))) pendingSubmission=true;
     }
-    return withL8ProjectPage(session.port,async page=>{
-      const day=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
-      const matched=await findFollowProjects(page.query,{book,platformName,advertisers:entry.pool.map(r=>r.id),codes,day});
-      const history=l8Appends.rows();
-      if (!matched.length) {
-        const followed=codes.length || pendingSubmission || history.some(r=>r.account===account && r.tier===target.tier &&
-          r.platform===platform && r.book===book && ['accepted','review'].includes(r.status));
-        return followed ? {status:'failed',reason:'本档有投放记录，但未找到同书可追加的项目'} : null;
-      }
-      const disabled=matched.filter(row=>row.status_first==='PROJECT_STATUS_DISABLE');
-      const projects=matched.filter(row=>row.status_first==='PROJECT_STATUS_ENABLE');
-      if (disabled.length) {
-        stage('cleanup',matNames);
-        try { await page.removeDisabled(disabled); }
-        catch (error) { return {status:error.rejected?'failed':'review',reason:error.message}; }
-        if (!projects.length) return {status:'skipped',reason:'已删除 '+disabled.length+' 个未启用项目，本档无启用项目可补素材'};
-      }
-      const detail=await readRecoveryStrategy(session.port,binding.strategyId);
-      if (!detail?.configAreaData || (detail.strategyName && detail.strategyName!==binding.name)) throw Error('本档 L4 模板已变更');
-      const org=detail.configAreaData.advertiserId;
-      return appendFollowMaterials({projects,entries,org,history,journal:l8Appends,
-        record:{account,tier:target.tier,platform,book,runId:target.runId},
-        submit:(body,assets)=>page.submit(body,assets),stage:()=>stage('append',matNames)});
-    });
+    const day=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
+    const matched=await findFollowProjects(api.query,{book,platformName,advertisers:entry.pool.map(r=>r.id),codes,day});
+    const history=l8Appends.rows();
+    if (!matched.length) {
+      const followed=codes.length || pendingSubmission || history.some(r=>r.account===account && r.tier===target.tier &&
+        r.platform===platform && r.book===book && ['accepted','review'].includes(r.status));
+      return followed ? {status:'failed',reason:'本档有投放记录，但未找到同书可追加的项目'} : null;
+    }
+    const disabled=matched.filter(row=>row.status_first==='PROJECT_STATUS_DISABLE');
+    const projects=matched.filter(row=>row.status_first==='PROJECT_STATUS_ENABLE');
+    if (disabled.length) {
+      stage('cleanup',matNames);
+      try { await api.removeDisabled(disabled); }
+      catch (error) { return {status:error.rejected?'failed':'review',reason:error.message}; }
+      if (!projects.length) return {status:'skipped',reason:'已删除 '+disabled.length+' 个未启用项目，本档无启用项目可补素材'};
+    }
+    const detail=await api.strategy(binding.strategyId);
+    if (!detail?.configAreaData || (detail.strategyName && detail.strategyName!==binding.name)) throw Error('本档 L4 模板已变更');
+    const org=detail.configAreaData.advertiserId;
+    return appendFollowMaterials({projects,entries,org,history,journal:l8Appends,
+      record:{account,tier:target.tier,platform,book,runId:target.runId},
+      submit:body=>api.submit(body,projects),stage:()=>stage('append',matNames)});
   }).catch(error=>({status:target.stage==='append'?'review':'failed',reason:error.message}));
   if (append) return append.status ? append : {status:'failed',reason:append.note || append.error || '无法取得本档工作会话'};
   stage('l1',matNames);
@@ -6130,6 +6138,18 @@ const server = http.createServer((req, res) => {
           try {
             assertExecutionContext(entry, body.accSetContext || null, { id: accSet, acc: accM, chain, platform }, { requireIngest: false });
           } catch (error) { return fail('acc-set-context-invalid', error.message); }
+          const book=typeof body.l8FollowBook==='string'?body.l8FollowBook.trim():'';
+          if (mode==='check' && entry && book) {
+            if (book.length>150) return fail('bad-book','跟投书名过长');
+            const api=await l8ProjectApi(entry);
+            const carousel=body.matKind==='carousel';
+            const result=await api.material(kw,body.matKind);
+            if ((result.found && materialNameMatches(result.entry,kw)) || result.exactLookupComplete===true) {
+              recordL8MaterialCheck({book,name:kw,account:accM,tier:entry.id,chain,platform,...(carousel?{matKind:'carousel'}:{})},result.found);
+              result.l8MaterialMissing=!result.found;
+            }
+            return result;
+          }
           let port;
           if (entry && !entry.builtin) {
             const session = await selectedSession('创量', accM, entry.sysCred?.cl, '', null, entry.id);
@@ -6169,14 +6189,6 @@ const server = http.createServer((req, res) => {
           const line = String(r.stdout || '').trim().split('\n').filter(Boolean).pop() || '';
           let j = null; try { j = JSON.parse(line); } catch {}
           if (carousel && j?.ok) j.matKind = 'carousel';
-          const book = typeof body.l8FollowBook === 'string' ? body.l8FollowBook.trim() : '';
-          if (mode === 'check' && entry && book && book.length <= 150 && r.exitCode === 0 && j?.ok === true &&
-              ((j.found === true && materialNameMatches(j.entry,kw)) || (j.found === false && j.exactLookupComplete === true))) {
-            try {
-              recordL8MaterialCheck({ book, name: kw, account: accM, tier: entry.id, chain, platform, ...(carousel ? {matKind:'carousel'} : {}) }, j.found);
-              j.l8MaterialMissing = j.found === false;
-            } catch { console.error('[l8] 素材核验记录保存失败'); }
-          }
           return r.exitCode === 0 && j ? j : fail('matsearch-failed', `exit=${r.exitCode} ${String(r.stderr || '').trim().slice(-200)}`);
         });
         return reply(result);

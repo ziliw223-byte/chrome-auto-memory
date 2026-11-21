@@ -8,6 +8,7 @@
 //
 // stdout=单行 JSON；进度日志全在 stderr。
 // 退出码：0 成功（含 found:false）／1 连接或用法／2 接口失败／3 未登录
+import { materialSearchBody } from './cl-material-query.mjs';
 import { carouselLookup } from './cl-carousel.mjs';
 import { buildMaterialEntry } from './cl-submit-api.mjs';
 
@@ -69,18 +70,6 @@ const apiPost = (path, body, inspect = false) => ev(`(async()=>{
   }catch(e){ return JSON.stringify({__err:String(e).slice(0,200)}); }
 })()`);
 
-const SEARCH_BODY = (kw) => ({
-  search_type: 'name', search_keyword: kw, app_id: [], script_ids: [], requirement_ids: [], frame_ids: [], playlet_id: '',
-  audit_status: '', keyword: '', special_id: '', group_id: '', sources: [], origin_type: '', material_type: '',
-  is_deactivate: '', is_copy: '', file_direction: '', toutiao_reject: '', qianchuan_reject: '', jinniu_reject: '',
-  gdt_reject: '', kuaishou_reject: '', ucx_reject: '', localads_reject: '', media_project_id: [], manage_status: '',
-  system_label_ids: [], label_ids: [], person_label_ids: [], video_duration_range: [], qianchuan_universe: { reject_reg: '>=' },
-  day_time: DAY, creative_users: '', make_users: '', shoot_user_id: [], performer_user_id: [], dub_user_id: [],
-  screencap_user_id: [], producer_user_id: [], script_user_id: [], dataFilter: [], ad_rel: {},
-  page: 1, page_size: 100, total_count: 0, order_type: 'DESC', order_filed: 'create_time',
-  sort_platform: 'all_media', req_page_source: 'common_material_list',
-});
-
 const pickLite = r => ({
   material_id: r.material_id, material_name: r.material_name, material_type: r.material_type,
   video_duration: r.video_duration, width: r.width, height: r.height,
@@ -112,7 +101,7 @@ if (mode.startsWith('carousel-')) {
     });
   } catch (error) { console.error(error.message); process.exit(error.exit || 2); }
 } else if (mode === 'search') {
-  const raw = await apiPost('/Material/Manage/lists', SEARCH_BODY(kwArg));
+  const raw = await apiPost('/Material/Manage/lists', materialSearchBody(kwArg,DAY));
   const j = J(raw);
   if (!j || j.__err || badCode(j)) { console.error(guardWhy('检索', j, raw)); process.exit(j && j.code === -10002 ? 3 : 2); }
   const d = j.data || (j.body && j.body.data) || {};
@@ -120,7 +109,7 @@ if (mode.startsWith('carousel-')) {
   out = { ok: true, mode, kw: kwArg, day: DAY, total: (d.page_info && d.page_info.total_count) ?? list.length, candidates: list.map(pickLite) };
 } else if (mode === 'check') {
   // 精确名核验：search 后精确名过滤；命中 → detail 取条目（存在性确认）
-  const raw = await apiPost('/Material/Manage/lists', SEARCH_BODY(kwArg));
+  const raw = await apiPost('/Material/Manage/lists', materialSearchBody(kwArg,DAY));
   const j = J(raw);
   if (!j || j.__err || badCode(j)) { console.error(guardWhy('检索', j, raw)); process.exit(j && j.code === -10002 ? 3 : 2); }
   const list = (j.data && j.data.list) || [];

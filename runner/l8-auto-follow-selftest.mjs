@@ -89,8 +89,10 @@ try {
     execute:async()=>{ dispatches++; return {status:'failed',reason:'fixture'}; }};
   const legacyState=JSON.parse(fs.readFileSync(preflightFile,'utf8'));
   delete legacyState.tiers;
+  delete legacyState.intervalSeconds;
   fs.writeFileSync(preflightFile,JSON.stringify(legacyState));
   const preflight=openAutoFollow(preflightFile,preflightOptions);
+  assert.equal(preflight.view().intervalSeconds,120);
   await preflight.tick();
   assert.equal(dispatches,0);
   assert.deepEqual(preflight.view().tasks[0].targets.map(target=>target.status),['skipped','skipped']);
@@ -181,6 +183,88 @@ try {
     assert(first >= 0 && last > first);
     return panel.slice(first, last);
   };
+  const intervalOptions = {hits,account:'A',tiers:['bid-1','bid-2'],eligible:()=>({contextDigest:'fixture'}),accepted:new Map()};
+  const customFile = path.join(root,'custom-interval.json');
+  let customNow = 1_000_000, submissions = 0;
+  const customOptions = {...options, now:()=>customNow, execute:async () => {
+    submissions++;
+    return submissions === 1 ? {status:'failed',at:customNow} : {status:'accepted',at:customNow};
+  }};
+  const intervalQueue = openAutoFollow(customFile,customOptions);
+  const intervalFixture = {
+    L8_AUTO:intervalQueue, l8AutoEnabled:()=>true, DEFAULT_FOLLOW_INTERVAL_SECONDS:120,
+    path, PROJECT_ROOT:root, fs:{existsSync:()=>false}, readL8Snapshot:()=>({ok:true,hits}),
+    l8FollowContext:intervalOptions.eligible, planAutoFollow,
+    send:(res,status,data)=>{res.reply={status,data:JSON.parse(data)};}, MIME:{'.json':'application/json'},
+  };
+  vm.createContext(intervalFixture);
+  const handler=section("  if (url.pathname === '/api/l8/auto-follow') {","  if (req.method === 'POST' && url.pathname === '/api/l8/run')");
+  const planSection=section('function l8FollowPlan(', 'async function l8FollowPost(');
+  vm.runInContext(planSection+'globalThis.handle=(req,res,url)=>{'+handler+'}',intervalFixture);
+  const intervalRequest = body => {
+    const url = new URL('http://fixture/api/l8/auto-follow');
+    const res = {};
+    if (!body) {
+      intervalFixture.handle({method:'GET'},res,url);
+    } else {
+      const listeners = {};
+      intervalFixture.handle({method:'POST',headers:{'content-type':'application/json'},on:(event,fn)=>{listeners[event]=fn;}},res,url);
+      listeners.data(JSON.stringify({tiers:intervalOptions.tiers,...body}));
+      listeners.end();
+    }
+    return res.reply;
+  };
+  assert.equal(intervalRequest().data.intervalSeconds,120);
+  for (const intervalSeconds of [null,0,-1,1.5,'45',86401]) {
+    assert.match(intervalRequest({action:'preview',intervalSeconds}).data.error,/1 到 86400 秒/);
+  }
+  for (const intervalSeconds of [1,86400]) {
+    assert.equal(intervalRequest({action:'preview',intervalSeconds}).data.plan.intervalSeconds,intervalSeconds);
+  }
+  const preview=intervalRequest({action:'preview',intervalSeconds:45}).data.plan;
+  assert.equal(preview.intervalSeconds,45);
+  assert.equal(intervalRequest().data.intervalSeconds,120);
+  const start={action:'start',token:preview.token,confirmReal:true};
+  assert.equal(intervalRequest({...start,intervalSeconds:46}).status,400);
+  assert.equal(intervalQueue.view(),null);
+  assert.equal(intervalRequest({...start,intervalSeconds:45}).data.state.intervalSeconds,45);
+  await intervalQueue.tick();
+  assert.equal(intervalQueue.view().nextAt,customNow+5000);
+  customNow+=5000;
+  await intervalQueue.tick();
+  assert.equal(intervalQueue.view().nextAt,customNow+45000);
+  assert.equal(intervalRequest({action:'pause'}).data.state.intervalSeconds,45);
+  const customReloaded=openAutoFollow(customFile,customOptions);
+  assert.equal(customReloaded.view().intervalSeconds,45);
+  customReloaded.control('continue');
+  customNow+=44999;
+  await customReloaded.tick();
+  assert.equal(submissions,2);
+  customNow++;
+  await customReloaded.tick();
+  assert.equal(submissions,3);
+  customReloaded.control('stop');
+  intervalFixture.L8_AUTO=openAutoFollow(customFile,customOptions);
+  assert.equal(intervalRequest().data.intervalSeconds,45);
+
+  const holdPlan=planAutoFollow({...intervalOptions,tiers:['bid-1'],hits:[hits[0]],intervalSeconds:45});
+  let settled=false;
+  const holdQueue=openAutoFollow(path.join(root,'review-interval.json'),{
+    ...customOptions,
+    execute:async()=>({status:'review',at:customNow}),
+    reconcile:()=>settled ? {status:'accepted',at:customNow} : null,
+  });
+  holdQueue.start(holdPlan);
+  await holdQueue.tick();
+  assert.equal(holdQueue.view().nextAt,customNow+45000);
+  await holdQueue.tick();
+  holdQueue.start(planAutoFollow({...intervalOptions,intervalSeconds:10}));
+  customNow+=45000;
+  settled=true;
+  await holdQueue.tick();
+  assert.equal(holdQueue.view().nextAt,customNow+45000);
+  assert.equal(holdQueue.view().reviewHolds.length,0);
+
   const context = { executionDigest:'fixture', digest:'l1-fixture', libIn:false };
   const entry = { plats:{ 七猫:{ idAnchor:'fixture' } }, libIn:false, sysCred:{ cl:{ account:'fixture', password:'fixture' } }, clTpl:{ 七猫:'fixture' } };
   const conflict = { ledger:'conflict', exitCode:6, saveState:'not-sent', saveStage:'direct-submit', submitState:{ reason:'unique-rejected' } };
@@ -368,5 +452,5 @@ try {
   assert.equal(waitingQueue.view().refresh.status,'done');
   assert.equal(collections,1);
   assert.equal(waitingQueue.view().tasks[1].targets[0].status,'queued');
-  console.log('L8 自动跟投模拟通过（同书多档、120 秒间隔、端口等待、复用采集、失败暂停、自动补采、重启恢复）');
+  console.log('L8 自动跟投模拟通过（同书多档、默认及自定义间隔、端口等待、复用采集、失败暂停、自动补采、重启恢复）');
 } finally { fs.rmSync(root,{recursive:true,force:true}); }

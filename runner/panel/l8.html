@@ -287,6 +287,9 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 #autoTierOptions input{flex:none}
 #autoTierOptions span{overflow-wrap:anywhere}
 #autoTiers:disabled label{cursor:default}
+#autoIntervalLabel{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;color:var(--text)}
+#autoIntervalLabel #autoInterval{width:7em;font-variant-numeric:tabular-nums}
+#autoInterval:disabled{background:var(--card-deep);color:var(--text-2)}
 #autoRows .af-book{cursor:pointer}
 #autoRows .af-detail td{background:var(--card-deep)}
 .af-targets{display:grid;gap:8px;padding:4px 6px;color:var(--text-2)}
@@ -346,6 +349,10 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
       <div id="autoTierOptions"></div>
       <p id="autoTierHint" role="status">正在读取账户档…</p>
     </fieldset>
+    <label id="autoIntervalLabel" for="autoInterval">跟投派发间隔
+      <input id="autoInterval" type="number" min="1" max="86400" step="1" required disabled aria-labelledby="autoIntervalLabel">
+      秒
+    </label>
     <button type="button" id="autoPreview" disabled>预览本轮</button>
     <button type="button" id="autoPause" hidden>暂停派发</button>
     <button type="button" id="autoContinue" hidden>继续</button>
@@ -356,7 +363,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
     </div>
     <p id="autoReview" class="hint" role="status" hidden></p>
     <form id="autoConfirm" hidden>
-      <p>使用 L8 起量素材，排除掌阅。创量受理或结果待核对后，至少等两分钟再派下一条任务。</p>
+      <p>使用 L8 起量素材，排除掌阅。创量受理或结果待核对后，至少等 <strong id="autoConfirmInterval"></strong> 秒再派下一条任务。</p>
       <label><input type="checkbox" required id="autoAck"> 确认生成推广参数并真实提交广告</label>
       <button type="submit" class="primary">开始自动跟投</button>
     </form>
@@ -436,7 +443,7 @@ let followedByBook = new Map();
 let materialChecksByBook = new Map();
 let autoState = null, autoPlan = null, autoError = '';
 let autoPosting = false;
-let autoTiersLoaded = false;
+let autoTiersLoaded = false, autoIntervalLoaded = false;
 const autoLabels = { running:'运行中',paused:'已暂停',stopping:'正在收尾',stopped:'本轮已结束',finished:'本轮已完成' };
 const autoBusy = () => ['running','paused','stopping'].includes(autoState?.status);
 const autoKey = task => task.book + '|' + task.platformName;
@@ -466,19 +473,27 @@ function renderAutoFollow() {
   const seconds=Math.max(0,Math.ceil(((autoState?.nextAt || 0)-Date.now())/1000));
   const submits=tasks.flatMap(task=>task.targets).filter(target=>target.status==='queued');
   const excluded=autoPlan?.excludedPlatforms || [];
+  const interval=$('#autoInterval');
+  if (busy) interval.value=autoState.intervalSeconds;
+  const refresh=autoState?.refresh;
+  const refreshing=['waiting','running'].includes(refresh?.status);
+  const nextDispatch=status==='running' && queued.length
+    ? seconds ? ` · ${nextLabel} ${seconds} 秒` : refreshing ? ' · 等待素材更新' : ''
+    : '';
   $('#autoStatus').textContent=autoError || (autoPlan
-    ? (submits.length ? `本轮 ${tasks.length} 本书 · 预计提交 ${submits.length} 次` : '本轮没有可跟投的书') +
+    ? (submits.length ? `本轮 ${tasks.length} 本书 · 预计提交 ${submits.length} 次 · 派发间隔 ${autoPlan.intervalSeconds} 秒` : '本轮没有可跟投的书') +
       (excluded.length ? ' · 缺配置已排除：'+excluded.map(({platform,tiers})=>platform+'（'+tiers.join('、')+'）').join('、') : '')
-    : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本` +
+    : status ? `${autoLabels[status]} · 剩余 ${queued.length} 本 · 派发间隔 ${autoState.intervalSeconds} 秒` +
       (active ? ` · 当前《${followQueueBookTitle(active.book)}》· ${activeTarget?.tier || ''}` : '') +
-      (status==='running' && seconds && queued.length ? ` · ${nextLabel} ${seconds} 秒` : '') +
-      (['waiting','running','failed'].includes(autoState.refresh?.status) ? ` · ${autoState.refresh.note}` : '')
+      nextDispatch +
+      (refresh?.status==='failed' || (refreshing && seconds) ? ` · ${refresh.note}` : '')
       : '等待预览');
   $('#autoPause').hidden=status!=='running';
   $('#autoContinue').hidden=status!=='paused';
   $('#autoStop').hidden=!busy || status==='stopping';
   const selectedCount=selectedAutoTiers().length;
-  $('#autoPreview').disabled=busy || autoPosting || selectedCount===0 || selectedCount>10;
+  $('#autoPreview').disabled=busy || autoPosting || !autoIntervalLoaded || selectedCount===0 || selectedCount>10;
+  interval.disabled=busy || autoPosting || !autoIntervalLoaded;
   $('#autoTiers').disabled=busy || autoPosting;
   if (autoTiersLoaded) {
     const hint=$('#autoTierHint');
@@ -487,6 +502,7 @@ function renderAutoFollow() {
     hint.hidden=!hint.textContent;
   }
   $('#autoConfirm').hidden=!autoPlan || busy || !queued.length;
+  $('#autoConfirmInterval').textContent=autoPlan?.intervalSeconds ?? '';
   $('#autoConfirm button').disabled=autoPosting;
   $('#autoRows').hidden=!tasks.length;
   const rows=tasks.map((task,index)=>{
@@ -542,6 +558,10 @@ async function readAutoFollow() {
     const data=await autoRequest(null, autoTiersLoaded ? '' : '?tiers=1');
     if (autoPosting) return;
     autoState=data.state;
+    if (data.enabled && !autoIntervalLoaded) {
+      $('#autoInterval').value=data.intervalSeconds;
+      autoIntervalLoaded=true;
+    }
     $('#autoFollowPanel').hidden=!data.enabled;
     if (data.enabled && !autoTiersLoaded) {
       if (Array.isArray(data.tiers)) loadAutoTiers(data.tiers);
@@ -554,24 +574,28 @@ async function readAutoFollow() {
 async function autoAction(action) {
   if (autoPosting) return;
   const tiers=selectedAutoTiers();
-  if (['preview','start'].includes(action) && (!tiers.length || tiers.length>10 || autoBusy())) return;
+  const interval=$('#autoInterval');
+  if (['preview','start'].includes(action) &&
+      (!tiers.length || tiers.length>10 || autoBusy() || !autoIntervalLoaded || !interval.reportValidity())) return;
   autoPosting=true;
   autoError='';
   renderAutoFollow();
   try {
-    const data=await autoRequest({action,tiers,token:autoPlan?.token,confirmReal:action==='start' && $('#autoAck').checked});
+    const data=await autoRequest({action,tiers,intervalSeconds:interval.valueAsNumber,token:autoPlan?.token,confirmReal:action==='start' && $('#autoAck').checked});
     autoPlan=data.plan || null;
     if (data.state) autoState=data.state;
     $('#autoAck').checked=false;
   } catch(error) { autoError=error.message; }
   finally { autoPosting=false;renderAutoFollow(); }
 }
-$('#autoTiers').addEventListener('change',()=>{
+function resetAutoPreview() {
   autoPlan=null;
   autoError='';
   $('#autoAck').checked=false;
   renderAutoFollow();
-});
+}
+$('#autoTiers').addEventListener('change', resetAutoPreview);
+$('#autoInterval').addEventListener('input', resetAutoPreview);
 $('#autoConfirm').addEventListener('submit',event=>{event.preventDefault();void autoAction('start');});
 for (const [id,action] of [['autoPreview','preview'],['autoPause','pause'],['autoContinue','continue'],['autoStop','stop']]) {
   $('#'+id).addEventListener('click',()=>autoAction(action));

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
+import { DEFAULT_FOLLOW_INTERVAL_SECONDS, openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
 import { followContract } from './l1-l4-contract.mjs';
 import { materialBookTitle } from './l8-material-title.mjs';
 // 跑书工作台 · 零依赖本地服务（Node ≥ 22）
@@ -2520,7 +2520,7 @@ function readL8Snapshot() {
     return null;
   }
 }
-function l8FollowPlan(tiers, snapshot = readL8Snapshot()) {
+function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds) {
   if (snapshot?.ok !== true || !Array.isArray(snapshot.hits)) throw Error('请先成功采集一轮 L8 起量素材');
   const { hits } = snapshot;
   const accepted = new Map();
@@ -2548,7 +2548,7 @@ function l8FollowPlan(tiers, snapshot = readL8Snapshot()) {
     if (!accepted.has(key)) accepted.set(key,new Set());
     for (const name of target.checkedNames || target.names) accepted.get(key).add(name);
   }
-  return planAutoFollow({hits,account:'A',tiers,accepted,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
+  return planAutoFollow({hits,account:'A',tiers,accepted,intervalSeconds,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
 }
 async function l8FollowPost(route,body) {
   const host = HOST === '0.0.0.0' ? '127.0.0.1' : HOST === '::' ? '[::1]' : HOST;
@@ -6204,7 +6204,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/api/l8/auto-follow') {
     const reply=(result,status=200)=>send(res,status,JSON.stringify(result),MIME['.json']);
     if (req.method==='GET') {
-      const result={ok:true,enabled:l8AutoEnabled(),state:L8_AUTO.view()};
+      const state=L8_AUTO.view();
+      const result={ok:true,enabled:l8AutoEnabled(),state,intervalSeconds:state?.intervalSeconds ?? DEFAULT_FOLLOW_INTERVAL_SECONDS};
       if (result.enabled && url.searchParams.get('tiers')==='1') {
         try {
           result.tiers=bSetsList('A','std')
@@ -6229,7 +6230,7 @@ const server = http.createServer((req, res) => {
         if (['pause','continue','stop'].includes(body.action)) return reply({ok:true,state:L8_AUTO.control(body.action)});
         const tiers = Array.isArray(body.tiers) ? [...new Set(body.tiers)] : [];
         if (!tiers.length || tiers.length>10 || tiers.some(tier=>typeof tier!=='string'||!/^bid-[1-9][0-9]*$/.test(tier))) throw Error('请选择常规账户档');
-        const plan=l8FollowPlan(tiers);
+        const plan=l8FollowPlan(tiers, undefined, body.intervalSeconds);
         if (body.action==='preview') return reply({ok:true,plan});
         if (body.action!=='start' || body.confirmReal!==true || body.token!==plan.token) throw Error('请重新预览并确认本轮真实投放');
         return reply({ok:true,state:L8_AUTO.start(plan)});

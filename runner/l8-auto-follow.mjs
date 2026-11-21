@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { accSetConfiguredPlatforms, bSetOf } from './acc-sets.mjs';
 import { materialBookTitle, followPlatforms, followPlatform } from './panel/l8-material-title.mjs';
 
-const WAIT = 120000;
+export const DEFAULT_FOLLOW_INTERVAL_SECONDS = 120;
 const SHORT_WAIT = 5000;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const noBookExit5 = new Set(['dz', 'qm', 'zh', 'fq', 'sw', 'fh']);
@@ -51,7 +51,11 @@ function confirmedNoBook(platform, target, result) {
     /^(?:内容库无此书|双账号均无此书|书库查询空态已渲染（真无书）)/u.test(reason);
 }
 
-export function planAutoFollow({ hits, account, tiers, eligible, accepted, materialChecks = readMaterialChecks(materialChecksPath) }) {
+export function planAutoFollow({ hits, account, tiers, eligible, accepted,
+  intervalSeconds = DEFAULT_FOLLOW_INTERVAL_SECONDS, materialChecks = readMaterialChecks(materialChecksPath) }) {
+  if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 86400) {
+    throw Error('跟投派发间隔须为 1 到 86400 秒的整数');
+  }
   const groups = new Map();
   for (const row of [...hits].sort((a,b) => Number(b.消耗) - Number(a.消耗))) {
     const spend = Number(row.消耗);
@@ -87,7 +91,7 @@ export function planAutoFollow({ hits, account, tiers, eligible, accepted, mater
     const missing = checks.filter(check => check.reason).map(check => check.tier);
     return missing.length ? [{ platform, tiers: missing }] : [];
   });
-  return { account, tiers, tasks, excludedPlatforms, token: digest([account,tiers,tasks,excludedPlatforms]) };
+  return { account, tiers, tasks, excludedPlatforms, intervalSeconds, token: digest([account,tiers,tasks,excludedPlatforms,intervalSeconds]) };
 }
 
 export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.now, enabled = () => true,
@@ -107,7 +111,12 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
     } finally { fs.rmSync(tmp,{force:true}); }
     state = next;
   }
+  if (state) state.intervalSeconds ??= DEFAULT_FOLLOW_INTERVAL_SECONDS;
   const view = () => state && structuredClone(state);
+  function deferDispatch(result, intervalSeconds = state.intervalSeconds) {
+    const delay = result.status === 'accepted' || result.status === 'review' ? intervalSeconds * 1000 : SHORT_WAIT;
+    state.nextAt = Math.max(state.nextAt, (result.at || now()) + delay);
+  }
   const selectedTiers = () => state.tiers || [...new Set(state.tasks.flatMap(task=>task.targets.map(target=>target.tier)))];
   function start(plan) {
     if (!enabled()) throw Error('本机未开放自动跟投');
@@ -117,10 +126,11 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
     for (const task of state?.tasks || []) {
       for (const target of task.targets) {
         if (target.status !== 'review' || !target.runId) continue;
-        reviewHolds.push({book:task.book,platform:task.platform,target});
+        reviewHolds.push({book:task.book,platform:task.platform,target,intervalSeconds:state.intervalSeconds});
       }
     }
     save({id:randomUUID(),account:plan.account,status:'running',recheck:false,nextAt:Math.max(now(),state?.nextAt || 0),
+      intervalSeconds:plan.intervalSeconds ?? DEFAULT_FOLLOW_INTERVAL_SECONDS,
       tiers:plan.tiers, tasks:structuredClone(plan.tasks),reviewHolds});
     return view();
   }
@@ -148,20 +158,20 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
           state.recheck = true;
           state.recheckAfter = result.at || now();
         }
-        const delay = result.status === 'accepted' || result.status === 'review' ? WAIT : SHORT_WAIT;
-        state.nextAt = Math.max(state.nextAt,(result.at || now()) + delay);
+        deferDispatch(result);
         save(state);
       }
     }
     if (now() - lastReviewCheck >= 30000) {
       lastReviewCheck = now();
       let changed = false;
-      for (const target of [...state.tasks.flatMap(task => task.targets), ...(state.reviewHolds || []).map(hold => hold.target)]) {
+      const targets = state.tasks.flatMap(task => task.targets.map(target => ({target,intervalSeconds:state.intervalSeconds})));
+      for (const {target, intervalSeconds = DEFAULT_FOLLOW_INTERVAL_SECONDS} of [...targets, ...(state.reviewHolds || [])]) {
         if (target.status !== 'review') continue;
         const result = reconcile(target);
         if (!result || !['accepted','failed'].includes(result.status)) continue;
         Object.assign(target,result);
-        if (result.status === 'accepted') state.nextAt = Math.max(state.nextAt,(result.at || now()) + WAIT);
+        if (result.status === 'accepted') deferDispatch(result, intervalSeconds);
         changed = true;
       }
       if (changed) {
@@ -294,8 +304,7 @@ export function openAutoFollow(file, { execute, reconcile, refresh, now = Date.n
           }
         }
       }
-      const delay = result.status === 'accepted' || result.status === 'review' ? WAIT : SHORT_WAIT;
-      state.nextAt = Math.max(state.nextAt, (result.at || now()) + delay);
+      deferDispatch(result);
       if (state.status === 'stopping') state.status = 'stopped';
       save(state);
     } finally { active=false; }

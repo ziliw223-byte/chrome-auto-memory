@@ -1,6 +1,82 @@
 // Keep the returned project rows and the append dialogue in the same verified browser tab.
 // This factory executes in that tab and uses the controls mounted by the project page.
-async function projectControls() {
+export async function lookupProjectVideo(selector,entry) {
+  const id=String(entry.material_id);
+  const children=[...(selector.$children || [])], inputs=[];
+  for (const vm of children) {
+    if (vm.$options?.name==='ClSearchInput' && vm.model===selector.materialForm &&
+        vm.$el?.getClientRects().length && vm.$el.offsetWidth) inputs.push(vm);
+    children.push(...(vm.$children || []));
+  }
+  const input=inputs[0];
+  const option=input?.filterList?.find(f=>f.value==='material_id' && f.type==='eq');
+  if (inputs.length!==1 || !option || !/^\d+$/.test(id)) throw Error('当前项目素材页未显示唯一的精确 ID 搜索框');
+  selector.$set(input.model,input.filterKey,option.value);
+  input.handleSelectChange(option.value);
+  input.search_keyword_input_proxy=id;
+  input.handleChange();
+  await selector.$nextTick();
+  if (input.model[input.filterKey]!==option.value || String(input.model[input.valueKey])!==id ||
+      input.model[input.typeKey]!==option.type) throw Error('可见素材搜索框未接纳该视频 ID');
+
+  const table=selector.isListModel, key=table?'materialTableData':'materialList';
+  const previous=selector[key], domain=table?'local-table':'local-grid';
+  const manager=selector.materialRequestManager;
+  if (!manager?.begin) throw Error('无法观察视频选择器的查询回执');
+  const begin=manager.begin;
+  let request, response, fields, allowed, accepted, cancelled, hasList, complete, timer;
+  const finished=new Promise(resolve=>{complete=resolve;});
+  // Observe a single native submit; delegate all acceptance and duplicate decisions to the page.
+  manager.begin=function(name) {
+    const ticket=begin.call(this,name);
+    if (name!==domain || request) return ticket;
+    request=ticket;
+    return {...ticket,setParams(params) {
+      fields={field:String(params.search_field || ''),type:String(params.search_type || ''),
+        idMatches:String(params.search_keyword)===id,page:Number(params.page)};
+      allowed=ticket.setParams(params);
+      return allowed;
+    },accepts(result) {
+      cancelled=!!result?.__CANCEL__;
+      hasList=Array.isArray(result?.list);
+      accepted=ticket.accepts(result);
+      if (accepted) response=result;
+      return accepted;
+    },release() {
+      try {return ticket.release();} finally {complete(true);}
+    }};
+  };
+  try {
+    input.handleSubmit();
+    if (!request) throw Error('原生搜索未发起当前视图查询（'+domain+'，加载中='+!!selector.loadingMaterial+'）');
+    const done=await Promise.race([finished,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),45000);})]);
+    if (!done) throw Error('原生视频 ID 查询未在时限内结束');
+  } finally {clearTimeout(timer);manager.begin=begin;}
+  if (!fields) throw Error('原生视频 ID 查询在生成参数前终止');
+  if (fields.field!==option.value || fields.type!==option.type || !fields.idMatches || fields.page!==1) {
+    throw Error('项目视频查询参数有变：字段='+fields.field+'，方式='+fields.type+'，ID相符='+fields.idMatches+'，页='+fields.page);
+  }
+  if (!allowed) throw Error('原生选择器未接受本次查询参数（请求已过期或同参数在途）');
+  if (accepted===undefined) throw Error('视频查询已发起，但选择器没有收到供校验的响应');
+  if (cancelled) throw Error('原生视频 ID 查询已取消');
+  if (!hasList) throw Error('原生视频 ID 查询响应缺少列表');
+  if (!accepted || !request.isCurrent()) throw Error('原生视频 ID 查询已被后续视图或请求取代');
+  if (Number(response.cdw_status)===0) throw Error('原生视频 ID 查询报告数据加载失败');
+  if (selector[key]===previous) throw Error('原生视频 ID 查询有回执，但当前素材列表未更新');
+  const rows=selector[key], count=response.page_info?.total_count;
+  if (count==null || !Array.isArray(rows) || !Number.isSafeInteger(Number(count)) ||
+      rows.length!==Number(count) || rows.length!==response.list.length) throw Error('视频 ID '+id+' 查询未完整返回');
+  if (!rows.length) throw Error('按项目当前可投筛选精确查询视频 ID '+id+' 返回 0 条');
+  const hits=rows.filter(row=>String(row.material_id)===id);
+  if (hits.length!==1 || rows.length!==1) {
+    const sameName=rows.filter(row=>row.material_name===entry.material_name).map(row=>row.material_id);
+    throw Error('视频 ID '+id+' 查询未唯一命中'+(sameName.length?'，同名结果 ID '+sameName.join('、'):''));
+  }
+  if (hits[0].material_name!==entry.material_name) throw Error('视频 ID '+id+' 的项目素材名称与 L4 不符');
+  return hits[0];
+}
+
+async function projectControls(lookupVideo) {
   const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
   async function wait(read, label, timeout=20000) {
     const deadline=Date.now()+timeout;
@@ -52,32 +128,34 @@ async function projectControls() {
     const carousel=type==='carousel';
     const selector=await wait(()=>{
       const vm=dialog.$refs[carousel?'carouselSelector':'materialSelector'];
-      return vm && (carousel?vm.visible && vm.tabName==='LOCAL':vm.visible && vm.tabName==='material') && vm;
+      return vm && (carousel?vm.visible && vm.tabName==='LOCAL':vm.visible && vm.params?.material_type==='video' && vm.tabName==='material') && vm;
     },'批量选择素材未打开对应素材库');
     for (const entry of entries) {
       await wait(()=>!(carousel?selector.loading:selector.loadingMaterial),'素材选择器仍在加载');
-      const form=carousel?selector.searchForm:selector.materialForm;
-      if (carousel) form.file_name=entry.material_name;
-      else {
-        form.search_type='name';
-        form.search_keyword=entry.material_name;
-      }
-      form.page=1;
       let hit;
-      const seen=new Set();
-      for (;;) {
-        if (carousel) await selector.getCarouselMaterial();
-        else await selector.searchMaterial();
-        const list=!carousel && selector.isListModel?selector.materialTableData:selector.materialList;
-        if (!Array.isArray(list)) throw Error('追加选择器没有返回素材清单');
-        const matches=list.filter(r=>String(r.material_id)===String(entry.material_id) && r.material_name===entry.material_name);
-        if (matches.length===1) {hit=matches[0];break;}
-        const signature=list.map(r=>r.material_id).join(',');
-        if (matches.length>1 || !list.length || seen.has(signature) || form.page*form.page_size>=Number(form.total_count) || list.length<form.page_size) break;
-        seen.add(signature);
-        if (++form.page>500) break;
+      if (!carousel) {
+        hit=await lookupVideo(selector,entry);
+      } else {
+        const form=selector.searchForm;
+        form.file_name=entry.material_name;
+        form.page=1;
+        const seen=new Set();
+        for (;;) {
+          await selector.getCarouselMaterial();
+          const list=selector.materialList;
+          if (!Array.isArray(list)) throw Error('追加选择器没有返回图文清单');
+          const matches=list.filter(r=>String(r.material_id)===String(entry.material_id) && r.material_name===entry.material_name);
+          if (matches.length===1) {hit=matches[0];break;}
+          const signature=list.map(r=>r.material_id).join(',');
+          if (matches.length>1 || !list.length || seen.has(signature) || form.page*form.page_size>=Number(form.total_count) || list.length<form.page_size) break;
+          seen.add(signature);
+          if (++form.page>500) break;
+        }
       }
-      if (!hit || hit.disabled || Number(hit.is_invalid) || Number(hit.is_deactivate) || [1,2].includes(Number(hit.unqualified_type)) || (carousel && selector.isInvalidMaterial(hit))) throw Error('追加选择器未找到可用的同名同 ID 素材');
+      if (!hit) throw Error('追加选择器未找到同名同 ID 图文素材');
+      if (hit.disabled || Number(hit.is_invalid) || Number(hit.is_deactivate) || [1,2].includes(Number(hit.unqualified_type)) || (carousel && selector.isInvalidMaterial(hit))) {
+        throw Error('项目素材 '+entry.material_id+' 不可投：'+(hit.unable_reason || hit.disabled_reason || '选择器限制'));
+      }
       selector.handleSelectMaterial(hit,false);
       if (!Object.values(selector.selectMaterial).some(r=>String(r.material_id)===String(entry.material_id))) throw Error('素材未被选择器接纳');
     }
@@ -87,7 +165,7 @@ async function projectControls() {
   }
 
   let awaitingReceipt=false;
-  async function submit(payload,entries) {
+  async function submit(payload,entries,previewOnly) {
     const ids=payload.groups.flatMap(g=>g.project_ids);
     const rows=ids.map(id=>projects.get(String(id)));
     if (!rows.length || rows.some(r=>!r || r.status_first!==panel.PROJECT_FIRST_STATUS.ENABLE)) throw Error('项目查询结果已变化');
@@ -113,6 +191,8 @@ async function projectControls() {
     const completing=dialog.handleSubmit();
     const button=await wait(()=>[...document.querySelectorAll('.oc-append-confirm-box button')].find(el=>el.offsetWidth && el.innerText.trim()==='确认提交'),'未出现确认追加素材摘要');
     if (button.disabled) throw Error('追加确认按钮不可用');
+    if (previewOnly) return {confirmation:button.closest('.oc-append-confirm-box').innerText,
+      projects:ids.length,groups:dialog.groups.length,videos:video.length,carousels:carousel.length};
     awaitingReceipt=true;
     button.click();
     await completing;
@@ -126,7 +206,7 @@ async function projectControls() {
   };
 }
 
-export async function withL8ProjectPage(port,action) {
+export async function withL8ProjectPage(port,action,{previewOnly=false}={}) {
   const base='http://127.0.0.1:'+Number(port);
   const url='https://cl.mobgi.com/promotion/ad/toutiao-oc/project';
   const tab=await (await fetch(base+'/json/new?'+encodeURIComponent(url),{method:'PUT',signal:AbortSignal.timeout(10000)})).json();
@@ -167,7 +247,11 @@ export async function withL8ProjectPage(port,action) {
       await new Promise(resolve=>setTimeout(resolve,100));
     }
     if (!loaded) throw Error('智擎项目页未就绪，请核对本档登录');
-    const factory=await send('Runtime.evaluate',{expression:'('+projectControls.toString()+')()',awaitPromise:true});
+    if (previewOnly) {
+      await send('Network.enable',{});
+      await send('Network.setBlockedURLs',{urls:['*/Toutiao/OcProjectMaterial/submit*']});
+    }
+    const factory=await send('Runtime.evaluate',{expression:'('+projectControls.toString()+')('+lookupProjectVideo.toString()+')',awaitPromise:true});
     const objectId=factory.result?.objectId;
     if (!objectId) throw Error('智擎项目页控件未就绪');
     async function call(method,...args) {
@@ -177,7 +261,7 @@ export async function withL8ProjectPage(port,action) {
       if (!value?.ok) throw Object.assign(Error(value?.message || '项目页无回执'),{rejected:value?.rejected===true});
       return value.data;
     }
-    return await action({query:body=>call('query',body),submit:(payload,entries)=>call('submit',payload,entries)});
+    return await action({query:body=>call('query',body),submit:(payload,entries)=>call('submit',payload,entries,previewOnly)});
   } finally {
     for (const c of calls.values()) clearTimeout(c.timer);
     ws?.close();

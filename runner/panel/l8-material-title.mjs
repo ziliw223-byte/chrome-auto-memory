@@ -31,6 +31,8 @@ export function followPlatform(series) {
    单档结果行＝「bid-1 · 创量已受理 · 任务 3662727」「bid-2 · 素材核验失败 · …」（例句原词）。
    纯函数：l8.html 总表与 l8-auto-follow-selftest.mjs 共用，禁带 IO。 ── */
 export function followTargetStatus(target = {}) {
+  if (target.stage === 'append' && target.status === 'running') return '正在补素材';
+  if (target.stage === 'append' && target.status === 'accepted') return '补素材已受理';
   if (target.status === 'running') return target.stage === 'materials' ? '核验素材中' : target.stage === 'submit' ? '提交中' : '生成参数中';
   if (target.status === 'accepted') return '创量已受理';
   if (target.status === 'review') return '待核对';
@@ -63,6 +65,7 @@ export function followBookStatus(task = {}) {
 
 export function followResultCopy(target, book) {
   const reason = String(target.reason || '');
+  if (target.stage === 'append') return target.reason || followTargetStatus(target);
   if (target.stage === 'l1' && reason === '平台无书' && followQueueBookTitle(book) !== book) return '旧版书名解析有误';
   if (target.status === 'accepted') return '创量已受理';
   if (target.status === 'review') return '提交结果待确认';

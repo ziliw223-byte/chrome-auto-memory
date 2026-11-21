@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { followContract, l4ContractFields } from './panel/l1-l4-contract.mjs';
 import { ncBook } from './nc.mjs';
+import { randomUUID } from 'node:crypto';
+import { findFollowProjects, remainingProjects, appendJournal, appendPayload, submitAppend } from './l8-project-material.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -226,7 +228,7 @@ try {
   }};
   const intervalQueue = openAutoFollow(customFile,customOptions);
   const intervalFixture = {
-    L8_AUTO:intervalQueue, l8AutoEnabled:()=>true, DEFAULT_FOLLOW_INTERVAL_SECONDS:120,
+    l8Appends:{rows:()=>[]}, L8_AUTO:intervalQueue, l8AutoEnabled:()=>true, DEFAULT_FOLLOW_INTERVAL_SECONDS:120,
     path, PROJECT_ROOT:root, fs:{existsSync:()=>false}, readL8Snapshot:()=>({ok:true,hits}),
     l8FollowContext:intervalOptions.eligible, planAutoFollow,
     send:(res,status,data)=>{res.reply={status,data:JSON.parse(data)};}, MIME:{'.json':'application/json'},
@@ -329,6 +331,8 @@ try {
 
   const context = { executionDigest:'fixture', digest:'l1-fixture', libIn:false };
   const entry = { plats:{ 七猫:{ idAnchor:'fixture' } }, libIn:false, sysCred:{ cl:{ account:'fixture', password:'fixture' } }, clTpl:{ 七猫:'fixture' } };
+  entry.templateBindings=Object.fromEntries(['七猫','宜阅','凤凰网'].map(p=>[p,{route:'zy',strategyId:'1'}]));
+  entry.pool=[{id:'1'}];
   const conflict = { ledger:'conflict', exitCode:6, saveState:'not-sent', saveStage:'direct-submit', submitState:{ reason:'unique-rejected' } };
   const accepted = { submitState:{ status:'accepted', taskId:'123' } };
   const exhausted = { error:'combo-exit4', note:'冲突占用项目 ID：456、789' };
@@ -340,6 +344,9 @@ try {
   const makeNamingCode = (title, platformName) => `【T测试-B${ncBook(title)}-P${platformName}-PF测试-E抖小-FG42】`;
   let returnedContract;
   const fixture = {
+    path,PROJECT_ROOT:root,fs:{existsSync:()=>false},
+    withAccountWork:async(_a,_k,fn)=>fn(),assertExecutionContext:()=>{},selectedSession:async()=>({ok:true,port:1}),
+    withL8ProjectPage:async(_port,fn)=>fn({}),findFollowProjects:async()=>[], l8Appends:{rows:()=>[]},
     ncBook, L1_PLATS:{qm:{name:'七猫'},yy:{name:'宜阅'},fh:{name:'凤凰网'}},
     followContract, materialBookTitle, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫','宜阅','凤凰网'], makeRunContext:()=>({ public:context }),
     l4Run:async(_row,opt)=>opt.preflightOnly?{ok:true}:outcomes[attempts++],
@@ -396,6 +403,58 @@ try {
     assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
     if (status==='failed') assert.match(result.reason,/456、789/);
   }
+  // Exercise the existing-project branch through the Panel executor with inert page controls.
+  const oldPost=fixture.l8FollowPost, oldFind=fixture.findFollowProjects;
+  const testJournal=appendJournal(path.join(root,'project-appends'));
+  const baseRow={project_name:makeNamingCode('夹具书','七猫'),advertiser_id:'1',status_first:'PROJECT_STATUS_ENABLE',delivery_medium:'BYTE_APP'};
+  const projectList=[
+    {...baseRow,project_id:'7710000000000000001',product_id:'81'},
+    {...baseRow,project_id:'7710000000000000002',product_id:'82'},
+    {...baseRow,project_id:'7710000000000000003',product_id:'82',status_first:'PROJECT_STATUS_DISABLE'},
+    {...baseRow,project_id:'7710000000000000004',product_id:'82',advertiser_id:'2'},
+    {...baseRow,project_id:'7710000000000000005',product_id:'82',project_name:makeNamingCode('夹具书外传','七猫')},
+  ];
+  let clicks=0, loseReply=false;
+  Object.assign(fixture,{findFollowProjects,remainingProjects,appendPayload,submitAppend,l8Appends:testJournal,
+    readRecoveryStrategy:async()=>({configAreaData:{advertiserId:'91'}}),
+    withL8ProjectPage:async(_port,fn)=>fn({
+      query:async()=>({list:projectList,total_count:projectList.length}),
+      submit:async body=>{
+        clicks++;
+        assert.equal(body.ebp_advertiser_id,'91');
+        assert.deepEqual(body.groups.map(g=>g.project_ids),[[projectList[0].project_id],[projectList[1].project_id]]);
+        assert(body.groups.every(g=>g.carousel_materials[0].material_id==='42'));
+        if (loseReply) throw Error('模拟受理后断线');
+        return {task_id:'123'};
+      },
+    }),
+    l8FollowPost:async(route,body)=>{
+      assert.equal(route,'/api/l4/mat-check');
+      assert.equal(body.matKind,'carousel');
+      return {ok:true,found:true,entry:{material_type:'carousel',material_id:42,material_name:body.name,poster_url:'fixture'}};
+    },
+  });
+  const asset='新-retop-夹具书-261120';
+  const appendRun=()=>fixture.runFollow('A',{book:'夹具书',platform:'qm',platformName:'七猫',kinds:{[asset]:'carousel'}},
+    {tier:'bid-2',names:[asset],runId:randomUUID(),contextDigest:'fixture'},()=>{});
+  loseReply=true;
+  assert.equal((await appendRun()).status,'review');
+  assert.equal(testJournal.rows()[0].status,'review');
+  assert.equal((await appendRun()).status,'skipped');
+  assert.equal(clicks,1);
+  loseReply=false;
+  fixture.l8Appends=appendJournal(path.join(root,'other-appends'));
+  assert.equal((await appendRun()).status,'accepted');
+  assert.equal(clicks,2);
+  assert.equal((await appendRun()).status,'skipped');
+  assert.equal(clicks,2);
+  const video=appendPayload(projectList.slice(0,2),[{material_type:'video',material_id:'42',material_name:'v',
+    file_uri:'fixture',file_md5:'fixture'}],'91');
+  assert(video.groups.every(g=>g.video_materials[0].material_id==='42' && !g.carousel_materials.length));
+  await assert.rejects(()=>findFollowProjects(async()=>({list:[],total_count:1}),{
+    book:'夹具书',platformName:'七猫',advertisers:['1'],day:'2026-11-21'}),/分页数量/);
+  fixture.l8FollowPost=oldPost;
+  fixture.findFollowProjects=oldFind;
   entry.plats.宜阅 = entry.plats.七猫;
   entry.clTpl.宜阅 = entry.clTpl.七猫;
   const runYiyue = () => fixture.runFollow('A', {book:followBook,platform:'yy',platformName:'宜阅'},

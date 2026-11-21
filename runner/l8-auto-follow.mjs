@@ -36,7 +36,7 @@ function readMaterialChecks(file) {
 
 function missingNames(checks, account, task, tier) {
   return new Set(checks.filter(row => row?.account === account && row.chain === 'std' &&
-    row.tier === tier && row.platform === task.platform && row.book === task.book).map(row => row.name));
+    row.tier === tier && row.platform === task.platform && row.book === task.book && (row.matKind || 'ordinary') === (task.kinds?.[row.name] || 'ordinary')).map(row => row.name));
 }
 
 function materialMissing(file, account, task, target) {
@@ -66,8 +66,9 @@ export function planAutoFollow({ hits, account, tiers, eligible, accepted,
     const book = materialBookTitle(name);
     if (!book || book.length > 100 || !name || row.消耗 == null || !Number.isFinite(spend) || spend >= 50 || !platform || platform === 'ga') continue;
     const key = JSON.stringify([platform, book]);
-    if (!groups.has(key)) groups.set(key, { book, platform, platformName, materials: new Map() });
-    const materials = groups.get(key).materials;
+    if (!groups.has(key)) groups.set(key, { book, platform, platformName, materials: new Map(), kinds: Object.create(null) });
+    const {materials,kinds} = groups.get(key);
+    kinds[name] = row.素材类型 === '图文' ? 'carousel' : 'ordinary';
     const id = String(row.素材id ?? '').trim();
     if (!materials.has(name) || (id && !materials.get(name))) materials.set(name, id);
   }
@@ -91,6 +92,8 @@ export function planAutoFollow({ hits, account, tiers, eligible, accepted,
       const pending = [];
       for (const [name,id] of unsubmitted) {
         if (missing.has(name) || (id && knownIds.has(id))) continue;
+        // L4 首投每次选择一种素材库；其余类型由下一次采集接续。
+        if (pending.length && group.kinds[name] !== group.kinds[pending[0]]) continue;
         pending.push(name);
         if (id) knownIds.add(id);
         if (pending.length === 20) break;
@@ -192,7 +195,10 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
         if (prior.some(target=>target.reason === '平台无书')) continue;
         const attempted = new Set(prior.flatMap(target=>target.names));
         const names = candidate.names.filter(name=>!attempted.has(name));
-        if (names.length) task.targets.push({...candidate,names});
+        if (names.length) {
+          task.kinds = {...task.kinds,...fresh.kinds};
+          task.targets.push({...candidate,names});
+        }
       }
       if (task.targets.length) tasks.push(task);
       history.delete(key);
@@ -335,7 +341,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       let result;
       try { result = await execute(state.account, task, target, stage); }
       catch {
-        result = target.stage === 'submit'
+        result = ['append','submit'].includes(target.stage)
           ? { status: 'review', reason: '提交结果待核对' }
           : { status: 'failed', reason: '执行中断，请核对本档状态' };
       }

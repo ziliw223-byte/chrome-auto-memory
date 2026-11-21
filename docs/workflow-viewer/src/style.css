@@ -1,0 +1,56 @@
+:root{font-family:Inter,ui-sans-serif,system-ui,"PingFang SC",sans-serif;color:#e1e6f3;background:#09090b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid #77d9ff;outline-offset:2px}
+code,pre{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Consolas,monospace}
+.app{height:100dvh;display:grid;grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
+.app-head{height:62px;display:flex;align-items:center;gap:13px;padding:0 24px;background:#111117}
+h1{font-size:20px;letter-spacing:.015em;margin:0}
+.app-head code{color:#8ca5bd;font-size:11px;border:1px solid #303645;border-radius:6px;padding:4px 6px}
+nav{display:flex;gap:7px;overflow:auto;padding:0 16px 10px;background:#111117;border-bottom:1px solid #282834}
+nav button,.canvas-status button,.drawer button{border:1px solid transparent;background:transparent;padding:7px 10px;border-radius:7px;white-space:nowrap;font-size:13px}
+nav button{color:#aab3c7}
+nav button:hover,nav button[aria-pressed=true]{border-color:#365577;background:#182735;color:#c7e9ff}
+.workspace{min-height:0;display:flex;position:relative}
+.canvas{min-width:0;flex:1;position:relative}
+.canvas .react-flow{background:#09090b}
+.canvas-status{position:absolute;left:50%;bottom:16px;translate:-50% 0;z-index:5;padding:6px 12px;border:1px solid #333747;border-radius:8px;background:#11131eee;font-size:12px;display:flex;gap:8px;align-items:center;max-width:calc(100% - 130px)}
+.canvas-status code{color:#93d6ff}
+.canvas-status button{border-color:#43556f;padding:4px 7px}
+.workflow-node{--accent:#426a90;display:grid;grid-template-rows:42px 36px minmax(0,1fr) 34px;border:1px solid #3b4356;border-radius:10px;background:#18181b;box-shadow:0 10px 28px #0007}
+.workflow-node.logic{--accent:#315d64}
+.workflow-node.branch{--accent:#82522d}
+.workflow-node.storage{--accent:#5a467d}
+.workflow-node.external{--accent:#305575}
+.workflow-node.error{--accent:#803a48}
+.workflow-node.selected{border-color:#81d9ff;box-shadow:0 0 0 2px #74d8ff70,0 10px 30px #0009}
+.workflow-node header{display:flex;align-items:center;gap:9px;background:var(--accent);border-radius:9px 9px 0 0;padding:0 12px}
+.workflow-node header strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.workflow-node header small{font-size:10px;opacity:.82}
+.workflow-node p{padding:0 12px;align-self:center;margin:0;font-size:12px;color:#bdc3d4}
+.port-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:0}
+.ports{min-width:0}
+.port{height:30px;position:relative;display:flex;gap:5px;align-items:center;padding:0 9px;font-size:11px;white-space:nowrap}
+.outputs .port{flex-direction:row-reverse;text-align:right}
+.port-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.port code{max-width:107px;overflow:hidden;text-overflow:ellipsis;border-radius:4px;background:#282b3a;color:#9ac3e6;padding:2px 4px;font-size:9px}
+.port .react-flow__handle.socket{width:9px;height:9px;background:#b19af6;border:2px solid #151621}
+.port .react-flow__handle.socket.string{background:#63c9e8}
+.workflow-node footer{font:10px ui-monospace,monospace;color:#9da8bd;padding:9px 11px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-top:1px solid #292a36}
+.muted-node{opacity:.22}
+.drawer{width:min(415px,42vw);flex:none;overflow:auto;background:#14161d;border-left:1px solid #333746;padding:19px 18px;font-size:13px}
+.drawer-head{display:flex;align-items:start;justify-content:space-between;gap:10px}
+.drawer-head span{font-size:11px;color:#8cb9dc}
+.drawer h2{font-size:19px;margin:5px 0 10px;overflow-wrap:anywhere}
+.drawer h3{font-size:13px;margin:17px 0 9px;color:#b9d7ee}
+.drawer h4{margin:5px 0;color:#8996ac;font-size:11px}
+.drawer button{font-size:21px;line-height:1;background:#262a36}
+.drawer .source{color:#92b6d4;overflow-wrap:anywhere;font-size:11px}
+.drawer p,.drawer li{line-height:1.7;color:#c4cddd}
+.drawer ul{padding-left:18px}
+.drawer pre{padding:12px;background:#0b0d13;border:1px solid #303646;border-radius:7px;overflow:auto;font-size:10px;line-height:1.65}
+.contract{padding:6px 0;border-top:1px solid #343747}
+.contract div{display:flex;justify-content:space-between;gap:10px;margin:6px 0;overflow-wrap:anywhere}
+.contract code{color:#9ac3e6}
+@media(max-width:720px){.drawer{position:absolute;right:0;top:0;bottom:0;width:min(90vw,390px);z-index:10}.app-head{padding:0 16px}.canvas-status{bottom:82px}}

@@ -1049,13 +1049,15 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
       const groupOn = localStorage.getItem('l4.matGroupFilter') !== '0';
       const [j, gj] = await Promise.all([
         matApi('/api/l4/mat-search', { keyword: kw }, selection.scope),
-        groupOn ? matApi('/api/l4/mat-search', { keyword: kw, book: String(selection.row.book || ''), source: 'group' }, selection.scope).catch(() => ({ ok: false })) : Promise.resolve({ ok: false, disabled: true }),
+        groupOn ? matApi('/api/l4/mat-search', { keyword: kw, book: String(selection.row.book || ''), source: 'group' }, selection.scope).catch((e) => ({ ok: false, error: 'group-search-failed', note: '图文组检索异常：' + String((e && e.message) || e) })) : Promise.resolve({ ok: false, disabled: true }),
       ]);
       if (MAT !== selection) return;
       const c = j.ok ? (j.candidates || []).filter(x => MAT_IMG_FILTER ? x.material_type !== 'image' : true) : [];   // 2026-11-20 P1 渲染层兜底过滤单图（服务端已滤，双保险）
       const g = gj.ok ? (gj.groups || []) : [];
       if (!j.ok && !gj.ok) { $mat('matMsg').textContent = '检索失败：' + (j.note || j.error || gj.note || gj.error || ''); return; }
-      $mat('matMsg').textContent = `普通素材 ${c.length} 条（展示前 ${Math.min(c.length, 50)}） · 图文组 ${g.length} 条` + (j.note ? ' · ' + j.note : '');
+      // 2026-11-21：组检索失败不再静默（原 .catch(() =>({ok:false})) 吞错 → 表现成「图文 0 条」误判检索空间错）
+      const gErr = (groupOn && !gj.ok && !gj.disabled) ? ' · ⚠ 图文组检索失败：' + (gj.note || gj.error || '') : '';
+      $mat('matMsg').textContent = `普通素材 ${c.length} 条（展示前 ${Math.min(c.length, 50)}） · 图文组 ${g.length} 条` + (j.note ? ' · ' + j.note : '') + gErr;
       selection.candidates = c.slice(0, 50);
       selection.groups = g;   // 2026-11-20 P2：组候选回填，交由上游 renderMatCandidates() 与普通素材一并渲染
       renderMatCandidates();

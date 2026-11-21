@@ -2,6 +2,7 @@
 import { candidateCache } from '../l8-candidate-cache.mjs';
 import { DEFAULT_FOLLOW_INTERVAL_SECONDS, NO_APPEND_PROJECT, openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
 import { followContract } from './l1-l4-contract.mjs';
+import { poolBadges } from '../l8-pool-badges.mjs';
 import { followMaterialBook } from './l8-material-title.mjs';
 // 跑书工作台 · 零依赖本地服务（Node ≥ 22）
 // 用法：node runner/panel/panel.mjs [端口=19223]
@@ -24,7 +25,7 @@ import { beginAccsetDiagnostic, diagnosticReason, diagnosticStage } from '../acc
 import { sendResponseOnce } from '../http-response-once.mjs';
 import path from 'node:path';
 import { manualReplayTasks, confirmedReplayRound, mediaIds, selectedPool, readPoolHistory, mediaHistory, readMediaRecords, planMediaTargets, covers } from '../l8-media-pool.mjs';
-import { receiptBook, findFollowProjects, remainingProjects, followedWithAppends, appendJournal } from '../l8-project-material.mjs';
+import { receiptBook, findFollowProjects, remainingProjects, appendJournal } from '../l8-project-material.mjs';
 import { appendFollowMaterials } from '../l8-ad-assets.mjs';
 import { openProjectApi } from '../l8-project-api.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
@@ -6456,7 +6457,8 @@ const server = http.createServer((req, res) => {
       const pid = +fs.readFileSync(pidFile, 'utf8').trim();
       if (pid) { try { process.kill(pid, 0); poller = { running: true, pid }; } catch { poller = { running: false, pid, dead: true }; } }
     } catch { /* 无 pid 文件 */ }
-    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, portBusy: leaseActive('port:' + L8_MANUAL_PORT), fullCollectionAvailable: true, candidateError:l8AutoEnabled() && candidates.error(), followed: followedWithAppends(L4_RECOVERY.followedMaterials(L4_ACC()),l8Appends.rows(),L4_ACC()), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, portBusy: leaseActive('port:' + L8_MANUAL_PORT), fullCollectionAvailable: true, candidateError:l8AutoEnabled() && candidates.error(), poolBadges: L4_ACC().flatMap(account => poolBadges([...(state?.hits || []), ...(state?.unpriced || [])],
+      account, bSetsList(account,'std'), liveMediaFacts(account))), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
   }
   if (url.pathname === '/api/l8/auto-follow') {
     const reply=(result,status=200)=>send(res,status,JSON.stringify(result),MIME['.json']);

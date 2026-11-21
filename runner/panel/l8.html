@@ -502,8 +502,7 @@ const numberCell = value => '<td class="l8-number">' + cell(value) + '</td>';
 
 
 let materialsByBook = new Map();
-let followedByBook = new Map();
-let appendedPlatformsByBook = new Map();
+let badgesByPlatformBook = new Map();
 let materialChecksByBook = new Map();
 let autoState = null, autoPlan = null, autoError = '';
 let autoPosting = false;
@@ -886,7 +885,19 @@ for (const [id,action] of [['autoPreview','preview'],['replayPreview','preview-r
   $('#'+id).addEventListener('click',()=>autoAction(action));
 }
 
-const isNewFollowMaterial = (title, name) => followedByBook.has(title) && !followedByBook.get(title).has(String(name || '').trim());
+function poolLabels(title, platform, material = null) {
+  const tiers = badgesByPlatformBook.get(JSON.stringify([platform,title])) || [];
+  return tiers.map(tier => {
+    const badge = (label, members) => {
+      if (!members.length) return '';
+      const detail = members.map(m => m.name ? m.name + '（' + m.id + '）' : m.id).join('、');
+      return ' <span class="tag ok" title="'+esc(detail)+'">'+esc(tier.account+' '+tier.tier)+' · '+label+' '+members.length+'/'+tier.total+'</span>';
+    };
+    const fresh = tier.members.filter(m => material === null ? m.fresh.length : m.fresh.includes(material));
+    return (material === null ? badge('已跟投', tier.members.filter(m => !m.appended)) +
+      badge('已补素材', tier.members.filter(m => m.appended)) : '') + badge('新素材', fresh);
+  }).join('');
+}
 let followSelection = null;
 
 const bySpend = (a, b) => (numv(b.消耗) ?? 0) - (numv(a.消耗) ?? 0);
@@ -911,8 +922,9 @@ function bookRepresentatives(rows) {
   return [...rows].sort(bySpend).filter(row => {
     const title = followMaterialBook(row.素材名称, row.剧集, followPlatform(row.剧集));
     if (!title) return true;
-    if (seen.has(title)) return false;
-    seen.add(title);
+    const key = JSON.stringify([followPlatform(row.剧集),title]);
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 }
@@ -922,9 +934,8 @@ function materialBookCell(row, isHit = false) {
   const button = title && materialsByBook.has(title)
     ? ` <button type="button" class="mini" data-material-book="${esc(title)}" data-follow-platform="${esc(followPlatform(row.剧集))}" aria-haspopup="dialog">素材归类（${materialsByBook.get(title).length}）</button>`
     : '';
-  const badges = followedByBook.has(title)
-    ? ' <span class="tag ok">'+followLabel+'</span>' + (isHit && materialsByBook.get(title)?.some(item => isNewFollowMaterial(title, item.素材名称)) ? ' <span class="tag">新素材</span>' : '')
-    : '';
+  const platform = followPlatforms[followPlatform(row.剧集)];
+  const badges = poolLabels(title, platform);
   const missing = materialsByBook.get(title)?.some(item =>
     materialChecksByBook.get(title)?.has(String(item.素材名称 || '').trim()));
   const availability = missing ? ' <span class="tag">有素材疑似已删除</span>' : '';
@@ -935,8 +946,6 @@ function materialBookCell(row, isHit = false) {
 
   return '<td><div class="l8-book-cell"><span>' + cell(title || (/[+＋]/u.test(materialBookTitle(row.素材名称)) ? '组合素材与剧集归属待核对' : '')) + '</span>' + badges + availability + autoBadge + button + '</div></td>';
 }
-  const platform = followPlatforms[followPlatform(row.剧集)];
-  const followLabel = appendedPlatformsByBook.get(title)?.has(platform) ? '已补素材' : '已跟投';
 
 function showMaterialGroup(title, platform) {
   const materials = materialsByBook.get(title);
@@ -946,7 +955,7 @@ function showMaterialGroup(title, platform) {
   const distinct = [];
   $('#materialGroupTitle').textContent = title;
   $('#materialGroupRows').innerHTML = rows.map(row => {
-    const key = materialKey(row);
+    const key = JSON.stringify([followPlatform(row.剧集),materialKey(row)]);
     const repeated = seen.has(key);
     if (!repeated) { seen.add(key); distinct.push(row); }
     const unavailable = materialChecksByBook.get(title)?.get(String(row.素材名称 || '').trim()) || [];
@@ -954,13 +963,12 @@ function showMaterialGroup(title, platform) {
       ? ' <span class="tag">疑似已删除 · ' + esc([...new Set(unavailable.map(check => check.account + ' ' + check.tier))].join('、')) + '</span>'
       : '';
     const badges = availability + (repeated ? ' <span class="tag">同素材重复记录</span>' : '') +
-      (isNewFollowMaterial(title, row.素材名称) ? ' <span class="tag">新素材</span>' : '');
+      (poolLabels(title, followPlatforms[followPlatform(row.剧集)], row.素材名称));
     return '<tr><td>' + cell(row.素材名称) + badges + '</td><td>' + cell(row.剧集) + '</td><td>' + cell(row.素材id) + '</td>'
       + numberCell(row.消耗) + numberCell(row.转化数) + numberCell(row.转化成本) + '</tr>';
   }).join('');
   $('#materialGroupSummary').textContent = `本轮全部平台 · ${distinct.length} 个不同素材，${rows.length} 条起量记录。`;
-  const newRows = distinct.filter(row => isNewFollowMaterial(title, row.素材名称));
-  const followRows = newRows.length ? newRows : distinct;
+  const followRows = distinct.filter(row => followPlatform(row.剧集) === platform);
   followSelection = { title, platform, account: '', tiers: [], names: followRows.map(row => String(row.素材名称 || '').trim()).filter(Boolean) };
   $('#followMaterial').disabled = !platform;
   $('#followMaterialForm').hidden = true;
@@ -1057,7 +1065,12 @@ function paint(j) {
     al.className = 'hint bad';
   }
   else { al.textContent = ''; al.className = 'hint'; }
-  followedByBook = new Map((j.followed || []).map(({ book, names }) => [book, new Set(names.map(name => name.trim()))]));
+  badgesByPlatformBook = new Map();
+  for (const tier of j.poolBadges || []) {
+    const key = JSON.stringify([tier.platform,tier.book]);
+    if (!badgesByPlatformBook.has(key)) badgesByPlatformBook.set(key, []);
+    badgesByPlatformBook.get(key).push(tier);
+  }
   materialChecksByBook = new Map();
   for (const check of j.materialChecks || []) {
     if (!materialChecksByBook.has(check.book)) materialChecksByBook.set(check.book, new Map());
@@ -1070,7 +1083,6 @@ function paint(j) {
   paintUnp(s.unpriced, hasFullStats);
 }
 async function load() {
-  appendedPlatformsByBook = new Map((j.followed || []).map(row => [row.book,new Set(row.appendedPlatforms || [])]));
   try { const r = await fetch('/api/l8'); paint(await r.json()); }
   catch (e) { $('#st-alert').textContent = '读取失败: ' + e; }
 }
@@ -1135,7 +1147,15 @@ $('#followMaterialForm').addEventListener('submit', event => {
   const selection = followSelection;
   const rows = [...new FormData(event.currentTarget).getAll('followTier')].flatMap(index => {
     const tier = selection?.tiers[index];
-    return tier ? [{ book: selection.title, bid: '', plat: followPlatforms[selection.platform], chain: tier.chain, accSet: tier.id, l8Follow: { book: selection.title, platform: followPlatforms[selection.platform], names: [...new Set(selection.names)].slice(0, 20) } }] : [];
+    if (!tier) return [];
+    const platform = followPlatforms[selection.platform];
+    const receipts = badgesByPlatformBook.get(JSON.stringify([platform,selection.title])) || [];
+    const pool = receipts.find(entry => entry.account === selection.account && entry.tier === tier.id && tier.chain === 'std');
+    const fresh = new Set(pool?.members.flatMap(member => member.fresh));
+    const names = pool && pool.members.length === pool.total && fresh.size
+      ? selection.names.filter(name => fresh.has(name)) : selection.names;
+    return [{ book: selection.title, bid: '', plat: platform, chain: tier.chain, accSet: tier.id,
+      l8Follow: { book: selection.title, platform, names: [...new Set(names)].slice(0, 20) } }];
   });
   if (!rows.length) return;
   try {

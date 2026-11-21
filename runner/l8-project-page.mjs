@@ -124,8 +124,15 @@ async function projectControls(lookupVideo) {
   }
 
   async function selectMaterials(dialog,type,entries) {
-    dialog.handleBatchMethodSelected({type,allocation:'same'});
+    const openBatchSelector=()=>dialog.handleBatchMethodSelected({type,allocation:'same'});
+    openBatchSelector();
     const carousel=type==='carousel';
+    if (carousel) {
+      // On first use the lazy component can mount after the dialog's next-tick open.
+      await dialog.$nextTick();
+      const vm=await wait(()=>dialog.carouselVisible && dialog.$refs.carouselSelector,'批量选择图文素材时选择器未加载');
+      if (!vm.visible) openBatchSelector();
+    }
     const selector=await wait(()=>{
       const vm=dialog.$refs[carousel?'carouselSelector':'materialSelector'];
       return vm && (carousel?vm.visible && vm.tabName==='LOCAL':vm.visible && vm.params?.material_type==='video' && vm.tabName==='material') && vm;

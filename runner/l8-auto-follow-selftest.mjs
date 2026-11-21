@@ -179,10 +179,10 @@ try {
   assert.equal(recovered.view().reviewHolds.length,1);
   // Exercise the production Panel handoff and the existing L4 candidate loop with inert endpoints.
   const panel = fs.readFileSync(new URL('./panel/panel.mjs', import.meta.url), 'utf8');
-  const section = (start, end) => {
-    const first = panel.indexOf(start), last = panel.indexOf(end, first);
+  const section = (start, end, source = panel) => {
+    const first = source.indexOf(start), last = source.indexOf(end, first);
     assert(first >= 0 && last > first);
-    return panel.slice(first, last);
+    return source.slice(first, last);
   };
   const intervalOptions = {hits,account:'A',tiers:['bid-1','bid-2'],eligible:()=>({contextDigest:'fixture'}),accepted:new Map()};
   const customFile = path.join(root,'custom-interval.json');
@@ -288,8 +288,8 @@ try {
   const makeNamingCode = (title, platformName) => `【T测试-B${ncBook(title)}-P${platformName}-PF测试-E抖小-FG42】`;
   let returnedContract;
   const fixture = {
-    ncBook, L1_PLATS:{qm:{name:'七猫'},yy:{name:'宜阅'}},
-    followContract, materialBookTitle, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫','宜阅'], makeRunContext:()=>({ public:context }),
+    ncBook, L1_PLATS:{qm:{name:'七猫'},yy:{name:'宜阅'},fh:{name:'凤凰网'}},
+    followContract, materialBookTitle, bSetOf:()=>entry, accSetConfiguredPlatforms:()=>['七猫','宜阅','凤凰网'], makeRunContext:()=>({ public:context }),
     l4Run:async(_row,opt)=>opt.preflightOnly?{ok:true}:outcomes[attempts++],
     l4TakePort:async()=>1234, l4Busy:new Set(), l4PortLeases:new Map(), releaseLease:()=>{}, l4ArmIdle:()=>{},
     l8FollowPost:async (route, body) => {
@@ -361,6 +361,38 @@ try {
   returnedContract = {...returnedContract,书名:'别的书_20261121'};
   assert.match((await runYiyue()).reason,/书籍身份待核对/);
   assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1']);
+
+  entry.plats.凤凰网 = entry.plats.七猫;
+  entry.clTpl.凤凰网 = entry.clTpl.七猫;
+  const phoenix = fs.readFileSync(new URL('./fh-api.mjs', import.meta.url), 'utf8');
+  const phoenixBook = '凤凰网完整书名回执测试';
+  const phoenixFixture = {
+    ACC:'A', HOLDER_NAME:'测试', BOOK:phoenixBook, verifiedBookName:phoenixBook, bookId:'1234567890123456789',
+    CHAIN:'std', PLAT:'凤凰网', PF:'测试', E:'抖小', MARK:1, gender:'',
+    hit:{lid:42, page:'pages/fixture', param:'bookId=1234567890123456789'},
+  };
+  vm.runInNewContext([
+    section('const contractOf =', 'const found = pickLatest', phoenix),
+    section('function injectSplit(', '// 2026-11-09 多路并行'),
+    'globalThis.receipt = () => injectSplit(JSON.parse(JSON.stringify(contractOf(hit))));',
+  ].join('\n'), phoenixFixture);
+  returnedContract = phoenixFixture.receipt();
+  assert.equal(returnedContract.账号,'A');
+  assert.equal(returnedContract.书名,phoenixBook);
+  assert.equal(returnedContract.书籍ID,phoenixFixture.bookId);
+  assert.equal(returnedContract.命名码,makeNamingCode(phoenixBook,'凤凰网'));
+  assert.equal(returnedContract.启动参数,phoenixFixture.hit.param);
+  for (const tier of ['bid-2','bid-3']) {
+    attempts=0;outcomes=[accepted];
+    const result = await fixture.runFollow('A', {book:phoenixBook,platform:'fh',platformName:'凤凰网'},
+      {tier,contextDigest:'fixture',names:[`top-${phoenixBook}-261120`],runId:'fixture'}, ()=>{});
+    assert.equal(result.status,'accepted');
+    assert.equal(attempts,1);
+    assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
+  }
+  phoenixFixture.verifiedBookName = '';
+  assert.equal(phoenixFixture.receipt().书名,undefined);
+  assert.equal(phoenixFixture.receipt().书籍ID,phoenixFixture.bookId);
   let snapshot = {ok:true,ts:new Date(now).toISOString()};
   let freshPlan;
   let leaseHeld = false, portBusy = false, collections = 0;

@@ -12,7 +12,7 @@
 //
 // 退出码：0 成功 / 2 连接或接口异常 / 3 未登录 / 4 模板未命中或参数缺失 / 5 内容库无此书 / 6 创建后回查未命中
 //
-// 契约（真写档）= stdout 单行中文 JSON 七键：账号/命名码/推广ID/推广链接/首个付费章/标号/男女频
+// 成功契约以 stdout 单行 JSON 返回账号代号、书籍身份和推广参数。
 //   推广链接 = 启动页面 + '?' + 启动参数（pages/novel_plugin/index?bookId=…&utm=…&lid=…&book_id=…，pages/ 开头 L4 免 path-fetch）
 //   首个付费章 = ''（凤凰分销无卡点字段，定价在充值模版里）；标号 = FH_MARK 缺省 1（与卡点无推导关系）
 //   日志一律 stderr，禁混 stdout（同知乎/番茄/边锋/九州口径）
@@ -178,6 +178,7 @@ if (process.env.FH_POOL_PROBE === '1') {
 
 // ── 2. 搜书（可选书单，按名精确匹配）──────────────────────────────────────────────────
 let bookId = process.env.FH_BOOK_ID || '';
+let verifiedBookName = '';
 let gender = '', bookTypeSel = '1';
 if (!bookId) {
   const r = await postForm('put/books/list.do', { bookName: BOOK, bookIdsExt: '', bookCatId: '', sync_status: '', auth_status: '', bookType: '1' });
@@ -192,6 +193,7 @@ if (!bookId) {
   if (exact.length > 1) log(`⚠️ 同名 ${exact.length} 本，取返回序第一本（bookId=${exact[0][iId]}）`);
   const row = exact[0];
   bookId = row[iId];
+  verifiedBookName = row[iNm];
   const cat = row[iCat] || '';
   gender = cat.includes('女频') ? '女频' : cat.includes('男频') ? '男频' : '';
   if (iAudit >= 0 && row[iAudit] && row[iAudit] !== '上架') log(`⚠️ 抖音审核状态=${row[iAudit]}（非上架）`);
@@ -247,7 +249,9 @@ const pickLatest = (r, wantRemark) => {
   return { row: top, c, atMs: t, lid: top[c.lid], utm: top[c.utm], page: top[c.page], param: top[c.param], url: top[c.url], bookType: top[c.bookType] };
 };
 const contractOf = hit => ({
-  账号: HOLDER_NAME,
+  账号: ACC,
+  ...(verifiedBookName ? { 书名: verifiedBookName } : {}),
+  书籍ID: String(bookId),
   // 命名码 NB 前缀（项目口径 2026-10-24：关键词含 NB → 整串最前加 NB，如 `NB【T向子龙-…】`；
   //   cl-run4 NC_RE 已容忍 `(?:NB)?` 前缀）
   命名码: `${CHAIN === 'nb' ? 'NB' : ''}【T${HOLDER_NAME}-B${ncBookLocal(BOOK)}-P${PLAT}-PF${PF}-E${E}-FG${hit.lid}】`,

@@ -7,7 +7,7 @@ export function materialBookTitle(name) {
   const raw = String(name ?? '').trim();
   const prefix = /^(?:A[\p{Script=Han}]{1,3}\d{0,2}|dxm\d+|(?:\d+-)?top|(?:AIGC-)?adx|[\p{Script=Han}]{1,4}组)\s*-\s*/iu;
   const boundary = /\s*-\s*(?:X[\p{Script=Han}]{1,4}\d{1,2}|(?:\d{4}|\d{6})(?:\s*\(\d+\))?|图文(?:新)?|滚屏|漫剧AIGC|解压AIGC|解压|衍生)(?=\s*(?:-|$))/iu;
-  const matchedPrefix = raw.match(retopPrefix) ?? raw.match(prefix) ?? (boundary.test(raw) && raw.match(numberedCreatorPrefix));
+  const matchedPrefix = raw.match(retopPrefix) ?? raw.match(prefix) ?? (boundary.test(raw) ? raw.match(numberedCreatorPrefix) : null);
   let body = raw.slice(matchedPrefix?.[0].length ?? 0);
   if (/^(?:A[\p{Script=Han}]{1,3}|dxm\d+)\s*-/iu.test(raw)) {
     body = body.replace(/^\d{1,2}\s*-\s*|^0[1-9](?=[\p{Script=Han}《])/u, '');

@@ -1,0 +1,254 @@
+{
+  "title": "常规抖小全平台出参流",
+  "nodes": [
+    {
+      "id": "tier",
+      "type": "business",
+      "position": {
+        "x": 0,
+        "y": 80
+      },
+      "data": {
+        "kind": "tier"
+      }
+    },
+    {
+      "id": "books",
+      "type": "business",
+      "position": {
+        "x": 0,
+        "y": 230
+      },
+      "data": {
+        "kind": "books"
+      }
+    },
+    {
+      "id": "dz",
+      "type": "business",
+      "position": {
+        "x": 300,
+        "y": 0
+      },
+      "data": {
+        "kind": "dz"
+      }
+    },
+    {
+      "id": "qm",
+      "type": "business",
+      "position": {
+        "x": 300,
+        "y": 156
+      },
+      "data": {
+        "kind": "qm"
+      }
+    },
+    {
+      "id": "jz",
+      "type": "business",
+      "position": {
+        "x": 300,
+        "y": 312
+      },
+      "data": {
+        "kind": "jz"
+      }
+    },
+    {
+      "id": "zh",
+      "type": "business",
+      "position": {
+        "x": 570,
+        "y": 0
+      },
+      "data": {
+        "kind": "zh"
+      }
+    },
+    {
+      "id": "fq",
+      "type": "business",
+      "position": {
+        "x": 570,
+        "y": 156
+      },
+      "data": {
+        "kind": "fq"
+      }
+    },
+    {
+      "id": "sw",
+      "type": "business",
+      "position": {
+        "x": 570,
+        "y": 312
+      },
+      "data": {
+        "kind": "sw"
+      }
+    },
+    {
+      "id": "ga",
+      "type": "business",
+      "position": {
+        "x": 840,
+        "y": 0
+      },
+      "data": {
+        "kind": "ga"
+      }
+    },
+    {
+      "id": "yy",
+      "type": "business",
+      "position": {
+        "x": 840,
+        "y": 156
+      },
+      "data": {
+        "kind": "yy"
+      }
+    },
+    {
+      "id": "fh",
+      "type": "business",
+      "position": {
+        "x": 840,
+        "y": 312
+      },
+      "data": {
+        "kind": "fh"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "tier-dz-tier",
+      "source": "tier",
+      "target": "dz",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-dz-books",
+      "source": "books",
+      "target": "dz",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    },
+    {
+      "id": "tier-qm-tier",
+      "source": "tier",
+      "target": "qm",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-qm-books",
+      "source": "books",
+      "target": "qm",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    },
+    {
+      "id": "tier-jz-tier",
+      "source": "tier",
+      "target": "jz",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-jz-books",
+      "source": "books",
+      "target": "jz",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    },
+    {
+      "id": "tier-zh-tier",
+      "source": "tier",
+      "target": "zh",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-zh-books",
+      "source": "books",
+      "target": "zh",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    },
+    {
+      "id": "tier-fq-tier",
+      "source": "tier",
+      "target": "fq",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-fq-books",
+      "source": "books",
+      "target": "fq",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    },
+    {
+      "id": "tier-sw-tier",
+      "source": "tier",
+      "target": "sw",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-sw-books",
+      "source": "books",
+      "target": "sw",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    },
+    {
+      "id": "tier-ga-tier",
+      "source": "tier",
+      "target": "ga",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-ga-books",
+      "source": "books",
+      "target": "ga",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    },
+    {
+      "id": "tier-yy-tier",
+      "source": "tier",
+      "target": "yy",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-yy-books",
+      "source": "books",
+      "target": "yy",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    },
+    {
+      "id": "tier-fh-tier",
+      "source": "tier",
+      "target": "fh",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-fh-books",
+      "source": "books",
+      "target": "fh",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    }
+  ]
+}

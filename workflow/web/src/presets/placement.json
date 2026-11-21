@@ -1,0 +1,129 @@
+{
+  "title": "七猫入库与策略流",
+  "nodes": [
+    {
+      "id": "tier",
+      "type": "business",
+      "position": {
+        "x": 0,
+        "y": 80
+      },
+      "data": {
+        "kind": "tier"
+      }
+    },
+    {
+      "id": "books",
+      "type": "business",
+      "position": {
+        "x": 0,
+        "y": 230
+      },
+      "data": {
+        "kind": "books"
+      }
+    },
+    {
+      "id": "qm",
+      "type": "business",
+      "position": {
+        "x": 285,
+        "y": 170
+      },
+      "data": {
+        "kind": "qm"
+      }
+    },
+    {
+      "id": "ocean",
+      "type": "business",
+      "position": {
+        "x": 565,
+        "y": 255
+      },
+      "data": {
+        "kind": "ocean"
+      }
+    },
+    {
+      "id": "chliang",
+      "type": "business",
+      "position": {
+        "x": 845,
+        "y": 150
+      },
+      "data": {
+        "kind": "chliang"
+      }
+    },
+    {
+      "id": "l4",
+      "type": "business",
+      "position": {
+        "x": 1125,
+        "y": 150
+      },
+      "data": {
+        "kind": "l4"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "tier-qm-tier",
+      "source": "tier",
+      "target": "qm",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-qm-books",
+      "source": "books",
+      "target": "qm",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    },
+    {
+      "id": "tier-ocean-tier",
+      "source": "tier",
+      "target": "ocean",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "qm-ocean-links",
+      "source": "qm",
+      "target": "ocean",
+      "sourceHandle": "links",
+      "targetHandle": "links"
+    },
+    {
+      "id": "tier-chliang-tier",
+      "source": "tier",
+      "target": "chliang",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "qm-chliang-links",
+      "source": "qm",
+      "target": "chliang",
+      "sourceHandle": "links",
+      "targetHandle": "links"
+    },
+    {
+      "id": "ocean-chliang-products",
+      "source": "ocean",
+      "target": "chliang",
+      "sourceHandle": "products",
+      "targetHandle": "products"
+    },
+    {
+      "id": "chliang-l4-strategies",
+      "source": "chliang",
+      "target": "l4",
+      "sourceHandle": "strategies",
+      "targetHandle": "strategies"
+    }
+  ]
+}

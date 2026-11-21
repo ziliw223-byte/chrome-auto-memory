@@ -96,3 +96,7 @@ backup-*/
 /credtest-*/
 /CLAUDE.md.tmp/
 /.nbwatch-headed/
+
+# Workflow canvas build output
+/runner/panel/flow/
+!/workflow/web/src/presets/*.json

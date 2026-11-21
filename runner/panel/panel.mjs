@@ -6258,6 +6258,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET') {
     let name = url.pathname === '/' ? 'home.html' : url.pathname.replace(/^\/+/, '');
     try { name = decodeURIComponent(name); } catch { /* 保留原值 */ }
+    if (name === 'flow' || name === 'flow/') name = 'flow/index.html';
     const ext = path.extname(name).toLowerCase();
     const abs = path.resolve(PANEL_DIR, name || 'home.html');
     const within = abs === PANEL_DIR || abs.startsWith(PANEL_DIR + path.sep);

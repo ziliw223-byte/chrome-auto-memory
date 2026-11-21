@@ -1,0 +1,79 @@
+{
+  "title": "仅自动执行位测书流",
+  "nodes": [
+    {
+      "id": "tier",
+      "type": "business",
+      "position": {
+        "x": 0,
+        "y": 80
+      },
+      "data": {
+        "kind": "tier"
+      }
+    },
+    {
+      "id": "books",
+      "type": "business",
+      "position": {
+        "x": 0,
+        "y": 230
+      },
+      "data": {
+        "kind": "books"
+      }
+    },
+    {
+      "id": "qm",
+      "type": "business",
+      "position": {
+        "x": 320,
+        "y": 80
+      },
+      "data": {
+        "kind": "qm"
+      }
+    },
+    {
+      "id": "dz",
+      "type": "business",
+      "position": {
+        "x": 320,
+        "y": 230
+      },
+      "data": {
+        "kind": "dz"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "tier-qm-tier",
+      "source": "tier",
+      "target": "qm",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-qm-books",
+      "source": "books",
+      "target": "qm",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    },
+    {
+      "id": "tier-dz-tier",
+      "source": "tier",
+      "target": "dz",
+      "sourceHandle": "tier",
+      "targetHandle": "tier"
+    },
+    {
+      "id": "books-dz-books",
+      "source": "books",
+      "target": "dz",
+      "sourceHandle": "books",
+      "targetHandle": "books"
+    }
+  ]
+}

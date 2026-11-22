@@ -3,7 +3,7 @@ package main
 
 import (
 	"archive/zip"
-	"bufio"
+
 	"bytes"
 	_ "embed"
 	"encoding/json"
@@ -80,7 +80,7 @@ func run() error {
 	}
 	defer syscall.CloseHandle(syscall.Handle(h))
 	if lastErr == syscall.Errno(183) {
-		return errors.New("工作台已打开，请切换到原窗口")
+		return openPage()
 	}
 	for _, port := range []string{"19223", "16379"} {
 		l, err := net.Listen("tcp4", "127.0.0.1:"+port)
@@ -109,6 +109,7 @@ func run() error {
 	}
 	node := filepath.Join(root, "runtime", "node.exe")
 	os.Setenv("PATH", filepath.Dir(node)+";"+os.Getenv("PATH"))
+	os.Setenv("YIFEN_DESKTOP", "1")
 	os.Setenv("PANEL_BIND", "127.0.0.1")
 	os.Setenv("L1_REDIS_PORT", "16379")
 	os.Setenv("L1_PROBE_ALLOW", "1")
@@ -127,28 +128,16 @@ func run() error {
 	if _, err := os.Stat("runner/account.json"); errors.Is(err, os.ErrNotExist) {
 		fmt.Println("首次使用：请用本机业务参数初始化客户档案。")
 		cmd := exec.Command(node, "runner/setup-params.mjs", "--gen")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
 			return err
 		}
 	}
-	fmt.Println("1  打开工作台    2  填写本机业务参数    3  打开本机配置目录")
-	fmt.Println("按回车使用选项 1：")
-	input := bufio.NewScanner(os.Stdin)
-	input.Scan()
-	switch input.Text() {
-	case "2":
-		cmd := exec.Command(node, "runner/setup-params.mjs", "--fill")
-		cmd.Stdin = os.Stdin
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		return cmd.Run()
-	case "3":
-		return exec.Command("explorer.exe", filepath.Join(root, "runner")).Start()
-	}
 	start := func(file string, args ...string) (*exec.Cmd, error) {
 		cmd := exec.Command(node, append([]string{file}, args...)...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		return cmd, cmd.Start()
@@ -188,10 +177,10 @@ func run() error {
 			json.NewDecoder(resp.Body).Decode(&v)
 			resp.Body.Close()
 			if v.Ok && v.Port == 19223 && v.Build != "" {
-				fmt.Println("工作台已就绪：" + homeURL + "/jz1.html")
-				exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", homeURL+"/jz1.html").Run()
-				fmt.Println("使用期间请保留此窗口，完成后按回车退出。")
-				input.Scan()
+				if err := openPage(); err != nil {
+					return err
+				}
+				message("跑书工作台正在运行。请在浏览器中操作。\n\n任务完成后，点击“确定”退出工作台。", 0x40)
 				return nil
 			}
 		}
@@ -200,13 +189,35 @@ func run() error {
 	return errors.New("工作台启动失败，请将本窗口的错误信息反馈给开发者")
 }
 
+func openPage() error {
+	url, _ := syscall.UTF16PtrFromString(homeURL + "/jz1.html")
+	result, _, _ := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(0, 0, uintptr(unsafe.Pointer(url)), 0, 0, 1)
+	if result <= 32 {
+		return errors.New("无法打开默认浏览器，请检查 Windows 默认浏览器设置")
+	}
+	return nil
+}
+
+func message(text string, flags uintptr) {
+	title, _ := syscall.UTF16PtrFromString("跑书工作台")
+	body, _ := syscall.UTF16PtrFromString(text)
+	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
+}
+
 func main() {
-	kernel.NewProc("SetConsoleOutputCP").Call(65001)
-	kernel.NewProc("SetConsoleCP").Call(65001)
+	root := filepath.Join(os.Getenv("LOCALAPPDATA"), "YifenWorkbench")
+	logPath := filepath.Join(root, "launcher.log")
+	var log *os.File
+	if os.MkdirAll(root, 0700) == nil {
+		log, _ = os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	}
+	if log != nil {
+		defer log.Close()
+		os.Stdout = log
+		os.Stderr = log
+	}
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		fmt.Println("按回车退出")
-		bufio.NewReader(os.Stdin).ReadString('\n')
+		message(err.Error()+"\n日志："+logPath, 0x10)
 		os.Exit(1)
 	}
 }

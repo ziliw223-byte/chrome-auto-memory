@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>本机参数初始化 · 跑书工作台</title>
+<style>
+body{margin:32px auto;padding:0 20px;max-width:850px;background:#f5f4ec;color:#24382c;font:16px/1.5 system-ui}
+details,footer{background:white;padding:15px 20px;border:1px solid #d5d9ce;border-radius:8px;margin:10px 0}
+summary,button{cursor:pointer;font-weight:bold} label{display:grid;margin:14px 0;gap:4px}small{color:#59695b}
+input,button{font:inherit;padding:9px;border:1px solid #bbc5b8;border-radius:5px}button{background:#284d39;color:white}
+footer{position:sticky;bottom:0}a{color:#284d39}
+</style>
+<a href="jz1.html">← 返回书单出参</a><h1>本机参数初始化</h1>
+<p>填写要使用的平台参数，可分次保存。已填写的项目会从待填清单移除。</p>
+<form id="setup"><section id="groups"></section><footer><button disabled>保存已填写项</button> <output aria-live="polite"></output></footer></form>
+<script type="module">
+const groups=document.querySelector('#groups'),form=document.querySelector('form'),save=form.querySelector('button'),status=form.querySelector('output');
+async function request(options){const r=await fetch('/api/desktop-setup',options);if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.error||'无法访问本机参数服务')}return r.json()}
+async function load(){
+ const {fields}=await request();groups.replaceChildren();const sections=new Map();
+ for(const f of fields){
+  const group=f.path.startsWith('l1.platforms.')?f.path.split('.')[2]:'公共投放参数';
+  if(!sections.has(group)){const d=document.createElement('details'),s=document.createElement('summary');s.textContent=group;d.append(s);d.open=sections.size===0;groups.append(d);sections.set(group,d)}
+  const l=document.createElement('label'),help=document.createElement('small'),input=document.createElement('input');
+  l.append(f.label.replace('（同常规可回车沿用）',''));help.textContent=f.where||'';input.name=f.path;input.maxLength=2048;if(f.num)input.inputMode='decimal';
+  l.append(help,input);sections.get(group).append(l)
+ }
+ save.disabled=!fields.length;if(!fields.length)status.textContent='本机参数已填写完成'
+}
+form.onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries([...new FormData(form)].filter(([,v])=>v.trim()));if(!Object.keys(values).length){status.textContent='请先填写至少一项';return}
+ save.disabled=true;try{await request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});status.textContent='已保存';await load()}catch(err){status.textContent=err.message;save.disabled=false}};
+load().catch(err=>status.textContent=err.message);
+</script></html>

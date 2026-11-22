@@ -5254,6 +5254,10 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname === '/platforms.js') {
     return send(res, 200, fs.readFileSync(path.join(PANEL_DIR, 'platforms.js')), MIME['.js']);
   }
+  if (process.env.YIFEN_DESKTOP === '1' && url.pathname === '/api/desktop-setup') {
+    import('./desktop-setup.mjs').then(m=>m.desktopSetup(req,res,L4_ACCS,PORT)).catch(()=>send(res,500,'本机参数服务不可用'));
+    return;
+  }
   if (req.method === 'GET' && url.pathname === '/api/ping') {
     return send(res, 200, JSON.stringify({ ok: true, port: PORT, build: PANEL_BUILD, buildScope: PANEL_BUILD_INFO.buildScope, buildFiles: PANEL_BUILD_INFO.buildFiles, busy: { l1: live.size, l4: l4Busy.size, accsets: accsetOperations, l8Auto: Number(L8_AUTO.inFlight()) } }), MIME['.json']);
   }
@@ -6547,6 +6551,10 @@ const server = http.createServer((req, res) => {
     const within = abs === PANEL_DIR || abs.startsWith(PANEL_DIR + path.sep);
     if (within && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
       let buf = fs.readFileSync(abs);
+      if (process.env.YIFEN_DESKTOP === '1' && ['jz1.html','l1params.html'].includes(name)) {
+        const menu='<nav class="suite-links" aria-label="管理与设置">';
+        buf=Buffer.from(String(buf).replace(menu,menu+'<a href="desktop-setup.html">本机参数初始化</a>'));
+      }
       if ((name === 'l4.html' || name === 'jz1.html') && CUSTOMER_PANEL) {
         buf = Buffer.from(String(buf).replace('<html lang="zh-CN">', '<html lang="zh-CN" data-customer-panel>'));
       }

@@ -265,4 +265,6 @@ async function main() {
   process.exit(bad.length ? 1 : 0);
 }
 
-main().catch(e => { console.error('⛔ ' + (e && e.stack || e)); process.exit(1); });
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { console.error('⛔ ' + (e && e.stack || e)); process.exit(1); });
+
+export { specFor, deriveAll, digGet, digSet, isEmpty, ALL_PLATS };

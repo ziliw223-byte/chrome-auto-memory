@@ -54,7 +54,7 @@ def main():
             bundle.writestr("VERSION", ref+"\n")
         shutil.copy(HERE/"launcher_windows.go",work)
         exe = work/"跑书工作台.exe"
-        subprocess.run(["go","build","-trimpath","-ldflags=-s -w","-o",str(exe),"launcher_windows.go"],
+        subprocess.run(["go","build","-trimpath","-ldflags=-s -w -H=windowsgui","-o",str(exe),"launcher_windows.go"],
                        cwd=work, env={**os.environ,"GOOS":"windows","GOARCH":"amd64","CGO_ENABLED":"0"},check=True)
         out = Path(sys.argv[2]).resolve()
         out.mkdir(parents=True, exist_ok=True)

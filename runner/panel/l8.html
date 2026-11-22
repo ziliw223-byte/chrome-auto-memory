@@ -866,8 +866,8 @@ function poolLabels(title, platform, material = null) {
       return ' <span class="tag ok" title="'+esc(detail)+'">'+esc(tier.account+' '+tier.tier)+' · '+label+' '+members.length+'/'+tier.total+'</span>';
     };
     const fresh = tier.members.filter(m => material === null ? m.fresh.length : m.fresh.includes(material));
-    return (material === null ? badge('已跟投', tier.members.filter(m => !m.appended)) +
-      badge('已补素材', tier.members.filter(m => m.appended)) : '') + badge('新素材', fresh);
+    return (material === null ? badge('今日已跟投', tier.members.filter(m => !m.appended)) +
+      badge('今日已补素材', tier.members.filter(m => m.appended)) : '') + badge('新素材', fresh);
   }).join('');
 }
 let followSelection = null;

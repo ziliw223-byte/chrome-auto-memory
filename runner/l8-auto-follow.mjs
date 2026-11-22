@@ -1,3 +1,4 @@
+import {reportDayStart} from './l8-report-day.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -316,8 +317,12 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       return;
     }
     const contexts = rememberContexts(state.contexts || {}, state.tasks);
+    const dayStart=reportDayStart(update.at);
+    const rollover=state.pools && state.snapshotAt>0 && state.snapshotAt<dayStart;
     const history = new Map(state.tasks.map(task => [taskKey(task), {
-      ...task, targets:task.targets.filter(target=>target.status !== 'queued' || target.retryOf),
+      ...task, targets:task.targets.filter(target=>rollover
+        ? target.status==='review' || target.status==='running' || (target.at ?? target.attemptedAt)>=dayStart
+        : target.status !== 'queued' || target.retryOf),
     }]));
     const failures = new Map();
     const pausedScopes = new Set();
@@ -509,6 +514,16 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       if (state.status === 'stopped') { save(state); return; }
     }
     if (!enabled() || !['running','stopping'].includes(state.status)) return;
+    if (state.status==='running' && !state.manualReplay && state.pools && state.snapshotAt>0 && state.snapshotAt<reportDayStart(now())) {
+      applyLatestSnapshot();
+      if (state.status!=='running') return;
+      if (state.snapshotAt<reportDayStart(now())) {
+        if (state.refresh?.status==='failed') {state.status='paused';save(state);return;}
+        state.collectRequested=true;
+        startCollection();
+        return;
+      }
+    }
     // Keep the entire admitted batch until all its dispatches have settled.
     const unfinished = state.tasks.find(task => taskKey(task) === state.dispatchBook &&
       task.targets.some(target => target.status === 'queued'));
@@ -573,7 +588,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
         if (linkReceipt) target.linkReceipt = linkReceipt;
         save(state);
       };
-      Object.assign(target, { status: 'running', runId: randomUUID() });
+      Object.assign(target, { status: 'running', runId: randomUUID(), attemptedAt:now() });
       stage('materials');
       let result;
       try { result = await execute(state.account, task, target, stage); }

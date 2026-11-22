@@ -1,4 +1,5 @@
 // Media IDs are strings: platform IDs may exceed JavaScript's safe integer range.
+import {reportDayStart} from './l8-report-day.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -39,9 +40,10 @@ export function rememberPool(history,entry,at) {
   const previous=last?.ids || [];
   versions.push({at,ids,digests,added:ids.filter(id=>!previous.includes(id)),removed:previous.filter(id=>!ids.includes(id))});
 }
-export function mediaHistory({records,appends=[],history,account,ignoreId}) {
+export function mediaHistory({records,appends=[],history,account,ignoreId,since}) {
   const indexed=new Map();
   function add(book,platform,fact) {
+    if (fact.accepted && fact.at < since) return;
     const key=JSON.stringify([platform,book]);
     if (!indexed.has(key)) indexed.set(key,[]);
     indexed.get(key).push(fact);
@@ -81,8 +83,9 @@ export function readMediaRecords(dir=path.join(runner,'tmp/l4-recovery')) {
 export function checkMediaSend(facts,ids,now=Date.now(),replayRound) {
   for(const fact of facts) {
     if(!ids.some(id=>covers(fact,id)))continue;
+    if(!replayRound && fact.accepted && fact.at < reportDayStart(now))continue;
     if(!fact.accepted || (!replayRound && fact.unknown))throw Error('媒体账户历史提交归属或结果待核对');
-    if((replayRound ? fact.replayRound===replayRound : !fact.append && now-fact.at<12*3600e3))throw Error('submit-duplicate-blocked：媒体账户同书同链已有提交');
+    if((replayRound ? fact.replayRound===replayRound : !fact.append))throw Error('submit-duplicate-blocked：媒体账户同书同链已有提交');
   }
 }
 

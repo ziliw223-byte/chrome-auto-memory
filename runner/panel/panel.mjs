@@ -2,6 +2,7 @@
 import { candidateCache } from '../l8-candidate-cache.mjs';
 import { DEFAULT_FOLLOW_INTERVAL_SECONDS, NO_APPEND_PROJECT, openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
 import { followContract } from './l1-l4-contract.mjs';
+import {reportDayStart} from '../l8-report-day.mjs';
 import { poolBadges } from '../l8-pool-badges.mjs';
 import { followMaterialBook } from './l8-material-title.mjs';
 // 跑书工作台 · 零依赖本地服务（Node ≥ 22）
@@ -2631,14 +2632,14 @@ function currentPoolRecord(account,tier,at) {
   const since = poolCutovers[account]?.[tier];
   return !since || !at || at >= since;
 }
-function liveMediaFacts(account,previous) {
+function liveMediaFacts(account,previous,since) {
   const appends=l8Appends.rows();
   for(const item of [...(previous?.reviewHolds||[]),...(previous?.tasks||[]).flatMap(t=>t.targets.map(target=>({...t,target})))]) {
     const t=item.target;
     if(t.status==='review')appends.push({account,tier:t.tier,platform:item.platform,book:item.book,
       advertiserIds:t.advertiserIds,status:'review',at:t.at,names:t.names});
   }
-  return mediaHistory({account,records:readMediaRecords(),appends,history:readPoolHistory()});
+  return mediaHistory({account,since,records:readMediaRecords(),appends,history:readPoolHistory()});
 }
 const replayPreviews=new Map();
 function previewReplay(tiers,intervalSeconds) {
@@ -2657,9 +2658,9 @@ function planForSelectedPool(tiers,snapshot,intervalSeconds=DEFAULT_FOLLOW_INTER
   const pools=Object.fromEntries(tiers.map(tier=>[tier,mediaIds(bSetOf(tier,'A','std')?.pool?.map(r=>r.id))]));
   const params={hits:snapshot.hits,dadui:snapshot.dadui,account:'A',tiers,intervalSeconds,
     missingBookKeys:previous?.missingBookKeys,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)};
-  const result=planMediaTargets({basePlan:planAutoFollow,params,pools,facts:liveMediaFacts('A',previous),
-    previous,refresh:excludeRoundAttempts,checks:l8MaterialChecks()});
-  const token=createHash('sha256').update(JSON.stringify([tiers,pools,result,intervalSeconds])).digest('hex');
+  const result=planMediaTargets({basePlan:planAutoFollow,params,pools,facts:liveMediaFacts('A',previous,reportDayStart()),
+    previous,refresh:excludeRoundAttempts && previous?.snapshotAt>=reportDayStart(),checks:l8MaterialChecks()});
+  const token=createHash('sha256').update(JSON.stringify([snapshot.date,tiers,pools,result,intervalSeconds])).digest('hex');
   return {...result,account:'A',tiers,pools,intervalSeconds,token,snapshotAt:Date.parse(snapshot.ts)||0};
 }
 function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excludeRoundAttempts = false} = {}) {
@@ -2776,7 +2777,8 @@ async function executeL8Follow(account,task,target,stage) {
     if (!matIds.length) return {status:'failed',reason:'创意云未找到本书的跟投素材'};
     stage('projects',matNames);
     const ids=target.advertiserIds;
-    const relevant=ids ? liveMediaFacts(account,null)(platform,book).filter(f=>ids.some(id=>covers(f,id))) : [];
+    const allFacts=ids ? liveMediaFacts(account,null)(platform,book).filter(f=>ids.some(id=>covers(f,id))) : [];
+    const relevant=target.mediaMode==='replay' ? allFacts : allFacts.filter(f=>!f.accepted || !(f.at<reportDayStart()));
     if (ids) {
       selectedPool(entry.pool,ids);
       if(target.mediaMode==='replay'){
@@ -2787,6 +2789,7 @@ async function executeL8Follow(account,task,target,stage) {
       }
       if(relevant.some(f=>f.unknown || f.unverifiedSubset || !f.accepted || f.names.some(n=>matNames.includes(n))) ||
          (target.mediaMode==='launch' && relevant.length))return {status:'skipped',reason:'账户投放记录已更新，请重新预览'};
+      if (target.mediaMode==='launch' && allFacts.length && !relevant.length) return null;
     }
     const codes=relevant.map(f=>f.nc).filter(Boolean);
     let pendingSubmission=false;
@@ -2801,7 +2804,7 @@ async function executeL8Follow(account,task,target,stage) {
     }
     const day=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
     const matched=await findFollowProjects(api.query,{book,platformName,advertisers:ids || entry.pool.map(r=>r.id),codes,day});
-    const history=l8Appends.rows().filter(row=>currentPoolRecord(row.account,row.tier,row.at));
+    const history=l8Appends.rows().filter(row=>currentPoolRecord(row.account,row.tier,row.at) && (!ids || row.status!=='accepted' || row.at>=reportDayStart()));
     if (!matched.length) {
       const followed=ids ? target.mediaMode==='append' : codes.length || pendingSubmission || history.some(r=>r.account===account && r.tier===target.tier &&
         r.platform===platform && r.book===book && ['accepted','review'].includes(r.status));
@@ -6508,7 +6511,7 @@ const server = http.createServer((req, res) => {
       if (pid) { try { process.kill(pid, 0); poller = { running: true, pid }; } catch { poller = { running: false, pid, dead: true }; } }
     } catch { /* 无 pid 文件 */ }
     return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, portBusy: leaseActive('port:' + L8_MANUAL_PORT), fullCollectionAvailable: true, candidateError:l8AutoEnabled() && candidates.error(), poolBadges: L4_ACC().flatMap(account => poolBadges([...(state?.hits || []), ...(state?.unpriced || [])],
-      account, bSetsList(account,'std'), liveMediaFacts(account))), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
+      account, bSetsList(account,'std'), liveMediaFacts(account,null,reportDayStart()))), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
   }
   if (url.pathname === '/api/l8/auto-follow') {
     const reply=(result,status=200)=>send(res,status,JSON.stringify(result),MIME['.json']);

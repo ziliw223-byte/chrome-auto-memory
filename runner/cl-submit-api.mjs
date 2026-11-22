@@ -43,6 +43,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireLease, releaseLease } from './operation-lease.mjs';
 import { buildRuntimeFixture, assertPreviewLaunch } from './cl-runtime-fixture.mjs';
+import {reportDayStart} from './l8-report-day.mjs';
 import { assertMediaEcho, covers, mediaHistory, readPoolHistory, readMediaRecords, checkMediaSend } from './l8-media-pool.mjs';
 import { accSetsRead } from './acc-sets.mjs';
 import { executionDigest } from './acc-set-context.mjs';
@@ -478,10 +479,10 @@ function inPagePost(ev, url, bodyStr, { envelopeFamily, ms }) {
 // 2026-11-17 B/C 解禁后按 acct 隔离（AB 对发同书同链互不误撞 12h 窗）；旧行无 acct 字段按 'A' 兼容。
 
 const LEDGER = path.join(TMP, 'cl-submit-ledger.json');
-function ledgerCheck(bookName, chainKey, acct, since = 0, applies = () => true) {
+function ledgerCheck(bookName, chainKey, acct, since = 0, applies = () => true, windowMs = 12 * 3600e3) {
   try {
     const rows = JSON.parse(fs.readFileSync(LEDGER, 'utf8'));
-    return rows.find(r => !(r.t < since) && r.bookName === bookName && (r.chainKey || '') === (chainKey || '') && (r.acct || 'A') === (acct || 'A') && Date.now() - (r.t || 0) < 12 * 3600e3 && r.taskId && applies(r)) || null;
+    return rows.find(r => !(r.t < since) && r.bookName === bookName && (r.chainKey || '') === (chainKey || '') && (r.acct || 'A') === (acct || 'A') && Date.now() - (r.t || 0) < windowMs && r.taskId && applies(r)) || null;
   } catch { return null; }
 }
 function ledgerAppend(rec) {
@@ -711,15 +712,15 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
         const records=readMediaRecords();
         const facts=mediaHistory({account:acct,records,history:readPoolHistory(),ignoreId:requestId});
         const legacy=directSubmitJournal(acct,bookName,chainKey,platform,bid).read();
-        if(legacy && !records.some(r=>r.id===legacy.requestId))throw fail('历史提交缺少媒体账户归属，请核对',6);
-        const oldLedgerHit=ledgerCheck(bookName,key,acct,0,row=>{
+        if(legacy && !(legacy.status==='accepted' && legacy.at<reportDayStart()) && !records.some(r=>r.id===legacy.requestId))throw fail('历史提交缺少媒体账户归属，请核对',6);
+        const oldLedgerHit=ledgerCheck(bookName,key,acct,opt.replayRound ? 0 : reportDayStart(),row=>{
           const receipt=records.find(r=>String(r.result?.submitState?.taskId || r.result?.taskId || '')===String(row.taskId));
           if(!receipt)return true;
           if(receipt.input.row.platform!==platform)return false;
           const fact=facts(platform,bookName).find(f=>f.requestId===receipt.id);
           if(opt.replayRound && fact?.accepted && fact.replayRound!==opt.replayRound)return false;
           return !fact || expectedIds.some(id=>covers(fact,id));
-        });
+        },opt.replayRound ? undefined : Infinity);
         if(oldLedgerHit)throw fail('submit-duplicate-blocked：历史提交命中当前媒体账户或归属待核对',5);
         for(const title of new Set([bookName,mediaBook]))checkMediaSend(facts(platform,title),expectedIds,Date.now(),opt.replayRound);
       }

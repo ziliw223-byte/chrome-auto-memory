@@ -1,4 +1,5 @@
 // Exact account + strategy write-ahead journal. Unknown never expires into retryable.
+import {reportDayStart} from './l8-report-day.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -72,14 +73,14 @@ export function directSubmitJournal(acct, bookName, chainKey, platform, bid, at 
   };
 }
 export function mediaSubmitJournal(acct,book,chain,platform,ids,replayRound) {
-  return submitJournal(acct,directKey(['advertisers',book,chain,platform,[...ids].sort(),...(replayRound?[replayRound]:[])]));
+  return submitJournal(acct,directKey(['advertisers',book,chain,platform,[...ids].sort(),...(replayRound?[replayRound]:[])]),undefined,replayRound ? acceptedInWindow : fact=>fact?.status==='accepted' && !(fact.at < reportDayStart()));
 }
-export function submitJournal(acct,strategyId,dir=process.env.L4_SUBMIT_JOURNAL_DIR||DEFAULT) {
+export function submitJournal(acct,strategyId,dir=process.env.L4_SUBMIT_JOURNAL_DIR||DEFAULT,blocksAccepted=acceptedInWindow) {
   const direct = /^direct-[a-f0-9]{64}$/.test(String(strategyId));
   if(!['A','B','C'].includes(acct)||(!direct&&!/^[0-9]+$/.test(String(strategyId))))throw Error('submit-journal-identity-invalid');
   const key=createHash('sha256').update(acct+'|'+strategyId).digest('hex'),target=path.join(dir,key+'.json');
   const read=()=>{try{return JSON.parse(fs.readFileSync(target,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
   const write=fact=>{fs.mkdirSync(dir,{recursive:true,mode:0o700});const tmp=target+'.'+randomUUID();try{fs.writeFileSync(tmp,JSON.stringify({version:1,acct,strategyId:String(strategyId),...fact,at:Date.now()}),{mode:0o600,flag:'wx'});fs.renameSync(tmp,target);}finally{try{fs.unlinkSync(tmp);}catch{}}};
-  const begin=(requestId='')=>{fs.mkdirSync(dir,{recursive:true,mode:0o700});const lock=target+'.lock';let fd;try{fd=fs.openSync(lock,'wx',0o600);fs.writeFileSync(fd,String(process.pid));}catch(e){throw Object.assign(Error('submit-journal-busy：已有提交占用，先核对结果'),{exit:6,submitAttempted:true});}finally{if(fd!=null)fs.closeSync(fd);}const release=()=>{try{fs.unlinkSync(lock);}catch{}};try{const old=read();if(direct && acceptedInWindow(old))throw duplicate();if(old && !(direct && old.status==='accepted' && Date.now()-old.at>=12*3600e3))throw Object.assign(Error('submit-journal-existing：已有提交事实，禁止重新提交'),{exit:6,submitAttempted:true,taskId:old.taskId||''});write({status:'unknown',taskId:'',requestId});return release;}catch(e){release();throw e;}};
+  const begin=(requestId='')=>{fs.mkdirSync(dir,{recursive:true,mode:0o700});const lock=target+'.lock';let fd;try{fd=fs.openSync(lock,'wx',0o600);fs.writeFileSync(fd,String(process.pid));}catch(e){throw Object.assign(Error('submit-journal-busy：已有提交占用，先核对结果'),{exit:6,submitAttempted:true});}finally{if(fd!=null)fs.closeSync(fd);}const release=()=>{try{fs.unlinkSync(lock);}catch{}};try{const old=read();if(direct && blocksAccepted(old))throw duplicate();if(old && !(direct && old.status==='accepted' && !blocksAccepted(old)))throw Object.assign(Error('submit-journal-existing：已有提交事实，禁止重新提交'),{exit:6,submitAttempted:true,taskId:old.taskId||''});write({status:'unknown',taskId:'',requestId});return release;}catch(e){release();throw e;}};
   return {read,write,begin};
 }

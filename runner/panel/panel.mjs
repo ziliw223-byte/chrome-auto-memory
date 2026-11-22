@@ -11,7 +11,6 @@ import { followMaterialBook } from './l8-material-title.mjs';
 //       /api/jz1（一阶段出参·七平台：九州/点众/七猫/知乎/番茄/边锋/掌阅〔2026-11-09〕）默认关，须执行机 L1_PROBE_ALLOW=1 + confirmReal=true 双闸；
 //       /api/l4（L4 出策略·「商品×抖音号」组合分配 + 真存策略，2026-11-04 A、2026-11-04（二）加 B）同双闸（2026-11-16 作者令⑥：零写入预演 dry 已删，恒须 confirmReal=true）。
 import { createLicense, receiptFile, packagedSchedule } from '../weekly-license.mjs';
-import { groupLoginWindow } from '../windows-login-window.mjs';
 import { showLoginTab } from '../login-window-tab.mjs';
 import { desktopExitHandler } from './desktop-exit.mjs';
 import { licenseRoute } from './weekly-license-http.mjs';
@@ -385,22 +384,6 @@ function refreshSessionReferences(account) {
     }).map(entry => entry.id);
   }
   LOGIN_TEST_SESSIONS.flush();
-}
-function watchLoginWindow(account,bid,plat,profile,port) {
-  let stopped=false;
-  async function watch() {
-    while(!stopped) {
-      try {
-        if (await loginTestAlive(port)) {
-          const pid=await loginTestProcess({profile,port});
-          if (pid && !stopped) { groupLoginWindow(account,bid,plat,pid); return; }
-        }
-      } catch {}
-      await new Promise(resolve=>setTimeout(resolve,300));
-    }
-  }
-  watch();
-  return ()=>{stopped=true;};
 }
 function removeLoginTestProfile(profile) {
   if (!/^credtest-[\p{L}\p{N}_-]+$/u.test(String(profile || ''))) return false;
@@ -5667,7 +5650,7 @@ const server = http.createServer((req, res) => {
               holdWorkPort(old.port,null,requestWork);
               if(CUSTOMER_PANEL) await prepareVisibleBrowser(key,old);
             }
-            const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:true,showExisting:showLoginTab,onWindow:pid=>{if(CUSTOMER_PANEL)groupLoginWindow(account,bid,plat,pid)}});
+            const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:true,showExisting:showLoginTab});
             if (result.ok) refreshSessionReferences(account);
             return send(res,200,JSON.stringify(result),MIME['.json']);
           }
@@ -5706,7 +5689,6 @@ const server = http.createServer((req, res) => {
             if (CUSTOMER_PANEL && old?.mode === 'human') {
               holdWorkPort(old.port,null,requestWork);
               await prepareVisibleBrowser(sessionKey,old);
-              if(await ownsLoginTestProcess(old)) groupLoginWindow(account,bid,plat,old.chromePid);
             }
             const oldAlive = old && await loginTestAlive(old.port);
             if (CUSTOMER_PANEL && old && !oldAlive) reopenPort = old.port;
@@ -5741,10 +5723,8 @@ const server = http.createServer((req, res) => {
           if (profile) LOGIN_TEST_ACTIVE.add(profile);
           let lt;
           diagnostic.stage('spawn');
-          const stopGrouping = CUSTOMER_PANEL && profile && !automaticSession(plat)
-            ? watchLoginWindow(account,bid,plat,profile,allocatedPort) : ()=>{};
           try { lt = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'cred-login-test.mjs'), [plat, ...(ltFromCfg ? ['--from-config'] : []), ...(ltSlot ? ['--slot', ltSlot] : [])], ltEnv, 450000); }
-          finally { stopGrouping(); if (profile) LOGIN_TEST_ACTIVE.delete(profile); }
+          finally { if (profile) LOGIN_TEST_ACTIVE.delete(profile); }
           let parsed = null;
           for (const line of String(lt.stdout || '').split('\n').reverse()) { try { parsed = JSON.parse(line); break; } catch { /* 取最后一条 JSON 行 */ } }
           diagnostic.stage(diagnosticStage(parsed || {})); diagnostic.child(lt, parsed || { error: 'test-spawn-fail' });

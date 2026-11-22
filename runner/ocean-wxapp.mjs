@@ -12,6 +12,7 @@
 //        WXAPP_API=0 = 退回 UI 点选路（缺省=API 主路，2026-10-30 作者令「走 API」）
 // 平台不在 WXAPP_GH 表 → 跳过记 warn 不阻塞；单本失败记状态不中断整批（exit 2 汇总）。
 // 前置：有头 Chrome 在 9286（.t1-ocean-profile，一类组织）；被重定向登录页=登录态失效，停下找人过验证。
+import { platformPage } from './login-window-tab.mjs';
 import fs from 'fs';
 import { fileURLToPath } from 'node:url';
 import path from 'path';
@@ -89,7 +90,7 @@ console.log(`[ocean-wxapp] 账号=${acc()} 档=${tier() === '2' ? '二类' : '�
 
 // ── CDP ──
 const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
-const page = targets.find(t => t.type === 'page');
+const page = platformPage(targets, 'https://business.oceanengine.com');
 if (!page) { console.error(`[ocean-wxapp] ${PORT} 无页面`); process.exit(1); }
 let ws, id = 0, pending = new Map();
 const connect = url => new Promise((res, rej) => {

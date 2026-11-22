@@ -26,6 +26,7 @@
 //         7 防重复：同书 12 小时内已跑过（12h 内不能重复建链接）
 // stdout: 单行中文契约 JSON（进度日志全在 stderr，禁混）
 // ─────────────────────────────────────────────────────────────────────────────
+import { platformPage } from './login-window-tab.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,7 +120,7 @@ async function connTo(t) {
 // ── 1) 找/开平台标签 ──
 let pages = await listPages();
 if (!pages) await die(2, `端口 ${PORT} CDP 无响应 → 停问作者（实例未起？）`);
-let main = pages.find(p => (p.url || '').includes('changdu'));
+let main = platformPage(pages, BASE);
 if (!main) {
   console.error(`端口 ${PORT} 无常读平台标签 → 自动开页：${OPEN_U}`);
   main = await openPage(OPEN_U);
@@ -127,7 +128,7 @@ if (!main) {
   for (let i = 0; i < 25 && !main; i++) {
     await sleep(700);
     pages = await listPages();
-    main = (pages || []).find(p => (p.url || '').includes('changdu'));
+    main = platformPage(pages || [], BASE);
   }
   if (!main) await die(2, '开页后仍无 changdu* 标签 → 停问作者');
   console.error('  开页成功');

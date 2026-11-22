@@ -2,6 +2,7 @@
 // 用法: node runner/ocean-login.mjs；OCEAN_LOGIN_ONLY=1 仅验证本次真实填登，不识别业务资产、不写 env
 // 凭据自读 runner/config-ocean.json（禁打印禁回显）；登录成功后识别 ebpid + 商品库 → runner/tmp/ocean-env.json（非凭据）
 // 退出码: 0 成功；1 端口/无页面；2 登录表单异常；3 登录失败（验证码/被拒）停手问作者；4 ebpid/商品库识别失败
+import { platformPage } from './login-window-tab.mjs';
 import fs from 'fs';
 import { fileURLToPath } from 'node:url'; // 2026-10-19 跨平台 codemod 补
 import path from 'path';
@@ -36,7 +37,8 @@ const die = async (code, msg) => { try { console.error('页面状态:', String(a
 
 let ws, id = 0; const pend = new Map();
 const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(x => x.type === 'page');
-const t = pages.find(p => /oceanengine\.com/.test(p.url)) || pages[pages.length - 1];
+const t = platformPage(pages, 'https://business.oceanengine.com') ||
+  (pages.length === 1 && ['about:blank','chrome://newtab/'].includes(pages[0].url) ? pages[0] : null);
 if (!t) { console.error(`[${PORT}] 无页面`); process.exit(1); }
 ws = new WebSocket(t.webSocketDebuggerUrl);
 await new Promise(r => { ws.onopen = r; });

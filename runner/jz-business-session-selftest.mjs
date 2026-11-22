@@ -26,7 +26,8 @@ for (const options of [{initial:'empty'}, {initial:'callback',closesAfterPoll:tr
   eq(result.child.status,4);eq(JSON.parse(result.child.stdout).error,'no-tab');eq(fs.existsSync(result.target),false);
 }
 for(const options of [{status:401},{networkFail:true},{tokenSwitch:true},{identity:{...data,wechat_app_id:''}},{env:{JZ_EXPECTED_BUSINESS_PROOF:'wrong'}},{atomicFail:true}]){const target=path.join(root,'runner/tmp/account-session-v1','old-'+serial+'.jz.json');fs.writeFileSync(target,'preserve-old');const r=run('jz-login-qr.mjs',{...options,target});eq(r.child.status,options.atomicFail?4:3);eq(fs.readFileSync(target,'utf8'),'preserve-old');eq(r.evidence.navigation,0);}
-for(const options of [{noToken:true},{initial:'callback'},{initial:'wrong'}]){const r=run('jz-login-qr.mjs',options);eq(r.child.status,3);eq(fs.existsSync(r.target),false);}
+const foreign=run('jz-login-qr.mjs',{initial:'wrong'});eq(foreign.child.status,4);eq(foreign.evidence.navigation,0);
+for(const options of [{noToken:true},{initial:'callback'}]){const r=run('jz-login-qr.mjs',options);eq(r.child.status,3);eq(fs.existsSync(r.target),false);}
 const app=run('jz-api.mjs',{target:ready.target,env:{JZ_LIST_APP:'1'}});eq(app.child.status,0);eq(JSON.parse(app.child.stdout).小程序,[{名:'夹具书城'}]);eq(app.evidence.template,0);
 const tpl=run('jz-api.mjs',{target:ready.target,env:{JZ_LIST_TPL:'1'}});eq(tpl.child.status,0);eq(JSON.parse(tpl.child.stdout).wechat_app_id,'fixture-wx');eq(tpl.evidence.template,1);
 const emptyArchive=path.join(dir,'empty-customer.json');

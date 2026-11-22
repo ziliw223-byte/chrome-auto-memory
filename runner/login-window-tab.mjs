@@ -1,5 +1,13 @@
 // User-initiated tab selection in a workbench-owned, account-specific Chrome process.
 // Callers verify the profile and process first. Only inspect tab metadata.
+export function platformPage(pages, origin, targetId = '') {
+  const matches = pages.filter(page => {
+    if (page.type !== 'page' || (targetId && page.id !== targetId)) return false;
+    try { return new URL(page.url).origin === origin; } catch { return false; }
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export async function showLoginTab(port, home, alternateOrigins = [], request = fetch) {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !home) return false;
   const base = 'http://127.0.0.1:' + port;

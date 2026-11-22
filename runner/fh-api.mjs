@@ -16,6 +16,7 @@
 //   推广链接 = 启动页面 + '?' + 启动参数（pages/novel_plugin/index?bookId=…&utm=…&lid=…&book_id=…，pages/ 开头 L4 免 path-fetch）
 //   首个付费章 = ''（凤凰分销无卡点字段，定价在充值模版里）；标号 = FH_MARK 缺省 1（与卡点无推导关系）
 //   日志一律 stderr，禁混 stdout（同知乎/番茄/边锋/九州口径）
+import { platformPage } from './login-window-tab.mjs';
 import fs from 'node:fs';
 import { bSetOf } from './acc-sets.mjs';
 import { holder, edan } from './account.mjs';
@@ -79,7 +80,7 @@ const connect = async () => {
   let list;
   try { list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`, { signal: AbortSignal.timeout(4000) })).json(); }
   catch { die(2, `端口 ${PORT} CDP 不可达 → 先跑 DISPLAY=:0 node runner/ensure-port.mjs ${PORT}`); }
-  const page = list.find(t => t.type === 'page' && t.url.includes('cp.yc.ifeng.com')) || list.find(t => t.type === 'page');
+  const page = platformPage(list, 'https://cp.yc.ifeng.com');
   if (!page) die(2, `端口 ${PORT} 无凤凰页面（自动开页后仍无），停问作者`);
   if (process.env.FH_SESSION_DIAG !== '1' && process.env.FH_SCOPE_DISCOVER !== '1' && /login/i.test(page.url) && !/main\/index/.test(page.url)) die(3, `页面停登录页（${page.url}）→ 需作者人工登录（有头口 ${PORT} 输验证码；跑手禁自动填登）`);
   _ws = new WebSocket(page.webSocketDebuggerUrl);

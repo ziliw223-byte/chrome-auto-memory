@@ -50,7 +50,7 @@ try { const ticket=await captureBusiness(tabs);if(ticket){if(!OPEN_ONLY){await n
 catch {out({ok:false,error:'jz-ticket-invalid',needHuman:true,port:PORT,retained:true,form:'headed'});process.exit(3)}
 // Preserve an existing business page without token for manual recovery.
 if(!businessPage(tabs) && !findLogin(tabs)) {
-  const pg=tabs.find(t=>t.url&&!/^chrome/.test(t.url))||tabs.at(-1);
+  const pg=tabs.length === 1 && ['about:blank','chrome://newtab/'].includes(tabs[0].url) ? tabs[0] : null;
   if(!pg){out({ok:false,error:'no-tab'});process.exit(4)}
   let ws;
   try {ws=new WebSocket(pg.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('nav-timeout')),5000);ws.onopen=()=>{clearTimeout(timer);resolve()};ws.onerror=()=>{clearTimeout(timer);reject(Error('nav-fail'))}});ws.send(JSON.stringify({id:1,method:'Page.navigate',params:{url:LOGIN_URL}}));await new Promise(r=>setTimeout(r,2500));}

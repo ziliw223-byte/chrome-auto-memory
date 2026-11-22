@@ -17,7 +17,7 @@ export async function jzSessionReady(record,root,chrome){
   if(await findOwnedSessionProcess({profilePath:chrome.profilePath(record.profile),port:record.port})!==record.chromePid)return false;
   try{await verifyJzSessionTicket(record,root);return true}catch{return false}
 }
-export async function testJzSession({root,account,key,owner,records,chrome,spawn,version,reopenClosed=false,showExisting,onWindow}){
+export async function testJzSession({root,account,key,owner,records,chrome,spawn,version,reopenClosed=false,showExisting}){
   const pendingKey=path.resolve(root)+':'+account+':'+key;
   let record=records.get(key)||pendingJzSessions.get(pendingKey),created=false;
   // 2026-11-19 规则3 修（spec §3.3 评审#2）：pending 副本（未发布的失败现场）端口已死且 records 无该 key →
@@ -51,7 +51,6 @@ export async function testJzSession({root,account,key,owner,records,chrome,spawn
   if (!created && record.chromePid && showExisting) {
     await showExisting(record.port, JZ_TICKET_ORIGIN + '/admind/login.html', ['https://' + JZ_BUSINESS_HOST]);
   }
-  if (record.chromePid) onWindow?.(record.chromePid);
   if(record.chromePid)pendingJzSessions.set(pendingKey,record);
   const result=record.chromePid ? await spawn(path.join(root,'runner/jz-login-qr.mjs'),[String(record.port),...(!created?['--renew']:[])],{ACCOUNT:account,JZ_SESSION_FILE:jzSessionFile(root,key),JZ_EXPECTED_BUSINESS_PROOF:record.authFingerprint?.startsWith('jz-business-token-v2:')?record.authFingerprint.slice('jz-business-token-v2:'.length):'',DISPLAY:process.env.DISPLAY||':0'},210000) : {exitCode:4,stdout:''};
   let parsed;for(const line of String(result.stdout||'').trim().split('\n').reverse()){try{parsed=JSON.parse(line);break}catch{}}

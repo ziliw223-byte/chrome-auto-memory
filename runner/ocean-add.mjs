@@ -7,6 +7,7 @@
 //     网关批跑自动注入（key→中文名映射见 gateway.runL2）；单本手跑：OCEAN_PLATFORM=点众 node ocean-add.mjs …
 //   默认全链闭环：填完+传图+自检后直接「保存并退出」并回查（作者裁决 2026-09-28：不再停保存前）
 // 前置：有头 Chrome 在 9224（.ocean-profile，登录态长久复用）；被重定向登录页=登录态失效，停下找人过验证
+import { platformPage } from './login-window-tab.mjs';
 import fs from 'fs';
 import { assertOceanScope } from './ocean-scope-guard.mjs';
 import { checkVerifiedSession, probeSessionVersion } from './probe-session-guard.mjs';
@@ -162,7 +163,10 @@ if (!PLATS.includes(PLAT_IN)) {
 const PLAT = PLAT_IN;
 console.log(`书=${BOOK} 起始付费章=${START_CH} 标号=${BIAO} 最低档=${P_MIN} 档位=${PRICE_NB ? '超超小' : '常规'} 男女频=${GENDER_TXT} 版权方=${PLAT} 作者=${AUTHOR}${SHOP !== BOOK ? ' 商品库名=' + SHOP : ''}（闭环：含保存）`);
 
-const getPage = async () => { const ts = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json(); return ts.find(t => t.type === 'page') || null; };
+const getPage = async (targetId = '') => {
+  const pages = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+  return platformPage(pages, 'https://business.oceanengine.com', targetId);
+};
 let page = await getPage();
 if (!page) { console.error('9224 无页面'); process.exit(1); }
 // 2026-11-09 RCA 根治（C·NB 入库卡死实锤：9368 实例 17:38 起跑十几次后目标页 renderer 僵死 → connected 后
@@ -485,7 +489,8 @@ await sleep(500);
 console.log('进场 ok');
 // 重连 ws：导航前建立的旧 ws 收不到 Page.fileChooserOpened（2026-09-28 实测：同页新 ws 即正常）
 ws.close();
-const tgt2 = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find(t => t.type === 'page');
+const tgt2 = await getPage(page.id);
+if (!tgt2) throw Error('原巨量商品页已关闭或离开业务域');
 await connect(tgt2.webSocketDebuggerUrl);
 await send('DOM.enable'); await send('Page.enable');
 
@@ -505,7 +510,8 @@ console.log('级联 ok');
 // 商品图片：真实鼠标点第一个上传框 → 拦截 chooser 塞图
 // 临上传前再重连 ws：早建的 ws 有时收不到 Page.fileChooserOpened（2026-09-28 对照实测，新 ws 即正常）
 ws.close();
-const tgt3 = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find(t => t.type === 'page');
+const tgt3 = await getPage(page.id);
+if (!tgt3) throw Error('原巨量商品页已关闭或离开业务域');
 await connect(tgt3.webSocketDebuggerUrl);
 await send('DOM.enable'); await send('Page.enable');
 let r2 = null;

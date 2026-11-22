@@ -3,6 +3,7 @@
 // 2026-10-13 翻页全扫（作者令「要学会翻页」「翻页数字直接点」）：库详情表有分页（ovui：共 234 条/24 页），
 //   原版只读第 1 页会把后面的书误判未入库 → 每轮从第 1 页起，点翻页器上的页码数字直跳逐页扫全表；
 //   页码不在当前窗口时先点箭头前移窗口再点数字；激活页无进展即停；首屏等表头+数据行出数；首轮打印翻页态诊断
+import { platformPage } from './login-window-tab.mjs';
 import fs from 'fs';
 import { assertOceanScope } from './ocean-scope-guard.mjs';
 import { checkVerifiedSession, probeSessionVersion } from './probe-session-guard.mjs';
@@ -39,7 +40,10 @@ if (WANT_LIB && !NB_OK && String(LIB_ID) !== String(WANT_LIB)) {
 }
 console.log(`[ocean-verify] 账号=${acc()} 档=${isT1() ? '一类' : '二类'} port=${PORT} 分库=${envBFile()} libId=${LIB_ID}${NB_OK ? '(显式指定库/NB 批查)' : ''}`);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const getPage = async () => { const ts = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json(); return ts.find(t => t.type === 'page') || null; };
+const getPage = async (targetId = '') => {
+  const pages = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+  return platformPage(pages, 'https://business.oceanengine.com', targetId);
+};
 let page = await getPage();
 if (!page) { console.error('9224 无页面'); process.exit(1); }
 // 2026-11-09 RCA 根治（与 ocean-add 同批：9368 renderer 僵死实锤）：回查开跑前（只读零写入）对本跑手要连的

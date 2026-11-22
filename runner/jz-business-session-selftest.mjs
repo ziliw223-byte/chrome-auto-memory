@@ -29,6 +29,17 @@ for(const options of [{status:401},{networkFail:true},{tokenSwitch:true},{identi
 for(const options of [{noToken:true},{initial:'callback'},{initial:'wrong'}]){const r=run('jz-login-qr.mjs',options);eq(r.child.status,3);eq(fs.existsSync(r.target),false);}
 const app=run('jz-api.mjs',{target:ready.target,env:{JZ_LIST_APP:'1'}});eq(app.child.status,0);eq(JSON.parse(app.child.stdout).小程序,[{名:'夹具书城'}]);eq(app.evidence.template,0);
 const tpl=run('jz-api.mjs',{target:ready.target,env:{JZ_LIST_TPL:'1'}});eq(tpl.child.status,0);eq(JSON.parse(tpl.child.stdout).wechat_app_id,'fixture-wx');eq(tpl.evidence.template,1);
+const emptyArchive=path.join(dir,'empty-customer.json');
+const {AP_KEYS}=await import('./account-params.mjs');
+fs.writeFileSync(emptyArchive,JSON.stringify({...Object.fromEntries(AP_KEYS.map(key=>[key,key.startsWith('DOUYIN')?[]:{}])),l1:{platforms:{}}}));
+for(const chain of ['std','nb']) for(const mode of ['JZ_LIST_APP','JZ_LIST_TPL']){
+  const probe=run('jz-api.mjs',{target:ready.target,env:{AP_FILE:emptyArchive,L1_CHAIN:chain,[mode]:'1'}});
+  eq(probe.child.status,0);
+  const output=JSON.parse(probe.child.stdout);
+  eq(mode==='JZ_LIST_APP'?output.whoami:output.wechat_app_id,'fixture-wx');
+  eq(probe.evidence.template,mode==='JZ_LIST_TPL'?1:0);
+}
+
 const wrong=run('jz-api.mjs',{target:ready.target,env:{JZ_LIST_TPL:'1',JZ_APP_NAME:'别的书城'}});eq(wrong.child.status,4);eq(wrong.evidence.template,0);
 const produced=whoamiGate('九州','','fixture-wx',null);eq(produced.anchor,'fixture-wx');eq(whoamiGate('九州','','other','fixture-wx').ok,false);eq(whoamiGate('九州','','',null).ok,false);
 const entry={id:'bid-9',acc:'A',chain:'std',plats:{九州:{miniapp:'夹具书城',idAnchor:produced.anchor,sessionKey:'a'.repeat(64),callback:{id:7,name:'fixture-template'},recharge:{id:7,name:'fixture-template'}}}};

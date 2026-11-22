@@ -103,13 +103,15 @@ if (!isolatedJz && (!U || !U.user_id)) die(3, `config-jz.json 缺 users.${ACC}�
 // ── 2026-11-02 l1-params.json 覆盖（三参数真源；std 模板=回传+充值同模板，九州唯一例外口径不变；缺文件=原值零变化）──
 const MARK = String(process.env.JZ_MARK || '1').trim();
 if (MARK !== '1' && MARK !== '2') die(2, `JZ_MARK 非法: ${MARK}（仅 1 或 2）`);
-const _l1std = l1Recharge('九州', ACC, 'std', MARK); // 2026-11-09 两档生效：按 JZ_MARK 切充值模板（标1/标2）
+// 候选刷新发生在首次选择模板之前，只需检查已登录的业务身份。
+const needsTemplate = !JZ_LIST_ON && !JZ_APP_ON;
+const _l1std = needsTemplate ? l1Recharge('九州', ACC, 'std', MARK) : null; // 2026-11-09 两档生效：按 JZ_MARK 切充值模板（标1/标2）
 if (_l1std && _l1std.id) { U.template_id = _l1std.id; U.template_name = _l1std.name; }
 // ── 2026-10-24 两链拆分：NB 链（网关注入 L1_CHAIN=nb）充值换 NB 模板·2026-11-03=抖汐-xzl 6633（真源 account.L1_NB_TPL）──
 //   回传=与常规一致不在此处动；未回填 → exit 4 停问作者，**禁回落常规充值**（作者令）
 //   九州=**回传也走同一模板**（作者令「仅九州例外：回传也走 zl-超超小 模板」）→ 整个覆盖 template_id/name。
 //   ⚠️ 就地改 U 只影响本次进程内存，不写回 config-jz.json。名称按枚举档实测：2026-11-03 起 A/B 两侧均叫「抖汐-xzl」(6633)。
-if (process.env.L1_CHAIN === 'nb') {
+if (needsTemplate && process.env.L1_CHAIN === 'nb') {
   const nbId = l1NbTplOf('九州', ACC);
   if (!nbId) { console.error('STOP: 九州 NB 链模板未回填（account.L1_NB_TPL.九州）→ 停问作者，禁回落常规模板'); process.exit(4); }
   const _l1nb = l1Recharge('九州', ACC, 'nb', 1); // 2026-11-02 l1-params 优先（id+name 同源；缺文件回落 nbId+固定名）

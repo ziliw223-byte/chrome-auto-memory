@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -42,6 +43,10 @@ def main():
     if hashlib.sha256(node_zip.read_bytes()).hexdigest() != NODE_SHA:
         raise SystemExit("Node archive SHA-256 mismatch")
     ref = git("rev-parse", "HEAD").decode().strip()
+    schedule = git("show", ref+":packaging/windows/weekly-policy.json")
+    if hashlib.sha256(schedule).hexdigest() != "41555239b926217ddd32dfc95fc96343ecbcac749320f46b5456bc8580416cef":
+        raise SystemExit("Annual authorization schedule fingerprint mismatch")
+    policy = json.dumps(json.loads(schedule), separators=(",", ":")).encode()
     tracked = git("ls-tree", "-rz", "--name-only", ref, "runner").decode().split("\0")
     files = sorted(filter(application_file, tracked))
     subprocess.run(["node", "runner/private-files.mjs", "--assert-public"],
@@ -52,7 +57,13 @@ def main():
             public = git("archive", "--format=tar", ref, "--", *files)
             with tarfile.open(fileobj=io.BytesIO(public)) as archive:
                 for name in files:
-                    bundle.writestr(name, archive.extractfile(name).read())
+                    content = archive.extractfile(name).read()
+                    if name == "runner/weekly-license.mjs":
+                        anchor = b"export const packagedSchedule = null;"
+                        if content.count(anchor) != 1:
+                            raise SystemExit("Missing Windows authorization build marker")
+                        content = content.replace(anchor, b"export const packagedSchedule = " + policy + b";")
+                    bundle.writestr(name, content)
             with ZipFile(node_zip) as nz:
                 for name in ("node.exe", "LICENSE"):
                     bundle.writestr("runtime/"+name, nz.read(NODE+"/"+name))

@@ -103,7 +103,7 @@ try {
 // Real panel runL1Once and l4Validate -> early L4 gate, with transport and side effects stubbed.
 const panel = read('panel/panel.mjs'), sent = [];
 let selected = b;
-const ctx = vm.createContext({ CUSTOMER_PANEL:true, windowsCustomer:true, productFeatures:{submitAds:false},
+const ctx = vm.createContext({ businessAllowed:()=>true, CUSTOMER_PANEL:true, windowsCustomer:true, productFeatures:{submitAds:false},
   accSetConfiguredPlatforms: plats => Object.keys(plats), platformLoginConfigured: () => true, systemLoginConfigured: () => true,
   matchesPlatformSessionAnchor: (anchor, record) => anchor === record.identity, ACCOUNT_WORK:{getStore:()=>null}, reserveL1Port:async (_, hold)=>hold(),
   console, process: { env: { L1_PROBE_ALLOW: '1' } }, fs: { existsSync: () => true }, path, PROJECT_ROOT: '/fixture',

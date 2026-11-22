@@ -87,11 +87,11 @@ func run() error {
 	}
 	defer syscall.CloseHandle(syscall.Handle(event))
 	if existing {
-		if !waitReady(30 * time.Second) {
-			return errors.New("已有启动器，但 Panel 未就绪。请查看启动日志；如仍在使用上一版，请先退出旧版")
-		}
 		switch message("工作台已在运行。\n\n是：打开网页\n否：退出工作台\n取消：保持运行", 0x23) {
 		case 6:
+			if !waitReady(3*time.Second, 0) {
+				return errors.New("已有工作台未通过新版授权协议检查，请先退出旧版")
+			}
 			return openPage()
 		case 7:
 			if message("确认停止本机工作台？请先完成正在运行的任务。", 0x124) == 6 {
@@ -189,7 +189,7 @@ func run() error {
 	done := make(chan error, 1)
 	go func() { done <- panel.Wait() }()
 	defer panel.Process.Kill()
-	if !waitReady(25 * time.Second) {
+	if !waitReady(25*time.Second, panel.Process.Pid) {
 		return errors.New("Panel 在启动期限内没有响应，请查看日志中的首个错误")
 	}
 	fmt.Println(time.Now().Format(time.RFC3339), "Panel 已就绪，打开书单出参")
@@ -213,20 +213,22 @@ func run() error {
 	}
 }
 
-func waitReady(timeout time.Duration) bool {
+func waitReady(timeout time.Duration, pid int) bool {
 	client := http.Client{Timeout: time.Second}
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		resp, err := client.Get(homeURL + "/api/ping")
 		if err == nil {
 			var v struct {
-				Ok    bool
-				Port  int
-				Build string
+				Ok              bool
+				Port            int
+				Build           string
+				LicenseProtocol int
+				Pid             int
 			}
 			decodeErr := json.NewDecoder(resp.Body).Decode(&v)
 			resp.Body.Close()
-			if resp.StatusCode == 200 && decodeErr == nil && v.Ok && v.Port == 19223 && v.Build != "" {
+			if resp.StatusCode == 200 && decodeErr == nil && v.Ok && v.Port == 19223 && v.Build != "" && v.LicenseProtocol == 1 && (pid == 0 || v.Pid == pid) {
 				return true
 			}
 		}
@@ -236,7 +238,7 @@ func waitReady(timeout time.Duration) bool {
 }
 
 func openPage() error {
-	url, _ := syscall.UTF16PtrFromString(homeURL + "/jz1.html")
+	url, _ := syscall.UTF16PtrFromString(homeURL + "/license-entry")
 	result, _, _ := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(0, 0, uintptr(unsafe.Pointer(url)), 0, 0, 1)
 	if result <= 32 {
 		return errors.New("无法打开默认浏览器，请检查 Windows 默认浏览器设置")

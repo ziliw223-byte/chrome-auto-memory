@@ -10,6 +10,8 @@ import { followMaterialBook } from './l8-material-title.mjs';
 //       spawn 参数数组执行（无 shell 拼接）；写操作闸：confirmReal=false 时强制降级 DRY/去 --confirm；
 //       /api/jz1（一阶段出参·七平台：九州/点众/七猫/知乎/番茄/边锋/掌阅〔2026-11-09〕）默认关，须执行机 L1_PROBE_ALLOW=1 + confirmReal=true 双闸；
 //       /api/l4（L4 出策略·「商品×抖音号」组合分配 + 真存策略，2026-11-04 A、2026-11-04（二）加 B）同双闸（2026-11-16 作者令⑥：零写入预演 dry 已删，恒须 confirmReal=true）。
+import { createLicense, receiptFile, packagedSchedule } from '../weekly-license.mjs';
+import { licenseRoute } from './weekly-license-http.mjs';
 import http from 'node:http';
 import net from 'node:net';
 import fs from 'node:fs';
@@ -484,6 +486,7 @@ async function keepaliveOne(key, record) {
   finally { releaseLease(lease); }
 }
 async function keepAlivePass() {
+  if (!businessAllowed()) return;
   for (const [key, record] of [...LOGIN_TEST_SESSIONS]) {
     try { await keepaliveOne(key, record); } catch (e) { console.error(`[keepalive] 单条异常 ${record.plat}@${record.port}: ${String((e && e.message) || e).slice(0, 160)}`); } // 单条异常不阻断巡检
   }
@@ -592,6 +595,7 @@ function handleRun(req, res) {
       emit('warn', `共 ${jobs.length} 条任务 · ${confirmReal ? '写操作真执行' : '预演模式（DRY/停手）'}`);
       for (let i = 0; i < jobs.length; i++) {
         if (res.writableEnded || res.destroyed) break;
+        if (!businessAllowed()) { emit('warn',lockedResult().note); break; }
         const j = jobs[i];
         // 白名单校验
         if (!j || typeof j.script !== 'string' || !WHITELIST.has(j.script)) {
@@ -1458,6 +1462,7 @@ function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected = 
   });
 }
 async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
+  if (!businessAllowed()) return lockedResult();
   const ch = chain === 'nb' ? 'nb' : 'std'; // 2026-11-03 作者令 NB 并入本页：nb → env 注入 L1_CHAIN=nb（跑手据此 E段/充值/回传走 NB 档；缺省 std 零变化）
   // 2026-11-14 作者令清理：C·常规 cid-1/cid-2 选池闸与注入整体移除（C 回退 cid-1 原配置缺省）；
   //   accSet 形参保留——B 档行级池只认 L1 行载荷（2026-11-14 作者令「L1 绑池、L4 只选路」），B 门见下
@@ -1582,6 +1587,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
   }
   const results = [];
   for (const book of books) {
+    if (!businessAllowed()) return { ...lockedResult(), results };
     if (ACCOUNT_WORK.getStore()?.cancelled?.()) return { ok:false, error:'cancelled', note:'建链已取消', results };
     const t0 = Date.now();
     const bid = String(book.id || '').trim();
@@ -1957,7 +1963,14 @@ function accLabels() {
 //   缺档案 = 与旧硬编码逐字段一致（三机零扰动）；客户机以 machine.json 配自己的账号/口池/资产。
 const MACH = loadMachine();
 const CUSTOMER_PANEL = resolveRole({ machine: MACH.machine }) === 'customer';
-const windowsCustomer = process.env.YIFEN_EDITION === 'windows-customer';
+const windowsCustomer = !!packagedSchedule || process.env.YIFEN_EDITION === 'windows-customer';
+const weeklyLicense = windowsCustomer ? createLicense(packagedSchedule, receiptFile(path.join(PROJECT_ROOT,'weekly-receipt.bin'))) : null;
+function businessAllowed() { return !weeklyLicense || weeklyLicense.status().state === 'open'; }
+const lockedResult = () => ({ok:false,error:'license-locked',note:'工作台授权待验证，等待中的任务未开始'});
+if (weeklyLicense) {
+  await weeklyLicense.init();
+  setInterval(() => weeklyLicense.sync(), 15000).unref();
+}
 const productFeatures = Object.freeze({
   desktopSetup: process.env.YIFEN_DESKTOP === '1',
   submitAds: !windowsCustomer && !CUSTOMER_PANEL,
@@ -2089,6 +2102,7 @@ function l4Validate(row) {
 }
 
 async function l4Run(v, opt) {
+  if (!businessAllowed()) return lockedResult();
   const confirmReal = opt.confirmReal === true; // 2026-11-16 作者令⑥：零写入预演（dry/CL_NO_SAVE/CL_DRY）UI+API 整体删除——只留真存单路
   const accRaw = String(opt.acc || '').toUpperCase();
   const acc = accRaw === 'B' || accRaw === 'C' ? accRaw : 'A';   // 2026-11-08 机器C 转正令：C 账号接入（页面按本机服务集单选）
@@ -2584,7 +2598,7 @@ const L4_RECOVERY=openRecoveryStore();
 const L4_RECOVERY_ACTIVE=new Set();
 const l8Appends = appendJournal(path.join(PROJECT_ROOT,'runner','tmp','l8-project-appends'));
 const l8StateFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-state.json');
-const l8AutoEnabled = () => !CUSTOMER_PANEL && L4_ACC().includes('A') && process.env.L1_PROBE_ALLOW === '1';
+const l8AutoEnabled = () => businessAllowed() && !windowsCustomer && !CUSTOMER_PANEL && L4_ACC().includes('A') && process.env.L1_PROBE_ALLOW === '1';
 function clSnapshotFor(entry) {
   const {account:login,password}=entry.sysCred.cl;
   const key=loginTestKey('创量','',login,password,entry.acc);
@@ -3875,6 +3889,7 @@ function l5KickAny() {
 //   fin 段：写回 gen 段 state 快照 → stages={¬gen,dl,up} → resume+already 跳过重提 → 轮询/下载/上传
 //   同刻恒 1 本 spawn（单锁纪律不变）
 function l5FreeKickNext() {
+  if (!businessAllowed()) return false;
   try {
     if (fs.existsSync(PAUSE_FLAG)) return false;
     if (l5child || L5_SETTLING) return false;
@@ -4123,6 +4138,7 @@ function l5AfterBatch(opt = {}) {
 
 // 取下一群自动开跑（FIFO；全停/在跑/锁占用 → 不动）
 function l5KickNext() {
+  if (!businessAllowed()) return false;
   if (fs.existsSync(PAUSE_FLAG)) return false;   // 2026-11-11 停车根治：暂停标记在=停在原地，直到「继续」清标记
   if (l5child) return false;
   const lock = lockInfo();
@@ -5351,6 +5367,7 @@ async function l7RenderGrab(url) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
+  if (weeklyLicense && licenseRoute(req,res,url,weeklyLicense,PORT)) return;
   res.corsOrigin = String(req.headers.origin || ''); // 总控页跨机调用（CORS 闸见 send()）
   if (req.method === 'OPTIONS') return send(res, 204, ''); // 预检（POST application/json 先发 OPTIONS）
   if (req.method === 'GET' && url.pathname === '/platforms.js') {
@@ -5361,7 +5378,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === 'GET' && url.pathname === '/api/ping') {
-    return send(res, 200, JSON.stringify({ ok: true, port: PORT, build: PANEL_BUILD, buildScope: PANEL_BUILD_INFO.buildScope, buildFiles: PANEL_BUILD_INFO.buildFiles, busy: { l1: live.size, l4: l4Busy.size, accsets: accsetOperations, l8Auto: Number(L8_AUTO.inFlight()) } }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, port: PORT, build: PANEL_BUILD, licenseProtocol: weeklyLicense ? 1 : 0, pid: process.pid, buildScope: PANEL_BUILD_INFO.buildScope, buildFiles: PANEL_BUILD_INFO.buildFiles, busy: { l1: live.size, l4: l4Busy.size, accsets: accsetOperations, l8Auto: Number(L8_AUTO.inFlight()) } }), MIME['.json']);
   }
   if (req.method === 'GET' && url.pathname === '/api/account-compat') {
     return send(res, 200, JSON.stringify(accountArchiveReport()), MIME['.json']);
@@ -6662,17 +6679,23 @@ const server = http.createServer((req, res) => {
     let name = url.pathname === '/' ? landingPage : url.pathname.replace(/^\/+/, '');
     try { name = decodeURIComponent(name); } catch { /* 保留原值 */ }
     const ext = path.extname(name).toLowerCase();
+    const withLicenseUI = buf => {
+      if (!weeklyLicense || ext !== '.html') return buf;
+      const html = String(buf), script = '<script defer src="/weekly-license-ui.js"></script>';
+      return Buffer.from(/<\/body>/i.test(html) ? html.replace(/<\/body>/i,script+'</body>') : html+script);
+    };
     if (customerPagesOnly && ['atelier/index.html', 'atelier/customer-showcase.html'].includes(name)) {
-      return send(res, 200, fs.readFileSync(path.join(PANEL_DIR, 'atelier', 'customer-showcase.html')), MIME['.html']);
+      return send(res, 200, withLicenseUI(fs.readFileSync(path.join(PANEL_DIR, 'atelier', 'customer-showcase.html'))), MIME['.html']);
     }
     const desktopSetupPage = productFeatures.desktopSetup && name === 'desktop-setup.html';
     if (customerPagesOnly && ext === '.html' && !desktopSetupPage && !['home.html', 'jz1.html', 'l4.html'].includes(name)) {
-      return send(res, 200, fs.readFileSync(path.join(PANEL_DIR, 'customer-preview.html')), MIME['.html']);
+      return send(res, 200, withLicenseUI(fs.readFileSync(path.join(PANEL_DIR, 'customer-preview.html'))), MIME['.html']);
     }
     const abs = path.resolve(PANEL_DIR, name || landingPage);
     const within = abs === PANEL_DIR || abs.startsWith(PANEL_DIR + path.sep);
     if (within && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
       let buf = fs.readFileSync(abs);
+      buf = withLicenseUI(buf);
       if (productFeatures.desktopSetup && ['jz1.html','l1params.html'].includes(name)) {
         const menu='<nav class="suite-links" aria-label="管理与设置">';
         buf=Buffer.from(String(buf).replace(menu,menu+'<a href="desktop-setup.html">本机参数初始化</a>'));

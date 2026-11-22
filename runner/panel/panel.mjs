@@ -6651,6 +6651,9 @@ const server = http.createServer((req, res) => {
     let name = url.pathname === '/' ? landingPage : url.pathname.replace(/^\/+/, '');
     try { name = decodeURIComponent(name); } catch { /* 保留原值 */ }
     const ext = path.extname(name).toLowerCase();
+    if (customerPagesOnly && ['atelier/index.html', 'atelier/customer-showcase.html'].includes(name)) {
+      return send(res, 200, fs.readFileSync(path.join(PANEL_DIR, 'atelier', 'customer-showcase.html')), MIME['.html']);
+    }
     if (customerPagesOnly && ext === '.html' && !['jz1.html', 'l4.html'].includes(name)) {
       return send(res, 200, fs.readFileSync(path.join(PANEL_DIR, 'customer-preview.html')), MIME['.html']);
     }

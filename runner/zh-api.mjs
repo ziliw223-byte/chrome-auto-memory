@@ -151,7 +151,6 @@ async function connect() {
   await new Promise(r => { ws.onopen = r; });
   ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } };
   await send('Page.enable');
-  await send('Page.bringToFront');
   await sleep(600);
 }
 const send = (m, p = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method: m, params: p })); });

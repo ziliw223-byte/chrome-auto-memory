@@ -6651,7 +6651,8 @@ const server = http.createServer((req, res) => {
     let name = url.pathname === '/' ? landingPage : url.pathname.replace(/^\/+/, '');
     try { name = decodeURIComponent(name); } catch { /* 保留原值 */ }
     const ext = path.extname(name).toLowerCase();
-    if (customerPagesOnly && ext === '.html' && !['jz1.html', 'l4.html'].includes(name)) {
+    const desktopSetupPage = productFeatures.desktopSetup && name === 'desktop-setup.html';
+    if (customerPagesOnly && ext === '.html' && !desktopSetupPage && !['jz1.html', 'l4.html'].includes(name)) {
       return send(res, 200, fs.readFileSync(path.join(PANEL_DIR, 'customer-preview.html')), MIME['.html']);
     }
     const abs = path.resolve(PANEL_DIR, name || landingPage);

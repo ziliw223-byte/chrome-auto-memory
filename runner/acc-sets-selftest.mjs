@@ -210,9 +210,11 @@ try {
   check('credential-only tiers can be selected but require platform initialization before execution', () => {
     const draft = { ...entry('A','bid-90','std'), chanSfx:'-b90', loginName:'七猫主账号',
       loginPlatforms:{ 七猫:{account:'fixture-saved',password:'fixture-secret'} }, loginSystems:{ cl:{account:'fixture-cl-plan',password:'fixture-secret'} } };
+    draft.deliveryPreset = {operatorName:'测试投手',fixedBid:'13.25',dailyBudget:'800'};
     sets.accSetsSave(draft, { expectedRevision:'new', credentialsOnly:true });
     const saved = sets.bSetOf(draft.id, 'A', 'std');
     assert.equal(saved.loginName, '七猫主账号');
+    assert.deepEqual(saved.deliveryPreset, {operatorName:'测试投手',fixedBid:13.25,dailyBudget:800});
     assert.deepEqual(saved.plats, {});
     assert.equal(saved.loginSystems.cl.account, 'fixture-cl-plan');
     assert.equal(sets.systemLoginConfigured(saved, 'cl'), false);
@@ -223,6 +225,7 @@ try {
     const ready = sets.bSetOf(draft.id,'A','std');
     assert.equal(sets.platformLoginConfigured(ready,'七猫'),true);
     assert.equal(ready.l1Only,true);
+    assert.deepEqual(ready.deliveryPreset,saved.deliveryPreset);
     assert.equal(ready.loginSystems.cl.account,'fixture-cl-plan');
     sets.accSetsSave({ ...ready, chanSfx:'-renamed90', loginName:'七猫新名称', loginPlatforms:{ 七猫:{account:'other-fixture',password:'fixture-secret'} } }, {expectedRevision:ready.revision,credentialsOnly:true});
     const updated = sets.bSetOf(draft.id,'A','std');

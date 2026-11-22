@@ -78,6 +78,9 @@ try {
   accountPage.input('#afId', 'bid-25');
   accountPage.input('#afSfx', '-custom25');
   accountPage.input('#afLoginName', '七猫主账号');
+  accountPage.input('#afOperator', '测试投手');
+  accountPage.input('#afFixedBid', '13.25');
+  accountPage.input('#afDailyBudget', '800');
   accountPage.input('[data-saved-platform="七猫"] [data-field=account]', 'saved-qm');
   accountPage.input('[data-saved-platform="七猫"] [data-field=password]', 'saved-password');
   for (const [name,user] of [['巨量','saved-ocean'],['创量','saved-cl']]) {
@@ -90,6 +93,7 @@ try {
     assert.equal(saved.id, 'bid-25');
     assert.equal(saved.chanSfx, '-custom25');
     assert.equal(saved.loginName, '七猫主账号');
+    assert.deepEqual(JSON.parse(JSON.stringify(saved.deliveryPreset)), { operatorName:'测试投手', fixedBid:'13.25', dailyBudget:'800' });
     assert.equal(saved.plats, undefined);
     assert.equal(saved.loginSystems.ocean.account, 'saved-ocean');
     assert.equal(saved.loginSystems.cl.account, 'saved-cl');
@@ -106,6 +110,11 @@ try {
     assert(book.w.document.getElementById('btnDeliverySettings').hidden);
     assert.match(book.w.document.getElementById('l1DeliveryStatus').textContent,/沿用本机原配置/);
     assert(book.w.document.getElementById('l1LibId').disabled);
+  });
+  book.change('#chainSel', 'std:bid-25');
+  checked('selected operator is shown and remembered for navigation', () => {
+    assert.equal(book.w.sessionStorage.getItem('delivery.active-tier.v1'), 'std:bid-25');
+    assert.match(book.w.document.querySelector('#state').textContent, /测试投手/);
   });
   const deletePage = await page([], false, false, [...baseSets,tier]);
   const deleteStatus = deletePage.w.document.getElementById('accSetStatus');

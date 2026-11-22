@@ -31,7 +31,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { acquireLease, releaseLease } from './operation-lease.mjs';
 import { commitFiles, recoverTransaction } from './file-transaction.mjs';
-import { readRunContext } from './acc-set-context.mjs';
+import { normalizeDeliveryPreset, readRunContext } from './acc-set-context.mjs';
 import { yyRuleFromId } from './yy-pool-params.mjs';
 import { fhScopeError } from './fh-session.mjs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -596,7 +596,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const loginName = typeof e.loginName === 'string' ? e.loginName.trim() : '';
     if (!loginName || loginName.length > 30) throw Error('档位显示名须为 1~30 字');
     if (all.some(row => row.id !== e.id && (row.loginName || row.name) === loginName)) throw Error('档位显示名已使用');
-    const saved = { ...(previous || shell), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
+    const preset = e.deliveryPreset === undefined ? previous?.deliveryPreset : normalizeDeliveryPreset(e.deliveryPreset);
+    const saved = { ...(previous || shell), ...(preset && { deliveryPreset: preset }), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
     if (previous) d.sets[d.sets.indexOf(previous)] = saved;
     else d.sets.push(saved);
   } else if (deleteId) {
@@ -615,6 +616,9 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const ve = validateBSet(e, others); if (ve) throw new Error(ve);
     const vu = validateUnique(e, all); if (vu) throw new Error(vu);
     const vp = validatePlats(e.plats, acc, e.chain, true); if (vp) throw new Error(vp);
+    e = { ...e };
+    delete e.deliveryPreset;
+    if (previous?.deliveryPreset) e = { ...e, deliveryPreset: previous.deliveryPreset };
     if (previous?.loginPlatforms) {
       e = { ...e, loginPlatforms: previous.loginPlatforms, loginSystems: previous.loginSystems, loginName: previous.loginName };
       if (Object.keys(e.plats).some(platform => !platformLoginConfigured(e, platform) &&

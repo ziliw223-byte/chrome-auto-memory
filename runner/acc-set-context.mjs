@@ -6,11 +6,34 @@ const stable = value => Array.isArray(value) ? value.map(stable) : value && type
 export const setDigest = entry => createHash('sha256').update(JSON.stringify(stable(entry))).digest('hex');
 // Editing revision is an optimistic lock, not a link compatibility version.
 export function linkDigest(entry, platform) {
-  return setDigest({ id: entry.id, acc: entry.acc, chain: entry.chain, edan: entry.edan, chanSfx: entry.chanSfx, platform, node: entry.plats?.[platform] });
+  return setDigest({ operatorName: entry.deliveryPreset?.operatorName, id: entry.id, acc: entry.acc, chain: entry.chain, edan: entry.edan, chanSfx: entry.chanSfx, platform, node: entry.plats?.[platform] });
 }
 export function executionDigest(entry, platform) {
-  return setDigest({ link: linkDigest(entry, platform), libIn: entry.libIn !== false, libId: entry.libId, template: entry.clTpl?.[platform], templateBinding: entry.templateBindings?.[platform], pool: entry.pool, nbMode: entry.nbMode, sysCred: entry.sysCred });
+  return setDigest({ deliveryPreset: entry.deliveryPreset, link: linkDigest(entry, platform), libIn: entry.libIn !== false, libId: entry.libId, template: entry.clTpl?.[platform], templateBinding: entry.templateBindings?.[platform], pool: entry.pool, nbMode: entry.nbMode, sysCred: entry.sysCred });
 }
+export function normalizeDeliveryPreset(preset) {
+  const name = typeof preset?.operatorName === 'string' ? preset.operatorName.trim() : '';
+  if (!name || name.length > 30 || !/^[\p{L}\p{N} ·._（）()-]+$/u.test(name) || name.includes('-B')) {
+    throw Error('投手名称须为 1~30 字，请使用文字、数字、空格或常用姓名符号');
+  }
+  const amount = (value, label) => {
+    if (!['number','string'].includes(typeof value) || !/^\d+(?:\.\d{1,2})?$/.test(String(value)) ||
+        !(Number(value) > 0) || !Number.isSafeInteger(Math.round(Number(value) * 100))) {
+      throw Error(label + '须为大于零的金额，最多两位小数');
+    }
+    return Number(value);
+  };
+  return { operatorName: name, fixedBid: amount(preset.fixedBid, 'L4 固定出价'), dailyBudget: amount(preset.dailyBudget, '日预算') };
+}
+
+export function applyDeliveryPreset(config, preset, mode) {
+  const { fixedBid, dailyBudget } = normalizeDeliveryPreset(preset);
+  config.dailyBudget = dailyBudget;
+  config.bidConfig = mode === 'nobid'
+    ? { ...config.bidConfig, strategy: 'max_convert' }
+    : { ...config.bidConfig, strategy: 'stable_cost', bidMode: 'fixed', fixedValue: fixedBid };
+}
+
 export function handoffIdentity(snapshot) {
   if (!snapshot) return null;
   const { entry } = snapshot;

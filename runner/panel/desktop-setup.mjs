@@ -8,7 +8,7 @@ export async function desktopSetup(req,res,accounts,port){
   const reply=(status,data)=>res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}).end(JSON.stringify(data));
   if(req.headers.host!=='127.0.0.1:'+port)return reply(403,{error:'仅允许本机工作台访问'});
   try {
-    const fields=specFor(ALL_PLATS,accounts).filter(x=>!x.derive);
+    const fields=specFor(ALL_PLATS,accounts).filter(x=>!x.derive && !x.path.startsWith('HOLDER.') && !['BID_FIXED','BUDGET_FIXED'].includes(x.path));
     const read=()=>JSON.parse(fs.readFileSync(AP_FILE,'utf8'));
     if(req.method==='GET'){
       const doc=read();

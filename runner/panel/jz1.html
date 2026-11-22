@@ -467,6 +467,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 #l1PlatformSetup :is(#btnSetDel,#btnSetCancel),
 .suite-account-view #accSetForm > :not(:first-child):not(#afLoginCredentials):not(:last-child),
 .suite-account-view #accSetForm .suite-account-field:has(:is(#afEdan,#afL1Only,#afLib,[name=afLibIn])){display:none!important}
+#afLoginCredentials>label:not(.ck){display:grid;gap:4px;margin:8px 0;max-width:28rem}
 #l1Delivery{margin:12px 0 18px}
 #l1Delivery[hidden],#l1Delivery [hidden]{display:none!important}
 
@@ -515,8 +516,12 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 
 </style>
 <!-- SUITE-DESIGN-END -->
+<style>
+.suite-account-picker{display:grid;gap:5px;padding:4px 12px 10px;color:#e3ebe1;font-size:12px}
+.suite-account-picker select{width:100%;min-width:0;padding:7px;border:1px solid #90a48c;border-radius:5px;background:#fff;color:#24382c;font:inherit}
+</style>
 </head>
-<body class="atelier page-jz1"><a class="suite-skip" href="#suite-workspace">跳到工作区</a><div class="suite-mobile"><a class="suite-brand" href="home.html"><img class="suite-mark" src="atelier/assets/lanyu-mark.jpeg" alt=""><span><b>兰宇科技</b><small>LANYU TECHNOLOGY</small></span></a><button type="button" data-suite-menu aria-controls="suite-navigation" aria-expanded="false">菜单</button></div><button class="suite-nav-shade" aria-label="关闭菜单" hidden></button><aside class="suite-nav" id="suite-navigation" aria-label="工作台导航"><a class="suite-brand" href="home.html"><img class="suite-mark" src="atelier/assets/lanyu-mark.jpeg" alt=""><span><b>兰宇科技</b><small>LANYU TECHNOLOGY</small></span></a><div class="suite-group">工作空间</div><nav class="suite-links" aria-label="工作空间"><a class="suite-link" href="home.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/></svg><span>工作总览</span></a></nav><div class="suite-group">内容与投放</div><nav class="suite-links" aria-label="内容与投放"><a class="suite-link" href="jz1.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v16M3 4h5a5 5 0 0 1 4 2 5 5 0 0 1 4-2h5v16h-5a5 5 0 0 0-4 2 5 5 0 0 0-4-2H3z"/></svg><span>书单出参</span><small>L1</small></a><a class="suite-link" href="l4.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span>策略编排</span><small>L4</small></a><a class="suite-link" href="l5.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span>视频素材</span><small>L5</small></a><a class="suite-link" href="l6.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/></svg><span>图文素材</span><small>L6</small></a><a class="suite-link" href="l7.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg><span>链接抓文本</span><small>L7</small></a><a class="suite-link" href="l8.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg><span>起量素材</span><small>L8</small></a></nav><div class="suite-group">管理与设置</div><nav class="suite-links" aria-label="管理与设置"><a class="suite-link" href="jz1.html?view=accounts" data-suite-account-link><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v2"/></svg><span>投放账户</span><small>本机</small></a><a class="suite-link" href="l1params.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg><span>投放参数</span></a><a class="suite-link" href="scql.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></svg><span>素材清理</span></a><a class="suite-link" href="ctrl.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="13" rx="2"/><path d="M8 21h8M12 16v5"/></svg><span>设备总控</span></a></nav><details class="suite-tools"><summary>本地工具与存档</summary><nav class="suite-links" aria-label="本地工具与存档"><a class="suite-link" href="first.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>命名码工具</span></a><a class="suite-link" href="second.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>九州交接工具</span></a><a class="suite-link" href="third.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>派发格式存档</span></a><a class="suite-link" href="fourth.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>文档转文本</span></a><a class="suite-link" href="fifth.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>文本检索</span></a><a class="suite-link" href="sixth.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>音轨提取</span></a></nav></details><a class="suite-design-link" href="atelier/customer-showcase.html">产品展版 ↗</a><div class="suite-colophon">给我一本书，<br>还你一份未来。<small>以兰之心 · 探宇之界</small></div></aside><div class="suite-app"><div class="suite-top"><span>工作台 / <strong>书单出参</strong></span><div class="suite-top-actions"><a href="home.html">工作总览</a><button type="button" class="suite-help-button" data-suite-help aria-label="查看书单出参操作指引"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4M12 17h.01"/></svg></button></div></div><div class="suite-heading" id="suite-workspace" tabindex="-1"><div><h1>书单出参</h1><p>准备书单，生成推广参数，再交接到策略编排。</p></div><em lang="en">From books to parameters</em></div>
+<body class="atelier page-jz1"><a class="suite-skip" href="#suite-workspace">跳到工作区</a><div class="suite-mobile"><a class="suite-brand" href="home.html"><img class="suite-mark" src="atelier/assets/lanyu-mark.jpeg" alt=""><span><b>兰宇科技</b><small>LANYU TECHNOLOGY</small></span></a><button type="button" data-suite-menu aria-controls="suite-navigation" aria-expanded="false">菜单</button></div><button class="suite-nav-shade" aria-label="关闭菜单" hidden></button><aside class="suite-nav" id="suite-navigation" aria-label="工作台导航"><a class="suite-brand" href="home.html"><img class="suite-mark" src="atelier/assets/lanyu-mark.jpeg" alt=""><span><b>兰宇科技</b><small>LANYU TECHNOLOGY</small></span></a><div class="suite-group">工作空间</div><nav class="suite-links" aria-label="工作空间"><a class="suite-link" href="home.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/></svg><span>工作总览</span></a><a class="suite-link" href="jz1.html?view=accounts" data-suite-account-link><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v2"/></svg><span>投放账户</span><small>本机</small></a><label class="suite-account-picker">当前投放账户<select id="chainSel" aria-label="当前投放账户"><option value="">请选择投放账户</option></select></label></nav><div class="suite-group">内容与投放</div><nav class="suite-links" aria-label="内容与投放"><a class="suite-link" href="jz1.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v16M3 4h5a5 5 0 0 1 4 2 5 5 0 0 1 4-2h5v16h-5a5 5 0 0 0-4 2 5 5 0 0 0-4-2H3z"/></svg><span>书单出参</span><small>L1</small></a><a class="suite-link" href="l4.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span>策略编排</span><small>L4</small></a><a class="suite-link" href="l5.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span>视频素材</span><small>L5</small></a><a class="suite-link" href="l6.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/></svg><span>图文素材</span><small>L6</small></a><a class="suite-link" href="l7.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg><span>链接抓文本</span><small>L7</small></a><a class="suite-link" href="l8.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg><span>起量素材</span><small>L8</small></a></nav><div class="suite-group">管理与设置</div><nav class="suite-links" aria-label="管理与设置"><a class="suite-link" href="l1params.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg><span>投放参数</span></a><a class="suite-link" href="scql.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></svg><span>素材清理</span></a><a class="suite-link" href="ctrl.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="13" rx="2"/><path d="M8 21h8M12 16v5"/></svg><span>设备总控</span></a></nav><details class="suite-tools"><summary>本地工具与存档</summary><nav class="suite-links" aria-label="本地工具与存档"><a class="suite-link" href="first.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>命名码工具</span></a><a class="suite-link" href="second.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>九州交接工具</span></a><a class="suite-link" href="third.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>派发格式存档</span></a><a class="suite-link" href="fourth.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>文档转文本</span></a><a class="suite-link" href="fifth.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>文本检索</span></a><a class="suite-link" href="sixth.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L3 17a3 3 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-4-4z"/></svg><span>音轨提取</span></a></nav></details><a class="suite-design-link" href="atelier/customer-showcase.html">产品展版 ↗</a><div class="suite-colophon">给我一本书，<br>还你一份未来。<small>以兰之心 · 探宇之界</small></div></aside><div class="suite-app"><div class="suite-top"><span>工作台 / <strong>书单出参</strong></span><div class="suite-top-actions"><a href="home.html">工作总览</a><button type="button" class="suite-help-button" data-suite-help aria-label="查看书单出参操作指引"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4M12 17h.01"/></svg></button></div></div><div class="suite-heading" id="suite-workspace" tabindex="-1"><div><h1>书单出参</h1><p>准备书单，生成推广参数，再交接到策略编排。</p></div><em lang="en">From books to parameters</em></div>
 <canvas id="bg"></canvas>
 <div class="sky" aria-hidden="true">
   <div class="stars"></div>
@@ -530,7 +535,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <span class="logo">兰宇<em>科技</em></span>
   </div>
   <div class="nav-status">
-    <span id="state" class="state-pill">一阶段 · 账号A</span>
+    <span id="state" class="state-pill">投放账户未选</span>
     <a class="nav-link" href="l1params.html" title="三参数 + 投放参数（主体名/E段/卡点金额/定价）——本机文件，各机各改">⚙ L1 配置</a>
     <a class="nav-link" href="home.html">← 首页</a>
   </div>
@@ -567,9 +572,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 
   <!-- ══ 2026-11-19 作者令「L1 界面重构」① 档位前置：档位 → 平台 的前置筛选；默认必须为空（只能下拉选） ══ -->
   <div class="bar" id="tierBar">
-    <span class="acc-lab">档位</span>
     <!-- 2026-11-17 作者令④（链默认改下拉）+ 2026-11-19 档位置顶：恒空占位「请选择档位」，不默认选中任何档 -->
-    <select id="chainSel" class="inp" style="min-width:240px" title="必须先选档位：选档后平台区才可用；切换只影响新备书的行"><option value="">请选择档位</option></select>
     <a class="mini" id="btnAccMgr" href="jz1.html?view=accounts">管理当前档</a>
   </div>
   <section id="l1Delivery" aria-label="投放设置">
@@ -761,6 +764,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;
 
 const CUSTOMER_PANEL = document.documentElement.hasAttribute('data-customer-panel');
 const accountWorkspace = new URLSearchParams(location.search).get('view') === 'accounts';
+const activeAccountKey = 'delivery.active-tier.v1';
 const workspaceKey = 'l1.book-workspace.v1';
 let draftWorkspace = {};
 if (!accountWorkspace) {
@@ -854,14 +858,15 @@ function renderChainSel(){
   const nbOpts = nbSets.length
     ? nbSets.map(x => `<option value="nb:${esc(x.id)}" data-chain="nb" data-set="${esc(x.id)}" title="${nbTitle(x)}">${esc((x.loginName || x.name || x.label || x.id) + `（${x.id}）`)}</option>`).join('')
     : '';
-  const ph = `<option value="" data-chain="std" data-set="">请选择档位</option>`;   // 2026-11-19：恒空默认（A/B/C 一致），未选档=平台全灰禁
+  const ph = `<option value="" data-chain="std" data-set="">请选择投放账户</option>`;   // 2026-11-19：恒空默认（A/B/C 一致），未选档=平台全灰禁
   const wantChain = chain();   // 重建前的链（DOM 尚未替换）
-  const want = draftWorkspace.tier || (wantChain === 'nb'
+  const want = sessionStorage.getItem(activeAccountKey) ?? (draftWorkspace.tier || (wantChain === 'nb'
     ? (CHAIN_SEL.nb ? `nb:${CHAIN_SEL.nb}` : '')
-    : (CHAIN_SEL.std ? `std:${CHAIN_SEL.std}` : ''));
+    : (CHAIN_SEL.std ? `std:${CHAIN_SEL.std}` : '')));
   if (B_SETS) delete draftWorkspace.tier;
   s.innerHTML = `<optgroup label="常规">${ph}${stdOpts}</optgroup><optgroup label="NB">${nbOpts}</optgroup>`;
   const hit = Array.from(s.options).find(o => o.value === want);
+  if (B_SETS && !hit) sessionStorage.setItem(activeAccountKey, '');
   if (hit) hit.selected = true; else if (s.options.length) s.options[0].selected = true;
   const selected = s.selectedOptions[0];
   if (selected && selected.dataset.chain) CHAIN_SEL[selected.dataset.chain] = selected.dataset.set || '';
@@ -913,7 +918,7 @@ function refreshState(){
   applyTierGate();   // 2026-11-19：档位闸（未选档=平台灰禁+零状态请求；选档=启动认证轮询）——幂等，可反复调
   const nb = chain() === 'nb';
   const cur = nb ? accSetNb() : accSet();
-  $('#state').textContent = `默认${PLAT_NAMES[plat()] || '平台未选'} · 账号${acc() || '…'} · ${nb ? 'NB链' : '常规链'} · ${nb ? 'NB档' : '档'}${cur || '未选'}`;
+  $('#state').textContent = `默认${PLAT_NAMES[plat()] || '平台未选'} · ${currentDeliveryTier()?.deliveryPreset?.operatorName || currentDeliveryTier()?.loginName || '投放账户未选'} · ${nb ? 'NB链' : '常规链'} · ${nb ? 'NB档' : '档'}${cur || '未选'}`;
 }
 // 2026-11-17 作者令④：原「accset/accsetNb 单选条事件委托」已随单选条删除（选中档改由 #chainSel change 记忆，见下方文档级监听）
 
@@ -993,6 +998,7 @@ function afMemoryClose(){
 document.addEventListener('input', event => { if (event.target.closest?.('#accSetForm') && event.target.name !== 'afChain' && !AF_SAVING) afMemoryRemember(); });
 document.addEventListener('change', event => { if (event.target.closest?.('#accSetForm') && event.target.name !== 'afChain' && !AF_SAVING) afMemoryRemember(); });
 window.addEventListener('pagehide', () => afMemoryRemember());
+window.addEventListener('pageshow', event => { if (event.persisted) loadAccSets(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') afMemoryRemember(); });
 window.addEventListener('beforeunload', event => { if (!afMemoryRemember()) { event.preventDefault(); event.returnValue = ''; } });
 window.addEventListener('storage', event => { if (event.key?.startsWith('jz1-account-draft:v1:')) afMemoryRender(); });
@@ -1375,7 +1381,7 @@ function afNextId(chain){ // 下一个自建档号：std=bid-N（N≥2，bid-1 �
 function afL1OnlySync(){
   const only = document.getElementById('afL1Only').checked;
   document.querySelectorAll('#afLib, input[name=afLibIn], [data-syscred], #afPool, input[name=afNbMode], #afClTpls input').forEach(el => { el.disabled = only; });
-  document.getElementById('btnSetSave').textContent = accountWorkspace ? '保存账号密码' : L1_INITIALIZING ? '保存平台参数' : only ? '保存 L1 账户档' : '保存档（先双探针）';
+  document.getElementById('btnSetSave').textContent = accountWorkspace ? '保存投放账户' : L1_INITIALIZING ? '保存平台参数' : only ? '保存 L1 账户档' : '保存档（先双探针）';
 }
 document.getElementById('afL1Only').addEventListener('change', afL1OnlySync);
 function afLibInSync(){ // 2026-11-17 作者令⑦「是否入库都必填商品库ID」：入库开关不再置灰/清空库ID（libIn 只切 L2 分支）
@@ -1491,6 +1497,11 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
 function afCollectIntoDraft(){ // 表单 → AF_DRAFT（探针/重渲/保存前调用；不校验）
   if (!AF_DRAFT) return null;
   const e = AF_DRAFT;
+  if (accountWorkspace && !AF_MEMORY_HYDRATING && document.getElementById('afOperator')) {
+    e.loginName = document.getElementById('afLoginName').value.trim();
+    e.deliveryPreset = { operatorName: document.getElementById('afOperator').value.trim(),
+      fixedBid: document.getElementById('afFixedBid').value, dailyBudget: document.getElementById('afDailyBudget').value };
+  }
   if (accountWorkspace && !AF_EDITING) e.id = document.getElementById('afId').value.trim();
   applyDeliveryHeader(e);
   e.chain = afChain();
@@ -1590,7 +1601,11 @@ function renderSavedCredentialFields() {
       <input class="inp" type="password" autocomplete="new-password" aria-label="${esc(label)}密码" data-field="password" value="${esc(saved?.password || '')}" placeholder="密码">
     </div>`;
   };
-  box.innerHTML = `<label>档名 <input id="afLoginName" class="inp" maxlength="30" value="${esc(AF_DRAFT.loginName || AF_DRAFT.name)}"></label>` +
+  const preset = AF_DRAFT.deliveryPreset || {};
+  box.innerHTML = `<label>账户名称 <input id="afLoginName" class="inp" maxlength="30" value="${esc(AF_DRAFT.loginName || AF_DRAFT.name)}"></label>` +
+    `<label>投手名称 <input id="afOperator" class="inp" maxlength="30" value="${esc(preset.operatorName)}"></label>
+     <label>L4 固定出价 <input id="afFixedBid" class="inp" type="number" min="0.01" step="0.01" value="${esc(preset.fixedBid)}"></label>
+     <label>日预算 <input id="afDailyBudget" class="inp" type="number" min="0.01" step="0.01" value="${esc(preset.dailyBudget)}"></label>` +
     row('巨量') + row('创量') + afPlatKeys().map(platform => platform === '九州'
     ? `<label class="ck"><input id="afEnableJz" type="checkbox"${planned.九州 ? ' checked' : ''}> 九州（书单出参时扫码）</label>`
     : platform === '点众' ? row(platform, 'A') + row(platform, 'B') : row(platform)).join('');
@@ -1618,7 +1633,7 @@ async function savePlatformCredentials() {
   form.inert = true;
   try {
     const response = await afFetch('/api/accsets', { method:'POST', headers:{ 'Content-Type':'application/json' },
-      body:JSON.stringify({ op:'save-credentials', entry:{ id, acc: account, chain, name, loginName, edan, chanSfx, revision, loginPlatforms, loginSystems } }) });
+      body:JSON.stringify({ op:'save-credentials', entry:{ id, acc: account, chain, name, loginName, deliveryPreset: entry.deliveryPreset, edan, chanSfx, revision, loginPlatforms, loginSystems } }) });
     const result = await response.json();
     if (!result.ok) { afMsg(result.note || result.error || '保存失败'); return; }
     B_SETS = result.sets; B_NB_SETS = result.nbSets || [];
@@ -1626,7 +1641,7 @@ async function savePlatformCredentials() {
     form.hidden = true;
     afMemoryFinish();
     renderAccSetList(); renderCidBar();
-    afMsg('已保存账号密码。请到书单出参选择此档。');
+    afMsg('投放账户已保存。可在左侧选择此账户。');
   } catch (error) { afMsg('保存失败：' + error.message); }
   finally { form.inert = false; AF_SAVING = false; }
 }
@@ -2017,6 +2032,14 @@ document.getElementById('afEdan').addEventListener('input', () => {
   });
 });
 function accTip(){
+  if (CUSTOMER_PANEL) {
+    const tier = currentDeliveryTier();
+    if (!tier) return '请在左侧选择投放账户。';
+    if (!tier.deliveryPreset) return '请在投放账户中补齐投手名称、L4 固定出价和日预算。';
+    const preset = tier.deliveryPreset;
+    return tier.chain === 'nb' ? `投手 ${preset.operatorName} · NB 最大转化 · 日预算 ${preset.dailyBudget}`
+      : `投手 ${preset.operatorName} · 固定出价 ${preset.fixedBid} · 日预算 ${preset.dailyBudget}`;
+  }
   if (plat() === 'ga') {
     // 掌阅 2026-11-09 新表（jz1 接线）：A/B=抖音小程序 墨影故事会、C=青檐小说；回传/充值分账号分链
     if (acc() === 'C') return '掌阅 C（2026-11-11 王伟表）：抖音小程序 青檐小说 · 回传 常规=卡50(3198)／**NB=全回传(3915) 单列不继承**（11-11 换表，原 卡25(3196) 作废）· 充值 常规=微高39.9(9527591d) / NB=抖超超小(7b5b401f) · 价2';
@@ -3368,7 +3391,7 @@ $('#go').addEventListener('click', async () => {
 document.addEventListener('change', e => {   // 2026-11-17：账号单选栏删除；链默认改 #chainSel 下拉（作者令④）→ 选中先记忆该链所选档
   const r = e.target;
   if (!r) return;
-  if (r.id === 'chainSel') { const o = r.selectedOptions && r.selectedOptions[0]; if (o) CHAIN_SEL[o.dataset.chain] = o.dataset.set || ''; }
+  if (r.id === 'chainSel') { sessionStorage.setItem(activeAccountKey, r.value); const o = r.selectedOptions && r.selectedOptions[0]; if (o) CHAIN_SEL[o.dataset.chain] = o.dataset.set || ''; }
   if (!r.matches || !r.matches('input[name=plat], #chainSel')) return;
   refreshState();
   $('#msg').textContent = custize(accTip());
@@ -3482,7 +3505,7 @@ refresh();
  if(manager){
   manager.querySelector('summary').textContent='账户档与平台设置';
   manager.querySelector('.legend>.bar>.hint').textContent='新建或编辑档位，保存各平台的账号密码。登录及平台参数在书单出参中完成。';
-  document.getElementById('btnSetNew').textContent='新建账户档';
+  document.getElementById('btnSetNew').textContent='新增账户';
   const fields=document.querySelector('#accSetForm>.bar');
   if(fields&&!fields.classList.contains('suite-account-fields')){
    const nodes=[...fields.childNodes];let controls;fields.classList.add('suite-account-fields');
@@ -3518,7 +3541,7 @@ refresh();
    const served=['A','B','C'].includes(accountLoad);
    if(previewMode){if(manager.hidden)manager.hidden=false;status.textContent='隔离设计预览 · 账户数据未连接，保存、探针和登录测试不执行。';document.getElementById('accSetList').textContent='账户档列表将在连接执行机后显示。';return}
    if(manager.hidden===served)manager.hidden=!served;
-   const text=served?'本机服务账号 '+accountLoad
+   const text=served?'投放账户已载入'
     :accountLoad==='unsupported'?'当前账号未接入账户档管理，请核对本机服务账号。'
     :accountLoad?'无法读取本机账户档，请检查 Panel 连接后刷新。':'正在读取本机账户档…';
    if(status.textContent!==text)status.textContent=text;

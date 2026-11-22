@@ -73,6 +73,7 @@ import { materializeSetPool } from './acc-set-pool.mjs';
 import { fileURLToPath } from 'node:url'; // 2026-10-19 跨平台 codemod 补
 import fs from 'node:fs';
 import { ncBook, normClTag, clStrategyName, clVariants } from './nc.mjs';
+import { applyDeliveryPreset, readRunContext } from './acc-set-context.mjs';
 import { holder, edan, goodsLib, MINIAPP, acc, envBFile, portOf, tplPrefix, miniappMap, isT1, tier, clTplOf, miniappIidOf, clMiniappNbOf, assertDNotRunning, HOLDER, accountForPort, mobgiCfgName } from './account.mjs'; // A/B 双账号 2026-10-16；2026-10-21 一类档（模板名/商品库/小程序按档取）；D 守卫 2026-10-23；2026-10-24 三模板 clTplOf；2026-10-26 HOLDER=T段白名单真源；2026-11-12 RCA 身份闸取凭据名
 import { apOr, customerMode } from './account-params.mjs'; // 2026-01-08 PACKAGE-DESIGN T7：account.json 客户档案覆盖层（出价/预算基线）；2026-11-10 加 customerMode=C·NB 轮换扩三客户机
 import { l1Miniapp, l4MiniappMatches } from './l1-params.mjs'; // 2026-11-02 T0 修订：L4 小程序直读 L1 三参数真源 l1-params.json（与 L1 同一份数据；文件缺失/非A·B/frozen → null 落回硬编码零变化）
@@ -93,7 +94,9 @@ assertDNotRunning('cl-run4'); // D 未回填 → exit 4（禁用 A 的商品库/
 // ---------- A. 输入解析（命名码优先，兼容旧签名） ----------
 // 2026-10-26 T 段白名单改从 HOLDER 真源生成：旧硬编码 (?:汪自立|向子龙) 撞 C=T王伟（batch-20261026-1752 L4
 //   l4:exit2:命名码格式不符；L1-L2 已绿 FG 644963905）；D 回填 HOLDER.D 后自动生效，禁散装硬编码
-const NC_RE = new RegExp(`^(?:NB)?【T(?:${Object.values(HOLDER).filter(Boolean).join('|')})-B(.+)-P(.+)-PF(.+)-E(.+)-FG(.+)】$`); // 组序不变；2026-10-24 容忍前缀 NB
+const runPreset = readRunContext()?.entry.deliveryPreset;
+const allowedHolders = runPreset ? [runPreset.operatorName] : Object.values(HOLDER).filter(Boolean);
+const NC_RE = new RegExp(`^(?:NB)?【T(?:${allowedHolders.map(name => String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})-B(.+)-P(.+)-PF(.+)-E(.+)-FG(.+)】$`); // 组序不变；2026-10-24 容忍前缀 NB
 const arg1 = process.argv[2] || '';
 const arg2 = process.argv[3] || '';
 const arg3 = process.argv[4] || '';
@@ -1028,21 +1031,24 @@ if (process.env.CL_UI !== '1') {
     //   45290-45293=9999999（点众/星空/九州/凤凰网）→ 跑那四张会被本断言拦（exit 2 停问），待作者后台统一后再说
     // ✅ 2026-11-10 作者裁决「九州出价是 10」+ A 换新创量号后 7 条常规模板实测 fixedValue=10（九州/掌阅曾缺字段，
     //   作者后台补齐后复测亦=10）→ A 基线 28→10（旧 28 属旧号 `抖大-常规-董-50` 时代，随换号作废）。
-    const BID_FIXED = apOr('BID_FIXED', acc() === 'B' ? 10 : acc() === 'C' ? 36 : 10); // 2026-01-08 T7：account.json 可覆盖（缺键=停问）
-    const BUDGET_FIXED = apOr('BUDGET_FIXED', acc() === 'C' ? 999999 : 99999);
-    if (MODE === 'regular') {
-      const b = cfg.bidConfig || {};
-      // ✅ 2026-11-09 作者裁决「跑手不再管日预算，此值随意客户调动」：budget 移出断言（只展示不校验）；
-      //   稳定成本/固定出价防呆保留（模板被改仍拦）——谢雨洁机两模板预算 9999999/9999999.99 实锤单值断言无法两全
-      if (b.strategy !== 'stable_cost' || b.bidMode !== 'fixed' || b.fixedValue !== BID_FIXED) {
-        console.error(`STOP: 常规面板值不符（应=稳定成本/固定出价${BID_FIXED}）: budget=${cfg.dailyBudget}(日预算客户自调不校验) ${JSON.stringify(b)}。模板被改过，阻断。`);
-        process.exit(2);
-      }
-      console.log(`  [面板] 常规断言 ok: 稳定成本/固定出价${BID_FIXED}（budget=${cfg.dailyBudget} 客户自调不校验）`);
+    if (runPreset) {
+      applyDeliveryPreset(cfg, runPreset, MODE);
     } else {
-      cfg.dailyBudget = 100; // 2026-11-13 作者令「现在硬编码100」（原 300，仍不跟随模板）
-      cfg.bidConfig = { ...(cfg.bidConfig || {}), strategy: 'max_convert' };
-      console.log('  [面板] nobid 写入: 最大转化/100（出价输入禁用，fixedValue 保留）');
+      const BID_FIXED = apOr('BID_FIXED', acc() === 'B' ? 10 : acc() === 'C' ? 36 : 10); // 2026-01-08 T7：account.json 可覆盖（缺键=停问）
+      if (MODE === 'regular') {
+        const b = cfg.bidConfig || {};
+        // ✅ 2026-11-09 作者裁决「跑手不再管日预算，此值随意客户调动」：budget 移出断言（只展示不校验）；
+        //   稳定成本/固定出价防呆保留（模板被改仍拦）——谢雨洁机两模板预算 9999999/9999999.99 实锤单值断言无法两全
+        if (b.strategy !== 'stable_cost' || b.bidMode !== 'fixed' || b.fixedValue !== BID_FIXED) {
+          console.error(`STOP: 常规面板值不符（应=稳定成本/固定出价${BID_FIXED}）: budget=${cfg.dailyBudget}(日预算客户自调不校验) ${JSON.stringify(b)}。模板被改过，阻断。`);
+          process.exit(2);
+        }
+        console.log(`  [面板] 常规断言 ok: 稳定成本/固定出价${BID_FIXED}（budget=${cfg.dailyBudget} 客户自调不校验）`);
+      } else {
+        cfg.dailyBudget = 100; // 2026-11-13 作者令「现在硬编码100」（原 300，仍不跟随模板）
+        cfg.bidConfig = { ...(cfg.bidConfig || {}), strategy: 'max_convert' };
+        console.log('  [面板] nobid 写入: 最大转化/100（出价输入禁用，fixedValue 保留）');
+      }
     }
     // 2. 账户：引擎号已预生成在模板内（selectAccountList 保留原值，不再选号）
     //    ── 2026-11-10 C·NB 轮换档（ROTATE）：本段把模板预绑账户换成账本表序下一个（见文件头 ROTATE 注释）──

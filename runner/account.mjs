@@ -58,7 +58,7 @@ export const OFFSET = { A: 0, B: 40, C: 80, D: 120 };           // 偏移表（B
 export const B_OFFSET = OFFSET.B;                              // 兼容导出（ensure-port 等旧引用零改动）
 export const PROFILE_PREFIX = { A: '', B: '.b-', C: '.c-', D: '.d-' };
 export const HOLDER = apOr('HOLDER', { A: '汪自立（短篇）', B: '向子龙', C: '王伟', D: '', ...(l1Deploy('holder') || {}) }); // A=汪自立（短篇）（**2026-11-11 作者令「机器D的T主体名改为 汪自立（短篇）」**，同源全改〔命名码 T 段/渠道名前缀/建链备注/推广链名/番茄 OPERATOR〕，原 '汪自立' 作废；存量命名码 T汪自立 不追溯，NC_RE 白名单不再命中旧串）；D=第四账号（客户机机器4），主体名待作者/客户资料回填；空=servesD 网关启动闸拒绝起（同 C 口径禁猜）；**2026-11-13 deploy 段接入**：l1-params.json `deploy.holder.<acc>` 单键覆盖（缺段/客户机=原内置）
-export const holder = () => HOLDER[acc()];
+export const holder = () => bSetActive(acc(), process.env.L1_CHAIN)?.deliveryPreset?.operatorName ?? HOLDER[acc()];
 // ── deploy 段接入（2026-11-13 L1 配置自服务；设计 §3.1）────────────────────────
 //   作者机=页面可改（l1-params.json 顶层 deploy）；客户机 l1Deploy 恒 undefined → 走原内置，取值链逐字节不变。
 //   表键=deploy 有该路径且为非空对象 → **整表替换**内置；缺路径/空表/非对象 → 内置（panel 已拒空值落盘，手改空表按保守回落）。

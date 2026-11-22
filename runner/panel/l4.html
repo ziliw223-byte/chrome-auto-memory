@@ -749,7 +749,9 @@ async function loadState(){
       const label = `${scope.acc} · ${scope.chain === 'nb' ? 'NB' : '常规'} · ${scope.set || '默认账'}`;
       if (!j.ok) return `<div>${esc(label)}：${esc(j.error || j.note || '读取失败')}</div>`;
       if (j.combo === false) return `<div>${esc(j.note || '暂无组合余量')}</div>`;
-      const left = j.mode === 'axis-only' ? '按入库书行轮转号轴' : `余量 ${j.剩余} / 容量 ${j.容量}`;
+      const left = j.抖音号数 === 0 ? (j.accountPoolStatus?.remaining === 0 ? 'NB 广告账户池已用尽' : `${j.mode === 'axis-only' ? '入库书行' : '商品 ' + j.可用商品 + ' 个'} · 抖音号 0 个，请在后续投放设置重新保存档`) : j.mode === 'axis-only'
+        ? `入库书行 · 抖音号 ${j.抖音号数} 个`
+        : `商品 ${j.可用商品} × 抖音号 ${j.抖音号数} · 余量 ${j.剩余} / 容量 ${j.容量}`;
       const pool = j.accountPoolStatus;
       const poolText = pool ? ` · 账户池 ${pool.used || 0}/${pool.pool || 0} 已用${pool.mode === 'reuse' ? '（循环复用）' : ` · 可发 ${pool.remaining || 0}`}` : '';
       const encoded = encodeURIComponent(JSON.stringify(scope));

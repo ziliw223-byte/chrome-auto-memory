@@ -57,6 +57,7 @@ export function makeRunContext(entry, { acc, id, chain, platform } = {}) {
   }
   if (APP_PLATFORMS.includes(platform) && !String(node.miniapp || '').trim()) throw new Error(`所选档缺 ${platform} 小程序，禁止回落原配置`);
   if (copy.deliveryPreset) copy.deliveryPreset = normalizeDeliveryPreset(copy.deliveryPreset);
+  delete copy.awemeBindings; // L4 passes the allocated ID; keep the full roster out of child environments.
   const digest = setDigest(copy);
   return { entry: freeze(copy), digest, encoded: Buffer.from(JSON.stringify({ entry: copy, digest, platform })).toString('base64'),
     public: { id, acc, chain, platform, digest: linkDigest(copy, platform), executionDigest: executionDigest(copy, platform), libIn: copy.libIn !== false, libId: String(copy.libId || ''), miniapp: String(node.miniapp || '') } };

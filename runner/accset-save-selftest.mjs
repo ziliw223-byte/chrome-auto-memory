@@ -86,10 +86,10 @@ try {
   check(accountResult.ambiguous.length === 1 && accountResult.resolved.length === 0, 'same name on later page cannot silently bind');
   const probeSource = fs.readFileSync(new URL('./acc-set-probe.mjs', import.meta.url), 'utf8');
   const callStart = probeSource.indexOf('  const call = async'), callEnd = probeSource.indexOf('  const result = await runSetProbe', callStart);
-  const transportContext = vm.createContext({ pending: new Map(), seq: 0, ws: { send() {} }, setTimeout: callback => { queueMicrotask(callback); return 1; }, clearTimeout() {} });
+  const transportContext = vm.createContext({ kind:'products', pending: new Map(), seq: 0, ws: { send() {} }, setTimeout: callback => { queueMicrotask(callback); return 1; }, clearTimeout() {} });
   vm.runInContext(probeSource.slice(callStart, callEnd) + ';globalThis.call=call;', transportContext);
   await rejects(() => transportContext.call('POST', '/fixture', {}), /probe-cdp-timeout/);
-  check(probeSource.includes('ctl.abort(),15000') && probeSource.includes("'probe-fetch-timeout'"), 'actual runner also bounds page fetch and labels timeout');
+  check(probeSource.includes("kind === 'awemes' ? 90000 : 15000") && probeSource.includes("'probe-fetch-timeout'"), 'actual runner also bounds page fetch and labels timeout');
   let calls = 0;
   await rejects(() => runSetProbe('products', { libId: '123456' }, async () => ++calls === 1 ? { code: 0, data: { list: hundred.map((_, i) => ({ product_id: String(i + 1), name: 'fixture' })), total_count: 101 } } : { code: 99, message: 'fixture failure' }), /business-error/);
   check(calls === 2, 'partial products are rejected after later API failure');
@@ -131,7 +131,7 @@ try {
     vm.runInContext(panel.slice(start, end) + ';globalThis.prelogin=accSetPreLogin', ctx);
     return { run: entry => ctx.prelogin(entry, leases), calls, leases, scope };
   };
-  const sessionEntry = { acc: 'B', libIn: true, sysCred: { cl: { account: 'fixture-cl', password: 'fixture-cl-only' }, ocean: { account: 'fixture-ocean', password: 'fixture-ocean-only' } } };
+  const sessionEntry = { id:'bid-2', acc: 'B', libIn: true, sysCred: { cl: { account: 'fixture-cl', password: 'fixture-cl-only' }, ocean: { account: 'fixture-ocean', password: 'fixture-ocean-only' } } };
   const timeoutFixture = preloginFixture(async () => ({ ok: false, error: 'session-stage-timeout', exitCode: 3, note: 'fixture timeout' }));
   const failed = await timeoutFixture.run(sessionEntry);
   check(failed.error === 'session-stage-timeout' && failed.exitCode === 3 && failed.stage === '创量' && failed.note === 'fixture timeout' && !/账号或密码错误|请重新输入/.test(failed.note), 'actual panel timeout path retains stage and never blames credentials');
@@ -146,7 +146,7 @@ try {
   const selected = await successFixture.run(sessionEntry);
   check(selected.ok === true && selected.sessions.cl === clSession && selected.sessions.ocean === oceanSession && successFixture.calls.length === 2, 'successful prelogin returns distinct selected cl and ocean sessions');
   check(successFixture.leases.size === 2 && successFixture.leases.get(45001) === clLease && successFixture.leases.get(45002) === oceanLease, 'both scratch session leases remain attached to their own ports');
-  check(successFixture.calls.every((args, i) => args.length === 5 && args[0] === (i === 0 ? '创量' : '巨量') && args[1] === sessionEntry.acc && args[2] === sessionEntry.sysCred[i === 0 ? 'cl' : 'ocean'] && args[3] === '' && args[4] === successFixture.scope), 'session selection carries exact account credentials slot and operation scope');
+  check(successFixture.calls.every((args, i) => args.length === 6 && args[5] === sessionEntry.id && args[0] === (i === 0 ? '创量' : '巨量') && args[1] === sessionEntry.acc && args[2] === sessionEntry.sysCred[i === 0 ? 'cl' : 'ocean'] && args[3] === '' && args[4] === successFixture.scope), 'session selection carries exact account credentials slot and operation scope');
   const noIngestFixture = preloginFixture(async platform => { if (platform !== '创量') throw new Error('fixture-ocean-must-not-be-requested'); return clSession; });
   const noIngest = await noIngestFixture.run({ ...sessionEntry, libIn: false });
   check(noIngest.ok === true && noIngest.sessions.cl === clSession && !Object.hasOwn(noIngest.sessions, 'ocean') && noIngestFixture.calls.length === 1 && noIngestFixture.leases.size === 1, 'libIn false selects only cl and never requests an ocean session');
@@ -192,7 +192,7 @@ try {
   check(fs.readFileSync(libFile, 'utf8').split('\n').filter(Boolean).map(line => line.split('\t')[2]).join(',') === '654321,654322,654323,654324', 'actual same-library save preserves product positions and appends new IDs');
   saveProducts([productRows[2], productRows[0], { productId: '654324', name: 'D' }]);
   check(fs.readFileSync(libFile, 'utf8').includes('2\tB\t654322\tinactive') && fs.readFileSync(ledgerFile, 'utf8') === 'same-library-ledger', 'actual deletion retains inactive position and unchanged ledger');
-  const nbEntry = { ...entry, id: 'nbid-1', chain: 'nb', name: sets.setName('nb', entry.edan), chanSfx: '-nbfixture', nbMode: 'rotate' };
+  const nbEntry = { ...entry, plats:Object.fromEntries(sets.accSetPlatforms('B','nb').map(p => [p,entry.plats[p]])), id: 'nbid-1', chain: 'nb', name: sets.setName('nb', entry.edan), chanSfx: '-nbfixture', nbMode: 'rotate' };
   sets.accSetsSave(nbEntry, { expectedRevision: 'new' });
   const toDelete = sets.bSetOf('bid-2', 'B');
   sets.accSetsSave(null, { acc: 'B', deleteId: 'bid-2', expectedRevision: toDelete.revision });

@@ -1811,7 +1811,8 @@ async function saveSet(){
       $('#l1DeliveryStatus').textContent = platformOnly + '参数已保存';
       return;
     }
-    afMsg(`✓ 已保存 ${e.id}（${e.name}；账户、模板和商品库校验通过）${(j.cleanup?.complete === false || j.commitCleanupPending) ? '；部分清理尚未完成，配置已保存' : `；已回收 ${j.cleanup?.closed || 0} 个本次空闲测试会话`}`);
+    if (j.assetCounts) $('#l1DeliveryStatus').textContent = `已保存 ${e.id} · 广告账户 ${j.assetCounts.accounts} 个 · 商品 ${j.assetCounts.products} 个 · 抖音号 ${j.assetCounts.awemes} 个`;
+    afMsg(`✓ 已保存 ${e.id}（${e.name}；广告账户 ${j.assetCounts?.accounts ?? e.pool.length} 个 · 商品 ${j.assetCounts?.products ?? "—"} 个 · 抖音号 ${j.assetCounts?.awemes ?? "—"} 个）${(j.cleanup?.complete === false || j.commitCleanupPending) ? '；部分清理尚未完成，配置已保存' : `；已回收 ${j.cleanup?.closed || 0} 个本次空闲测试会话`}`);
   } catch (err) { afMsg('✗ 保存失败：' + err); }
   finally { AF_SAVING = false; document.getElementById('accSetForm').inert = false; btn.disabled = false; }
 }

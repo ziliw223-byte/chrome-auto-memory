@@ -599,6 +599,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const preset = e.deliveryPreset === undefined ? previous?.deliveryPreset : normalizeDeliveryPreset(e.deliveryPreset);
     const saved = { ...(previous || shell), ...(preset && { deliveryPreset: preset }), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
     delete saved.l1Only;
+    if (previous?.loginSystems?.cl?.account !== loginSystems.cl?.account) delete saved.awemeBindings;
     if (previous) d.sets[d.sets.indexOf(previous)] = saved;
     else d.sets.push(saved);
   } else if (deleteId) {

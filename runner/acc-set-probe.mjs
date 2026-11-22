@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { runSetProbe } from './acc-set-probe-core.mjs';
 const [kind, file, portArg] = process.argv.slice(2);
-if (!['accounts', 'tpls', 'products'].includes(kind) || !file) { console.error('usage: acc-set-probe accounts|tpls|products <json> [port]'); process.exit(2); }
+if (!['accounts', 'tpls', 'products', 'awemes'].includes(kind) || !file) { console.error('usage: acc-set-probe accounts|tpls|products|awemes <json> [port]'); process.exit(2); }
 const port = Number(portArg || process.env.CL_API_PORT || 9265);
 let ws, seq = 0; const pending = new Map();
 const failPending = error => { for (const p of pending.values()) { clearTimeout(p.timer); p.reject(error); } pending.clear(); };
@@ -22,7 +22,7 @@ try {
   ws.onmessage = event => { let m; try { m = JSON.parse(String(event.data)); } catch { return; } const p = pending.get(m.id); if (!p) return; clearTimeout(p.timer); pending.delete(m.id); m.error ? p.reject(new Error('probe-cdp-error')) : p.resolve(m); };
   const call = async (method, route, params) => {
     const expression = `(async()=>{
-      const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),15000);
+      const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),${kind === 'awemes' ? 90000 : 15000});
       try {
         const ls=JSON.parse(localStorage.getItem('login_user')||'{}'), tok=localStorage.getItem('qf_token')||'';
         const headers={'client-user':String(ls.user_id||''),'ff-request-id':String(Date.now()),'Content-Type':'application/json'};
@@ -32,12 +32,12 @@ try {
       }catch(e){return {error:e.name==='AbortError'?'probe-fetch-timeout':'probe-fetch-failed'};}finally{clearTimeout(timer);}
     })()`;
     const id = ++seq;
-    const result = await new Promise((resolve, reject) => { const timer = setTimeout(() => { pending.delete(id); reject(new Error('probe-cdp-timeout')); }, 20000); pending.set(id, { resolve, reject, timer }); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } })); });
+    const result = await new Promise((resolve, reject) => { const timer = setTimeout(() => { pending.delete(id); reject(new Error('probe-cdp-timeout')); }, kind === 'awemes' ? 95000 : 20000); pending.set(id, { resolve, reject, timer }); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } })); });
     if (result.result?.exceptionDetails) throw new Error('probe-page-exception');
     const value = result.result?.result?.value;
     if (!value || value.error) throw new Error(value?.error || 'probe-page-empty');
     if (!(value.status >= 200 && value.status < 300)) throw new Error('probe-http-error:' + value.status);
-    return JSON.parse(String(value.text).replace(/"(product_id|advertiser_id)"\s*:\s*(\d{15,})/g, '"$1":"$2"'));
+    return JSON.parse(String(value.text).replace(/"(product_id|advertiser_id|aweme_id)"\s*:\s*(\d{15,})/g, '"$1":"$2"'));
   };
   const result = await runSetProbe(kind, input, call);
   console.log(JSON.stringify({ ...result, port }));

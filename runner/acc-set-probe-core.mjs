@@ -62,6 +62,25 @@ export async function runSetProbe(kind, input, call) {
     }
     return { ok: true, kind, total: wanted.length, found: resolved.length, missing, ambiguous, resolved, renamed };
   }
+  if (kind === 'awemes') {
+    const bindings = {};
+    await Promise.all(input.map(async id => {
+      if (!/^\d{6,24}$/.test(id)) throw Error('广告账户 ID 无效');
+      const rows = await scanPages(call, '/Toutiao/Tools/getIesAccountSearch', {
+        advertiser_ids:[id], refresh_cache:1, search_field:'aweme_name', search_keyword:'', search_type:'like'
+      });
+      const names = new Map();
+      for (const row of rows) {
+        const key = String(row.aweme_id ?? ''), name = String(row.aweme_name || '').trim();
+        if (!/^\d+$/.test(key) || !name) throw Error('抖音号数据不完整');
+        if (row.advertiser_id != null && String(row.advertiser_id) !== id) throw Error('抖音号所属广告账户不匹配');
+        names.set(key, name);
+      }
+      if (!names.size) throw Error('广告账户 ' + id + ' 未查到已绑定的抖音号');
+      bindings[id] = [...names].map(([id,name]) => ({id,name}));
+    }));
+    return {ok:true,kind,bindings};
+  }
   if (kind === 'products') {
     const libId = String(input?.libId || '').trim();
     if (!/^\d{6,24}$/.test(libId)) throw new Error('lib-id-invalid');

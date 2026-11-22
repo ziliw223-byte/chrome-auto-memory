@@ -33,10 +33,10 @@ const rotate = {
   status(acc, set, options) { operations.push(['pool-status', acc, set, options]); return { pool: options.poolRows?.length || 4, used: 1, remaining: 0, next: 7, allocated: 6, last: [{ password: 'fixture-secret' }], poolPath: '/fixture/private-pool', ledgerPath: '/fixture/private-ledger' }; },
   resetLedger(acc, set) { operations.push(['pool-reset', acc, set]); return { ledgerPath: '/fixture/private-ledger', backup: '/fixture/private-ledger.bak', clearedEntries: 6 }; },
 };
-const ctx = vm.createContext({ resolveL4LedgerScope, PROJECT_ROOT: root, L4_ACC: () => ['A', 'B'],
+const ctx = vm.createContext({ CUSTOMER_PANEL:false, resolveL4LedgerScope, PROJECT_ROOT: root, L4_ACC: () => ['A', 'B'],
   bSetOf: (id, acc, chain) => registry.find(e => e.id === id && e.acc === acc && e.chain === chain) || null,
   MACH: { machine: {} }, resolveRole: () => 'fixture', accLabels: () => ({ A: { name: 'fixture' } }),
-  accSetsSupported: a => ['A', 'B', 'C'].includes(a), customerMode: () => false, L4_MAX: 2, FQ_DOM: false });
+  accSetsSupported: a => ['A', 'B', 'C'].includes(a), customerMode: () => false, l4PoolSize: () => 2, FQ_DOM: false });
 vm.runInContext(block('// L4 ledger scope helpers:', '// End L4 ledger scope helpers.') + '\nglobalThis.api={state:l4LedgerState,reset:l4LedgerReset,failure:l4LedgerFailure};', ctx);
 check('state resolves each selected set independently', () => {
   const first = ctx.api.state({ acc: 'A', chain: 'std', set: 'bid-2' }, combo, rotate);

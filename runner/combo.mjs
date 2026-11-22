@@ -26,6 +26,7 @@
 //   node runner/combo.mjs --selftest     纯函数+临时台账自检（不碰真台账）
 //   node runner/combo.mjs --show [A|B]   打印 next / 已分配 / 剩余容量（缺省 A）
 import fs from 'node:fs';
+import { boundSlots } from './aweme-axis.mjs';
 import { parseProductTable } from './product-axis.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -195,6 +196,7 @@ export function resetAxis(file = LEDGER_FILE) {
     if (before.p === led.seed.p && before.d === led.seed.d) return { file, skipped: true, before, after: before, note: '已在起点，零改动' };
     const backup = `${file}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
     fs.copyFileSync(file, backup);
+    if (led.templateSlot || Object.values(led.books).some(row => row.awemeId)) led.axisEpoch = (led.axisEpoch || 0) + 1;
     led.next = { p: led.seed.p, d: led.seed.d };
     replaceLedger(led, file);
     return { file, backup, before, after: { ...led.next }, books: Object.keys(led.books || {}).length };
@@ -215,6 +217,7 @@ export function alloc(book, chain = 'std', opts = {}) {
   const dry = opts.dry === true;
   const ledgerFile = opts.ledger || LEDGER_FILE;
   const axis = (Array.isArray(opts.axis) && opts.axis.length) ? opts.axis : DOUYIN_A;
+  if (opts.boundAxis && !opts.boundAxis.length) throw new ComboError('当前档没有可分配的已绑定抖音号，请在后续投放设置重新保存档', 4);
   const m = axis.length;
   const led = readLedger(ledgerFile);
 
@@ -238,11 +241,13 @@ export function alloc(book, chain = 'std', opts = {}) {
   let slot;
   let cursor = led.next;   // 取格游标（剔除跳格时前进；不剔=led.next，行为逐字节同旧）
   if (noTbl) {
+    if (opts.boundAxis && cursor.d > m) cursor = {p:cursor.p+1,d:1};
     for (let checked = 0; checked < m; checked++) {
       const { p, d } = cursor;
       const douyin = axis[d - 1];
       if (!douyin) throw new ComboError(`号轴越界：d=${d} 轴长 ${m}`, 4);
       const candidate = { p, d, douyin, productId: String(opts.productId || ''), productName: String(opts.productName || '') };
+      if (opts.boundAxis) candidate.awemeId = opts.boundAxis[d-1].id;
       if (!excl.has(douyin) && !skipConflict(candidate)) { slot = candidate; break; }
       cursor = advance(cursor, m);
     }
@@ -250,7 +255,12 @@ export function alloc(book, chain = 'std', opts = {}) {
     if (!slot) throw new ComboError(`号轴全剔光：${m} 号全在剔除名单（${[...excl].join('、')}）——停问作者，禁瞎跑`, 4);
   } else {
     const products = availProducts(opts.libFile || LIB_FILE);
-    for (;;) {
+    if (opts.boundAxis) {
+      const slots = boundSlots(products, opts.boundAxis, led, skipConflict);
+      led.templateSlot ||= slots.template;
+      slot = slots.next;
+      if (slot) cursor = {p:slot.p,d:slot.d};
+    } else for (;;) {
       while (cursor.p <= products.length && products[cursor.p - 1]?.active === false) cursor = { p: cursor.p + 1, d: 1 };
       slot = comboAt(cursor, products, m, axis);
       if (!slot || !skipConflict(slot)) break;
@@ -265,13 +275,14 @@ export function alloc(book, chain = 'std', opts = {}) {
         }
       }
       if (conflictIds.size) throw exhausted();
-      const left = remaining(led, products, m);
+      const left = opts.boundAxis ? 0 : remaining(led, products, m);
       throw new ComboError(`组合用尽：next=(${led.next.p},${led.next.d}) 超出可用商品 ${products.length} 行 × ${m} 号（剩余 ${left}）——停问作者，禁循环禁复用`, 4);
     }
   }
   let recKey = `${chain}#${key}#${Object.keys(led.books).length + 1}`;
   while (led.books[recKey]) recKey += '~';   // 防 release 后 key 复用撞记录
   const rec = {
+    ...(slot.awemeId ? {awemeId:slot.awemeId,axisEpoch:led.axisEpoch || 0} : {}),
     p: slot.p, d: slot.d, chain, book: key, douyin: slot.douyin,
     productId: slot.productId, productName: slot.productName,
     state: 'run', batchId: String(opts.batchId || ''), at: new Date().toISOString(),
@@ -279,7 +290,7 @@ export function alloc(book, chain = 'std', opts = {}) {
   led.books[recKey] = rec;
   led.next = advance(cursor, m);
   if (!dry) writeLedger(led, ledgerFile);
-  return { key: recKey, p: slot.p, d: slot.d, productId: slot.productId, productName: slot.productName, douyin: slot.douyin, chain, dry };
+  return { ...(slot.awemeId ? {awemeId:slot.awemeId} : {}), key: recKey, p: slot.p, d: slot.d, productId: slot.productId, productName: slot.productName, douyin: slot.douyin, chain, dry };
 }
 
 /**
@@ -382,7 +393,7 @@ export function stats(opts = {}) {
   const ledgerFile = opts.ledger || LEDGER_FILE;
   const libFile = opts.libFile || LIB_FILE;
   if (opts.noProductTable === true) {
-    const axis = Array.isArray(opts.axis) && opts.axis.length ? opts.axis : DOUYIN_A;
+    const axis = opts.boundAxis ? opts.axis : Array.isArray(opts.axis) && opts.axis.length ? opts.axis : DOUYIN_A;
     const led = fs.existsSync(ledgerFile) ? readLedger(ledgerFile) : emptyLedger();
     const rows = Object.values(led.books || {}), count = state => rows.filter(row => row.state === state).length;
     return { mode: 'axis-only', 商品表行: null, 剔除已用: 0, 可用商品: null, 抖音号数: axis.length, 抖音号轴: axis, 容量: null, 模板占用: null, next: led.next, 已分配: rows.length, 运行中: count('run'), 成功: count('ok'), 失败作废: count('fail'), 历史pending: count('pending'), 历史used: count('used'), 已退回: count('released'), 剩余: null, 台账: ledgerFile };
@@ -390,17 +401,18 @@ export function stats(opts = {}) {
   const products = availProducts(libFile);
   const all = loadProducts(libFile);
   const axis = (Array.isArray(opts.axis) && opts.axis.length) ? opts.axis : DOUYIN_A;
-  const m = axis.length;
+  const m = opts.boundAxis ? opts.boundAxis.length : axis.length;
   const led = fs.existsSync(ledgerFile) ? readLedger(ledgerFile) : emptyLedger();
   const rows = Object.values(led.books || {});
+  const bound = opts.boundAxis && boundSlots(products, opts.boundAxis, led);
   const by = s => rows.filter(r => r.state === s).length;
   return {
     商品表行: all.length, 剔除已用: all.length - products.filter(row => row.active !== false).length, 可用商品: products.filter(row => row.active !== false).length,
-    抖音号数: m, 抖音号轴: axis, 容量: capacity(products, m), 模板占用: '(1,1)',
-    next: led.next, 已分配: rows.length,
+    抖音号数: m, 抖音号轴: opts.boundAxis ? opts.axis : axis, 容量: capacity(products, m), 模板占用: '(1,1)',
+    next: bound?.next ? {p:bound.next.p,d:bound.next.d} : led.next, 已分配: rows.length,
     运行中: by('run'), 成功: by('ok'), 失败作废: by('fail'),
     历史pending: by('pending'), 历史used: by('used'), 已退回: by('released'),
-    剩余: remaining(led, products, m),
+    剩余: bound ? bound.remaining : remaining(led, products, m),
     台账: ledgerFile,
   };
 }

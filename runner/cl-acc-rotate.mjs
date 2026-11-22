@@ -166,7 +166,7 @@ export function preview(accArg, setArg) {
 }
 
 /** 发放一个账户（按表序、全局唯一）。book=领用书名（记账用）。池用尽 → null（调用方停问）。setArg=cid-1|cid-2（C 双池）。 */
-export function claim(book, accArg, setArg) {
+export function claim(book, accArg, setArg, expectedId) {
   const P = resolvePaths(accArg || acc(), setArg);
   return withLock(P.ledger, () => {
     const pool = loadPool(P);
@@ -175,6 +175,7 @@ export function claim(book, accArg, setArg) {
     for (const e of ld.entries) if (e.state !== 'refunded') used.add(e.id);
     const a = pool.find(x => !used.has(x.id));
     if (!a) return null;
+    if (expectedId && expectedId !== a.id) throw Error('账户轮换位置已变化，请重新分配');
     ld.entries.push({ index: a.index, name: a.name, id: a.id, book: String(book || ''), state: 'claimed', at: new Date().toISOString() });
     saveLedger(ld, P.ledger);
     return { index: a.index, name: a.name, id: a.id };
@@ -187,13 +188,14 @@ export function claim(book, accArg, setArg) {
 //   但不查 used 集——同一账户可建多策略（作者裁决推翻「一账户一策略」唯一性约束，仅限显式 reuse 档）。
 //   游标=ld.next（rotate 的 claim 从不写 next → 切档时从表序 #1 起循环，语义自洽）；锁内读-改-写同 claim。
 /** 复用循环发放：下一个循环位账户（落账）。池空 → loadPool throw 停问。 */
-export function claimCycle(book, accArg, setArg) {
+export function claimCycle(book, accArg, setArg, expectedId) {
   const P = resolvePaths(accArg || acc(), setArg);
   return withLock(P.ledger, () => {
     const pool = loadPool(P);
     const ld = loadLedger(P.ledger);
     const cur = Number(ld.next) || 1;
     const a = pool[(((cur - 1) % pool.length) + pool.length) % pool.length];
+    if (expectedId && expectedId !== a.id) throw Error('账户轮换位置已变化，请重新分配');
     ld.next = cur + 1;
     ld.entries.push({ index: a.index, name: a.name, id: a.id, book: String(book || ''), state: 'claimed', at: new Date().toISOString(), cycle: true });
     saveLedger(ld, P.ledger);
@@ -250,6 +252,8 @@ export function status(accArg, setArg, { poolRows, ...options } = {}) {
     const used = new Set();
     for (const e of ld.entries) if (e.state !== 'refunded') used.add(e.id);
     return {
+      nextRotateId:pool.find(row => !used.has(row.id))?.id,
+      nextCycleId:pool[((Number(ld.next) || 1)-1) % pool.length]?.id,
       poolPath: P.pool, ledgerPath: P.ledger, pool: pool.length,
       used: used.size, remaining: pool.length - used.size,
       last: ld.entries.slice(-5),

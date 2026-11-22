@@ -724,7 +724,10 @@ const clFetch = async (p, body, opt = {}) => {
     const tok = localStorage.getItem('qf_token'); if (tok) headers['Qf-Access-Token'] = tok;
     try {
       const r = await fetch(${JSON.stringify('https://cli1.mobgi.com' + p)}, { method: 'POST', headers, credentials: 'include', body: ${JSON.stringify(JSON.stringify(body))}, signal: AbortSignal.timeout(${FETCH_TIMEOUT}) });
-      const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = t.slice(0, 400); }
+      const t = await r.text(); let j; try {
+        const preciseIds = ${Boolean(process.env.CL_BOUND_AWEME_ID && ['/Toutiao/Tools/getIesAccountSearch','/Media/Account/getList'].includes(p))};
+        j = JSON.parse(preciseIds ? t.replace(/"(advertiser_id|aweme_id)"\\s*:\\s*(\\d{15,})/g, '"$1":"$2"') : t);
+      } catch { j = t.slice(0, 400); }
       return JSON.stringify({ http: r.status, body: j, raw: t.slice(0, 500000) });
     } catch (e) { return JSON.stringify({ err: String(e) }); }
   })()`;
@@ -1192,7 +1195,7 @@ if (process.env.CL_UI !== '1') {
         if (!want) throw new Error('账户轮换池用尽（预演取号）——停问作者补池，禁回落模板账户');
         console.log(`  [账户${NB_REUSE ? '复用' : '轮换'}][预演不落账${NB_REUSE ? '·循环' : ''}] 表序#${want.index} ${want.name}(${want.id})`);
       } else {
-        want = NB_REUSE ? accClaimCycle(BOOK_FULL || BOOK) : accClaim(BOOK_FULL || BOOK);
+        want = NB_REUSE ? accClaimCycle(BOOK_FULL || BOOK, undefined, undefined, process.env.CL_EXPECT_ADVERTISER) : accClaim(BOOK_FULL || BOOK, undefined, undefined, process.env.CL_EXPECT_ADVERTISER);
         if (!want) throw new Error('账户轮换池用尽——停问作者补池，禁回落模板账户');
         console.log(`  [账户${NB_REUSE ? '复用' : '轮换'}]${NB_REUSE ? '循环发放' : '账本发放'} 表序#${want.index} ${want.name}(${want.id}) ← 《${BOOK_FULL || BOOK}》`);
       }
@@ -1265,16 +1268,31 @@ if (process.env.CL_UI !== '1') {
     // 2026-11-06 L2 提速（零写入探针 runner/tmp/ies-refresh-probe.mjs 实测：50 账户 refresh_cache:1=27384ms、:0=12858ms，
     //   两档 aweme_name 集合逐字节一致、5/5 目标号全命中）→ 先走缓存档(:0)，目标抖音号不齐才回源补刷(:1)：
     //   命中省 ~14.5s；不齐=照旧付全价回源，停问判据（目标号必须齐）逐字不变，正确性零放宽。
-    const iesQ = rc => clFetch('/Toutiao/Tools/getIesAccountSearch', { advertiser_ids: accIds, refresh_cache: rc, search_field: 'aweme_name', search_keyword: '', search_type: 'like' }, { timeoutMs: 90000 });
+    const iesQ = (rc, advertisers = accIds) => clFetch('/Toutiao/Tools/getIesAccountSearch', { advertiser_ids: advertisers, refresh_cache: rc, search_field: 'aweme_name', search_keyword: '', search_type: 'like' }, { timeoutMs: 90000 });
     const rowsOf = x => (Array.isArray(x) ? x : ((x && x.list) || (x && x.data) || []));
-    let dyRows = rowsOf(await iesQ(0));
-    if (dyRows.filter(r => DOUYIN.includes(r.aweme_name)).length !== DOUYIN.length) {
-      console.log(`  [抖音号] 缓存档(refresh_cache:0)目标号不齐 → 回源补刷(refresh_cache:1)…`);
-      dyRows = rowsOf(await iesQ(1));
+    const boundId = process.env.CL_BOUND_AWEME_ID;
+    if (boundId) {
+      // Confirm this same ID on each intended advertiser, even if a bulk search returns a union.
+      dySel = [];
+      for (const id of accIds) {
+        const rows = rowsOf(await iesQ(1, [String(id)]));
+        const hit = rows.find(row => String(row.aweme_id) === boundId &&
+          (row.advertiser_id == null || String(row.advertiser_id) === String(id)));
+        if (!hit) throw Error('所分配的抖音号已不在广告账户 ' + id + ' 的授权清单，请重新保存投放设置');
+        if (!dySel.length) dySel.push(hit);
+      }
+      if (!dySel?.length || !accIds.length) throw Error('广告账户没有已核验的抖音号');
+    } else {
+      const matchesTarget = row => DOUYIN.includes(row.aweme_name);
+      let dyRows = rowsOf(await iesQ(0));
+      if (dyRows.filter(matchesTarget).length !== DOUYIN.length) {
+        console.log(`  [抖音号] 缓存档(refresh_cache:0)目标号不齐 → 回源补刷(refresh_cache:1)…`);
+        dyRows = rowsOf(await iesQ(1));
+      }
+      if (!dyRows.length) throw new Error('getIesAccountSearch 空返回');
+      dySel = dyRows.filter(matchesTarget); // 2026-11-03 改赋值外层 dySel（ZERO_RW 分档后内层 const 会遮蔽 → 旧路档第6步拿到空数组）
+      if (dySel.length !== DOUYIN.length) throw new Error(`目标抖音号不足(${dySel.length}/${DOUYIN.length}，共${dyRows.length}条): ` + dyRows.slice(0, 6).map(r => r.aweme_name).join('/'));
     }
-    if (!dyRows.length) throw new Error('getIesAccountSearch 空返回');
-    dySel = dyRows.filter(r => DOUYIN.includes(r.aweme_name)); // 2026-11-03 改赋值外层 dySel（ZERO_RW 分档后内层 const 会遮蔽 → 旧路档第6步拿到空数组）
-    if (dySel.length !== DOUYIN.length) throw new Error(`目标抖音号不足(${dySel.length}/${DOUYIN.length}，共${dyRows.length}条): ` + dyRows.slice(0, 6).map(r => r.aweme_name).join('/'));
     cfg.selectedAwemes = dySel.map(r => ({ aweme_id: r.aweme_id, aweme_name: r.aweme_name, advertiser_id: r.advertiser_id }));
     console.log('  抖音号', dySel.map(r => r.aweme_name).join('/'));
     mark('ies');

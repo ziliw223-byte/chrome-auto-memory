@@ -11,6 +11,7 @@ import { followMaterialBook } from './l8-material-title.mjs';
 //       /api/jz1（一阶段出参·七平台：九州/点众/七猫/知乎/番茄/边锋/掌阅〔2026-11-09〕）默认关，须执行机 L1_PROBE_ALLOW=1 + confirmReal=true 双闸；
 //       /api/l4（L4 出策略·「商品×抖音号」组合分配 + 真存策略，2026-11-04 A、2026-11-04（二）加 B）同双闸（2026-11-16 作者令⑥：零写入预演 dry 已删，恒须 confirmReal=true）。
 import { createLicense, receiptFile, packagedSchedule } from '../weekly-license.mjs';
+import { eligibleAwemes } from '../aweme-axis.mjs';
 import { showLoginTab } from '../login-window-tab.mjs';
 import { desktopExitHandler } from './desktop-exit.mjs';
 import { licenseRoute } from './weekly-license-http.mjs';
@@ -1281,9 +1282,9 @@ async function accSetPreLogin(e, leases = new Map()) {
 const accSetLibFile = (acc, id) => path.join(PROJECT_ROOT, 'runner', 'assets', `accset-lib-${String(acc).toLowerCase()}-${id}.tsv`);
 const accSetLedgerFile = (acc, id) => path.join(PROJECT_ROOT, 'runner', `cl-combo-accset-${String(acc).toLowerCase()}-${id}.json`);
 // L4 ledger scope helpers: shared state/reset contract, tested with injected ledger boundaries.
-function l4LedgerScope(input, combo) {
-  return resolveL4LedgerScope({ acc: input.acc || L4_ACC()[0] || '', chain: input.chain || 'std', set: input.set || '' }, {
-    root: PROJECT_ROOT, servedAccounts: L4_ACC(), lookup: bSetOf, comboFiles: combo.comboFiles,
+function l4LedgerScope(input, combo, advertiserIds) {
+  return resolveL4LedgerScope({ acc: input.acc || L4_ACC()[0] || '', chain: input.chain || 'std', set: input.set || '', advertiserIds }, {
+    root: PROJECT_ROOT, servedAccounts: L4_ACC(), lookup: bSetOf, comboFiles: combo.comboFiles, requireBindings:CUSTOMER_PANEL,
   });
 }
 const publicLedgerScope = scope => ({ acc: scope.acc, chain: scope.chain, set: scope.set });
@@ -1301,11 +1302,15 @@ function l4LedgerMetadata(acc) {
     l4Routes: acc === 'B' && !customerMode() ? ['zy', 'legacy'] : ['zy'], maxConc: l4PoolSize(), fqMode: FQ_DOM ? 'dom' : 'fetch3' };
 }
 function l4LedgerState(input, combo, rotate) {
-  const scope = l4LedgerScope(input, combo);
+  let scope = l4LedgerScope(input, combo);
   const custom = scope.entry && !scope.entry.builtin;
   let accountPoolStatus = null;
   if (scope.accountPool.applicable) {
     const status = rotate.status(scope.acc, scope.accountPool.set || undefined, custom ? { poolRows: scope.entry.pool } : {});
+    if (scope.combo.boundAxis) {
+      const nextId = scope.accountPool.mode === 'reuse' ? status.nextCycleId : status.nextRotateId;
+      scope = l4LedgerScope(input, combo, nextId ? [nextId] : []);
+    }
     accountPoolStatus = { mode: scope.accountPool.mode, pool: status.pool, used: status.used,
       remaining: scope.accountPool.mode === 'reuse' ? null : status.remaining };
     if (Number.isFinite(status.next)) accountPoolStatus.next = status.next;
@@ -1387,7 +1392,18 @@ async function accSetSaveProbes(e, leases = new Map(), tested = null) { // 保�
     lib = { libId, total: pr.j.rows.length };
     lib = { libId, total: pr.j.rows.length, rows: pr.j.rows, file: path.basename(accSetLibFile(e.acc, e.id)) };
   }
-  return { ok: true, accounts: a.j, tpls: t.j, lib };
+  const bindings = {};
+  const ids = e.pool.map(row => row.id);
+  for (let i = 0; i < ids.length; i += 3) {
+    const result = await run('awemes', ids.slice(i, i+3), 'awemes');
+    if (!result.ok) return {...result, note:'抖音号绑定查询失败：' + result.note};
+    Object.assign(bindings, result.j.bindings);
+  }
+  const count = e.chain === 'std' ? eligibleAwemes(bindings, ids).length :
+    new Set(Object.values(bindings).flat().map(row => row.id)).size;
+  if (!count) return {ok:false,error:'no-common-aweme',note:'所选广告账户没有共同绑定的抖音号，请核对投放账户池'};
+  e.awemeBindings = bindings;
+  return { ok: true, accounts: a.j, tpls: t.j, lib, counts:{accounts:ids.length,products:lib.total,awemes:count} };
 }
 function l1Spawn(file, argv, env, timeout, onChunk) {
   return new Promise(resolve => {
@@ -2248,7 +2264,16 @@ async function l4Run(v, opt) {
   //   入库=是 ⇔ 有 libId；NB noProductTable 不适用（商品=入库书行 1:1）；无档/bid-1/入库=否=现表逐字节零变化；缺表 fail-loud。
   const _bsPre = bsetStd || bsetNb;
   const useSetLib = !!(_bsPre && !_bsPre.builtin && String(_bsPre.libId || '').trim());
-  const cf = useSetLib ? { ...cfBase, noProductTable: _bsPre.libIn !== false, libFile: accSetLibFile(acc, accSet), ledger: accSetLedgerFile(acc, accSet) } : cfBase;
+  let plannedAdvertiser;
+  const bindingsRequired = useSetLib && (CUSTOMER_PANEL || _bsPre.awemeBindings);
+  if (bindingsRequired && v.chain === 'nb' && !opt.recoveryAction) {
+    const rotation = await import('../cl-acc-rotate.mjs');
+    const state = rotation.status(acc, accSet, {poolRows:_bsPre.pool});
+    plannedAdvertiser = _bsPre.nbMode === 'reuse' ? state.nextCycleId : state.nextRotateId;
+    if (!plannedAdvertiser) return {ok:false,error:'account-pool-empty',note:'当前档的 NB 广告账户池已用尽'};
+  }
+  const cf = useSetLib ? l4LedgerScope({acc,chain:v.chain,set:accSet}, combo,
+    plannedAdvertiser ? [plannedAdvertiser] : v.l8Follow?.advertiserIds).combo : cfBase;
   const recoveryRecord=opt.recoveryAction ? openRecoveryStore().read(opt.recoveryId) : null;
   const recoveringSaved=!!recoveryRecord;
   if(recoveringSaved && (route!=='zy'||(!recoveryRecord.prepared?.legacy&&(!recoveryRecord.resource||recoveryRecord.resource.ledger!==cf.ledger)))) return {ok:false,error:'recovery-scope-changed',saveState:recoveryRecord.result?.saveState||'unknown',strategyId:recoveryRecord.result?.strategyId||'',note:'恢复账本/路线不符，未重新保存或提交'};
@@ -2320,6 +2345,8 @@ async function l4Run(v, opt) {
   //   吃档小程序/E段（bid-1 内置=跳过 → bSetActive 对 B_BUILTIN 返 null，逐字节现行为）；行链与档链已由门校验一致
   if (bset && !bset.builtin) { base.L1_ACC_SET = accSet; base.L1_CHAIN = v.chain; base.L1_ACC_SET_CONTEXT = l4Context.encoded; }
   if (cb) { base.CL_PRODUCT_ID = cb.productId; base.CL_PRODUCT_NAME = cb.productName; base.CL_DOUYIN = cb.douyin; }
+  base.CL_BOUND_AWEME_ID = cb?.awemeId || '';
+  base.CL_EXPECT_ADVERTISER = plannedAdvertiser || '';
   base.CL_EBPID = isCNb ? (cfg.nbEbpId || cfg.ebpid) : cfg.ebpid; // C·NB 库属鹏市新组织（1869031332568073）→ 同步任务/组织号按库主走（炫洋茂号同步鹏市新库=错归属嫌疑，2026-11-09 dry 实证修正）；A/B 无键零变化
   // 2026-11-14 作者令清理：cid-2 CL_EBPID 覆盖随 cid 定制移除（组织恒走 cfg.ebpid 现值）
   // 2026-11-14 v2：原「B 档可选 ebpId 覆盖」撤销（作者裁决3 澄清字段=LIB_ID 商品库，ebpId 字段随 v1 废除；组织仍走 cfg.ebpid 现值）
@@ -5594,7 +5621,7 @@ const server = http.createServer((req, res) => {
           try { cleanup = await cleanupOwnedSessions({ owner: body.ownerDraft, candidates: cleanupCandidates, sessions: LOGIN_TEST_SESSIONS, active: LOGIN_TEST_ACTIVE, busyPlatforms: ACC_PROBE_BUSY, inUse: LOGIN_TEST_USES, verify: ownsLoginTestProcess, close: port => chromeCtl.killPort(port), alive: loginTestAlive, remove: removeLoginTestProfile }); }
           catch { cleanup = { closed: 0, skipped: cleanupCandidates.length, failed: 1, complete: false }; }
           console.log(`[accsets] save id=${e.id} name=${e.name} pool=${Array.isArray(e.pool) ? e.pool.length : 0} prelogin=${lg.skipped ? 'skip' : lg.note} probe=账户池、模板和商品库已验证`);
-          return send(res, 200, JSON.stringify({ ok: true, saved: true, commitCleanupPending: !!commitResult.commitCleanupPending, cleanup, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: credDraftRead(account), prelogin: lg.skipped ? null : lg.note }), MIME['.json']); // 2026-11-16：回包带登录段结果（jz1 展示；其余键同旧回包零破坏）
+          return send(res, 200, JSON.stringify({ ok: true, saved: true, commitCleanupPending: !!commitResult.commitCleanupPending, assetCounts:pr.counts, cleanup, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: credDraftRead(account), prelogin: lg.skipped ? null : lg.note }), MIME['.json']); // 2026-11-16：回包带登录段结果（jz1 展示；其余键同旧回包零破坏）
         } else if (op === 'delete') {
           const id = String(body.id || '').trim();
           if (!id) return send(res, 200, JSON.stringify({ ok: false, error: 'bad-id', note: '缺 id' }), MIME['.json']);

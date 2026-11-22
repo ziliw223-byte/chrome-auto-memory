@@ -1,5 +1,6 @@
 // One read-only scope resolver for L4 allocation, state and reset. Dependencies are explicit;
 // this module never reads the registry, creates a pool file or changes process.env.
+import { eligibleAwemes } from './aweme-axis.mjs';
 import path from 'node:path';
 
 function reject(code, note) {
@@ -38,6 +39,12 @@ export function resolveL4LedgerScope(input = {}, dependencies = {}) {
     const accountKey = acc.toLowerCase();
     combo.ledger = path.join(root, 'runner', `cl-combo-accset-${accountKey}-${set}.json`);
     combo.noProductTable = entry.libIn !== false;
+    if (entry.awemeBindings || dependencies.requireBindings) {
+      const ids = input.advertiserIds || entry.pool.map(row => row.id);
+      combo.boundAxis = eligibleAwemes(entry.awemeBindings, ids);
+      combo.axis = combo.boundAxis.map(row => row.name);
+      combo.exclude = [];
+    }
     combo.libFile = combo.noProductTable ? '' : path.join(root, 'runner', 'assets', `accset-lib-${accountKey}-${set}.tsv`);
   }
   const applicable = chain === 'nb' && (custom || combo.noProductTable);

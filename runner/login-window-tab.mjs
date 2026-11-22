@@ -8,27 +8,43 @@ export function platformPage(pages, origin, targetId = '') {
   return matches.length === 1 ? matches[0] : null;
 }
 
-export async function showLoginTab(port, home, alternateOrigins = [], request = fetch) {
-  if (!Number.isInteger(port) || port < 1 || port > 65535 || !home) return false;
-  const base = 'http://127.0.0.1:' + port;
-  const call = (route, method = 'GET') => request(base + route, {
-    method, redirect: 'error', signal: AbortSignal.timeout(2000)
+// An explicit click may activate a tab. Passive callers only inspect metadata.
+export function boundLoginTab(tabs, origins, targetId = '') {
+  const candidates = tabs.filter(tab => {
+    if (tab.type !== 'page' || !tab.id) return false;
+    try { return origins.includes(new URL(tab.url).origin); } catch { return false; }
   });
-  try {
-    const entry = new URL(home);
-    if (entry.protocol !== 'https:') return false;
-    const origins = new Set([entry.origin, ...alternateOrigins]);
-    const response = await call('/json/list');
-    if (!response.ok) return false;
-    const tabs = await response.json();
-    const tab = tabs.find(item => {
-      if (item.type !== 'page' || !item.url || !item.id) return false;
-      try { return origins.has(new URL(item.url).origin); } catch { return false; }
-    });
-    if (tab) return (await call('/json/activate/' + encodeURIComponent(tab.id))).ok;
-    return (await call('/json/new?' + encodeURIComponent(home), 'PUT')).ok;
-  } catch {
-    // A tab disappearing during activation should not invalidate the existing account.
-    return false;
+  const bound = candidates.find(tab => tab.id === targetId);
+  if (bound) return bound;
+  // A different tab at the same origin is not proof of a redirect or renewal.
+  if (targetId || candidates.length > 1) throw Error('login-tab-selection-required');
+  return candidates[0];
+}
+
+export async function selectLoginTab(port, home, alternateOrigins = [], request = fetch, targetId = '') {
+  const entry = new URL(home);
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || entry.protocol !== 'https:') {
+    throw Error('invalid-login-tab');
   }
+  const call = async (route, method = 'GET') => {
+    const r = await request('http://127.0.0.1:' + port + route, {
+      method, redirect:'error', signal:AbortSignal.timeout(3000)
+    });
+    if (!r.ok) throw Error('login-tab-unavailable');
+    return r;
+  };
+  const pages = await (await call('/json/list')).json();
+  const tab = boundLoginTab(pages, [entry.origin, ...alternateOrigins], targetId);
+  if (tab) {
+    await call('/json/activate/' + encodeURIComponent(tab.id));
+    return tab.id;
+  }
+  const created = await (await call('/json/new?' + encodeURIComponent(home), 'PUT')).json();
+  if (!created.id || created.type !== 'page') throw Error('login-tab-open-failed');
+  return created.id;
+}
+
+export async function showLoginTab(port, home, alternateOrigins = [], request = fetch) {
+  try { await selectLoginTab(port, home, alternateOrigins, request); return true; }
+  catch { return false; }
 }

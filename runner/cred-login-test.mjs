@@ -487,7 +487,7 @@ try {
   if (!REUSE) {
     fs.rmSync(PROF, { recursive: true, force: true });          // 新账密=新端口+新 profile
     await chromeCtl.mkdirProfile(SCRATCH);
-    PORT = await freePort();
+    PORT ||= await freePort();
   }
   if (START_HEADED && !process.env.DISPLAY) process.env.DISPLAY = ':0'; // 人工及系统登录测试窗口使用 WSLg
   const args = [

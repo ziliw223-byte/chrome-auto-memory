@@ -19,11 +19,12 @@ let checks = 0;
 const checked = (label, action) => { action(); checks++; console.log('ok ' + label); };
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
 const windows = [];
-async function page(saved = [], strictHandoff = false, bookView = false, initialSets = baseSets) {
+async function page(saved = [], strictHandoff = false, bookView = false, initialSets = baseSets, customer = false) {
   const errors = [], requests = [], consoleSink = new VirtualConsole();
   consoleSink.on('jsdomError', error => errors.push(error));
   const dom = new JSDOM(html, { url: 'http://fixture.invalid:19223/jz1.html' + (bookView ? '' : '?view=accounts'), runScripts: 'outside-only', virtualConsole: consoleSink });
   const w = dom.window; windows.push(w);
+  if (customer) w.document.documentElement.setAttribute('data-customer-panel','');
   w.indexedDB = new IDBFactory(); w.CSS = { escape: value => value }; w.structuredClone = structuredClone;
   w.HTMLElement.prototype.scrollIntoView = () => {}; w.confirm = () => true;
   w.HTMLDialogElement.prototype.showModal = function(){ this.open = true; };
@@ -49,6 +50,11 @@ async function page(saved = [], strictHandoff = false, bookView = false, initial
     }
     if (body?.op === 'delete') value = { ok:true, sets:initialSets.filter(row => row.id !== body.id), nbSets:[] };
     if (body?.op === 'save-credentials') value = { ok: true, sets: [...baseSets, { ...body.entry, plats:{}, l1Only:true, revision:'fixture-credential-save' }], nbSets: [] };
+    if (String(url).startsWith('/api/l1/auth/restore?')) {
+      assert.equal(options.method,'POST');
+      assert.equal(options.headers['X-Workbench-Session'],'check');
+      value = {auth_status:'VALID',can_run:true};
+    }
     if (String(url).startsWith('/api/l1/auth/status')) value = { auth_status:'EXPIRED', can_run:false };
     if (body?.op === 'save-platform' && saveOK) {
       const prior = initialSets.find(set => set.id === body.entry.id);
@@ -99,6 +105,14 @@ try {
     assert.deepEqual(accountPage.requests.filter(r => r.body).map(r => r.body.op), ['save-credentials']);
   });
   const tier = { ...saved, plats:{}, l1Only:true, revision:'fixture-credential-save' };
+  const reopened = await page([],false,true,[...baseSets,tier],true);
+  reopened.change('#chainSel','std:'+tier.id);
+  await reopened.w.authRefreshAll();
+  checked('reopening the customer workspace checks both systems and Qimao without a login click',()=>{
+    for (const name of ['巨量','创量']) assert.equal(reopened.w.document.querySelector('#l1DeliverySystems [data-loginmsg="'+name+'"]').textContent,'已登录');
+    assert.equal(reopened.w.document.querySelector('.plat-cell[data-p=qm] .auth-lamp button').textContent,'平台参数');
+    assert(!reopened.requests.some(r=>r.body?.op==='testlogin'));
+  });
   const book = await page([], true, true, [...baseSets,tier]);
   checked('delivery fields are visible before selection and hidden for the built-in tier', () => {
     assert(!book.w.document.getElementById('l1Delivery').hidden);

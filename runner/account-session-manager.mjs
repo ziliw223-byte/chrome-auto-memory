@@ -124,7 +124,7 @@ export function createAccountSessionManager({ records, version, acquire, release
         stage = 'snapshot-restore';
         await restore(worker, snapshot);
         stage = 'identity-check';
-        const checked = await verify({ ...fresh, sessionVersion: version() });
+        const checked = await verify({ ...fresh, sessionVersion: version(), createdAt:Date.now() });
         valid = checked.ok === true;
         if (!valid) detail = checked.detail || checked.reason || 'session-check-failed';
       } catch (error) {

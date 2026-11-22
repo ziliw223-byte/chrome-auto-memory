@@ -23,6 +23,8 @@ def git(*args):
 
 def application_file(name):
     p = Path(name)
+    if name == "runner/windows-login-window.cs":
+        return True
     if p.parent == Path("runner"):
         return p.suffix == ".mjs" and "selftest" not in p.name and p.name != "cust-watch.mjs"
     if name.startswith(("runner/panel/", "runner/assets/")):

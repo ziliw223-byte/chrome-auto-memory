@@ -11,6 +11,7 @@ import { followMaterialBook } from './l8-material-title.mjs';
 //       /api/jz1（一阶段出参·七平台：九州/点众/七猫/知乎/番茄/边锋/掌阅〔2026-11-09〕）默认关，须执行机 L1_PROBE_ALLOW=1 + confirmReal=true 双闸；
 //       /api/l4（L4 出策略·「商品×抖音号」组合分配 + 真存策略，2026-11-04 A、2026-11-04（二）加 B）同双闸（2026-11-16 作者令⑥：零写入预演 dry 已删，恒须 confirmReal=true）。
 import { createLicense, receiptFile, packagedSchedule } from '../weekly-license.mjs';
+import { groupLoginWindow } from '../windows-login-window.mjs';
 import { showLoginTab } from '../login-window-tab.mjs';
 import { desktopExitHandler } from './desktop-exit.mjs';
 import { licenseRoute } from './weekly-license-http.mjs';
@@ -301,6 +302,21 @@ function loginTestKeys(plat, slot, user, pass, account, bid, entries) {
 }
 async function resolveLoginTestKey(plat, slot, user, pass, account, bid) {
   const entries = CUSTOMER_PANEL && !automaticSession(plat) ? [...bSetsList(account, 'std'), ...bSetsList(account, 'nb')] : [];
+  if (CUSTOMER_PANEL && !automaticSession(plat) && /^(?:bid|nbid)-[1-9]\d*$/.test(bid)) {
+    const scoped = loginTestKey(plat,slot,user,pass,account,bid);
+    if (LOGIN_TEST_SESSIONS.has(scoped)) return scoped;
+    const legacy = loginTestKey(plat,slot,user,pass,account);
+    if (LOGIN_TEST_SESSIONS.has(legacy)) {
+      const owners = entries.filter(entry => {
+        const system = {巨量:'ocean',创量:'cl'}[plat];
+        const pair = system ? entry.loginSystems?.[system] || entry.sysCred?.[system]
+          : entry.loginPlatforms?.[plat] || entry.plats?.[plat];
+        return pair?.account === user && pair.password === pass;
+      });
+      if (owners.length === 1 && owners[0].id === bid) return legacy;
+    }
+    return scoped;
+  }
   const keys = loginTestKeys(plat, slot, user, pass, account, bid, entries);
   if (keys.length === 1) return keys[0];
   let closedKey;
@@ -364,11 +380,27 @@ function refreshSessionReferences(account) {
       const keys = sessionReferences([entry], (plat, slot, user, pass, acc) => loginTestKey(plat, slot, user, pass, acc));
       if (keys.has(key)) return true;
       if (!CUSTOMER_PANEL || automaticSession(record.plat)) return false;
-      return entries.some(legacy => sessionReferences([entry], (plat, slot, user, pass, acc) =>
-        loginTestKey(plat, slot, user, pass, acc, legacy.id)).has(key));
+      return sessionReferences([entry], (plat, slot, user, pass, acc) =>
+        loginTestKey(plat, slot, user, pass, acc, entry.id)).has(key);
     }).map(entry => entry.id);
   }
   LOGIN_TEST_SESSIONS.flush();
+}
+function watchLoginWindow(account,bid,plat,profile,port) {
+  let stopped=false;
+  async function watch() {
+    while(!stopped) {
+      try {
+        if (await loginTestAlive(port)) {
+          const pid=await loginTestProcess({profile,port});
+          if (pid && !stopped) { groupLoginWindow(account,bid,plat,pid); return; }
+        }
+      } catch {}
+      await new Promise(resolve=>setTimeout(resolve,300));
+    }
+  }
+  watch();
+  return ()=>{stopped=true;};
 }
 function removeLoginTestProfile(profile) {
   if (!/^credtest-[\p{L}\p{N}_-]+$/u.test(String(profile || ''))) return false;
@@ -417,6 +449,36 @@ const KA_HOME = {
   '掌阅': 'https://gaia.zhangyue.com/promotion-config/promotion-link-list',
   '创量': 'https://cl.mobgi.com/promotion/ad/toutiao-oc/batch',
 };
+async function prepareVisibleBrowser(key, record) {
+  if (record.form === 'headless' && await ownsLoginTestProcess(record)) {
+    const ctx = await connectSessionPage(record.port);
+    try { await ctx.send('Browser.close').catch(()=>{}); } finally {ctx.close();}
+    for(let i=0;i<40 && await loginTestAlive(record.port);i++) await new Promise(r=>setTimeout(r,250));
+    if(await loginTestAlive(record.port)) throw Error('session-worker-busy');
+  }
+  if (!(await loginTestAlive(record.port))) await reopenSavedBrowser(key,record,true);
+}
+async function reopenSavedBrowser(key, record, headed) {
+  const home = kaHomeUrl(record);
+  if (!home || !fs.existsSync(chromeCtl.profilePath(record.profile))) throw Error('session-profile-missing');
+  if (await loginTestAlive(record.port)) throw Error('session-port-busy');
+  await chromeCtl.launchChrome(record.port, [
+    '--remote-debugging-address=127.0.0.1', '--remote-debugging-port='+record.port,
+    '--user-data-dir='+chromeCtl.profilePath(record.profile), '--no-first-run',
+    '--no-default-browser-check', ...(headed ? [] : ['--headless=new']), home
+  ]);
+  for (let i=0; i<40; i++) {
+    if (await loginTestAlive(record.port)) {
+      const pid = await loginTestProcess(record);
+      if (!pid) throw Error('session-process-changed');
+      Object.assign(record,{chromePid:pid,form:headed?'headed':'headless'});
+      LOGIN_TEST_SESSIONS.set(key,record);
+      return;
+    }
+    await new Promise(resolve=>setTimeout(resolve,250));
+  }
+  throw Error('session-port-unavailable');
+}
 function kaHomeUrl(record) {
   if (record.plat === '宜阅' && record.verifiedHost) return 'https://' + record.verifiedHost + '/data'; // yyPageAuth 要求 pathname==='/data'
   return KA_HOME[record.plat] || '';
@@ -435,7 +497,7 @@ function keepaliveLoginAccount(record) {
   return cands.size === 1 ? [...cands][0] : '';
 }
 async function keepaliveOne(key, record) {
-  if (record.mode !== 'human' || record.closing) return;
+  if (record.mode !== 'human' || record.closing || (CUSTOMER_PANEL && record.form === 'headless')) return;
   if ((LOGIN_TEST_USES.get(key) || 0) > 0 || LOGIN_TEST_ACTIVE.has(record.profile)) return; // 在用中绝不重拉
   if (await loginTestAlive(record.port)) { ka.seenAlive.add(key); ka.miss.delete(key); return; } // UP=零动作+清冷却
   if (record.createdAt < ka.bootAt && !ka.seenAlive.has(key)) { // panel 重启前已死的回执：不盲复活（cookie 落盘不可控）
@@ -5601,8 +5663,11 @@ const server = http.createServer((req, res) => {
             const key = CUSTOMER_PANEL ? jzSessionKey(account, bid) : String(body.sessionKey || '') || jzSessionKey(account, scope);
             if(!body.ownerDraft || !/^[a-f0-9]{64}$/.test(key))return send(res,200,JSON.stringify({ok:false,error:'session-owner-required'}),MIME['.json']);
             const old=LOGIN_TEST_SESSIONS.get(key);if(old&&old.servedAccount!==account)return send(res,400,JSON.stringify({ok:false,error:'account-mismatch'}),MIME['.json']);
-            if(old)holdWorkPort(old.port,null,requestWork);
-            const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:true,showExisting:showLoginTab});
+            if(old) {
+              holdWorkPort(old.port,null,requestWork);
+              if(CUSTOMER_PANEL) await prepareVisibleBrowser(key,old);
+            }
+            const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:true,showExisting:showLoginTab,onWindow:pid=>{if(CUSTOMER_PANEL)groupLoginWindow(account,bid,plat,pid)}});
             if (result.ok) refreshSessionReferences(account);
             return send(res,200,JSON.stringify(result),MIME['.json']);
           }
@@ -5638,6 +5703,11 @@ const server = http.createServer((req, res) => {
           if (sessionKey) {
             const old = LOGIN_TEST_SESSIONS.get(sessionKey);
             if (old) old.loginAccount = ltUser;
+            if (CUSTOMER_PANEL && old?.mode === 'human') {
+              holdWorkPort(old.port,null,requestWork);
+              await prepareVisibleBrowser(sessionKey,old);
+              if(await ownsLoginTestProcess(old)) groupLoginWindow(account,bid,plat,old.chromePid);
+            }
             const oldAlive = old && await loginTestAlive(old.port);
             if (CUSTOMER_PANEL && old && !oldAlive) reopenPort = old.port;
             if (oldAlive) {
@@ -5671,8 +5741,10 @@ const server = http.createServer((req, res) => {
           if (profile) LOGIN_TEST_ACTIVE.add(profile);
           let lt;
           diagnostic.stage('spawn');
+          const stopGrouping = CUSTOMER_PANEL && profile && !automaticSession(plat)
+            ? watchLoginWindow(account,bid,plat,profile,allocatedPort) : ()=>{};
           try { lt = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'cred-login-test.mjs'), [plat, ...(ltFromCfg ? ['--from-config'] : []), ...(ltSlot ? ['--slot', ltSlot] : [])], ltEnv, 450000); }
-          finally { if (profile) LOGIN_TEST_ACTIVE.delete(profile); }
+          finally { stopGrouping(); if (profile) LOGIN_TEST_ACTIVE.delete(profile); }
           let parsed = null;
           for (const line of String(lt.stdout || '').split('\n').reverse()) { try { parsed = JSON.parse(line); break; } catch { /* 取最后一条 JSON 行 */ } }
           diagnostic.stage(diagnosticStage(parsed || {})); diagnostic.child(lt, parsed || { error: 'test-spawn-fail' });
@@ -5908,19 +5980,29 @@ const server = http.createServer((req, res) => {
     } catch { return []; }        // 回执读取异常 → 第二层不判（第一层 + Redis 8 步照旧，fail-closed 不放松）
   };
 
-  async function l1SavedSessionStatus(entry, platform, name) {
-    const node = entry.plats?.[name];
+  async function l1SavedSessionStatus(entry, platform, name, restore = false) {
+    const system = ['cl','ocean'].includes(platform);
+    const saved = entry.plats?.[name];
+    const node = system ? entry.loginSystems?.[platform] || entry.sysCred?.[platform]
+      : restore ? entry.loginPlatforms?.[name] || saved : saved;
     const invalid = reason => ({ auth_status: 'EXPIRED', can_run: false, reason });
-    const ready = (auth_status, ports = []) => ({ auth_status, can_run: true, ports });
-    if (!node || !platformLoginConfigured(entry, name)) return invalid('platform-set-not-configured');
+    const ready = (auth_status, ports = []) => restore && auth_status === 'SAVED'
+      ? {auth_status:'CHECK_ERROR',can_run:false,reason:'session-busy'}
+      : {auth_status, can_run:true, ports};
+    if (!node) return invalid('platform-set-not-configured');
+    const matching = !system && platformLoginConfigured(entry, name);
+    if (!restore && !matching) return invalid('platform-set-not-configured');
     if (platform === 'jz') {
-      const key = node.sessionKey;
+      const key = saved?.sessionKey;
       const record = key && LOGIN_TEST_SESSIONS.get(key);
-      if (!node.idAnchor || (CUSTOMER_PANEL && key !== jzSessionKey(entry.acc, entry.id)) ||
+      if (!saved?.idAnchor || (CUSTOMER_PANEL && key !== jzSessionKey(entry.acc, entry.id)) ||
           !record || record.closing || record.servedAccount !== entry.acc) return invalid('jz-login-test-required');
       const lease = acquireLease('port:' + record.port, { purpose: 'l1-session-status' });
       if (!lease) return ready('SAVED');
-      try { return await jzSessionReady({ ...record, key }, PROJECT_ROOT, chromeCtl) ? ready('VALID', [record.port]) : invalid('jz-ticket-invalid'); }
+      try {
+        if (restore && !(await loginTestAlive(record.port))) await reopenSavedBrowser(key,record,false);
+        return await jzSessionReady({ ...record, key }, PROJECT_ROOT, chromeCtl) ? ready('VALID', [record.port]) : invalid('jz-ticket-invalid');
+      }
       finally { releaseLease(lease); }
     }
     const ports = [];
@@ -5931,8 +6013,19 @@ const server = http.createServer((req, res) => {
       const key = await resolveLoginTestKey(name, slot, credentials.account, credentials.password, entry.acc, entry.id);
       const record = LOGIN_TEST_SESSIONS.get(key);
       if (!record || record.closing || record.servedAccount !== entry.acc || record.plat !== name) return invalid('login-test-required');
-      const anchor = slot ? credentials.idAnchor || node.idAnchor?.[slot] : node.idAnchor;
-      if ((slot || ['qm', 'ga', 'zh', 'yy'].includes(platform)) && !matchesPlatformSessionAnchor(anchor, record)) return invalid('account-mismatch');
+      const anchor = slot ? saved?.slots?.[slot]?.idAnchor || saved?.idAnchor?.[slot] : saved?.idAnchor;
+      if (matching && (slot || ['qm', 'ga', 'zh', 'yy'].includes(platform)) && !matchesPlatformSessionAnchor(anchor, record)) return invalid('account-mismatch');
+      if (restore && record.mode === 'automatic') {
+        try {
+          const restored = await ACCOUNT_SESSIONS.load(key, credentials, ACCOUNT_WORK.getStore(), {restoreOnly:true});
+          ports.push(restored.port);
+          continue;
+        } catch (e) {
+          const why = e.detail || e.message;
+          if (/account-mismatch|identity-mismatch|session-expired|login-required|snapshot-file-missing/.test(why)) return invalid(why);
+          return {auth_status:'CHECK_ERROR',can_run:false,reason:'session-check-failed'};
+        }
+      }
       if (record.mode === 'automatic') {
         try {
           const snapshot = readBrowserSnapshot(PROJECT_ROOT, key);
@@ -5944,18 +6037,37 @@ const server = http.createServer((req, res) => {
       const lease = acquireLease('port:' + record.port, { purpose: 'l1-session-status' });
       if (!lease) { pending = true; continue; }
       try {
+        if (restore && record.mode === 'human' && !(await loginTestAlive(record.port))) {
+          await reopenSavedBrowser(key, record, false);
+        }
         if (!(await ownsLoginTestProcess(record)) || !(await loginTestAlive(record.port))) {
           if (record.mode === 'automatic') { pending = true; continue; }
           return invalid('session-process-changed');
         }
         const auth = await verifiedLoginTestSession({ ...record, loginAccount: credentials.account });
-        if (!auth.ok) return invalid(auth.reason);
+        if (!auth.ok) return /check-failed|timeout|unavailable/.test(auth.reason)
+          ? {auth_status:'CHECK_ERROR',can_run:false,reason:auth.reason} : invalid(auth.reason);
         ports.push(record.port);
       } finally { releaseLease(lease); }
     }
     return ready(pending ? 'SAVED' : 'VALID', ports);
   }
 
+  if (CUSTOMER_PANEL && req.method === 'POST' && url.pathname === '/api/l1/auth/restore') {
+    if (req.headers['x-workbench-session'] !== 'check' || req.headers.origin !== 'http://' + req.headers.host)
+      return send(res, 403, '{}', MIME['.json']);
+    const account = l1AuthAcc(url.searchParams.get('account_id'));
+    const [chain, bid] = String(url.searchParams.get('tier') || '').split(':');
+    const code = url.searchParams.get('platform');
+    const name = ({ocean:'巨量',cl:'创量'})[code] || L1_PLATS[code]?.name;
+    const entry = account && L4_ACC().includes(account) && ['std','nb'].includes(chain) && bSetOf(bid,account,chain);
+    if (!entry || entry.builtin || typeof name !== 'string') return send(res,400,'{}',MIME['.json']);
+    res.setHeader('Cache-Control','no-store');
+    withAccountWork(account,'session-status',()=>l1SavedSessionStatus(entry,code,name,true))
+      .then(status=>send(res,200,JSON.stringify(status.auth_status ? status : {auth_status:'CHECK_ERROR',can_run:false}),MIME['.json']))
+      .catch(()=>send(res,503,JSON.stringify({auth_status:'CHECK_ERROR',can_run:false}),MIME['.json']));
+    return;
+  }
   if (req.method === 'GET' && url.pathname === '/api/l1/auth/status') {
     const platform = l1AuthPlat(url.searchParams.get('platform'));
     const account_id = l1AuthAcc(url.searchParams.get('account_id'));

@@ -1282,7 +1282,7 @@ async function afSysTest(btn){ // 2026-11-16 sysCred 分体令：巨量/创量�
   try {
     const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'testlogin', plat, account: user, password: pass }) }).then(x => x.json());
     m = q();
-    if (m) m.textContent = r.ok ? ' ✓ ' + plat + (r.test && r.test.form === 'headed' ? '登录成功 · ' + AF_DRAFT.id + ' 端口 ' + r.test.port + '，可最小化；关闭后需重新测试登录' : '登录成功（测试会话已保留）')
+    if (m) m.textContent = r.ok ? ' ✓ ' + plat + (r.test && r.test.form === 'headed' ? '登录成功 · ' + AF_DRAFT.id : '登录成功（测试会话已保留）')
       : ' ✗ 登录测试未通过：' + afAccountFailureMessage(r, '未过', plat).slice(0, 160);
   } catch (e) { m = q(); if (m) m.textContent = ' ✗ 测失败: ' + String(e).slice(0, 100); }
   finally { btn.disabled = false; }
@@ -2550,13 +2550,16 @@ function platEnabledForTier(code, g) {
   return Object.hasOwn(set.loginPlatforms || {}, PLAT_NAMES[code]) || Object.hasOwn(set.plats || {}, PLAT_NAMES[code]);
 }
 function authCell(p){ return document.querySelector('.plat-cell[data-p="' + p + '"]'); }
-async function authStatus(p, tier) {
+async function authStatus(p, tier, restore = false) {
   try {
     const query = new URLSearchParams({ platform: p, account_id: AUTH_ACC(), tier });
-    const response = await fetch('/api/l1/auth/status?' + query);
+    const response = restore
+      ? await fetch('/api/l1/auth/restore?' + query, {method:'POST',headers:{'X-Workbench-Session':'check'}})
+      : await fetch('/api/l1/auth/status?' + query);
     const status = await response.json();
     if (!status || typeof status !== 'object') throw new Error('invalid-session-status');
-    if (response.status === 400) return { auth_status: 'EXPIRED', reason: status.error, note: status.note };
+    if (response.status === 400 && !restore) return { auth_status: 'EXPIRED', reason: status.error, note: status.note };
+    if (!status.auth_status) return {auth_status:'CHECK_ERROR',can_run:false,reason:'session-check-failed'};
     return status;
   } catch { return { auth_status: 'CHECK_ERROR', reason: 'session-check-failed' }; }
 }
@@ -2570,7 +2573,7 @@ function authPaint(p) {
   const saved = status?.auth_status === 'SAVED', valid = status?.auth_status === 'VALID' && status.can_run;
   const error = ['CHECK_ERROR', 'REDIS_ERROR'].includes(status?.auth_status);
   dot.className = 'dot ' + (valid ? 'green' : saved || !status || error ? 'gray' : 'red');
-  const label = valid ? '已验证' : saved ? '会话已保存' : error ? '检查失败' : status ? '待登录或初始化' : '检查中…';
+  const label = valid ? '已登录' : saved ? '会话已保存' : error ? '暂时无法检查' : status ? '待登录或初始化' : '检查中…';
   const hint = [authStatusNote(status, ''), status?.ports?.length ? '调试端口 ' + status.ports.join('/') : ''].filter(Boolean).join(' · ');
   dot.title = hint || label;
   const state = document.createElement('span');
@@ -2780,11 +2783,42 @@ l1SetupDialog.addEventListener('close', () => {
   document.getElementById('accMgr').hidden = true;
   authRefreshAll();
 });
+const sessionChecks = new Map();
+async function refreshCustomerSessions(tier, platforms) {
+  const account = AUTH_ACC(), entry = currentDeliveryTier();
+  const key = JSON.stringify([account,tier,entry.revision]);
+  if (sessionChecks.has(key)) return sessionChecks.get(key);
+  const current = () => account === AUTH_ACC() && tier === chainSelEl().value &&
+    entry.revision === currentDeliveryTier()?.revision && !L1_INITIALIZING && !deliveryAction;
+  async function check(p) {
+    const system = ({ocean:'巨量',cl:'创量'})[p];
+    const label = system && $('#l1DeliverySystems [data-loginmsg="'+system+'"]');
+    if (label) label.textContent = '正在检查登录…';
+    const status = await authStatus(p,tier,true);
+    if (!current()) return;
+    if (label) {
+      label.textContent = status.auth_status === 'VALID' ? '已登录' :
+        status.auth_status === 'EXPIRED' ? '需要登录' : '暂时无法检查';
+    } else { AUTH[p]=status; authPaint(p); }
+  }
+  const systems = ['ocean','cl'].filter(p=>(entry.loginSystems?.[p] || entry.sysCred?.[p])?.account);
+  const queue = [...systems,...platforms];
+  async function next() {
+    while (queue.length && current()) await check(queue.shift());
+  }
+  const task = Promise.all([next(),next()]);
+  sessionChecks.set(key,task);
+  try {await task;} finally {sessionChecks.delete(key);}
+}
 async function authRefreshAll() {
   const tier = chainSelEl().value, g = tierGateNow();
   if (!g.picked || accountWorkspace || L1_INITIALIZING) return;
   const request = ++AUTH_REQUEST;
   const platforms = Object.keys(PLAT_NAMES).filter(p => platEnabledForTier(p, g));
+  if (CUSTOMER_PANEL && currentDeliveryTier()) {
+    if (!deliveryAction && !running) await refreshCustomerSessions(tier,platforms);
+    return;
+  }
   const statuses = await Promise.all(platforms.map(async p => [p, await authStatus(p, tier)]));
   if (request !== AUTH_REQUEST || tier !== chainSelEl().value) return;
   for (const [p, status] of statuses) { AUTH[p] = status; authPaint(p); }
@@ -2802,7 +2836,7 @@ function applyTierGate() {
   if (!tier) return;
   for (const p of Object.keys(PLAT_NAMES)) if (platEnabledForTier(p, g)) authPaint(p);
   authRefreshAll();
-  AUTH_TIMER = setInterval(() => { if (!document.hidden && !running) authRefreshAll(); }, 15000);
+  AUTH_TIMER = setInterval(() => { if (!document.hidden && !running) authRefreshAll(); }, CUSTOMER_PANEL && currentDeliveryTier() ? 120000 : 15000);
 }
 function authGateMsg(plats) {
   const pending = plats.filter(p => AUTH[p]?.can_run !== true);

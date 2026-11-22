@@ -1,0 +1,70 @@
+"""Build a portable x64 preview from committed public application files on a Mac."""
+import hashlib
+import io
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+NODE = "node-v22.22.1-win-x64"
+NODE_SHA = "877cb93829e14fffbbc7903e7d8037336c9a79f3ea43c5d0b8c2379b79da56de"
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def application_file(name):
+    p = Path(name)
+    if p.parent == Path("runner"):
+        return p.suffix == ".mjs" and "selftest" not in p.name and p.name != "cust-watch.mjs"
+    if name.startswith(("runner/panel/", "runner/assets/")):
+        return ("web" not in p.parts and "source" not in p.parts
+                and "selftest" not in name and "cust-watch" not in name
+                and (p.suffix in {".html", ".js", ".mjs", ".css", ".png", ".jpeg", ".svg", ".woff2"}
+                     or p.name in {"STAGESHOW-LICENSE", "s7-listbody.json"}))
+    return False
+
+
+def main():
+    node_zip = Path(sys.argv[1])
+    if hashlib.sha256(node_zip.read_bytes()).hexdigest() != NODE_SHA:
+        raise SystemExit("Node archive SHA-256 mismatch")
+    ref = git("rev-parse", "main").decode().strip()
+    tracked = git("ls-tree", "-rz", "--name-only", ref, "runner").decode().split("\0")
+    files = sorted(filter(application_file, tracked))
+    subprocess.run(["node", "runner/private-files.mjs", "--assert-public"],
+                   cwd=ROOT, input="\n".join(files)+"\n", text=True, check=True)
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td)
+        with ZipFile(work/"payload.zip", "w", ZIP_DEFLATED) as bundle:
+            public = git("archive", "--format=tar", ref, "--", *files)
+            with tarfile.open(fileobj=io.BytesIO(public)) as archive:
+                for name in files:
+                    bundle.writestr(name, archive.extractfile(name).read())
+            with ZipFile(node_zip) as nz:
+                for name in ("node.exe", "LICENSE"):
+                    bundle.writestr("runtime/"+name, nz.read(NODE+"/"+name))
+            bundle.writestr("VERSION", ref+"\n")
+        shutil.copy(HERE/"launcher_windows.go",work)
+        exe = work/"跑书工作台.exe"
+        subprocess.run(["go","build","-trimpath","-ldflags=-s -w","-o",str(exe),"launcher_windows.go"],
+                       cwd=work, env={**os.environ,"GOOS":"windows","GOARCH":"amd64","CGO_ENABLED":"0"},check=True)
+        out = Path(sys.argv[2]).resolve()
+        out.mkdir(parents=True, exist_ok=True)
+        dest = out/("YifenWorkbench-win-x64-preview-"+ref[:7]+".zip")
+        with ZipFile(work/"release.zip","w",ZIP_STORED) as release:
+            release.write(exe,exe.name)
+            release.write(HERE/"试用说明.txt","试用说明.txt")
+        shutil.copyfile(work/"release.zip",dest)
+        print(dest, hashlib.sha256(dest.read_bytes()).hexdigest())
+
+
+if __name__ == "__main__":
+    main()

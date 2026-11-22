@@ -3,10 +3,10 @@ import {candidateCache} from './l8-candidate-cache.mjs';
 
 let now = Date.parse('2026-11-21T15:55:00Z');
 const snapshot = () => ({ok:true,ts:new Date(now).toISOString(),date:'2026-11-21',dadui:'3',hits:[]});
-let prior = snapshot(), candidate, calls = 0, finish, fail;
+let prior = {...snapshot(),hits:[{素材id:'1',素材名称:'旧素材'}]}, candidate, calls = 0, finish, fail;
 const cache = candidateCache({now:()=>now,read:()=>[candidate,prior],collect:()=>{
   calls++;
-  return new Promise((resolve,reject)=>{finish = ()=>{candidate = snapshot();resolve();}; fail = reject;});
+  return new Promise((resolve,reject)=>{finish = ()=>{candidate = {...snapshot(),hits:[{素材id:'2',素材名称:'新素材'}]};resolve();}; fail = reject;});
 }});
 const first = prior.ts;
 now += 90000;
@@ -17,10 +17,12 @@ now += 30000;
 assert.equal(cache.fresh(),null);
 assert.equal(cache.ensure(),warming);
 assert.equal(cache.refresh(),warming);
+assert.equal(cache.status().collecting,true);
 await Promise.resolve();
 assert.equal(calls,1);
 finish();
 assert.equal((await warming).ts,candidate.ts);
+assert.deepEqual(cache.status(),{collecting:false,change:{ts:candidate.ts,added:1}});
 now += 95000;
 const failure = cache.warm();
 await Promise.resolve();

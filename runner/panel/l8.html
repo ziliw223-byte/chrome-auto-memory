@@ -404,19 +404,22 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
   </div>
 
   <div class="card">
-    <h2>轮询状态</h2>
+    <h2>候选素材刷新</h2>
     <div class="stat-grid">
       <div class="stat"><b id="st-ts">—</b><span>候选更新于</span></div>
-      <div class="stat"><b id="st-poll">—</b><span>轮询守护</span></div>
-      <div class="stat"><b id="st-rows">—</b><span>当天行数</span></div>
+      <div class="stat"><b id="st-candidate">—</b><span>候选采集状态</span></div>
       <div class="stat"><b id="st-hits">—</b><span>起量素材（展示&lt;10000）</span></div>
-      <div class="stat"><b id="st-unp">—</b><span>未配置档位（展示&lt;100）</span></div>
+      <div class="stat"><b id="st-added">—</b><span>本次新入选素材（较上次）</span></div>
     </div>
     <div class="hint" id="st-alert"></div>
-    <div class="hint" id="st-full"></div>
+    <details>
+      <summary>全量统计 · 当天报表与未配置档位</summary>
+      <div class="hint">报表共 <b id="st-rows">—</b> 行，未配置客单价且消耗低于 100 的有 <b id="st-unp">—</b> 行。全量轮询守护：<span id="st-poll">—</span></div>
+      <div class="hint" id="st-full"></div>
+      <button class="btn" id="go-full" style="display:none">更新全量统计</button>
+    </details>
     <div class="row">
       <button class="btn btn-primary" id="go">立即抓取一轮</button>
-      <button class="btn" id="go-full" style="display:none">更新全量统计</button>
       <button class="btn" id="reload">刷新</button>
       <span class="hint" id="go-msg" role="status"></span>
     </div>
@@ -1024,6 +1027,9 @@ function paint(j) {
   paintManual(j.manual, j.portBusy);
   if (j.candidateError && !starting && !j.manual?.running) $('#go-msg').textContent = '候选刷新失败 · ' + j.candidateError;
   const s = j.state;
+  $('#st-candidate').textContent = j.candidateStatus?.collecting ? '采集中' : j.candidateError ? '刷新失败' : j.candidateAuto ? '自动刷新已开启' : j.candidateAuto === false ? '自动刷新未开启' : '—';
+  const change=j.candidateStatus?.change;
+  $('#st-added').textContent=change && change.ts===(s?.ok ? s.ts : s?.lastSuccessAt) ? String(change.added) : '—';
   const p = j.poller || {};
   $('#st-poll').textContent = p.running ? ('运行中 · pid ' + p.pid) : (p.dead ? ('已停（残留 pid ' + p.pid + '）') : '未运行');
   if (!s) {

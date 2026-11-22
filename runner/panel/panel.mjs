@@ -6613,7 +6613,7 @@ const server = http.createServer((req, res) => {
       const pid = +fs.readFileSync(pidFile, 'utf8').trim();
       if (pid) { try { process.kill(pid, 0); poller = { running: true, pid }; } catch { poller = { running: false, pid, dead: true }; } }
     } catch { /* 无 pid 文件 */ }
-    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, portBusy: leaseActive('port:' + L8_MANUAL_PORT), fullCollectionAvailable: true, candidateError:l8AutoEnabled() && candidates.error(), poolBadges: L4_ACC().flatMap(account => poolBadges([...(state?.hits || []), ...(state?.unpriced || [])],
+    return send(res, 200, JSON.stringify({ ok: true, state, poller, manual: l8Manual, portBusy: leaseActive('port:' + L8_MANUAL_PORT), fullCollectionAvailable: true, candidateAuto:l8AutoEnabled(),candidateStatus:candidates.status(),candidateError:l8AutoEnabled() && candidates.error(), poolBadges: L4_ACC().flatMap(account => poolBadges([...(state?.hits || []), ...(state?.unpriced || [])],
       account, bSetsList(account,'std'), liveMediaFacts(account,null,reportDayStart()))), materialChecks: l8MaterialChecks().filter(row => L4_ACC().includes(row.account)) }), MIME['.json']);
   }
   if (url.pathname === '/api/l8/auto-follow') {

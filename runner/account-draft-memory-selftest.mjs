@@ -185,6 +185,38 @@ try {
     assert.equal(probe.body.loginPassword, 'saved-password');
     assert.equal(book.w.document.querySelector('#l1PlatformSetupTitle').textContent, '七猫 · 平台参数');
   });
+  {
+    const fetch = book.w.fetch;
+    let release, requests=0;
+    book.w.fetch = async (url,options) => {
+      if (JSON.parse(options?.body || '{}').kind !== 'miniapp') return fetch(url,options);
+      requests++;
+      await new Promise(resolve=>{release=resolve;});
+      return fetch(url,options);
+    };
+    const refresh=()=>book.w.afProbeMp('七猫',book.w.document.querySelector('[data-mpprobe="七猫"]'));
+    const first=refresh(), duplicate=refresh();
+    book.input('input[data-fee="七猫"][data-k=price]', '0.75');
+    release();
+    await Promise.all([first,duplicate]);
+    checked('Qimao coalesces refreshes and preserves unrelated edits during a request',()=>{
+      assert.equal(requests,1);
+      assert.match(book.w.document.querySelector('[data-mpprobemsg="七猫"]').textContent,/1 个候选/);
+      assert.equal(book.w.document.querySelector('input[data-fee="七猫"]').value,'0.75');
+    });
+    let reject;
+    book.w.fetch=()=>new Promise((_,fail)=>{reject=fail;});
+    const stale=refresh();
+    const nameInput=book.w.document.querySelector('input[data-cred="七猫"][data-k="account"]');
+    nameInput.dispatchEvent(new book.w.Event('input',{bubbles:true}));
+    book.w.fetch=fetch;
+    await refresh();
+    reject(Error('old response'));
+    await stale;
+    checked('obsolete Qimao failure cannot overwrite a newer candidate list',()=>{
+      assert.match(book.w.document.querySelector('[data-mpprobemsg="七猫"]').textContent,/1 个候选/);
+    });
+  }
   book.input('input[data-fee="七猫"][data-k=price]', '0.5');
   book.change('select[data-mp="七猫"]', 'fixture-app');
   await book.w.afProbe('七猫');

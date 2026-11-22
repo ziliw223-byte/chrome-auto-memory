@@ -1720,7 +1720,33 @@ async function afProbe(plat, btn){ // 单平台回传/充值候选探针（作�
   } catch (e) { m = q(); if (m) m.textContent = ' ✗ ' + e; }
   finally { if (btn) btn.disabled = false; }
 }
-async function afProbeMp(plat, btn){ // v3 小程序候选探针（指令③；零写入；点众/九州无此按钮=固定；2026-11-16 账号优先：带 loginAccount+idAnchor 核验）
+let qmMiniRequest = null;
+function invalidateQmMini() { qmMiniRequest = null; }
+document.addEventListener('input', event => {
+  if (event.target.matches?.('input[data-cred="七猫"], #afId')) invalidateQmMini();
+});
+document.addEventListener('change', event => {
+  if (event.target.matches?.('#chainSel, input[name="afChain"], input[data-cred="七猫"]')) invalidateQmMini();
+});
+async function afProbeMp(plat, btn) {
+  if (plat !== '七猫') return fetchMiniCandidates(plat, btn);
+  if (!AF_DRAFT) return;
+  afCollectIntoDraft();
+  const draft = AF_DRAFT, owner = AF_OWNER, node = draft.plats?.七猫, tier = chainSelEl().value;
+  if (!node) return;
+  const {account,password,sessionKey} = node;
+  const matches = () => AF_DRAFT === draft && AF_OWNER === owner && chainSelEl().value === tier &&
+    AF_DRAFT.plats?.七猫?.account === account && AF_DRAFT.plats.七猫.password === password &&
+    AF_DRAFT.plats.七猫.sessionKey === sessionKey;
+  if (qmMiniRequest?.matches()) return qmMiniRequest.promise;
+  const request = {matches};
+  qmMiniRequest = request;
+  const current = () => qmMiniRequest === request && matches();
+  request.promise = fetchMiniCandidates(plat, btn, current);
+  try { await request.promise; }
+  finally { if (qmMiniRequest === request) qmMiniRequest = null; }
+}
+async function fetchMiniCandidates(plat, btn, current){ // v3 小程序候选探针（指令③；零写入；点众/九州无此按钮=固定；2026-11-16 账号优先：带 loginAccount+idAnchor 核验）
   if (!AF_DRAFT) return;
   const editVersion = AF_EDIT_VERSION;
   afCollectIntoDraft();
@@ -1732,14 +1758,15 @@ async function afProbeMp(plat, btn){ // v3 小程序候选探针（指令③；�
   if (m) m.textContent = ' 探针中…（零写入 10~60s）';
   if (btn) btn.disabled = true;
   try {
-    const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', plat, kind: 'miniapp', sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || '') }) }).then(x => x.json());
-    if (editVersion !== AF_EDIT_VERSION) return;
+    const r = await (current ? fetch : afFetch)('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', plat, kind: 'miniapp', sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || '') }) }).then(x => x.json());
+    if (current ? !current() : editVersion !== AF_EDIT_VERSION) return;
+    if (current) afCollectIntoDraft();
     if (!r.ok) { afInvalidateSession(plat, r); m = q(); if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '探针失败', plat).slice(0, 200); return; }
     AF_MP_CAND[plat] = r.miniapp || [];
     if (r.anchor != null && AF_DRAFT.plats && AF_DRAFT.plats[plat]) AF_DRAFT.plats[plat].idAnchor = r.anchor; // 首验锚回存草稿（随「保存」落档）
     renderPlatEditors();
     m = q(); if (m) m.textContent = ` ✓ ${AF_MP_CAND[plat].length} 个候选` + (r.anchor != null ? '（已锚定登录身份，保存档落盘）' : '');
-  } catch (e) { m = q(); if (m) m.textContent = ' ✗ ' + e; }
+  } catch (e) { if (current && !current()) return; m = q(); if (m) m.textContent = ' ✗ ' + e; }
   finally { if (btn) btn.disabled = false; }
 }
 async function saveSet(){
@@ -1751,6 +1778,7 @@ async function saveSet(){
   const deliveryDraft = platformOnly ? { edan:$('#l1Edan').value, only:$('#l1Only').checked,
     ingest:$('#l1LibIn').value, lib:$('#l1LibId').value } : null;
   const btn = document.getElementById('btnSetSave');
+  invalidateQmMini();
   AF_EDIT_VERSION++; // 保存快照开始后丢弃此前仍在途的探针响应。
   AF_SAVING = true;
   document.getElementById('accSetForm').inert = true;
@@ -1888,6 +1916,7 @@ document.getElementById('accSetForm').addEventListener('click', e => {   // 2026
   if (ch) {
     const key = ch.dataset.changeAccount || '';
     const p = key.split(':')[0];
+    if (p === '七猫') invalidateQmMini();
     const slot = key.split(':')[1] || '';
     // 规则3·换账号（2026-11-19 spec §3.3）：先发后端 clearSession 关旧口删回执删 profile（=回到刚拉起状态），
     //   再清本地登录闸。bid 必带（panel 4733 acc-set-required 闸在 clearSession 之前）；请求失败不卡用户，

@@ -51,27 +51,6 @@ const FETCH_MODE = (process.env.SW_FETCH || 'auto').toLowerCase(); // 2026-11-06
 const BOOK = process.argv[2] || (LIST_TPL ? '(枚举档)' : LOGIN_PROBE ? '(探针档)' : '');
 if (!BOOK) { console.error('用法: node runner/sw-api.mjs "书名"（或 SW_LIST_TPL=1 只读枚举充值/回传候选表；SW_LOGIN_PROBE=1 只读登录判定探针）'); process.exit(2); }
 
-// A/B 固定口径（作者令 2026-10-19 两条流程逐字段对齐）
-// 2026-10-23 三账号 C（王伟，登录号 yifen8433）：小程序=卓雅故事汇（同名）／支付模板=微小(ID 371)／回传=卡50(ID 143)
-// ── NB 链接线（2026-10-27 作者给定「ABNB 均为这一套」；1102 起小程序/回传随 std=紫藤／ROI）────────
-//   充值真源=account.L1_NB_TPL 边锋键（2026-11-03 起 NB 按 id 钉选命中 1261 抖汐-xzl；std 仍按名——A/B 共用 yifen6298 同一模板列表，同名即同 ID，
-//   区别于七猫/知乎 A/B 同名不同 ID 须钉 ID）；链接名/命名码 E 段由 chanName/edan 按 L1_CHAIN=nb
-//   自动变「超超小-<主体>-<书名>」→ std/nb 两条链名不同、预检不互吞；回传 std/nb 恒同（现值 ROI·585）。
-//   C/D 无 NB 键（L1_NB_TPL 只回填 A/B，acc() 取键天然 null）→ 停问禁回落（同 assertDNotRunning 思路）。
-//   2026-11-02 作者表（B侧二轮）：B 常规=紫藤故事会／ROI(585)／抖小-xzl(1247)（10-28 卓雅·卡50%W·小额W 作废）。
-//   2026-11-02 同日晚（A侧三轮·只改 A）：A 常规=紫藤故事会／ROI(585)／标1 抖大A-wzl(1245)·标2 抖大B-wzl(1246)。
-const NB_CHAIN = process.env.L1_CHAIN === 'nb';
-const NB_TPL = NB_CHAIN ? l1NbTplOf('边锋', acc()) : null;
-if (NB_CHAIN && NB_TPL == null) { console.error(`边锋 NB 链未接线（账号 ${acc()} 无 L1_NB_TPL 键）→ 停问作者，禁回落常规充值`); process.exit(4); }
-const WANT_MP_NAME = l1Miniapp('边锋', acc(), NB_CHAIN ? 'nb' : 'std') || '紫藤故事会'; // 2026-11-02 l1-params 优先；2026-11-08 C 新表=紫藤故事会（原卓雅故事汇作废）→ 回落全账号统一紫藤；2026-11-14 v3 补链参（nbid 档 env 防链不匹配 throw）
-const WANT_PAY_TPL = NB_CHAIN ? NB_TPL : ((l1Recharge('边锋', acc(), 'std', 1) || {}).name || (isC() ? '微高-39.9' : (isB() ? '抖小-xzl' : '抖大A-wzl'))); // 2026-11-02 l1-params 优先（兜底：A=抖大A-wzl〔标1·1102A三轮〕、B=抖小-xzl、C=微高-39.9〔2026-11-08 平台实测 912，作者裁决以实测为准，原微小作废〕）
-const WANT_CB_TPL = (l1Callback('边锋', acc(), NB_CHAIN ? 'nb' : 'std') || {}).name || (isC() ? '卡50' : 'ROI'); // 2026-11-03 NB 回传按链取（nb 单列 ROI 585·AB同值=与 std 同值零行为差）；2026-11-02 l1-params 优先（A/B 兜底=ROI·585〔A 1102A三轮起〕、C=卡50）
-const LINK_NAME = chanName(BOOK, 'sweetystory'); // A=抖小-汪自立-书名 / B=抖小-向子龙-书名（2026-11-02 渠道名前缀改版；二类 B 才走 EDAN_B_OVERRIDE）
-const PLAT = '边锋'; // 作者定名 2026-10-19：命名码 P 段用「边锋」（原「掌心」作废）
-console.error('[stage] start');
-console.error(`审题: 书名=${BOOK} 账号=${isB() ? 'B' : 'A'} 小程序=${WANT_MP_NAME} 充值模板=${WANT_PAY_TPL} 回传模板=${WANT_CB_TPL} 链接名=${LINK_NAME}${NO_SUBMIT ? '（零写入档 SW_TEST=1）' : ''}`);
-console.error(`fetch: ${FETCH_MODE === 'auto' ? 'C1 页内执行（CDP Runtime.evaluate，失败回落 C2 浏览器头）' : FETCH_MODE === 'node' ? 'C2 node 浏览器头' : 'raw 旧三头裸 fetch（逃生档）'}`);
-
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws, id = 0; const pend = new Map();
 let PAGE_INFO = null; // 2026-11-06 C1+C2：connect 时取页面 navigator 真值（C2 浏览器头来源）
@@ -367,19 +346,49 @@ if (LOGIN_PROBE) {
 // ── 1.9 只读枚举档（2026-10-24，同 fq/qm/gaia/zh/yy/jz 先例）──────────────
 //   SW_LIST_TPL=1 → 打「充值模板 / 回传模板」两张候选表后 exit 0；不搜书不建链零写入
 if (LIST_TPL) {
-  const r = await api('POST', '/api/distribution/v1/ad/payment_template/list', { page: '1', pageSize: '9999' });
-  const items = (r.json && r.json.items) || [];
-  const r2 = await api('POST', '/api/distribution/v1/ad/callback_template/list', { page: 1, pageSize: 9999, callbackType: 2 });
-  const items2 = (r2.json && r2.json.items) || [];
+  function candidateItems(response) {
+    if (response.status === 401 || response.status === 403) throw Error('边锋登录已失效，请重新登录');
+    if (response.status !== 200 || !Array.isArray(response.json?.items)) throw Error('边锋候选查询失败，请重新刷新');
+    return response.json.items;
+  }
+  let items = [], items2 = [];
+  if (process.env.SW_LIST_APP !== '1') {
+    const r = await api('POST', '/api/distribution/v1/ad/payment_template/list', { page: '1', pageSize: '9999' });
+    items = candidateItems(r);
+    const r2 = await api('POST', '/api/distribution/v1/ad/callback_template/list', { page: 1, pageSize: 9999, callbackType: 2 });
+    items2 = candidateItems(r2);
+  }
   const r3 = await api('GET', '/api/distribution/v1/miniprogram'); // 2026-01-08 T3b-b：探针选型补小程序候选（仍只读）
-  const items3 = (r3.json && r3.json.items) || [];
+  const items3 = candidateItems(r3);
   // 2026-11-16 作者令「回传和充值必须在指定的账号中探针」：当前登录身份（profile.email=登录账号同源键，纯 HTTP 只读）
   const vw = await validateToken(TOKEN);
   const who = vw && vw.ok && vw.r && vw.r.json ? String(vw.r.json.email || '') : '';
   console.log(JSON.stringify({ 充值模板: items.map(x => ({ 名: x.templateName, id: x.id })), 回传模板: items2.map(x => ({ 名: x.templateName, id: x.id })), 小程序: items3.map(x => ({ 名: x.name, id: x.id })), 登录身份: who }, null, 1));
   // 2026-10-30 根治：stdout=管道异步写，写完契约立即 exit(0) 会截断未刷出的缓冲 → 等排空再退（同 zh-api/jz-api 口径）
-  process.stdout.write('', () => process.exit(0));
+  await new Promise(resolve => process.stdout.write('', resolve));
+  process.exit(0);
 }
+
+// A/B 固定口径（作者令 2026-10-19 两条流程逐字段对齐）
+// 2026-10-23 三账号 C（王伟，登录号 yifen8433）：小程序=卓雅故事汇（同名）／支付模板=微小(ID 371)／回传=卡50(ID 143)
+// ── NB 链接线（2026-10-27 作者给定「ABNB 均为这一套」；1102 起小程序/回传随 std=紫藤／ROI）────────
+//   充值真源=account.L1_NB_TPL 边锋键（2026-11-03 起 NB 按 id 钉选命中 1261 抖汐-xzl；std 仍按名——A/B 共用 yifen6298 同一模板列表，同名即同 ID，
+//   区别于七猫/知乎 A/B 同名不同 ID 须钉 ID）；链接名/命名码 E 段由 chanName/edan 按 L1_CHAIN=nb
+//   自动变「超超小-<主体>-<书名>」→ std/nb 两条链名不同、预检不互吞；回传 std/nb 恒同（现值 ROI·585）。
+//   C/D 无 NB 键（L1_NB_TPL 只回填 A/B，acc() 取键天然 null）→ 停问禁回落（同 assertDNotRunning 思路）。
+//   2026-11-02 作者表（B侧二轮）：B 常规=紫藤故事会／ROI(585)／抖小-xzl(1247)（10-28 卓雅·卡50%W·小额W 作废）。
+//   2026-11-02 同日晚（A侧三轮·只改 A）：A 常规=紫藤故事会／ROI(585)／标1 抖大A-wzl(1245)·标2 抖大B-wzl(1246)。
+const NB_CHAIN = process.env.L1_CHAIN === 'nb';
+const NB_TPL = NB_CHAIN ? l1NbTplOf('边锋', acc()) : null;
+if (NB_CHAIN && NB_TPL == null) { console.error(`边锋 NB 链未接线（账号 ${acc()} 无 L1_NB_TPL 键）→ 停问作者，禁回落常规充值`); process.exit(4); }
+const WANT_MP_NAME = l1Miniapp('边锋', acc(), NB_CHAIN ? 'nb' : 'std') || '紫藤故事会'; // 2026-11-02 l1-params 优先；2026-11-08 C 新表=紫藤故事会（原卓雅故事汇作废）→ 回落全账号统一紫藤；2026-11-14 v3 补链参（nbid 档 env 防链不匹配 throw）
+const WANT_PAY_TPL = NB_CHAIN ? NB_TPL : ((l1Recharge('边锋', acc(), 'std', 1) || {}).name || (isC() ? '微高-39.9' : (isB() ? '抖小-xzl' : '抖大A-wzl'))); // 2026-11-02 l1-params 优先（兜底：A=抖大A-wzl〔标1·1102A三轮〕、B=抖小-xzl、C=微高-39.9〔2026-11-08 平台实测 912，作者裁决以实测为准，原微小作废〕）
+const WANT_CB_TPL = (l1Callback('边锋', acc(), NB_CHAIN ? 'nb' : 'std') || {}).name || (isC() ? '卡50' : 'ROI'); // 2026-11-03 NB 回传按链取（nb 单列 ROI 585·AB同值=与 std 同值零行为差）；2026-11-02 l1-params 优先（A/B 兜底=ROI·585〔A 1102A三轮起〕、C=卡50）
+const LINK_NAME = chanName(BOOK, 'sweetystory'); // A=抖小-汪自立-书名 / B=抖小-向子龙-书名（2026-11-02 渠道名前缀改版；二类 B 才走 EDAN_B_OVERRIDE）
+const PLAT = '边锋'; // 作者定名 2026-10-19：命名码 P 段用「边锋」（原「掌心」作废）
+console.error('[stage] start');
+console.error(`审题: 书名=${BOOK} 账号=${isB() ? 'B' : 'A'} 小程序=${WANT_MP_NAME} 充值模板=${WANT_PAY_TPL} 回传模板=${WANT_CB_TPL} 链接名=${LINK_NAME}${NO_SUBMIT ? '（零写入档 SW_TEST=1）' : ''}`);
+console.error(`fetch: ${FETCH_MODE === 'auto' ? 'C1 页内执行（CDP Runtime.evaluate，失败回落 C2 浏览器头）' : FETCH_MODE === 'node' ? 'C2 node 浏览器头' : 'raw 旧三头裸 fetch（逃生档）'}`);
 
 // ── 2. 小程序按名命中 ───────────────────────────────────────────────────
 let MP = null;

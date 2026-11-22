@@ -98,7 +98,7 @@ const ADAPTERS = {
 // 2026-11-16 账号优先探针：全部 parse 统一返回 {cands, whoami}（whoami=当前登录身份，供核验「在指定账号中探针」）；
 //   七猫在 qm-env 枚举候选的同一浏览器会话中读取原生账号身份。
 const MINIAPP_ADAPTERS = {
-  边锋: { file: 'sw-api.mjs', args: [], env: { SW_LIST_TPL: '1' }, parse: out => { const j = JSON.parse(extractJson(out)); return { cands: norm(j.小程序 || []), whoami: String(j.登录身份 || '') }; } },
+  边锋: { file: 'sw-api.mjs', args: [], env: { SW_LIST_TPL: '1', SW_LIST_APP: '1' }, parse: out => { const j = JSON.parse(extractJson(out)); return { cands: norm(j.小程序 || []), whoami: String(j.登录身份 || '') }; } },
   知乎: { file: 'zh-api.mjs', args: ['(枚举档)'], env: { ZH_LIST_OPT: '1', ZH_LIST_APP: '1' }, parse: out => { const j = JSON.parse(extractJson(out)); const mp = []; for (const g of j.资产分组 || []) for (const n of (g.产品 || [])) mp.push({ 名: String(n), id: '' }); return { cands: mp, whoami: String(j.登录身份 || '') }; } },
   宜阅: {file:'yy-api.mjs',args:[],env:{YY_POOL_PROBE:'1'},parse:out=>{const j=JSON.parse(extractJson(out));return {cands:j.miniapp||[],whoami:j.whoami||''};}},
   凤凰: { file: 'fh-api.mjs', args: [], env: { FH_POOL_PROBE: '1' }, parse: out => { const j = JSON.parse(extractJson(out)); return { cands: j.miniapp || [], whoami: j.whoami || '' }; } },

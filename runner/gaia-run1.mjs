@@ -20,29 +20,10 @@ import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统
 assertDNotRunning('gaia-run1'); // D 未回填 → exit 4（禁用 A 的 STRAT/PRICE/cashOf 跑 D）
 const [PORT_ARG, MATCH, APP_ARG, BOOK, PAYCH_ARG, CASHIER_ARG, PRICE_ARG, STRAT_ARG] = process.argv.slice(2);
 const NB_CHAIN = process.env.L1_CHAIN === 'nb'; // 2026-10-24 两链拆分（2026-11-09 上移：小程序/回传/充值按链取须先知链）
-const APP = process.env.GAIA_APP || l1Miniapp('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || APP_ARG || miniappOf('掌阅') || ''; // 2026-11-02 三参数真源优先；2026-11-09 掌阅新表=抖音小程序 墨影故事会（AB 同·std+nb 同）→ 缺文件回落命令行第3参 / account.MINIAPP（C=晓看书局 沿用）；2026-11-14 v3 加 GAIA_APP 首位（档管理探针按所选小程序分域取候选，零写入档用）
-// 2026-10-21 档位落值：V3 命令表不传第6位（收银台）/第8位（回传）→ 缺省按 isB×isT1 取《一类账号配置.txt》实测值；
-//   一类 A 沿用二类 A（作者令「一类 A 全沿用二类 A」）；一类 B=回传「微小-卡50%」(L92) + 支付模板「中篇小额」(L94)。
-//   显式传值优先级不变 → 二类路径零回归。
-const isB1 = () => isB() && isT1();
-// 2026-10-21 作者裁决两条（双端口零写入枚举实证后定）：
-//   ① 回传默认=「卡50%」(#3857)：原「卡50%W」实证**不在回传表**（9223/9263 双端口枚举 10 条 0 命中，表内只有卡50%=3857）→
-//      死值修复，不是换档；A 账号侧其余参数（小程序/收银台/价）一律不动（作者令「A账号侧的所有平台均不变！」）。
-//   ② 价「均为2」（作者答「一类 B 价格口径」）→ 一类 B 定价 2（对小额档收银台「中篇小额」）；A 与二类 B 沿用 4（大额档）。
-//   两者都仍显式传参优先（STRAT_ARG/PRICE_ARG）→ 命令表显式值零回归。
-// 2026-10-23 三账号 C（王伟）：回传=卡50(3198)／收银台=微小-新(f1429414)／价格=2（作者确认「确认是2」，微小=小额档）〔旧档=晓看书局时代史实；2026-11-09 换表后 C 现行值=青檐小说/微高39.9/抖超超小/回传卡50 3198+NB卡25 3196，真源 l1-params 掌阅 C〕
-const STRAT = STRAT_ARG || (l1Callback('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || {}).name || (isC() ? '卡50' : (isB1() ? '微小-卡50%' : '卡50%')); // 2026-11-03 NB 回传按链取；2026-11-09 掌阅新表 AB 公用 std+nb 均=卡50%W(3121)（原 A=卡50%/B=ROI 作废）
-// 2026-10-30 作者令「按推荐」：掌阅回传「卡50%」现重名 3 条(#3857/#3825/#3726) → 撞名时按 ID 钉选 #3857（跑手原缺省本意）。
-//   仅当 STRAT 名字面命中本表才钉选；其它 STRAT（卡50/微小-卡50% 等）不受影响，仍要求唯一命中，歧义照旧 die4 停问。
-//   2026-11-09 起真源 id（l1-params callback.id）优先于本表（新表 卡50%W#3121）→ CB_WANT_ID。
-const CB_ID_PIN = { '卡50%': 3857 };
-const CB_WANT_ID = (l1Callback('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || {}).id || ''; // 2026-11-09 回传按真源 ID 钉选/复核（防同名不同 ID 串档，同 NB 收银台复核口径）
-const PRICE = PRICE_ARG || (l1Chain('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || {}).price || (isC() ? '2' : (isB1() ? '2' : '4'));
-// ── 2026-10-24 两链拆分：NB 链（网关注入 L1_CHAIN=nb）充值换 NB 模板（真源 account.L1_NB_TPL → 2026-11-03=抖汐-xzl 5ba6135b）──
-//   回传 2026-11-03 起按链取（NB 单列 ROI 3903·AB同值，见上方 STRAT）；未回填 → exit 4 停问作者，**禁回落常规充值**（作者令）
-const NB_CASHIER_ID = NB_CHAIN ? l1NbTplOf('掌阅', acc()) : null; // 2026-11-09 串档修（同 11-08 dz/qm/zh 族）：原 isB()?'B':'A' 致 C 拿 A 的 NB 收银台
-if (NB_CHAIN && !NB_CASHIER_ID) { console.error('STOP: 掌阅 NB 链收银台未回填（account.L1_NB_TPL.掌阅）→ 停问作者，禁回落常规充值'); process.exit(4); }
-const cashOf = m => ((l1Recharge('掌阅', acc(), NB_CHAIN ? 'nb' : 'std', m) || {}).name) || (NB_CHAIN ? '抖汐-xzl' : (isC() ? '微小-新' : (isB1() ? '中篇小额' : (m === 1 ? '中短大额W' : '超短大额W')))); // 2026-11-02 l1-params 优先
+const listApps = process.env.GAIA_LIST_APP === '1';
+const listTemplates = process.env.GAIA_LIST_TPL === '1';
+if (listTemplates && process.env.L1_PROBE_SESSION && !process.env.GAIA_APP) throw Error('请先选择掌阅小程序');
+const APP = listApps ? '' : process.env.GAIA_APP || l1Miniapp('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || APP_ARG || miniappOf('掌阅') || ''; // 2026-11-02 三参数真源优先；2026-11-09 掌阅新表=抖音小程序 墨影故事会（AB 同·std+nb 同）→ 缺文件回落命令行第3参 / account.MINIAPP（C=晓看书局 沿用）；2026-11-14 v3 加 GAIA_APP 首位（档管理探针按所选小程序分域取候选，零写入档用）
 // 名字匹配：**精确相等优先**，仅当精确 0 命中才回落 includes（一类 B「中篇小额」与「中篇小额W」同表并存，
 //   纯 includes 必 2 命中 die4——2026-10-21 枚举实测陷阱；结果仍不唯一一律交上游 die4，不猜）
 const matchName = (lst, want) => {
@@ -52,7 +33,7 @@ const matchName = (lst, want) => {
 };
 const PORT = process.env.GAIA_PORT || PORT_ARG; // 2026-10-16：ACCOUNT=B 时网关注入 GAIA_PORT=9263（argv 兼容不变）
 let PAYCH = PAYCH_ARG || null, CASHIER = CASHIER_ARG || null;
-const NAME = chanName(BOOK, '掌阅'); // 掌阅不在 2026-11-02 渠道名前缀改版名单 → 保持 A=微大-汪自立-书名 / B(一类)=微小-向子龙-书名
+const NAME = listApps || listTemplates ? '' : chanName(BOOK, '掌阅'); // 掌阅不在 2026-11-02 渠道名前缀改版名单 → 保持 A=微大-汪自立-书名 / B(一类)=微小-向子龙-书名
 const API_MODE = process.env.GAIA_API !== '0';           // P1 总闸（缺省开）
 const API_SUBMIT = process.env.GAIA_API_SUBMIT !== '0';  // P2 写段闸（缺省开）
 const SKIP_DRAWER = API_MODE && API_SUBMIT;              // 双开=全API流（自包含，终点必 exit）
@@ -316,13 +297,14 @@ async function apiLoginResolve() {
   // 2026-10-23 改造：页内通道登录成功后回写 token 缓存（供下次 node 直跑；值禁打印）
   try { const t = await ev(`localStorage.getItem('token') || localStorage.getItem('zyToken') || ''`); if (typeof t === 'string' && t.length > 20) { gaiaSaveAuth(t); console.error('[gaia] token 已缓存（供 node 直跑）'); } } catch {}
   const apps = await gfetch(`/gaia/v1/open_api/pay/book/reseller_app/list?reseller_id=${agentId}`);
+  if ((listApps || listTemplates) && !Array.isArray(apps?.body?.items)) throw Error('掌阅应用列表查询失败，请重新刷新');
   const flat = [];
   for (const it of (apps && apps.body && apps.body.items) || []) for (const c of (it.children || [])) flat.push({ ...c, __group: String((it && it.name) || '') }); // 2026-11-09 留资产类型分组名（消歧用）
   // 小程序发现不依赖作者内置应用；新账号没有旧应用也能完整枚举。
   if (process.env.GAIA_LIST_APP === '1') return { agentId, uid, apps: flat };
-  let appHit = flat.filter(x => String(x.name || '').includes(APP));
+  let appHit = listTemplates ? flat.filter(x => x.name === APP) : flat.filter(x => String(x.name || '').includes(APP));
   // 2026-11-09 appType 消歧（掌阅新表「抖音小程序：墨影故事会」）：同名应用跨资产类型多命中时按 l1-params appType 收窄
-  const APP_TYPE = l1AppType('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || '';
+  const APP_TYPE = listTemplates ? '' : l1AppType('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || '';
   if (appHit.length > 1 && APP_TYPE) {
     const g = appHit.filter(x => x.__group.includes(APP_TYPE));
     if (g.length) { console.error(`[API] 应用「${APP}」跨资产类型 ${appHit.length} 命中 → 按 appType「${APP_TYPE}」收窄 ${g.length} 个（分组: ${appHit.map(x => x.__group || '?').join('/')}）`); appHit = g; }
@@ -500,65 +482,54 @@ if (process.env.GAIA_LIST_APP === '1') {
   await new Promise(() => {});
 } else if (process.env.GAIA_LIST_TPL === '1') {
   const { agentId, APPU, APPN } = await apiLoginResolve();
-  // 2026-10-21 档位落值自检：缺省 STRAT/收银台 按 isB×isT1 解析的结果直接打出（本档零写入）
-  console.error(`[档位解析] 账号=${process.env.ACCOUNT || 'A'} TIER=${process.env.TIER || '(缺省一类)'} 链=${NB_CHAIN ? 'NB' : '常规'} → 回传策略「${STRAT}」${CB_WANT_ID ? '#' + CB_WANT_ID : ''} 收银台(标1)「${cashOf(1)}」(标2)「${cashOf(2)}」 定价 ${PRICE} 小程序 ${APP || miniappOf('掌阅') || '-'}`);
-  const cb = await gfetch('/gaia/v1/open_api/price/book/callback/select/findIdName', { method: 'POST', body: JSON.stringify({ keyword: '', page: 1, page_size: 50, reseller_id: agentId, business_type: 'read' }) });
-  const cbLst = (cb && cb.body && cb.body.list) || [];
-  console.error(`\n=== [枚举档] 回传策略｜应用=${APPN}(${APPU})｜code=${cb && cb.code}｜共 ${cbLst.length} 条 ===`);
-  console.log(JSON.stringify(cbLst.map(x => ({ 名: x.name, ID: x.id })), null, 1));
-  if (!cbLst.length) console.error('  ⚠ 空表（可能要求 keyword 非空 / business_type 取值不符）→ 原始响应: ' + JSON.stringify(cb).slice(0, 300));
-  const cashTables = {}; // 2026-11-09 落值核验用：rtype → [{name,id}]
-  const tables = await Promise.all([1, 2].map(async rtype => {
-    // name='' 被 CPS 拒（code=10000「调用cps接口失败」）；P0 抓包黄金契约= page_size:10 + name:""
-    //   （2026-10-21 实测：page_size 传 50 → 一律 10000；按 10 分页取并集）；2026-11-09 起把真源收银台名（含去尾W）并入关键词，保证新表值必进并集
-    const kw = [...new Set(['', '大额', '小额', '中短', '超短', 'W', cashOf(1), cashOf(2), cashOf(1).replace(/W$/, ''), cashOf(2).replace(/W$/, '')])];
-    const seen = new Map(); const errs = [];
-    for (const k of kw) {
-      for (let page = 1; page <= 5; page++) {
-        const rr = await gfetch('/gaia/v1/open_api/pay/book/search/recharge', { method: 'POST', body: JSON.stringify({ name: k, page, page_size: 10, reseller_id: agentId, app_id: APPU, recharge_type: rtype }) });
-        const lst = (rr && rr.body && rr.body.list) || [];
-        for (const x of lst) seen.set(String(x.id), { 名: x.name, ID: x.id });
-        if (rr && rr.code && !lst.length) { errs.push(`name="${k}"→code ${rr.code}: ${rr.msg}`); break; }
-        if (lst.length < 10) break;
-      }
+  async function candidates(endpoint, query, pageSize) {
+    const result = new Map();
+    for (let page = 1; ; page++) {
+      const response = await gfetch(endpoint, { method: 'POST', body: JSON.stringify({ ...query, page, page_size: pageSize }) });
+      if (Number(response?.code) !== 0 || !Array.isArray(response?.body?.list)) throw Error('掌阅候选查询失败，请重新刷新');
+      const rows = response.body.list;
+      const before = result.size;
+      for (const row of rows) result.set(String(row.id), { 名: row.name, ID: row.id });
+      if (rows.length < pageSize) return [...result.values()];
+      if (result.size === before) throw Error('掌阅候选分页重复，请重新刷新');
     }
-    return { rtype, arr: [...seen.values()], errs };
-  }));
-  for (const { rtype, arr, errs } of tables) {
-    cashTables[rtype] = arr.map(x => ({ name: x.名, id: x.ID }));
-    console.error(`=== [枚举档] 收银台 recharge_type=${rtype}｜并集 ${arr.length} 条${errs.length ? '｜' + errs.join('；') : ''} ===`);
-    console.log(JSON.stringify(arr, null, 1));
-    if (!arr.length) console.error('  ⚠ 全部关键词空表 → 该 app 无此类收银台或参数不符，原始报错见上行');
   }
+  const callbacks = await candidates('/gaia/v1/open_api/price/book/callback/select/findIdName',
+    { keyword: '', reseller_id: agentId, business_type: 'read' }, 50);
+  const cashiers = await Promise.all([1, 2].map(recharge_type => candidates('/gaia/v1/open_api/pay/book/search/recharge',
+    { name: '', reseller_id: agentId, app_id: APPU, recharge_type }, 10)));
+  for (const table of [callbacks, ...cashiers]) console.log(JSON.stringify(table));
   // 2026-11-14 v3（小程序先行令）：全量应用清单随枚举档吐出（apiLoginResolve 已拉 reseller_app/list，零额外请求）
   //   → 档管理「刷新小程序」候选；必须打在三段数组之后（既有适配器按 vals[0..2] 取回传/收银台，按键取值更稳）
   console.log(JSON.stringify({ 应用: (API_CTX.apps || []).map(a => ({ 名: String(a.name || ''), id: String(a.uniq_id || ''), 组: String(a.__group || '') })) }));
   // 2026-11-16 作者令「回传和充值必须在指定的账号中探针」：身份段（apiLoginResolve 登录所得 reseller_id，零额外请求；锚值）
   console.log(JSON.stringify({ 登录身份: { agent_id: String(agentId || ''), uid: String((API_CTX || {}).uid || '') } }));
-  // ── 2026-11-09 掌阅新表落值核验（作者「开始测试」档；零写入）：回传/收银台（标1/标2）按真源名+ID 在实盘表内逐条 ✓/✗ ──
-  const wantList = [{ 类: `回传(${NB_CHAIN ? 'NB' : '常规'})`, name: STRAT, id: CB_WANT_ID, lst: cbLst }];
-  for (const m of [1, 2]) {
-    const c = l1Recharge('掌阅', acc(), NB_CHAIN ? 'nb' : 'std', m);
-    wantList.push({ 类: `收银台标${m}`, name: cashOf(m), id: (c && c.id) || '', lst: cashTables[1].concat(cashTables[2]) });
-  }
-  for (const w of wantList) {
-    let hitOne = (w.lst || []).filter(x => String(x.name || '') === w.name);
-    if (!hitOne.length) hitOne = (w.lst || []).filter(x => String(x.name || '').includes(w.name)); // 精确 0 命中回退 includes（同 matchName 口径）
-    if (!hitOne.length && w.lst === cbLst) {
-      // 回传全表（keyword='' 50 条分页）可能截断 → 定向复搜真源名后再判（2026-11-09 实测：卡50%W 就属此类）
-      const cb2 = await gfetch('/gaia/v1/open_api/price/book/callback/select/findIdName', { method: 'POST', body: JSON.stringify({ keyword: w.name, page: 1, page_size: 20, reseller_id: agentId, business_type: 'read' }) });
-      const l2 = (cb2 && cb2.body && cb2.body.list) || [];
-      console.error(`[核验] 回传全表未见 → 定向复搜 keyword=「${w.name}」→ ${l2.length} 条: ` + l2.map(x => `${x.name}#${x.id}`).join(' / ').slice(0, 260));
-      hitOne = l2.filter(x => String(x.name || '').includes(w.name));
-    }
-    const idHit = w.id ? hitOne.find(x => String(x.id) === String(w.id)) : null;
-    const ok = w.id ? !!idHit : hitOne.length >= 1;
-    console.error(`[核验] ${w.类}「${w.name}」${w.id ? '#' + w.id : '（真源未给ID）'} → 命中 ${hitOne.length} 条${hitOne.length ? '（' + hitOne.map(x => '#' + x.id).join('/') + '）' : ''}${w.id ? (idHit ? ' · ID 一致 ✓' : ' · ID 不符/缺失 ✗') : (hitOne.length === 1 ? ' ✓' : ' ✗')}${ok ? '' : ' → 待作者核对（禁猜禁回落）'}`);
-  }
-  // 2026-10-30 根治：stdout=管道异步写，写完契约立即 exit(0) 会截断未刷出的缓冲 → 等排空再退（同 zh-api/jz-api 口径）
-  process.stdout.write('', () => process.exit(0));
+  await new Promise(resolve => process.stdout.write('', resolve));
+  process.exit(0);
 }
 
+// 2026-10-21 档位落值：V3 命令表不传第6位（收银台）/第8位（回传）→ 缺省按 isB×isT1 取《一类账号配置.txt》实测值；
+//   一类 A 沿用二类 A（作者令「一类 A 全沿用二类 A」）；一类 B=回传「微小-卡50%」(L92) + 支付模板「中篇小额」(L94)。
+//   显式传值优先级不变 → 二类路径零回归。
+const isB1 = () => isB() && isT1();
+// 2026-10-21 作者裁决两条（双端口零写入枚举实证后定）：
+//   ① 回传默认=「卡50%」(#3857)：原「卡50%W」实证**不在回传表**（9223/9263 双端口枚举 10 条 0 命中，表内只有卡50%=3857）→
+//      死值修复，不是换档；A 账号侧其余参数（小程序/收银台/价）一律不动（作者令「A账号侧的所有平台均不变！」）。
+//   ② 价「均为2」（作者答「一类 B 价格口径」）→ 一类 B 定价 2（对小额档收银台「中篇小额」）；A 与二类 B 沿用 4（大额档）。
+//   两者都仍显式传参优先（STRAT_ARG/PRICE_ARG）→ 命令表显式值零回归。
+// 2026-10-23 三账号 C（王伟）：回传=卡50(3198)／收银台=微小-新(f1429414)／价格=2（作者确认「确认是2」，微小=小额档）〔旧档=晓看书局时代史实；2026-11-09 换表后 C 现行值=青檐小说/微高39.9/抖超超小/回传卡50 3198+NB卡25 3196，真源 l1-params 掌阅 C〕
+const STRAT = STRAT_ARG || (l1Callback('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || {}).name || (isC() ? '卡50' : (isB1() ? '微小-卡50%' : '卡50%')); // 2026-11-03 NB 回传按链取；2026-11-09 掌阅新表 AB 公用 std+nb 均=卡50%W(3121)（原 A=卡50%/B=ROI 作废）
+// 2026-10-30 作者令「按推荐」：掌阅回传「卡50%」现重名 3 条(#3857/#3825/#3726) → 撞名时按 ID 钉选 #3857（跑手原缺省本意）。
+//   仅当 STRAT 名字面命中本表才钉选；其它 STRAT（卡50/微小-卡50% 等）不受影响，仍要求唯一命中，歧义照旧 die4 停问。
+//   2026-11-09 起真源 id（l1-params callback.id）优先于本表（新表 卡50%W#3121）→ CB_WANT_ID。
+const CB_ID_PIN = { '卡50%': 3857 };
+const CB_WANT_ID = (l1Callback('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || {}).id || ''; // 2026-11-09 回传按真源 ID 钉选/复核（防同名不同 ID 串档，同 NB 收银台复核口径）
+const PRICE = PRICE_ARG || (l1Chain('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || {}).price || (isC() ? '2' : (isB1() ? '2' : '4'));
+// ── 2026-10-24 两链拆分：NB 链（网关注入 L1_CHAIN=nb）充值换 NB 模板（真源 account.L1_NB_TPL → 2026-11-03=抖汐-xzl 5ba6135b）──
+//   回传 2026-11-03 起按链取（NB 单列 ROI 3903·AB同值，见上方 STRAT）；未回填 → exit 4 停问作者，**禁回落常规充值**（作者令）
+const NB_CASHIER_ID = NB_CHAIN ? l1NbTplOf('掌阅', acc()) : null; // 2026-11-09 串档修（同 11-08 dz/qm/zh 族）：原 isB()?'B':'A' 致 C 拿 A 的 NB 收银台
+if (NB_CHAIN && !NB_CASHIER_ID) { console.error('STOP: 掌阅 NB 链收银台未回填（account.L1_NB_TPL.掌阅）→ 停问作者，禁回落常规充值'); process.exit(4); }
+const cashOf = m => ((l1Recharge('掌阅', acc(), NB_CHAIN ? 'nb' : 'std', m) || {}).name) || (NB_CHAIN ? '抖汐-xzl' : (isC() ? '微小-新' : (isB1() ? '中篇小额' : (m === 1 ? '中短大额W' : '超短大额W')))); // 2026-11-02 l1-params 优先
 console.error('[stage] start');
 // ── 全API流（SKIP_DRAWER=缺省档；自包含，成功/失败终点必 exit，UI 段自然不执行）──
 if (SKIP_DRAWER) {

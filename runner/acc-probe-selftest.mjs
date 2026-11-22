@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { automaticSession } from './account-session-policy.mjs';
 import { sessionReusable } from './probe-session-guard.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = name => fs.readFileSync(path.join(root, 'runner', name), 'utf8');
@@ -16,6 +17,9 @@ const calls = [], sessions = new Map(), dead = new Set(), authChecks = [];
 const version = 'fixture-session-version';
 const context = vm.createContext({
   process: { env: { L1_PROBE_ALLOW: '1' } }, createHash,
+  CUSTOMER_PANEL: true, automaticSession, bSetsList: () => [],
+  ownsLoginTestProcess: async record => !dead.has(record.port), holdWorkPort() {},
+  ACCOUNT_WORK: {getStore: () => ({})}, ACCOUNT_SESSIONS: {load: async key => sessions.get(key)}, retireLegacyAutomatic() {},
   LOGIN_TEST_SESSIONS: sessions, loginTestAlive: async p => !dead.has(p), sessionReusable,
   getCurrentSessionVersion: () => version,
   verifiedLoginTestSession: async record => { authChecks.push(record); return record.authenticated === false ? {ok:false,reason:'account-mismatch'} : {ok:true}; },
@@ -31,13 +35,13 @@ const gate = block(read('acc-sets.mjs'), 'export function whoamiGate(', '/** 池
 const functions = block(panel, 'const AF_LOGIN_PLATS =', '/** 2026-11-16 作者令「在保存档前');
 vm.runInContext(keyFn + keys + gate + functions + ';globalThis.api = { accSetProbePlat, accSetProbeMiniapp, accSetProbeAcct, loginTestKey };', context);
 const api = context.api;
-const opts = { loginAccount: 'fixture-new-login', loginPassword: 'fixture-only-password' };
+const opts = { loginAccount: 'fixture-identity', loginPassword: 'fixture-only-password' };
 const add = (plat, slot, user, pass, port, account='B') => { const record={port,plat,slot,servedAccount:account,loginAccount:user,identity:'fixture-identity',sessionVersion:version,createdAt:Date.now(),authProof:'a'.repeat(64),authFingerprint:'fixture-identity',authenticated:true};sessions.set(api.loginTestKey(plat,slot,user,pass,account),record);return record; };
-for (const [i, plat] of ['七猫', '掌阅', '知乎', '番茄'].entries()) {
+for (const [i, plat] of ['七猫', '掌阅', '知乎', '番茄', '宜阅', '边锋'].entries()) {
   check((await api.accSetProbeMiniapp(plat, 'B', opts)).error === 'login-test-required', plat + ': no test session must reject');
   const record = add(plat, '', opts.loginAccount, opts.loginPassword, 41000 + i);
   check((await api.accSetProbeMiniapp(plat, 'B', opts)).ok, plat + ': app discovery');
-  check(calls.at(-1).env[{ 七猫: 'QM_PORT', 掌阅: 'GAIA_PORT', 知乎: 'ZH_PORT', 番茄: 'FQ_PORT' }[plat]] === String(41000 + i), plat + ': use verified scratch port');
+  check(calls.at(-1).env[{ 七猫: 'QM_PORT', 掌阅: 'GAIA_PORT', 知乎: 'ZH_PORT', 番茄: 'FQ_PORT', 宜阅: 'YY_PORT', 边锋: 'SW_PORT' }[plat]] === String(41000 + i), plat + ': use verified scratch port');
   const firstSession = calls.at(-1).env.L1_PROBE_SESSION;
   check(authChecks.at(-1) === record, plat + ': authenticates exact retained session before probe');
   check((await api.accSetProbeMiniapp(plat, 'A', opts)).error === 'login-test-required', plat + ': account namespace cannot reuse B record');
@@ -48,9 +52,9 @@ for (const [i, plat] of ['七猫', '掌阅', '知乎', '番茄'].entries()) {
   record.sessionVersion=version;
   check((await api.accSetProbePlat(plat, 'fixture-new-app', 'B', opts)).ok, plat + ': templates');
   check(calls.at(-1).env.L1_PROBE_SESSION === firstSession, plat + ': same account cache namespace');
-  check(calls.at(-1).env[{ 七猫: 'QM_APP', 掌阅: 'GAIA_APP', 知乎: 'ZH_APP', 番茄: 'FQ_APP_NAME' }[plat]] === 'fixture-new-app', plat + ': selected app is forwarded');
+  check(plat === '边锋' || calls.at(-1).env[{ 宜阅: 'YY_APP', 七猫: 'QM_APP', 掌阅: 'GAIA_APP', 知乎: 'ZH_APP', 番茄: 'FQ_APP_NAME' }[plat]] === 'fixture-new-app', plat + ': selected app is forwarded');
   check((await api.accSetProbePlat(plat, 'fixture-new-app', 'B', { ...opts, loginPassword: 'fixture-changed' })).error === 'login-test-required', plat + ': changed password cannot reuse session');
-  check(plat === '番茄' || (await api.accSetProbePlat(plat, 'fixture-new-app', 'B', { ...opts, idAnchor: 'fixture-other-identity' })).error === 'account-mismatch', plat + ': identity policy retained');
+  check(['番茄','边锋'].includes(plat) || (await api.accSetProbePlat(plat, 'fixture-new-app', 'B', { ...opts, idAnchor: 'fixture-other-identity' })).error === 'account-mismatch', plat + ': identity policy retained');
   dead.add(41000 + i);
   check((await api.accSetProbeMiniapp(plat, 'B', opts)).error === 'login-test-required', plat + ': closed session rejected');
 }
@@ -89,7 +93,7 @@ check(parsers.MINIAPP_ADAPTERS.番茄.env.FQ_LIST_APP === '1', '番茄小程序�
 assert.throws(() => parsers.MINIAPP_ADAPTERS.九州.parse(JSON.stringify({ 小程序: [{ 名: 'fixture-stale' }], 缓存: true })), /旧缓存/); checks++;
 // 直接执行掌阅登录解析函数：新账号只有新应用，旧默认应用不存在；仅列应用必须成功。
 const gaia = read('gaia-run1.mjs');
-const gaContext = vm.createContext({ API_CTX: null, process: { env: { GAIA_LIST_APP: '1' } }, APP: 'fixture-old-default',
+const gaContext = vm.createContext({ API_CTX: null, process: { env: { GAIA_LIST_APP: '1' } }, listApps:true, listTemplates:false, APP: 'fixture-old-default',
   ensureSession: async () => ({ body: { agent_id: 'fixture-agent', id: 'fixture-user' } }),
   ev: async () => '', gfetch: async () => ({ body: { items: [{ name: 'fixture-group', children: [{ name: 'fixture-only-new-app', uniq_id: 'fixture-app' }] }] } }),
 });
@@ -104,4 +108,50 @@ for (const [file, marker] of [['gaia-run1.mjs', 'const GAIA_AUTH_FILE ='], ['zh-
   check(evaluate({}) !== evaluate({ L1_PROBE_SESSION: 'aaaaaaaaaaaaaaaa' }), file + ': production cache isolated');
   check(evaluate({ L1_PROBE_SESSION: 'aaaaaaaaaaaaaaaa' }) !== evaluate({ L1_PROBE_SESSION: 'bbbbbbbbbbbbbbbb' }), file + ': different account sessions isolated');
 }
+// Execute both candidate branches with no saved business parameters and no browser.
+const forbidden = () => { throw Error('读取了未保存的建链参数'); };
+const sw = read('sw-api.mjs');
+for (const env of [{SW_LIST_TPL:'1',SW_LIST_APP:'1'}, {SW_LIST_TPL:'1'}, {GAIA_LIST_APP:'1'}, {GAIA_LIST_TPL:'1', GAIA_APP:'用户所选应用'}]) {
+  const output = [];
+  const done = Error('fixture exit');
+  const runtime = {
+    process: {env, argv: [], stdout: {write: (_, cb) => cb()}, exit: code => {assert.equal(code, 0); throw done;}},
+    console: {log: value => output.push(JSON.parse(value)), error() {}},
+    l1Callback: forbidden, l1Recharge: forbidden, l1Miniapp: forbidden, l1Chain: forbidden,
+    l1NbTplOf: forbidden, chanName: forbidden, TOKEN:'fixture', acc:()=> 'A',
+    api: async (_, route) => {
+      if (env.SW_LIST_APP) assert.ok(route.endsWith('/miniprogram'));
+      return {status:200,json:{items:[]}};
+    },
+    validateToken: async () => ({ok:true,r:{json:{email:'fixture'}}}),
+    apiLoginResolve: async () => ({agentId:'fixture', APPU:'app', apps:[]}), API_CTX:{apps:[]},
+    gfetch: async (url, options) => {
+      const body = JSON.parse(options.body);
+      if (url.includes('recharge')) assert.equal(body.app_id, 'app');
+      const count = body.page === 1 ? body.page_size : 1;
+      const list = Array.from({length:count}, (_, i) => ({id:(body.page-1)*body.page_size+i+1, name:'候选'+i}));
+      return {code:0,body:{list}};
+    }
+  };
+  let source;
+  if (env.SW_LIST_TPL) {
+    // Cover the entire initialization before network I/O and continue at the list branch.
+    source = block(sw, 'const LIST_TPL =', 'const sleep =') + block(sw, 'if (LIST_TPL) {', '// ── 2. 小程序按名命中');
+  } else {
+    source = block(gaia, 'const [PORT_ARG', 'let pages =') +
+      block(gaia, "if (process.env.GAIA_LIST_APP === '1') {", "console.error('[stage] start');");
+  }
+  await assert.rejects(vm.runInNewContext('(async()=>{' + source + '})()', runtime), error => error === done);
+  if (env.GAIA_LIST_TPL) check(output[0].length===51 && output[1].length===11 && output[2].length===11, '掌阅回传及两类收银台完整翻页');
+  check(output.length > 0, Object.keys(env)[0] + ' 空档仍返回候选并退出');
+}
+const html = read('panel/jz1.html');
+const select = vm.runInNewContext(block(html, 'function afSel(', 'function afYyRuleFields(') + ';afSel', {esc:String});
+const candidates = [{id:'1', 名:'候选一'}, {id:'2', 名:'候选二'}];
+check(select('callback','callback',null,candidates).includes('value="" data-name="" selected'), '首次刷新保留空选择');
+check(select('callback','callback',{id:'2',name:'原选择'},candidates).includes('value="2" data-name="原选择" selected'), '刷新保留已有选择');
+const fixtureTicket = {file:'fixture-only'};
+vm.runInContext('selectedJzTicket = async () => fixtureTicket;', Object.assign(context,{fixtureTicket}));
+check((await api.accSetProbeMiniapp('九州','B',{sessionKey:'fixture'})).ok, '九州空档小程序');
+check((await api.accSetProbePlat('九州','fixture-new-app','B',{sessionKey:'fixture'})).ok, '九州空档模板');
 console.log(`acc-probe-selftest: ${checks}/${checks} passed（网络、登录、业务写入均为零）`);

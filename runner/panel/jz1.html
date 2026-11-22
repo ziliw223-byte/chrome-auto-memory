@@ -821,7 +821,7 @@ async function afFetch(url, options) {
   const response = await fetch(url, options);
   return { ok: response.ok, status: response.status, json: async () => {
     const value = await response.json();
-    if (draft !== AF_DRAFT || owner !== AF_OWNER || version !== AF_EDIT_VERSION || request !== AF_REQUESTS.get(key)) throw new Error('草稿已变化，旧响应已丢弃，请重新获取');
+    if (draft !== AF_DRAFT || owner !== AF_OWNER || version !== AF_EDIT_VERSION || request !== AF_REQUESTS.get(key)) throw Object.assign(new Error('草稿已变化，旧响应已丢弃，请重新获取'), {code:'stale-draft'});
     return value;
   } };
 }
@@ -1034,7 +1034,7 @@ function afSel(path, kind, cur, cand){ // 探针候选下拉（当前值恒为�
   if (cur && cur.id) add(cur.id, cur.name, '（当前）');
   for (const c of (cand || [])) add(c.id, c.名);
   // 回传/充值没有候选时保持真正空白；提示放在刷新按钮旁，避免把占位文案保存成配置。
-  if (!opts.length) opts.push('<option value="" data-name=""></option>');
+  if (!cur?.id) opts.unshift('<option value="" data-name="" selected>' + (opts.length ? '请选择' : '') + '</option>');
   return `<select class="inp af-sel" style="width:270px" data-path="${esc(path)}" data-kind="${kind}">${opts.join('')}</select>`;
 }
 function afYyRuleFields(node){
@@ -1112,7 +1112,7 @@ function afMpRow(p){ // 小程序行：点众=只读显示（2026-11-17 作者�
   const typeSuffix = c => p === '宜阅' ? (Number(c?.type) === 1 ? '（微信）' : Number(c?.type) === 2 ? '（抖音）' : '') : '';
   if (cur) add(cur, typeSuffix(cand.find(c => String(c.名 || '').trim() === cur)) + '（当前）');
   for (const c of cand) add(c.名, typeSuffix(c));
-  if (!opts.length) opts.push('<option value="">（无候选——点「刷新小程序」）</option>');
+  if (!cur) opts.unshift('<option value="" selected>' + (opts.length ? '请选择小程序' : '（无候选——点「刷新小程序」）') + '</option>');
   const noAcct = p === '九州' ? !AF_DRAFT?.plats?.九州?.sessionKey : !afHasCred(p); // 账号与密码两值齐才允许获取新账号小程序
   const auth = !afLoginReady(p);
   const gate = noAcct ? ' disabled title="先填账号和密码"' : auth ? ' disabled title="先完成登录测试"' : '';
@@ -1164,6 +1164,9 @@ function afAccountFailureMessage(result, fallback = '未过', platform = ''){
     'no-tab': '九州 Chrome 实例没有打开网页标签，请重新点击登录打开窗口',
     'jz-login-test-required': '请先在原九州有头窗口完成扫码并测试登录，再刷新候选',
     'login-auth-timeout': '等待平台认证超时，尚不能判断账号或密码错误；请检查平台登录状态',
+    'login-required': '平台会话已失效，请在当前投放账户重新登录后刷新',
+    'session-port-down': '登录窗口已关闭，请重新登录后刷新',
+    'miniapp-required': '请先选择小程序，再刷新回传和充值',
     'session-stale': '登录验证代码已更新，请在原账户行重新测试登录，填写内容已保留',
     'session-worker-busy': '该平台共享执行位正在使用，请待当前操作结束后重试',
     'session-worker-port-busy': '该平台共享端口正在使用，请待当前操作结束后重试',
@@ -1681,7 +1684,7 @@ async function afBindAcct(btn){ // 点众 A/B 槽分别探针：一次只接管�
     afDzSyncPrimary();
     renderPlatEditors();
     m = q(); if (m) m.innerHTML = hit.小程序 ? ` ✓ 槽${slot}账号 ${esc(account)} → 小程序 <b>${esc(hit.小程序)}</b>（昵称 ${esc(hit.昵称 || '')}）` : ` ✗ 槽${slot}账号已找到，但未带出小程序`;
-  } catch (e) { m = q(); if (m) m.textContent = ' ✗ ' + e; }
+  } catch (e) { if (e.code === 'stale-draft') return; m = q(); if (m) m.textContent = ' ✗ ' + e; }
   finally { if (btn) btn.disabled = false; }
 }
 async function afProbe(plat, btn){ // 单平台回传/充值候选探针（作者令1；零写入 *_LIST_TPL；v3 带所选小程序分域；2026-11-16 账号优先：带 loginAccount+idAnchor 核验）
@@ -1705,11 +1708,13 @@ async function afProbe(plat, btn){ // 单平台回传/充值候选探针（作�
     if (r.anchor != null && AF_DRAFT.plats && AF_DRAFT.plats[plat]) AF_DRAFT.plats[plat].idAnchor = r.anchor; // 首验锚回存草稿（随「保存」落档；其后探针比锚）
     renderPlatEditors();
     const c = AF_CAND[plat];
-    const n = plat === '宜阅' ? `充值 ${(c.recharge || []).length} 条` : c.slots
+    const groups = c.slots ? Object.values(c.slots) : [c];
+    const empty = groups.every(group => !group?.recharge?.length && !group?.callback?.length);
+    const n = empty ? '当前账户暂无可选项' : plat === '宜阅' ? `充值 ${(c.recharge || []).length} 条` : c.slots
       ? `槽A 回传${((c.slots.A || {}).callback || []).length}/充${((c.slots.A || {}).recharge || []).length} · 槽B 回传${((c.slots.B || {}).callback || []).length}/充${((c.slots.B || {}).recharge || []).length}`
       : `回传 ${(c.callback || []).length} 条 / 充值 ${(c.recharge || []).length} 条`;
     m = q(); if (m) m.textContent = ' ✓ ' + n + (r.anchor != null ? '（已锚定登录身份，保存档落盘）' : '') + (r.prelogin ? ' · ' + String(r.prelogin).slice(0, 60) : ''); // 2026-11-17 作者令：登录段证据回显=证明探针跑在测试登录的账号内
-  } catch (e) { m = q(); if (m) m.textContent = ' ✗ ' + e; }
+  } catch (e) { if (e.code === 'stale-draft') return; m = q(); if (m) m.textContent = ' ✗ ' + e; }
   finally { if (btn) btn.disabled = false; }
 }
 let qmMiniRequest = null;
@@ -1757,8 +1762,8 @@ async function fetchMiniCandidates(plat, btn, current){ // v3 小程序候选探
     AF_MP_CAND[plat] = r.miniapp || [];
     if (r.anchor != null && AF_DRAFT.plats && AF_DRAFT.plats[plat]) AF_DRAFT.plats[plat].idAnchor = r.anchor; // 首验锚回存草稿（随「保存」落档）
     renderPlatEditors();
-    m = q(); if (m) m.textContent = ` ✓ ${AF_MP_CAND[plat].length} 个候选` + (r.anchor != null ? '（已锚定登录身份，保存档落盘）' : '');
-  } catch (e) { if (current && !current()) return; m = q(); if (m) m.textContent = ' ✗ ' + e; }
+    m = q(); if (m) m.textContent = (AF_MP_CAND[plat].length ? ` ✓ ${AF_MP_CAND[plat].length} 个候选` : '当前账户暂无可选项') + (r.anchor != null ? '（已锚定登录身份，保存档落盘）' : '');
+  } catch (e) { if (e.code === 'stale-draft' || (current && !current())) return; m = q(); if (m) m.textContent = ' ✗ ' + e; }
   finally { if (btn) btn.disabled = false; }
 }
 async function saveSet(){

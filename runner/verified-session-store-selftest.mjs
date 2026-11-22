@@ -33,6 +33,7 @@ try {
       const diagnosticRows = [];
       const diagnostic = beginAccsetDiagnostic(dir, { account: 'A', op: 'testlogin', plat: platform, slot }, { write: row => diagnosticRows.push(row) });
       const context = {
+        reserveL1Port: (_scope, reserve) => reserve(),
         net:{createServer:()=>({on(){},listen(a,b,done){done()},address:()=>({port:39000}),close(done){done()}})},requestWork:scope,
         CUSTOMER_PANEL: false, automaticSession:()=>false,refreshSessionReferences:()=>{},
         body: { op: 'testlogin', plat: platform, account: user, password, ownerDraft: 'fixture-draft', slot }, account: 'A', res: {}, MIME: { '.json': 'application/json' },

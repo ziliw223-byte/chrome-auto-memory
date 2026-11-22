@@ -11,6 +11,7 @@ import { followMaterialBook } from './l8-material-title.mjs';
 //       /api/jz1（一阶段出参·七平台：九州/点众/七猫/知乎/番茄/边锋/掌阅〔2026-11-09〕）默认关，须执行机 L1_PROBE_ALLOW=1 + confirmReal=true 双闸；
 //       /api/l4（L4 出策略·「商品×抖音号」组合分配 + 真存策略，2026-11-04 A、2026-11-04（二）加 B）同双闸（2026-11-16 作者令⑥：零写入预演 dry 已删，恒须 confirmReal=true）。
 import { createLicense, receiptFile, packagedSchedule } from '../weekly-license.mjs';
+import { showLoginTab } from '../login-window-tab.mjs';
 import { licenseRoute } from './weekly-license-http.mjs';
 import http from 'node:http';
 import net from 'node:net';
@@ -5592,7 +5593,7 @@ const server = http.createServer((req, res) => {
             if(!body.ownerDraft || !/^[a-f0-9]{64}$/.test(key))return send(res,200,JSON.stringify({ok:false,error:'session-owner-required'}),MIME['.json']);
             const old=LOGIN_TEST_SESSIONS.get(key);if(old&&old.servedAccount!==account)return send(res,400,JSON.stringify({ok:false,error:'account-mismatch'}),MIME['.json']);
             if(old)holdWorkPort(old.port,null,requestWork);
-            const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:true});
+            const result=await testJzSession({root:PROJECT_ROOT,account,key,owner:String(body.ownerDraft),records:LOGIN_TEST_SESSIONS,chrome:chromeCtl,spawn:probeSpawn,version:getCurrentSessionVersion(),reopenClosed:true,showExisting:showLoginTab});
             if (result.ok) refreshSessionReferences(account);
             return send(res,200,JSON.stringify(result),MIME['.json']);
           }
@@ -5634,6 +5635,7 @@ const server = http.createServer((req, res) => {
               if (old.ownerDraft !== body.ownerDraft) old.shared = true;
               // 显式测试允许重新认证；版本变化不是账密错误。新会话验证成功前保留旧记录和现场。
               if (await ownsLoginTestProcess(old)) {
+                if (old.mode === 'human') await showLoginTab(old.port, kaHomeUrl(old));
                 holdWorkPort(old.port,null,requestWork);
                 const renewed={...old,mode:'human',form:'headed',sessionVersion:getCurrentSessionVersion(),createdAt:Date.now(),loginAccount:ltUser};
                 let auth = await verifiedLoginTestSession(renewed);

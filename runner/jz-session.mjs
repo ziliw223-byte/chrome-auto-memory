@@ -3,7 +3,7 @@ import path from 'node:path';
 import net from 'node:net';
 import {createHash,randomUUID} from 'node:crypto';
 import {findOwnedSessionProcess} from './login-session-process.mjs';
-import {verifyJzTicket} from './jz-ticket.mjs';
+import {verifyJzTicket,JZ_TICKET_ORIGIN,JZ_BUSINESS_HOST} from './jz-ticket.mjs';
 // Failed manual windows remain recoverable, but are never published as verified sessions.
 const pendingJzSessions = new Map();
 export const jzSessionKey=(account,owner)=>createHash('sha256').update('jz-session:'+account+':'+owner).digest('hex');
@@ -17,7 +17,7 @@ export async function jzSessionReady(record,root,chrome){
   if(await findOwnedSessionProcess({profilePath:chrome.profilePath(record.profile),port:record.port})!==record.chromePid)return false;
   try{await verifyJzSessionTicket(record,root);return true}catch{return false}
 }
-export async function testJzSession({root,account,key,owner,records,chrome,spawn,version,reopenClosed=false}){
+export async function testJzSession({root,account,key,owner,records,chrome,spawn,version,reopenClosed=false,showExisting}){
   const pendingKey=path.resolve(root)+':'+account+':'+key;
   let record=records.get(key)||pendingJzSessions.get(pendingKey),created=false;
   // 2026-11-19 规则3 修（spec §3.3 评审#2）：pending 副本（未发布的失败现场）端口已死且 records 无该 key →
@@ -47,6 +47,9 @@ export async function testJzSession({root,account,key,owner,records,chrome,spawn
     await chrome.launchChrome(port,['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--user-data-dir='+chrome.profilePath(profile),'--no-sandbox','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--new-window','https://open.duanju.com/admind/login.html']);
     record={servedAccount:account,plat:'九州',slot:'',port,profile,mode:'human',form:'headed',ownerDraft:owner,createdAt:Date.now(),sessionVersion:version,authProof:key,identity:'',key};created=true;
     for(let n=0;n<60;n++){if(await chrome.probePort(port)){record.chromePid=await findOwnedSessionProcess({profilePath:chrome.profilePath(profile),port});if(record.chromePid)break}await new Promise(r=>setTimeout(r,500))}
+  }
+  if (!created && record.chromePid && showExisting) {
+    await showExisting(record.port, JZ_TICKET_ORIGIN + '/admind/login.html', ['https://' + JZ_BUSINESS_HOST]);
   }
   if(record.chromePid)pendingJzSessions.set(pendingKey,record);
   const result=record.chromePid ? await spawn(path.join(root,'runner/jz-login-qr.mjs'),[String(record.port),...(!created?['--renew']:[])],{ACCOUNT:account,JZ_SESSION_FILE:jzSessionFile(root,key),JZ_EXPECTED_BUSINESS_PROOF:record.authFingerprint?.startsWith('jz-business-token-v2:')?record.authFingerprint.slice('jz-business-token-v2:'.length):'',DISPLAY:process.env.DISPLAY||':0'},210000) : {exitCode:4,stdout:''};

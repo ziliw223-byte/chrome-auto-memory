@@ -100,8 +100,10 @@ export function createAccountSessionManager({ records, version, acquire, release
       return worker;
     }catch(error){if(portLease)release(portLease);release(workerLease);throw error}
   }
-  async function load(key, credentials, scope, {lane='main', force=false, restoreOnly=false, onAuthentication}={}) {
-    const record=records.get(key);if(!record)throw Error('login-test-required');
+  async function load(key, credentials, scope, {lane='main', force=false, restoreOnly=false, onAuthentication, newQmAccount}={}) {
+    const saved=records.get(key);
+    const record=saved || (newQmAccount?.identity && {plat:'七猫',slot:'',...newQmAccount});
+    if(!record)throw Error('login-test-required');
     if(!automaticSession(record.plat))return record;
     if(!scope)throw Error('work-scope-required');
     const worker=await workerFor(record.plat,record.servedAccount,record.slot||'',scope,lane);
@@ -115,7 +117,7 @@ export function createAccountSessionManager({ records, version, acquire, release
     try {
     let stage = 'snapshot-read';
     let detail = 'snapshot-unavailable';
-    if (!force) {
+    if (!force && saved) {
       try {
         const snapshot = read(key);
         if (snapshot.key !== key || snapshot.platform !== record.plat || snapshot.servedAccount !== record.servedAccount) {
@@ -141,10 +143,10 @@ export function createAccountSessionManager({ records, version, acquire, release
     }
     if(!valid){const result=await authenticate(worker,record.plat,credentials,record.slot||'',onAuthentication);if(!result.ok)throw Object.assign(Error(result.error||'automatic-login-failed'),{stage:result.stage,exitCode:result.exitCode,signal:result.signal,timeout:result.timeout===true});Object.assign(fresh,result.receipt,{sessionVersion:version(),createdAt:Date.now()});if(record.identity && fresh.identity!==record.identity)throw Error('account-mismatch')}
     fresh.sessionVersion=version();fresh.createdAt=Date.now();
-    worker.loadedKey=key;
     const snapshot=await capture(worker);write(key,{...snapshot,key,platform:record.plat,servedAccount:record.servedAccount,sessionVersion:fresh.sessionVersion,identity:fresh.identity,authFingerprint:fresh.authFingerprint,createdAt:fresh.createdAt});
     // The receipt is portable across worker lanes; only the authentication metadata is authoritative.
     records.set(key,{...fresh,mode:'automatic',ownerDraft:record.ownerDraft,shared:record.shared});
+    worker.loadedKey=key;
     return fresh;
     } finally {worker.loading=false;}
   }

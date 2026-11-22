@@ -219,13 +219,18 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
   const selectedScope = scopeOverride || ACCOUNT_WORK.getStore();
   const materialSession = platform === '创量' && selectedScope?.kind === 'l4-material';
   const useLiveMaterialSession = materialSession && record && await loginTestAlive(record.port);
-  if (record && automaticSession(platform) && !useLiveMaterialSession) {
+  const qmAnchor = platform==='七猫' && selectedScope?.kind==='l1' ? String(credentials.idAnchor || '').trim() : '';
+  if (qmAnchor && record && (record.closing || record.servedAccount!==account || record.plat!==platform ||
+      (record.identity && String(record.identity)!==qmAnchor))) return {ok:false,error:'account-mismatch',note:'七猫会话与所选档身份不符'};
+  if ((record || qmAnchor) && automaticSession(platform) && !useLiveMaterialSession) {
     const old = record;
     const lane = selectedScope?.kind === 'l4' ? String(selectedScope.l4Lane || 'main') : 'main';
     try {
       record = await ACCOUNT_SESSIONS.load(key, {account:user,password}, selectedScope, {
-        lane, restoreOnly:selectedScope?.kind==='l1'||materialSession, onAuthentication
+        lane, restoreOnly:(selectedScope?.kind==='l1' && !qmAnchor)||materialSession, onAuthentication,
+        ...(qmAnchor && !record ? {newQmAccount:{servedAccount:account,identity:qmAnchor}} : {})
       });
+      if (qmAnchor && record.identity!==qmAnchor) return {ok:false,error:'account-mismatch',note:'七猫自动登录身份与所选档不符'};
       retireLegacyAutomatic(key, old, selectedScope);
     } catch (e) {
       console.error(`[accsets] selectedSession 拒绝 plat=${platform} acc=${account} lane=${lane} error=${e.message} stage=${e.stage||''} detail=${e.detail||''} exit=${Number.isInteger(e.exitCode)?e.exitCode:''} signal=${e.signal||''} timeout=${e.timeout===true}`);
@@ -233,7 +238,7 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
       const note = step && e.detail ? `${platform}${step}失败（${e.detail}）`
         : selectedScope?.kind === 'l1' ? `${platform}会话未就绪，请查看 Panel 日志`
         : '自动会话未就绪，未执行任务或切换在途账号';
-      return { ok:false, error:e.message, note };
+      return { ok:false, error:e.message, note:qmAnchor ? '七猫会话自动恢复失败（'+e.message+'）' : note };
     }
   }
   if (record) record.loginAccount = user; // Credential-derived key binds the receipt; plaintext login names are not persisted.
@@ -254,7 +259,8 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
       holdWorkPort(record.port, null, scope);
     }
     if (!(await ownsLoginTestProcess(record))) return { ok: false, error: 'session-process-changed', needHuman: !automaticSession(platform), note: '登录窗口已关闭或会话进程已更换，请重新测试登录' };
-    const verified = await verifiedLoginTestSession(record);
+    // load() verified the native identity (or freshly authenticated it) under this worker lease.
+    const verified = qmAnchor ? {ok:true} : await verifiedLoginTestSession(record);
     if (!verified.ok && platform === '七猫' && scope?.kind === 'l1') {
       return { ok:false, error:verified.reason, port:record.port, needHuman:false,
         note:`七猫核验会话身份失败（${verified.detail || verified.reason}）` };

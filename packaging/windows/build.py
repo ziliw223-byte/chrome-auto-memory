@@ -1,4 +1,4 @@
-"""Build a portable x64 preview from committed public application files on a Mac."""
+"""Build a portable x64 preview from committed public application files from the current commit."""
 import hashlib
 import io
 import os
@@ -36,7 +36,7 @@ def main():
     node_zip = Path(sys.argv[1])
     if hashlib.sha256(node_zip.read_bytes()).hexdigest() != NODE_SHA:
         raise SystemExit("Node archive SHA-256 mismatch")
-    ref = git("rev-parse", "main").decode().strip()
+    ref = git("rev-parse", "HEAD").decode().strip()
     tracked = git("ls-tree", "-rz", "--name-only", ref, "runner").decode().split("\0")
     files = sorted(filter(application_file, tracked))
     subprocess.run(["node", "runner/private-files.mjs", "--assert-public"],
@@ -51,17 +51,18 @@ def main():
             with ZipFile(node_zip) as nz:
                 for name in ("node.exe", "LICENSE"):
                     bundle.writestr("runtime/"+name, nz.read(NODE+"/"+name))
+            bundle.writestr("EDITION", "windows-customer\n")
             bundle.writestr("VERSION", ref+"\n")
-        shutil.copy(HERE/"launcher_windows.go",work)
+        (work/"launcher_windows.go").write_bytes(git("show", ref+":packaging/windows/launcher_windows.go"))
         exe = work/"跑书工作台.exe"
         subprocess.run(["go","build","-trimpath","-ldflags=-s -w -H=windowsgui","-o",str(exe),"launcher_windows.go"],
                        cwd=work, env={**os.environ,"GOOS":"windows","GOARCH":"amd64","CGO_ENABLED":"0"},check=True)
         out = Path(sys.argv[2]).resolve()
         out.mkdir(parents=True, exist_ok=True)
-        dest = out/("YifenWorkbench-win-x64-preview-"+ref[:7]+".zip")
+        dest = out/("YifenWorkbench-customer-win-x64-"+ref[:7]+".zip")
         with ZipFile(work/"release.zip","w",ZIP_STORED) as release:
             release.write(exe,exe.name)
-            release.write(HERE/"试用说明.txt","试用说明.txt")
+            release.writestr("试用说明.txt", git("show", ref+":packaging/windows/试用说明.txt"))
         shutil.copyfile(work/"release.zip",dest)
         print(dest, hashlib.sha256(dest.read_bytes()).hexdigest())
 

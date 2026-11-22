@@ -7,7 +7,7 @@
   const form=dialog.querySelector('form'),input=form.querySelector('input'),message=dialog.querySelector('[role=status]');
   dialog.addEventListener('cancel',e=>e.preventDefault());
   const format=t=>new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'medium',timeStyle:'medium',hour12:false}).format(t);
-  const messages={early:'尚未到开放时间',ended:'本轮 364 天授权已结束，请联系管理员。',offline:'无法联网获取授权时间，请检查网络后重试。'};
+  const messages={early:'尚未到开放时间',ended:'本轮年度授权已结束，请联系管理员。',offline:'无法联网获取授权时间，请检查网络后重试。'};
   let current=0;
   async function check(action='status',password) {
     const seq=++current;

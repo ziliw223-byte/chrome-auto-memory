@@ -8,6 +8,12 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+def period_dates(start, index):
+    midnight = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    sunday = midnight - timedelta(days=(midnight.weekday() + 1) % 7)
+    return (start if index == 0 else sunday + timedelta(weeks=index),
+            sunday + timedelta(weeks=index + 1))
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("start", help="ISO datetime with Beijing offset +08:00")
@@ -33,7 +39,7 @@ def main():
                 salt = secrets.token_hex(16)
                 digest = hashlib.sha256(f'{start_ms}:{index+1}:{salt}:{password}'.encode()).hexdigest()
                 weeks.append({'salt':salt, 'digest':digest})
-            rows.writerow([index+1, start+timedelta(weeks=index), start+timedelta(weeks=index+1), password])
+            rows.writerow([index+1, *period_dates(start, index), password])
     with args.manifest.open('x', encoding='utf8') as output:
         json.dump({'version':1,'startMs':start_ms,'weeks':weeks}, output, indent=2)
         output.write('\n')

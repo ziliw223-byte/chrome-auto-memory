@@ -65,6 +65,9 @@ export function receiptFile(file) {
 export function createLicense(schedule, receipt, {lookup=networkTime, mono=()=>performance.now(), wall=Date.now}={}) {
   if (schedule?.version !== 1 || !Number.isSafeInteger(schedule.startMs) || schedule.weeks?.length !== 52 ||
       schedule.weeks[0] !== null || schedule.weeks.slice(1).some(r=>!r || !/^[a-f0-9]{32}$/.test(r.salt) || !/^[a-f0-9]{64}$/.test(r.digest))) throw Error('年度授权清单无效');
+  // All period boundaries are Sundays at midnight in Beijing (UTC+8).
+  const sunday = Date.parse('1970-01-04T00:00:00+08:00');
+  const firstSunday = sunday + Math.floor((schedule.startMs - sunday) / week) * week;
   let sample, password='', pending, lastAttempt=-Infinity, highWater=0;
   function status() {
     if (sample) {
@@ -72,10 +75,11 @@ export function createLicense(schedule, receipt, {lookup=networkTime, mono=()=>p
       // Wall time can only invalidate a sample (sleep/clock change), never grant time.
       if (elapsed<0 || elapsed>=refreshMs || Math.abs(wall()-sample.wall-elapsed)>2000) sample=null;
       else {
-        const now=sample.utc+elapsed, period=Math.floor((now-schedule.startMs)/week)+1;
-        if (period<1) return {state:'early',until:schedule.startMs};
+        const now=sample.utc+elapsed;
+        if (now<schedule.startMs) return {state:'early',until:schedule.startMs};
+        const period=Math.floor((now-firstSunday)/week)+1;
         if (period>52) return {state:'ended'};
-        return {state:period===1 || validPassword(schedule,period,password) ? 'open':'password',period,until:schedule.startMs+period*week};
+        return {state:period===1 || validPassword(schedule,period,password) ? 'open':'password',period,until:firstSunday+period*week};
       }
     }
     return {state:'offline'};

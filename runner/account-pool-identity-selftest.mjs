@@ -1,5 +1,6 @@
 // Real identity/scope and panel functions, isolated transport/process boundaries only.
 import assert from 'node:assert/strict';
+import { systemLoginConfigured } from './acc-sets.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -55,9 +56,19 @@ class QmSocketFixture {
   send(raw) {
     const request = JSON.parse(raw);
     const result = request.method === 'Network.getAllCookies' ? { cookies: qmCookies }
+      : request.method === 'Page.getFrameTree' ? { frameTree: { frame: { id: 'main', loaderId: 'old' } } }
       : request.method === 'Network.getResponseBody' ? { body: JSON.stringify({ code: 200, data: { account_id: qmActualId } }) }
       : request.method === 'Runtime.evaluate' ? { result: { value: request.params.expression.includes('Object.entries(localStorage)') ? qmStorage : qmOrigin + '/backend/data-statistic/summary-data' } } : {};
-    queueMicrotask(() => { this.emit({ id: request.id, result }); if (request.method === 'Page.reload') { this.emit({ method: 'Network.responseReceived', params: { requestId: 'native', response: { url: qmOrigin + '/api/account/user-info', status: 200, mimeType: 'application/json' } } }); this.emit({ method: 'Network.loadingFinished', params: { requestId: 'native' } }); } });
+    queueMicrotask(() => {
+      this.emit({ id: request.id, result });
+      if (request.method !== 'Page.reload') return;
+      const page = { frameId: 'main', loaderId: 'new' };
+      const url = qmOrigin + '/api/account/user-info';
+      this.emit({ method: 'Network.requestWillBeSent', params: { ...page, type: 'Document' } });
+      this.emit({ method: 'Network.requestWillBeSent', params: { ...page, type: 'XHR', requestId: 'native', request: { url, method: 'GET' } } });
+      this.emit({ method: 'Network.responseReceived', params: { requestId: 'native', response: { url, status: 200, mimeType: 'application/json' } } });
+      this.emit({ method: 'Network.loadingFinished', params: { requestId: 'native' } });
+    });
   }
   close() {}
 }
@@ -125,7 +136,7 @@ check('missing test session returns without production login or ensure', () => a
 // Execute real ingestion code with deliberately wrong legacy production port.
 let dispatched = [], sessionOK = true;
 const set = {id:'bid-2',acc:'A',chain:'std',libId:'654321',libIn:true,sysCred:draft.sysCred,plats:{知乎:{}}};
-const ingestion = vm.createContext({ process:{env:{L1_PROBE_ALLOW:'1'}},String,JSON,Date,path,PROJECT_ROOT:'/fixture', L4_ACC:()=>['A'], L1_PLATS:{zh:{name:'知乎'}}, L4_CFG:{A:{port:9225,nbPort:9286,libId:'wrong-production-library',ebpid:'123456',nbEbpId:'123456'}}, bSetOf:()=>set, assertExecutionContext:()=>({}), selectedSession:async()=>sessionOK?{ok:true,port:45020,record:{plat:'巨量',authProof:'fixture-proof'}}:{ok:false,error:'account-mismatch'}, holdWorkPort:()=>({}), fs:{existsSync:()=>true}, pickContract:JSON.parse, l1Spawn:async(file,args,env)=>{dispatched.push({file,args,env});return{exitCode:0,stdout:JSON.stringify({书名:'fixture-book',商品行ID:'777777',商品行名:'fixture-book',复用:true}),stderr:''};} });
+const ingestion = vm.createContext({ systemLoginConfigured, process:{env:{L1_PROBE_ALLOW:'1'}},String,JSON,Date,path,PROJECT_ROOT:'/fixture', L4_ACC:()=>['A'], L1_PLATS:{zh:{name:'知乎'}}, L4_CFG:{A:{port:9225,nbPort:9286,libId:'wrong-production-library',ebpid:'123456',nbEbpId:'123456'}}, bSetOf:()=>set, assertExecutionContext:()=>({}), selectedSession:async()=>sessionOK?{ok:true,port:45020,record:{plat:'巨量',authProof:'fixture-proof'}}:{ok:false,error:'account-mismatch'}, holdWorkPort:()=>({}), fs:{existsSync:()=>true}, pickContract:JSON.parse, l1Spawn:async(file,args,env)=>{dispatched.push({file,args,env});return{exitCode:0,stdout:JSON.stringify({书名:'fixture-book',商品行ID:'777777',商品行名:'fixture-book',复用:true}),stderr:''};} });
 vm.runInContext(section(panel,'async function nbIngestOnce(','// 串行泵')+';globalThis.run=nbIngestOnce;',ingestion);
 const request = {book:'fixture-book',acc:'A',platform:'zh',chain:'std',accSet:'bid-2',accSetContext:{},startCh:'1',mark:'1',confirmReal:true};
 const ingested = await ingestion.run(request);
@@ -149,10 +160,10 @@ releaseFirst(); await active;
 check('success and conflicting operation release only owned resources', () => assert.equal(held.size,0));
 await assert.rejects(()=>work.api.withAccountWork('A','failure',async()=>{work.api.holdWorkPort(45000);throw new Error('fixture-error');}),/fixture-error/); checks++;
 check('throw path releases account work and port leases', () => assert.equal(held.size,0));
-check('saved and unknown states cannot use the old exit-code refund path', () => { assert(panel.includes('const receipt = parseSaveState(out)')); assert(panel.includes('else if (receipt.canRelease)')); assert(!section(panel,'async function l4RunGatedOnce(','// ── 总控端口 API').includes('if (r && r.exitCode === 5')); });
+check('saved and unknown states cannot use the old exit-code refund path', () => { assert(panel.includes('const receipt = parseSaveState(out)')); assert(panel.includes("else if (receipt.canRelease && (!autoSubmit || receipt.stage !== 'direct-submit' || submitState.status === 'failed'))")); assert(!section(panel,'async function l4RunGatedOnce(','// ── 总控端口 API').includes('if (r && r.exitCode === 5')); });
 let portRequests = 0;
 const early = vm.createContext({ l4Run: async (row, options) => { assert.equal(options.preflightOnly, true); return { ok: false, error: 'acc-set-context-changed' }; }, l4TakePort: async () => { portRequests++; throw new Error('must not probe or heal'); } });
-vm.runInContext(section(panel, 'async function l4RunGatedOnce(', '// ── 总控端口 API') + ';globalThis.run=l4RunGatedOnce;', early);
+vm.runInContext(section(panel, 'async function l4RunGatedOnce(', '// Recovery permissions') + ';globalThis.run=l4RunGatedOnce;', early);
 const earlyResult = await early.run({}, { acc: 'A' });
 check('stale L4 rows refuse before port selection, healing or browser spawn', () => { assert.equal(earlyResult.error, 'acc-set-context-changed'); assert.equal(portRequests, 0); });
 console.log(`account-pool-identity: ${checks}/${checks} passed; fixtures only, zero login or platform/business writes`);

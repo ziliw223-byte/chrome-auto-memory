@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {candidateCache} from './l8-candidate-cache.mjs';
+
+let now = Date.parse('2026-11-21T15:55:00Z');
+const snapshot = () => ({ok:true,ts:new Date(now).toISOString(),date:'2026-11-21',dadui:'3',hits:[]});
+let prior = snapshot(), candidate, calls = 0, finish, fail;
+const cache = candidateCache({now:()=>now,read:()=>[candidate,prior],collect:()=>{
+  calls++;
+  return new Promise((resolve,reject)=>{finish = ()=>{candidate = snapshot();resolve();}; fail = reject;});
+}});
+const first = prior.ts;
+now += 90000;
+prior = {...prior,ok:false,lastSuccessAt:first,ts:new Date(now).toISOString()};
+const warming = cache.warm();
+assert.equal(cache.ensure().ts, first);
+now += 30000;
+assert.equal(cache.fresh(),null);
+assert.equal(cache.ensure(),warming);
+assert.equal(cache.refresh(),warming);
+await Promise.resolve();
+assert.equal(calls,1);
+finish();
+assert.equal((await warming).ts,candidate.ts);
+now += 95000;
+const failure = cache.warm();
+await Promise.resolve();
+fail(Error('分页失败'));
+await assert.rejects(failure,/分页失败/);
+assert.equal(cache.ensure().ts,candidate.ts);
+now += 25000;
+await assert.rejects(cache.ensure(),/分页失败/);
+assert.equal(calls,2);
+now = Date.parse('2026-11-21T16:00:01Z');
+assert.equal(cache.latest(),null);
+candidate = {...snapshot(),date:'2026-11-22',dadui:'2'};
+assert.equal(cache.fresh(),null);
+console.log('候选快照回归通过：并发合并、时效边界、失败保留、跨日及大队隔离');

@@ -47,13 +47,35 @@ try{
   check('candidate scan releases the port once',()=>assert.equal(leasesReleased,1));
  }
  let createCalls=0;const local=openRecoveryStore(path.join(tmp,'controller'));const box={openRecoveryStore:()=>local,recoveryAction,console,Set,L4_ACC:()=>['A'],l4Validate:v=>({ok:true,v}),l4RunGated:async(v,opt)=>{createCalls++;return {ok:false,saveState:'not-sent',autoSubmit:false,exitCode:2};}};
- const autoStart=panel.indexOf('const l8AutoEnabled',start),autoEnd=panel.indexOf('function recoveryOptions(',autoStart);
+ const autoStart=panel.indexOf('const l8Appends =',start),autoEnd=panel.indexOf('function recoveryOptions(',autoStart);
  assert(autoStart>start&&autoEnd>autoStart&&autoEnd<end);
  vm.createContext(box);vm.runInContext(panel.slice(start,autoStart)+panel.slice(autoEnd,end)+';globalThis.first=durableL4Run;globalThis.recover=recoverL4;',box);
  const first=await box.first({book:'fixture'},{acc:'A',confirmReal:true,autoSubmit:false},{clientRunId:'client-1'});check('first save failure retryable',()=>assert.equal(first.recovery.action,'create-retry'));
  await box.first({book:'evil'},{acc:'A'},{clientRunId:'client-1'});check('client id never replays',()=>assert.equal(createCalls,1));
  const denied=await box.recover({recoveryId:first.recovery.id,action:'submit-resume',confirmReal:true,saveState:'not-sent'});check('client cannot forge action',()=>assert.equal(denied.error,'recovery-action-changed'));
  const retry=await box.recover({recoveryId:first.recovery.id,action:'create-retry',confirmReal:true});check('verified safe retry uses controller',()=>assert.equal(createCalls,2));check('retry retains recovery id',()=>assert.equal(retry.recovery.id,first.recovery.id));
+ const materialRow={book:'fixture',platform:'yy',matIds:[42],matNames:['source-name'],l8Follow:{book:'fixture',platform:'yy'}};
+ const opt={acc:'A',accSet:'bid-2',accSetContext:{executionDigest:'scope'},autoSubmit:true};
+ const round={account:'A',tasks:[{book:'fixture',platform:'yy',kinds:{'source-name':'carousel'},targets:[
+   {tier:'bid-2',runId:'fixture-run',contextDigest:'scope',checkedNames:['source-name']}
+ ]}]};
+ box.L8_AUTO={view:()=>round};
+ const dispatched=[];
+ box.l4RunGated=async v=>{dispatched.push(v.matKind);return {ok:false,saveState:'not-sent'};};
+ for(const matKind of ['carousel','ordinary']){
+   const first=await box.first({...materialRow,matKind},opt);
+   const reopened=openRecoveryStore(path.join(tmp,'controller')).read(first.recovery.id);
+   assert.equal(reopened.input.row.matKind,matKind);
+   await box.recover({recoveryId:reopened.id,action:'create-retry',confirmReal:true});
+   check('first run and retry use '+matKind,()=>assert.deepEqual(dispatched.splice(0),[matKind,matKind]));
+ }
+ const legacy=local.create({row:materialRow,opt,clientRunId:'l8-l4-fixture-run'});
+ const retryLegacy=()=>box.recover({recoveryId:legacy.id,action:'create-retry',confirmReal:true});
+ await retryLegacy();
+ check('exact historical dispatch restores carousel',()=>assert.deepEqual(dispatched.splice(0),['carousel']));
+ round.tasks[0].targets[0].runId='different-run';
+ const unresolved=await retryLegacy();
+ check('unrelated dispatch cannot supply missing kind',()=>{assert.equal(unresolved.error,'recovery-material-kind-unknown');assert.equal(dispatched.length,0);});
  const missing=await box.recover({clientRunId:'legacy-unknown',action:'reconcile',confirmReal:true});check('legacy cannot create',()=>assert.equal(missing.error,'recovery-record-missing'));
  const submit=read('./cl-submit-api.mjs');check('journal begins before network submit',()=>assert(submit.indexOf('releaseJournal = journal.begin()')<submit.indexOf('submitAttempted = true;')));
  check('known verified task still rechecks network',()=>assert(!submit.includes("if(fact.status==='verified') return")));

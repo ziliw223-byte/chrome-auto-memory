@@ -994,6 +994,11 @@ function renderMatCandidates(){
   $mat('matCands').scrollTop = 0;
 }
 function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → 须 DOMContentLoaded 后注册（直接注册=null 炸全场）
+  $mat('matKind').addEventListener('change', () => {
+    MAT = { ...MAT, kind: $mat('matKind').value, sel: new Map(), candidates: [] };
+    $mat('matMsg').textContent = '';
+    renderMatCandidates();
+  });
   $mat('matFilter').addEventListener('input', renderMatCandidates);
   try {
     const words = JSON.parse(localStorage.getItem(materialKeywordKey) || '[]');
@@ -1026,7 +1031,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     if (!kw) { $mat('matMsg').textContent = '先填关键词（默认=书名）'; return; }
     $mat('matMsg').textContent = '检索中…';
     try {
-      const j = await matApi('/api/l4/mat-search', { keyword: kw }, selection.scope);
+      const j = await matApi('/api/l4/mat-search', { keyword: kw, matKind: selection.kind }, selection.scope);
       if (MAT !== selection) return;
       if (!j.ok) { $mat('matMsg').textContent = '检索失败：' + (j.note || j.error || ''); return; }
       const c = j.candidates || [];
@@ -1072,7 +1077,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     if (!name) { $mat('matMsg').textContent = '先填精确素材名'; return; }
     $mat('matMsg').textContent = '核验中…';
     try {
-      const j = await matApi('/api/l4/mat-check', { name }, selection.scope);
+      const j = await matApi('/api/l4/mat-check', { name, matKind: selection.kind }, selection.scope);
       if (MAT !== selection) return;
       if (!j.ok) { $mat('matMsg').textContent = '核验失败：' + (j.note || j.error || ''); return; }
       if (j.found) {
@@ -1104,14 +1109,14 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
       if (scopes.size) $mat('matMsg').textContent = '正在核验其他平台和账户档的素材可用性…';
       for (const target of scopes.values()) {
         for (const id of ids) {
-          const result = await matApi('/api/l4/mat-check', { material_id: id }, materialScope(target));
+          const result = await matApi('/api/l4/mat-check', { material_id: id, name: sel.get(id).name, matKind: current.kind }, materialScope(target));
           if (MAT !== current) return;
           if (!result.ok || !result.found || Number(result.entry?.material_id) !== id) {
             throw new Error(`${PLAT_NAMES[target.plat] || target.plat} · ${target.accSet || '默认档'} · 素材 ${id}：${result.note || result.error || '该档未核验通过'}`);
           }
         }
       }
-      const selection = await L4Queue.updateMaterials(row, ids, names, rows);
+      const selection = await L4Queue.updateMaterials(row, ids, names, rows, { matKind: current.kind });
       for (const target of [row, ...rows]) Object.assign(target, selection);
       renderQueue(); refresh();
       if (MAT === current) $mat('matDlg').close();
@@ -1131,7 +1136,8 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
 document.addEventListener('DOMContentLoaded', initMatDlg);
 function openMatDlg(i){
   const row = qrows[i]; if (!row) return;
-  MAT = { row, sel: new Map(), scope: materialScope(row) };
+  $mat('matKind').value = row.matKind || 'ordinary';
+  MAT = { row, kind: $mat('matKind').value, sel: new Map(), scope: materialScope(row) };
   $mat('matOkBtn').disabled = false;
   $mat('matMsg').textContent = '';
   (row.matIds || []).forEach((id, k) => MAT.sel.set(Number(id), { name: (row.matNames || [])[k] || String(id), entry: null }));
@@ -1160,7 +1166,11 @@ function renderMatSel(){
 }
 async function matApi(path, body, scope){
   const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, ...scope }) });
-  return r.json();
+  const result = await r.json();
+  if (body.matKind === 'carousel' && result.ok && result.matKind !== 'carousel') {
+    throw new Error('当前 Panel 尚未支持图文，请重启 Panel 后再检索');
+  }
+  return result;
 }
 
 /* ── 复制 ── */
@@ -1383,7 +1393,7 @@ $('#go').addEventListener('click', async () => {
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
-          l8Follow: r.l8Follow || undefined, matIds: Array.isArray(r.matIds) && r.matIds.length ? r.matIds : undefined, matNames: Array.isArray(r.matNames) && r.matNames.length ? r.matNames : undefined }, clientRunId:id, acc: r.acc || acc(), route: route(), accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit }), signal: ctl.signal });
+          l8Follow: r.l8Follow || undefined, matKind: r.matKind, matIds: Array.isArray(r.matIds) && r.matIds.length ? r.matIds : undefined, matNames: Array.isArray(r.matNames) && r.matNames.length ? r.matNames : undefined }, clientRunId:id, acc: r.acc || acc(), route: route(), accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
     } catch (err){
       inflight.delete(ctl);
@@ -1564,6 +1574,7 @@ setInterval(pollL4Progress, 2000);
 <footer class="suite-footer"><span>一分传媒 · 纸本编辑室</span><span>有序创作，从容向前。</span></footer></div><dialog class="suite-dialog" id="matDlg" aria-labelledby="matDlgTitle"><div class="suite-dialog-head"><h2 id="matDlgTitle">选素材 · 创意云素材库</h2><button type="button" onclick="document.getElementById('matDlg').close()" aria-label="关闭">关闭</button></div><div class="suite-dialog-body">
   <p data-ad-submit>勾选「直接提交广告」后，L4 使用本行核验通过的素材提交，并在创量受理后显示任务 ID。</p>
   <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
+    <select id="matKind" aria-label="素材库"><option value="ordinary">成片素材</option><option value="carousel">图文素材 · 全部相同</option></select>
     <input id="matKw" placeholder="检索关键词（缺省=书名）" style="flex:1">
     <button type="button" class="mini" id="matSearchBtn">检索</button>
   </div>

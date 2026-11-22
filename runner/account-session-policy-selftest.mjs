@@ -48,6 +48,28 @@ try{
  const panel=fs.readFileSync(new URL('./panel/panel.mjs',import.meta.url),'utf8');const a=panel.indexOf('async function selectedSession('),b=panel.indexOf('const l4PortLeases =',a);
  const stub={retireLegacyAutomatic:()=>{},LOGIN_TEST_SESSIONS:new Map([[keyA,{...base,mode:'automatic'}]]),resolveLoginTestKey:async()=>keyA,ACCOUNT_WORK:{getStore:()=>s},automaticSession,ACCOUNT_SESSIONS:{load:async()=>({...base,mode:'automatic',port:39999})},LOGIN_TEST_USES:new Map(),holdWorkPort:()=>{},ownsLoginTestProcess:async()=>true,verifiedLoginTestSession:async()=>({ok:true}),probeSpawn:async()=>({exitCode:0}),path,PROJECT_ROOT:root};
  s=scope();const consumed=await vm.runInNewContext(panel.slice(a,b)+';selectedSession("七猫","A",{account:"native-A",password:"fixture-secret"})',stub);check(consumed.ok&&consumed.port===39999,'actual production consumer uses selected shared session');
+ // Exercise the L1 Panel consumer and the actual L8 handoff copy without live credentials.
+ const {followContract}=await import('./panel/l1-l4-contract.mjs');
+ const {followResultCopy}=await import('./panel/l8-material-title.mjs');
+ for (const [stage,detail,override] of [
+   ['snapshot-read','snapshot-file-missing',{read(){throw Object.assign(Error('private fixture path'),{code:'ENOENT'})}}],
+   ['snapshot-read','snapshot-owner-mismatch',{read:()=>({...snapshot,platform:'other'})}],
+   ['snapshot-restore','snapshot-restore-failed',{restore(){throw Error('private fixture contents')}}],
+   ['identity-check','qm-identity-body-read-failed',{verify:async()=>({ok:false,reason:'session-check-failed',detail:'qm-identity-body-read-failed'})}],
+ ]) {
+   const localScope={...scope(),kind:'l1'};
+   const localManager=createAccountSessionManager({...dependencies,...override,
+     read:override.read || (()=>({...snapshot,key:keyA})), workerRecords:new Map(),
+     authenticate:()=>assert.fail('L1 must only restore')});
+   const localStub={...stub,ACCOUNT_WORK:{getStore:()=>localScope},ACCOUNT_SESSIONS:localManager,
+     console:{error:message=>{assert(message.includes('stage='+stage));assert(message.includes('detail='+detail));}}};
+   try {
+     const refusal=await vm.runInNewContext(panel.slice(a,b)+';selectedSession("七猫","A",{account:"native-A",password:"fixture-secret"})',localStub);
+     const {reason}=followContract(refusal,{book:'fixture',platform:'qm'});
+     check(refusal.error==='login-test-required' && reason.includes(detail) && !reason.includes('private'),stage+' safe L8 detail');
+     check(followResultCopy({stage:'l1',status:'failed',reason},'fixture')==='七猫会话核验失败',stage+' L8 summary');
+   } finally {await finish(localScope)}
+ }
  const start=panel.indexOf('async function l4RunGatedOnce('),end=panel.indexOf('// Recovery permissions',start)>=0?panel.indexOf('// Recovery permissions',start):panel.indexOf('// ── 总控端口 API',start);let gotVirtual=false,ran=0;
  const gated={l4Run:async(v,o)=>o.preflightOnly?{ok:true}:(ran++,{ok:true}),bSetOf:()=>({id:'bid-fixture',builtin:false}),l4TakePort:async(a,virtual)=>{gotVirtual=virtual;return 9225},l4Busy:new Set([9225]),l4PortLeases:new Map(),releaseLease:()=>{},l4ArmIdle:()=>{throw Error('custom session must not arm old port')},console:{log(){}}};
  const gatedResult=await vm.runInNewContext(panel.slice(start,end)+';l4RunGatedOnce({}, {acc:"A",accSet:"bid-fixture"})',gated);check(gatedResult.ok&&gotVirtual&&ran===1,'custom L4 uses logical lane without old production Chrome');

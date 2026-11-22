@@ -1,0 +1,80 @@
+import { openClHttp } from './cl-http.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { buildMaterialEntry } from './cl-submit-api.mjs';
+import { carouselLookup } from './cl-carousel.mjs';
+import { materialSearchBody } from './cl-material-query.mjs';
+
+export async function openProjectApi(snapshot,login,request=fetch) {
+  const {post}=await openClHttp(snapshot,login,request);
+  const query=body=>post('/Toutiao/OcProjectPanel/getList',body);
+  const pickLite = r => ({
+  material_id: r.material_id, material_name: r.material_name, material_type: r.material_type,
+  video_duration: r.video_duration, width: r.width, height: r.height,
+  create_time: r.create_time, file_md5: r.file_md5, audit_status: r.audit_status,
+});
+  async function material(name,kind,mode='check',id) {
+    if (kind==='carousel') return carouselLookup(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name,
+      {search:mode==='search',id:mode==='entry'?id:undefined,follow:mode==='follow'?id:undefined});
+    let selected=id;
+    if (mode!=='entry') {
+      const data=await post('/Material/Manage/lists',materialSearchBody(name));
+      if (!Array.isArray(data?.list)) throw Error('创意云未返回素材列表');
+      const total=data.page_info?.total_count;
+      if (mode==='search') return {ok:true,mode,kw:name,day:'7',total:total??data.list.length,candidates:data.list.map(pickLite)};
+      const hit=data.list.find(row=>row.material_name===name);
+      if (!hit) return {ok:true,mode,name,found:false,near:data.list.slice(0,5).map(pickLite),
+        exactLookupComplete:total==null?data.list.length<100:Number(total)<=data.list.length};
+      selected=hit.material_id;
+    }
+    const detail=await post('/Material/Manage/detail',{material_id:selected});
+    const row=detail?.material_id?detail:detail?.list?.[0];
+    const identity=mode==='entry'?{material_id:Number.isSafeInteger(Number(id))?Number(id):id}:{name};
+    if (!row && mode==='entry') return {ok:true,mode,...identity,found:false};
+    if (!row || String(row.material_id)!==String(selected) || (mode==='check' && row.material_name!==name)) throw Error('创意云素材详情不符');
+    return {ok:true,mode,...identity,found:true,row:pickLite(row),entry:buildMaterialEntry(row)};
+  }
+  // Verify the selected identities with the same book filter in bulk, including deleted rows on readback.
+  async function statuses(rows,body) {
+    const expected=new Map(rows.map(row=>[row.project_id,row])), found=new Map();
+    const conditions={...JSON.parse(body.conditions),status_first:[]};
+    for (let page=1;page<=500;page++) {
+      const data=await query({...body,page,conditions:JSON.stringify(conditions)});
+      if (!Array.isArray(data?.list)) throw Error('项目状态列表不完整');
+      for (const row of data.list) {
+        const id=String(row.project_id), prior=expected.get(id);
+        if (!prior) continue;
+        if (found.has(id) || row.project_name!==prior.project_name || String(row.advertiser_id)!==String(prior.advertiser_id)) throw Error('项目身份已变化');
+        found.set(id,row.status_first);
+      }
+      if (found.size===expected.size || data.list.length<body.page_size) return found;
+    }
+    throw Error('项目状态分页未结束');
+  }
+  let filter;
+  return {material,query:body=>{filter=body;return query(body);},
+    strategy:id=>post('/Toutiao/OcBatch/strategyDetail',{id}),
+    async removeDisabled(rows) {
+      try {
+        const current=await statuses(rows,filter);
+        if (!rows.every(row=>current.get(row.project_id)==='PROJECT_STATUS_DISABLE')) throw Error('项目未处于未启用状态');
+      } catch (error) {error.rejected=true;throw error;}
+      const result=await post('/Toutiao/OcProjectPanel/delete',{project_ids:rows.map(row=>row.project_id)});
+      if (!result?.batch_id) throw Error('项目删除缺任务回执');
+      const deadline=Date.now()+45000;
+      do {
+        const current=await statuses(rows,filter).catch(()=>null);
+        if (rows.every(row=>current?.get(row.project_id)==='PROJECT_STATUS_DELETE')) return;
+        await delay(1000);
+      } while (Date.now()<deadline);
+      throw Error('已请求批量删除，项目删除结果待核对');
+    },
+    async submit(payload,rows) {
+      try {
+        const current=await statuses(rows,filter);
+        if (!rows.every(row=>current.get(row.project_id)==='PROJECT_STATUS_ENABLE')) throw Error('项目启用状态已变化');
+      } catch (error) {error.rejected=true;throw error;}
+      const data=await post('/Toutiao/OcProjectMaterial/submit',payload);
+      if (data?.code!=null && data.code!==0) throw Object.assign(Error(String(data.message || '创量未受理追加')),{rejected:true});
+      return data;
+    }};
+}

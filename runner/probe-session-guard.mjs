@@ -82,6 +82,14 @@ export async function checkVerifiedSession(record,version,{fetcher=fetch,Socket=
       await yyReadSession(ev,{baseUrl:'https://'+record.verifiedHost,expectedIdentity:record.identity,fetcher,timeoutMs:ms});
     }
     return{ok:true};
-  }catch(e){return{ok:false,reason:e.code==='login-required'?'login-required':/mismatch|账号|身份不一致/.test(String(e.message||''))?'account-mismatch':'session-check-failed'};}
+  } catch (error) {
+    const message = String(error.message || '');
+    const reason = error.code === 'login-required' ? 'login-required'
+      : /mismatch|账号|身份不一致/.test(message) ? 'account-mismatch' : 'session-check-failed';
+    // Keep the public refusal category. Only native reader codes may travel with it.
+    const detail = record.plat === '七猫' && /^(?:qm-(?:identity-[a-z-]+|account-mismatch)|session-(?:check-timeout|ws-failed|evaluate-failed))$/.test(message)
+      ? message : undefined;
+    return { ok: false, reason, ...(detail && { detail }) };
+  }
   finally{try{socket?.close()}catch{}pending.clear();}
 }

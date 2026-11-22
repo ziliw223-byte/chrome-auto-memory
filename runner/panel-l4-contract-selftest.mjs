@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { makeRunContext, readRunContext, assertExecutionContext } from './acc-set-context.mjs';
@@ -21,7 +22,7 @@ try {
   fs.writeFileSync(process.env.ACC_SETS_FILE,JSON.stringify({sets:[]}));
   const sets=await import('./acc-sets.mjs');
   const l1=vm.createContext({bSetActive:sets.bSetActive,l1Account:()=>({miniapp:'fixture-unselected-default'})});
-  vm.runInContext(between(read('./l1-params.mjs'),'export function l1Miniapp(','/** 回传').replace('export ', '')+';globalThis.app=l1Miniapp;',l1);
+  vm.runInContext(between(read('./l1-params.mjs'),'export function l1Miniapp(','export function l4MiniappMatches').replace('export ', '')+';globalThis.app=l1Miniapp;',l1);
   function fixture(platform) { return {id:'bid-2',acc:'A',chain:'std',name:'fixture',edan:'抖小',chanSfx:'-fixture',libIn:false,
     clTpl:{[platform]:'fixture-template'},templateBindings:{[platform]:{strategyId:'12345',name:'fixture-template',route:'zy'}},
     plats:{[platform]:{miniapp:'fixture-selected-app',account:'fixture-user',password:'fixture-secret',callback:{name:'fixture-callback',id:'123'},recharge:{name:'fixture-recharge',id:'456'}}}}; }
@@ -33,11 +34,12 @@ try {
     const receipt={saveState:outcome.state,strategyId:outcome.state==='verified'?'98765':'',stage:outcome.state==='verified'?'api-verified':'init'};
     const box={console:{log(...x){logs.push(x.join(' '));},error(...x){logs.push(x.join(' '));}},process:{env:{L1_PROBE_ALLOW:'1'}},path,PROJECT_ROOT:'/fixture',
       fs:{existsSync:file=>!(missingDependency&&String(file).endsWith('cl-submit-api.mjs')),appendFileSync:(file,line)=>{if(brokenWrite)throw Error('fixture-write-failed');records.push(JSON.parse(line));}},
+      CUSTOMER_PANEL:false,systemLoginConfigured:()=>true,createHash,
       customerMode:()=>false,L4_ACC:()=>['A'],accSetsSupported:()=>true,
       L1_PLATS:{fh:{name:'凤凰网'},yy:{name:'宜阅'}},l4PlatName:k=>k==='fh'?'凤凰网':'宜阅',ncBook:s=>s.slice(0,8),
       L4_NC_RE:/^(NB)?【T(.+?)-B(.+?)-P(.+?)-PF(.+?)-E(.+?)-FG(.+)】$/,
       bSetOf:(id,acc,chain)=>selected.id===id&&selected.acc===acc&&selected.chain===chain?selected:null,assertExecutionContext,
-      ACCOUNT_WORK:{getStore:()=>({})},selectedSession:async()=>({ok:true,port:36661}),
+      ACCOUNT_WORK:{getStore:()=>({})},clSnapshotFor:()=>({key:'fixture-key',snapshot:{sessionVersion:'fixture-version'}}),
       L4_CFG:{A:{port:9225,ebpid:'fixture-org',libId:'fixture-library'}},L4_TIMEOUT:1000,l4Prog:new Map(),
       fixtureCombo:{recoverVerified:(key,id)=>{assert.equal(key,'original-key');assert.equal(id,'98765');ledger.push('recover-original');},comboFiles:()=>({ledger:'/fixture/ledger',libFile:'/fixture/products'}),alloc:()=>{ledger.push('alloc');return {key:'fixture',p:1,d:2,productId:'fixture-product',productName:'fixture-product-name',douyin:'fixture-aweme'};},commit:(key,state)=>ledger.push(state),release:()=>{ledger.push('release');return {rewound:true};}},
       openRecoveryStore:()=>({read:()=>({input:{opt:{autoSubmit:true}},prepared:{fingerprint:'fixture'},resource:{ledger:'/fixture/ledger',combo:{key:'original-key',p:1,d:2,productId:'fixture-product',productName:'fixture-product-name',douyin:'fixture-aweme'}},result:{saveState:'verified',strategyId:'98765'}})}),
@@ -45,6 +47,7 @@ try {
       l1Spawn:async(file,argv,env)=>{
         sent.push(env);
         assert.equal(path.basename(file),'cl-run4.mjs');assert.equal(argv[0],'【Tfixture-Bfixture-P'+platform+'-PF短-E抖小-FG123】');
+        assert.equal(env.CL_HTTP_SESSION_KEY,'fixture-key');
         assert.equal(env.L1_ACC_SET,'bid-2');assert.equal(env.L1_CHAIN,'std');assert.equal(env.CL_TEMPLATE_ID,'12345');
         assert.equal(env.CL_LINK,'pages/fixture?fixture=1');assert.equal(env.CL_BOOK_FULL,'fixture');checks++;
         Object.assign(process.env,env);const snap=readRunContext();

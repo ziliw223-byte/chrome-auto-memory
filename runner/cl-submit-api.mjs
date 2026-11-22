@@ -36,13 +36,18 @@
 // ⛔ 红线: submit=真写，任何回放/试探禁止；失败只重试 API ≤2 次（限网络级瞬时错误），响应未知先回查定性；
 //    回查未过 exit 7 禁重试防重复提交。
 import fs from 'node:fs';
+import { runnerClHttp } from './cl-http.mjs';
 import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireLease, releaseLease } from './operation-lease.mjs';
 import { buildRuntimeFixture, assertPreviewLaunch } from './cl-runtime-fixture.mjs';
-import { directSubmitJournal, submitJournal } from './l4-submit-journal.mjs';
+import { assertMediaEcho, covers, mediaHistory, readPoolHistory, readMediaRecords, checkMediaSend } from './l8-media-pool.mjs';
+import { accSetsRead } from './acc-sets.mjs';
+import { executionDigest } from './acc-set-context.mjs';
+import { openRecoveryStore } from './l4-recovery-store.mjs';
+import { mediaSubmitJournal, directPoolSince, directSubmitJournal, submitJournal } from './l4-submit-journal.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TMP = path.join(HERE, 'tmp');
@@ -279,6 +284,8 @@ export function envelope(payloadObj) {
 
 // ───────────────────────── 素材条目构造（P2.5 选素材：Material/Manage/detail 行 → 33 字段 materials 条目） ─────────────────────────
 
+import { carouselLookup } from './cl-carousel.mjs';
+
 const tosUrl = u => !u ? '' : (/^https?:\/\//.test(u) ? u : 'https://tos.mobgi.com/' + String(u).replace(/^\//, ''));
 
 /** detail 行 → materials[] 条目（映射=金标准 diff 实证；cover 三键同源=detail.thumbnail_uri） */
@@ -419,6 +426,11 @@ function extractTpl(dumpFile, outFile) {
 
 // ───────────────────────── CDP 页内 fetch 传输（会话复用） ─────────────────────────
 
+async function connectSubmitTransport(port) {
+  const http=await runnerClHttp();
+  if (http) return {http};
+  return connectPage(port);
+}
 async function connectPage(PORT) {
   const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(x => x.type === 'page');
   // 2026-11-18：优先 toutiao-oc/batch（机器常挂多 mobgi 标签/死渲染进程，「取第一个」会全 __timeout__）
@@ -442,6 +454,7 @@ async function connectPage(PORT) {
 
 /** 页内 fetch：envelope 家族带 Content-Encoding: gzip 假头（§8 配方）；plain 端点（OcTask/list）用普通头 */
 function inPagePost(ev, url, bodyStr, { envelopeFamily, ms }) {
+  if (ev.rawPost) return ev.rawPost(url,bodyStr,{envelopeFamily,ms});
   return ev(`(async()=>{
     try{
       const t0=Date.now();
@@ -465,10 +478,10 @@ function inPagePost(ev, url, bodyStr, { envelopeFamily, ms }) {
 // 2026-11-17 B/C 解禁后按 acct 隔离（AB 对发同书同链互不误撞 12h 窗）；旧行无 acct 字段按 'A' 兼容。
 
 const LEDGER = path.join(TMP, 'cl-submit-ledger.json');
-function ledgerCheck(bookName, chainKey, acct) {
+function ledgerCheck(bookName, chainKey, acct, since = 0, applies = () => true) {
   try {
     const rows = JSON.parse(fs.readFileSync(LEDGER, 'utf8'));
-    return rows.find(r => r.bookName === bookName && (r.chainKey || '') === (chainKey || '') && (r.acct || 'A') === (acct || 'A') && Date.now() - (r.t || 0) < 12 * 3600e3 && r.taskId) || null;
+    return rows.find(r => !(r.t < since) && r.bookName === bookName && (r.chainKey || '') === (chainKey || '') && (r.acct || 'A') === (acct || 'A') && Date.now() - (r.t || 0) < 12 * 3600e3 && r.taskId && applies(r)) || null;
   } catch { return null; }
 }
 function ledgerAppend(rec) {
@@ -566,15 +579,28 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     if (autoPath == null || autoParams == null || !String(autoPath)) throw fail(`真发缺启动两参（autoPath/autoParams）——P4 空链接事故根因，禁发（autoPath=${autoPath} autoParams=${autoParams ? '有' : '空'}）`, 4);
   }
 
-  const journal = direct ? directSubmitJournal(acct, bookName, chainKey, platform, bid) : submitJournal(acct, sid);
-  const { ws, ev } = await connectPage(port);
+  const source = direct && go && chainKey==='std' && requestId ? openRecoveryStore().read(requestId) : null;
+  const expectedIds = source?.prepared?.advertiserIds;
+  const mediaBook = source?.input.row.l8Follow?.book || bookName;
+  const journal = expectedIds ? mediaSubmitJournal(acct,mediaBook,chainKey,platform,expectedIds,source.input.opt.replayRound) : direct ? directSubmitJournal(acct, bookName, chainKey, platform, bid) : submitJournal(acct, sid);
+  const transport = await connectSubmitTransport(port);
+  const ev = transport.ev || transport.http;
   let submitAttempted = false, submittedTaskId = '', releaseJournal = null;
   try {
     // 素材条目：matIds（选素材人工闸产物）→ Material/Manage/detail 行 → 33 字段条目（detail 无行=存在性核验不过，禁入）
     let mats = materials || null;
     if (!mats && Array.isArray(matIds) && matIds.length) {
       mats = [];
-      for (const mid of matIds) {
+      for (const [index, mid] of matIds.entries()) {
+        if (process.env.CL_MAT_KIND === 'carousel') {
+          const name = JSON.parse(process.env.CL_MAT_NAMES || '[]')[index];
+          const result = await carouselLookup(async body => JSON.parse(await inPagePost(ev,
+            'https://cli1.mobgi.com/Toutiao/Carousel/list', JSON.stringify(body), { envelopeFamily: false, ms: 30000 })),
+            name, { id: mid });
+          if (!result.found) throw fail(`图文素材 ${mid} 名称与 ID 核验失败`, 4);
+          mats.push(result.entry);
+          continue;
+        }
         const raw = await inPagePost(ev, 'https://cli1.mobgi.com/Material/Manage/detail', JSON.stringify({ material_id: Number(mid) }), { envelopeFamily: false, ms: 30000 });
         const j = JSON.parse(raw);
         const row = j && j.data && (j.data.material_id ? j.data : ((j.data.list || [])[0] || null));
@@ -618,6 +644,10 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     // ③ checkUnique（只读）
     console.log('[api] POST checkUnique …');
     const dedupe = buildDedupe(thinTpl, preResp);
+    if(expectedIds){
+      assertMediaEcho(source.input.row.l8Follow?.advertiserIds || expectedIds,expectedIds,
+        dedupe.dedupe_projects.map(p=>p.advertiser_id),Object.values(fatTpl.advertiser_ids));
+    }
     const cuRaw = await inPagePost(ev, EP.checkUnique, envelope(dedupe), { envelopeFamily: true });
     const cu = safeParse(cuRaw);
     if (cu.__err || cu.code !== 0) throw fail('checkUnique 失败：' + cuRaw.slice(0, 300), 5);
@@ -659,7 +689,7 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     // ── 真写段（P4；CL_SUBMIT_GO=1 双闸，CLI 与程序化同闸） ──
     if (process.env.CL_SUBMIT_GO !== '1') throw fail('真发需 env CL_SUBMIT_GO=1 双闸', 2);
     const key = chainKey || `${bookName}|${strategyId}`;
-    const hit = ledgerCheck(bookName, key, acct);
+    const hit = expectedIds ? null : ledgerCheck(bookName, key, acct, direct ? directPoolSince(acct,chainKey,bid) : 0);
     if (hit) {
       throw fail(`⛔ 12h 内同书同链已有提交（task_id=${hit.taskId} @ ${new Date(hit.t).toISOString()}）→ 不自动重发，停问用户「是否再次提交」`, 5);
     }
@@ -673,6 +703,26 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
     const submitLease = await waitForSubmitSlot();
     try {
       fs.writeFileSync(SUBMIT_CLOCK, '', { mode: 0o600 });
+      if(expectedIds){
+        const opt=source.input.opt;
+        const live=accSetsRead().sets.find(entry=>entry.acc===acct && entry.id===bid && entry.chain===chainKey);
+        if(!live || executionDigest(live,opt.accSetContext?.platform)!==opt.accSetContext?.executionDigest ||
+          !expectedIds.every(id=>live.pool.some(row=>String(row.id)===id)))throw fail('账户档配置已变化，请重新预览',4);
+        const records=readMediaRecords();
+        const facts=mediaHistory({account:acct,records,history:readPoolHistory(),ignoreId:requestId});
+        const legacy=directSubmitJournal(acct,bookName,chainKey,platform,bid).read();
+        if(legacy && !records.some(r=>r.id===legacy.requestId))throw fail('历史提交缺少媒体账户归属，请核对',6);
+        const oldLedgerHit=ledgerCheck(bookName,key,acct,0,row=>{
+          const receipt=records.find(r=>String(r.result?.submitState?.taskId || r.result?.taskId || '')===String(row.taskId));
+          if(!receipt)return true;
+          if(receipt.input.row.platform!==platform)return false;
+          const fact=facts(platform,bookName).find(f=>f.requestId===receipt.id);
+          if(opt.replayRound && fact?.accepted && fact.replayRound!==opt.replayRound)return false;
+          return !fact || expectedIds.some(id=>covers(fact,id));
+        });
+        if(oldLedgerHit)throw fail('submit-duplicate-blocked：历史提交命中当前媒体账户或归属待核对',5);
+        for(const title of new Set([bookName,mediaBook]))checkMediaSend(facts(platform,title),expectedIds,Date.now(),opt.replayRound);
+      }
       releaseJournal = direct ? journal.begin(requestId) : journal.begin(); // Durable unknown BEFORE the network write.
       console.log('[api] POST submit（真写）…');
       submitAttempted = true;
@@ -700,19 +750,21 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, strate
   } catch (error) {
     if (submitAttempted) { error.submitAttempted = true; if (submittedTaskId) error.taskId = submittedTaskId; }
     throw error;
-  } finally { if(releaseJournal) releaseJournal(); ws.close(); }
+  } finally { if(releaseJournal) releaseJournal(); transport.ws?.close(); }
 }
 
 export async function reconcileSubmitApi({port,acct,strategyId,namingCode,products,awemes,bookName,chainKey}) {
   const journal=submitJournal(acct,strategyId),fact=journal.read();
   if(!fact?.taskId) return {ok:false,unknown:true,taskId:'',note:'提交请求结果未知且无任务ID，未重发'};
   if(!fact.previewVerified) return {ok:false,unknown:true,taskId:String(fact.taskId),note:'缺原始预览校验事实，仅保留待核对'};
-  const {ws,ev}=await connectPage(port);
-  try { await verifySubmittedTask({ev,taskId:fact.taskId,namingCode,products,awemes,bookName,key:chainKey||'',sid:Number(strategyId),acct,readOnly:true}); journal.write({...fact,status:'verified'});return {ok:true,taskId:String(fact.taskId)}; } finally {ws.close();}
+  const transport=await connectSubmitTransport(port);
+  const ev=transport.ev || transport.http;
+  try { await verifySubmittedTask({ev,taskId:fact.taskId,namingCode,products,awemes,bookName,key:chainKey||'',sid:Number(strategyId),acct,readOnly:true}); journal.write({...fact,status:'verified'});return {ok:true,taskId:String(fact.taskId)}; } finally {transport.ws?.close();}
 }
 
 export async function readRecoveryStrategy(port,strategyId,expected=null) {
-  const {ws,ev}=await connectPage(port);
+  const transport=await connectSubmitTransport(port);
+  const ev=transport.ev || transport.http;
   const detail=async id=>{const raw=await inPagePost(ev,'https://cli1.mobgi.com/Toutiao/OcBatch/strategyDetail',JSON.stringify({id:Number(id)}),{envelopeFamily:false,ms:30000});const j=safeParse(raw);if(j.code!==0||!j.data?.configAreaData)throw Object.assign(Error('恢复策略详情未命中'),{exit:4});return {...j.data,strategyId:String(id)};};
   try {
     if(strategyId)return await detail(strategyId);
@@ -728,7 +780,7 @@ export async function readRecoveryStrategy(port,strategyId,expected=null) {
     }
     if(found.length!==1)throw Object.assign(Error('精确策略候选非唯一或未见，保持结果未知，未重新保存'),{exit:4});
     return await detail(found[0].strategyId);
-  } finally {ws.close();}
+  } finally {transport.ws?.close();}
 }
 
 /** 程序化入口（cl-run4 runSubmitChain 消费；UI 退役后生产终点=本函数）：
@@ -773,7 +825,8 @@ async function verifyMat(port, dumpFile) {
   const { goldSub } = extractGolden(dumpFile);
   const goldEntry = goldSub.material_config.groups[0].materials[0];
   const mid = goldEntry.material_id;
-  const { ws, ev } = await connectPage(port);
+  const transport = await connectSubmitTransport(port);
+  const ev = transport.ev || transport.http;
   try {
     const raw = await inPagePost(ev, 'https://cli1.mobgi.com/Material/Manage/detail', JSON.stringify({ material_id: mid }), { envelopeFamily: false, ms: 30000 });
     const j = JSON.parse(raw);
@@ -789,7 +842,7 @@ async function verifyMat(port, dumpFile) {
     }
     console.log(`✅ 材料条目逐键一致（material_id=${mid}，detail 行 → 33 字段映射验收通过）`);
     return 0;
-  } finally { ws.close(); }
+  } finally { transport.ws?.close(); }
 }
 
 const argv = process.argv.slice(2);

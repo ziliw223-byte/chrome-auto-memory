@@ -12,28 +12,50 @@ const check = (name, run) => { run(); checks++; };
 const read = name => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
 const response = { url: QM_IDENTITY_ORIGIN + QM_IDENTITY_PATH, status: 200, mimeType: 'application/json' };
 const userInfo = id => JSON.stringify({ code: 200, data: { account_id: id, account_name: 'fixture-account' } });
-function qmFixture({ origin = QM_IDENTITY_ORIGIN, actualId = '101', body = userInfo(actualId), http = 200, mimeType = 'application/json', responseOrigin = QM_IDENTITY_ORIGIN, omit = false } = {}) {
+function qmFixture({ origin = QM_IDENTITY_ORIGIN, actualId = '101', body = userInfo(actualId), http = 200, mimeType = 'application/json', responseOrigin = QM_IDENTITY_ORIGIN, omit = false, bodyError = false, noisy = false } = {}) {
   const listeners = new Set(), commands = [];
   const dispatch = message => listeners.forEach(listener => listener({ data: JSON.stringify(message) }));
   const ws = { addEventListener: (type, fn) => listeners.add(fn), removeEventListener: (type, fn) => listeners.delete(fn) };
   const ctx = { ws, ev: async () => origin + '/backend/data-statistic/summary-data', send: async (method, params) => {
     commands.push({ method, params });
-    if (method === 'Page.reload' && !omit) queueMicrotask(() => { dispatch({ method: 'Network.responseReceived', params: { requestId: 'native-fixture', response: { url: responseOrigin + QM_IDENTITY_PATH, status: http, mimeType } } }); dispatch({ method: 'Network.loadingFinished', params: { requestId: 'native-fixture' } }); });
-    if (method === 'Network.getResponseBody') return { body, base64Encoded: false };
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: 'old' } } };
+    if (method === 'Page.reload') queueMicrotask(() => {
+      const emit = (method, params) => dispatch({ method, params });
+      const url = responseOrigin + QM_IDENTITY_PATH;
+      const api = (requestId, loaderId, frameId, type, end) => {
+        emit('Network.requestWillBeSent', { requestId, loaderId, frameId, type, request: { url, method: type === 'Preflight' ? 'OPTIONS' : 'GET' } });
+        emit('Network.responseReceived', { requestId, response: { url, status: http, mimeType } });
+        emit('Network.' + end, { requestId });
+      };
+      emit('Network.requestWillBeSent', { type: 'Document', frameId: 'main', loaderId: 'new' });
+      if (noisy) {
+        api('old-abort', 'old', 'main', 'XHR', 'loadingFailed');
+        api('old-success', 'old', 'main', 'XHR', 'loadingFinished');
+        api('child', 'new', 'child', 'XHR', 'loadingFinished');
+        api('options', 'new', 'main', 'Preflight', 'loadingFinished');
+      }
+      if (!omit) api('native-fixture', 'new', 'main', 'XHR', 'loadingFinished');
+    });
+    if (method === 'Network.getResponseBody') {
+      if (bodyError) throw Error('fixture sensitive CDP details');
+      return { body: params.requestId === 'native-fixture' ? body : userInfo('101'), base64Encoded: false };
+    }
     return {};
   } };
   return { ctx, commands, listeners };
 }
-const same = qmFixture();
+const same = qmFixture({ noisy: true });
 const matching = await readQmIdentity(same.ctx, { expectedId: '101', timeoutMs: 50 });
-check('native signed response returns real account ID and removes event listener', () => { assert.equal(matching.accountId, '101'); assert.equal(same.listeners.size, 0); assert.deepEqual(same.commands.map(item => item.method), ['Network.enable', 'Page.reload', 'Network.getResponseBody']); });
+check('native signed response returns real account ID and removes event listener', () => { assert.equal(matching.accountId, '101'); assert.equal(same.listeners.size, 0); assert.deepEqual(same.commands.map(item => item.method), ['Network.enable', 'Page.getFrameTree', 'Page.reload', 'Network.getResponseBody']); assert.equal(same.commands.at(-1).params.requestId, 'native-fixture'); });
 const fullPacket = qmFixture();
 const directSend = fullPacket.ctx.send;
 fullPacket.ctx.send = async (method, params) => { const result = await directSend(method, params); return method === 'Network.getResponseBody' ? { id: 1, result: { body: Buffer.from(result.body).toString('base64'), base64Encoded: true } } : { result }; };
 const decodedPacket = await readQmIdentity(fullPacket.ctx, { expectedId: '101', timeoutMs: 50 });
 check('same native reader accepts full CDP envelopes and base64 bodies', () => assert.equal(decodedPacket.accountId, '101'));
 for (const [label, input, pattern] of [
-  ['old account still HTTP200', { actualId: '202' }, /account-mismatch/],
+  ['old document matches but refreshed account differs', { actualId: '202', noisy: true }, /account-mismatch/],
+  ['old document only cannot validate', { noisy: true, omit: true }, /response-timeout/],
+  ['body read error stays actionable and sanitized', { bodyError: true }, /^Error: qm-identity-body-read-failed$/],
   ['wrong page origin', { origin: 'https://fixture.invalid' }, /page-origin/],
   ['wrong response origin', { responseOrigin: 'https://fixture.invalid' }, /response-origin/],
   ['no native response', { omit: true }, /response-timeout/],
@@ -44,7 +66,7 @@ for (const [label, input, pattern] of [
 ]) {
   const fixture = qmFixture(input);
   await assert.rejects(() => readQmIdentity(fixture.ctx, { expectedId: '101', timeoutMs: 15 }), pattern); checks++;
-  check(label + ' leaves no listener or platform write', () => { assert.equal(fixture.listeners.size, 0); assert(fixture.commands.every(item => ['Network.enable', 'Page.reload', 'Network.getResponseBody'].includes(item.method))); });
+  check(label + ' leaves no listener or platform write', () => { assert.equal(fixture.listeners.size, 0); assert(fixture.commands.every(item => ['Network.enable', 'Page.getFrameTree', 'Page.reload', 'Network.getResponseBody'].includes(item.method))); });
 }
 check('pure native decoder also rejects old identity and non200', () => { assert.throws(() => qmIdentityResponse(response, userInfo('202'), '101'), /mismatch/); assert.throws(() => qmIdentityResponse({ ...response, status: 403 }, userInfo('101'), '101'), /http-or-type/); });
 

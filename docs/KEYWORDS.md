@@ -8,6 +8,15 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-21 | 结束跟投 / 选中的 bid 都完成才能结束 | `runner/l8-auto-follow.mjs` | 结束本轮后停止接新书，已开始的书按原间隔完成剩余档位，待核对档有结果后收尾。 |
+| 2026-11-21 | 第三方图文素材 / L4图文全部相同 | `runner/cl-carousel.mjs`、`runner/cl-matsearch.mjs`、`runner/cl-submit-api.mjs` | 从创意云本地图文组检索，按组 ID 与全名复核后分配给各创意组。 |
+| 2026-11-21 | L4检索素材 / 素材检索 | `runner/panel/l4.html` 选素材弹层 → `runner/panel/panel.mjs` 的 `/api/l4/mat-search`、`/api/l4/mat-check` → `runner/cl-matsearch.mjs` | 按待发行的创量会话查创意云素材候选，另支持按完整素材名或 ID 核验。 |
+| 2026-11-21 | 书名问题 / 新-书名 | `runner/panel/l8-material-title.mjs` | L8 从带尾标的素材名提取书名，旧队列用素材原名复核「新-」前缀。 |
+| 2026-11-21 | 书名污染 / 制作人前缀 / repot 前缀 / L8 跟投书名问题 | `runner/panel/l8-material-title.mjs`、`runner/l8-auto-follow-selftest.mjs` | 识别带序号的 repot 素材前缀，用完整书名查书，创意云仍按素材原名核验。 |
+| 2026-11-21 | L8 橙色标记 / 旧素材查重 / 同书的新素材 | `runner/l8-auto-follow.mjs`、`runner/panel/panel.mjs` | 自动跟投按历史提交记录过滤旧素材，同书有可派发的新素材才进入队列。 |
+| 2026-11-21 | 跟投结果颜色 / 每一种结果不同颜色 / 定位正在运行 | `runner/panel/l8.html` | 自动跟投结果按书的汇总状态着色，状态提示旁可滚动定位当前运行的书。 |
+| 2026-11-21 | 凤凰网跟投生成参数失败 / L1 缺少可核验的书籍身份 | `runner/fh-api.mjs`、`runner/panel/l1-l4-contract.mjs` | 凤凰网成功回执提供账号代号和书籍 ID，按名查书时附上平台核验的完整书名，供 L8 交接校验。 |
+| 2026-11-21 | 宜阅跟投截断 / 书名截断 / 防贴错命名码 | `runner/panel/l1-l4-contract.mjs`、`runner/panel/panel.mjs` 的 `executeL8Follow` | L8 跟投以核验后的 L1 契约书名交给 L4 校验命名码，素材书名用于队列和去重。 |
 | 2026-11-21 | 创量已受理时间 / 北京时间 / 本轮跟投成功书目 / 本轮跟投统计 | `runner/panel/l8.html` | 查看各档创量受理时间，以及本轮受理书目和记录总数。 |
 | 2026-11-21 | 抓取新一轮的素材 / 发送信号给跟投池 / 换新素材自动跟投 | `runner/panel/panel.mjs`、`runner/l8-auto-follow.mjs` | 后台采集与派发并行，按最新成功快照更新剩余队列，等在途任务收尾并沿用已设间隔。 |
 | 2026-11-21 | Mac 就是执行机 / Mac 执行账号 A / GitHub 协作者 | `RULES.md` §0、`AGENTS.md`、`CLAUDE.md` | Mac 本机 `main` 开发并执行账号 A，各机通过同一个 GitHub 仓库协作，各自保留运行数据。 |

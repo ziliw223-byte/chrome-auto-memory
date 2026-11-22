@@ -36,7 +36,7 @@
   }
   async function read(storeName) { return transaction([storeName], (tx, result) => { tx.objectStore(storeName).getAll().onsuccess = event => result(event.target.result); }); }
   // Only material selection changes; preserve the delivery identity and L1 contract.
-  async function updateMaterials(row, ids, names, matchingRows = [], { onlyUnselected = false } = {}) {
+  async function updateMaterials(row, ids, names, matchingRows = [], { onlyUnselected = false, matKind = "ordinary" } = {}) {
     if (!Array.isArray(ids) || ids.length > 20 || ids.some(id => !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) throw new Error('素材ID须为最多20个正整数');
     const matIds = ids.map(Number), matNames = Array.isArray(names) ? names.map(String).slice(0, ids.length) : [];
     return transaction(['queue'], (tx, result) => {
@@ -48,11 +48,11 @@
           const current = request.result;
           if (!current || current.state !== 'pending') { tx.abort(); return; }
           if (onlyUnselected && current.row.matIds?.length) { tx.abort(); return; }
-          current.row = { ...current.row, matIds, matNames };
+          current.row = { ...current.row, matIds, matNames, matKind };
           store.put(current);
         };
       }
-      result({ matIds, matNames });
+      result({ matIds, matNames, matKind });
     });
   }
   async function claim(row) {

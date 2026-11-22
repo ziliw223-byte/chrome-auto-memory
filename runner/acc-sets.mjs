@@ -472,7 +472,7 @@ export function validateSysCred(sc) {
 }
 
 /** 整档校验（create/update 共用）；existingIds=同账号其它档 id（防撞 bid-1 与重复） */
-export function validateBSet(e, existingIds = []) {
+export function validateBSet(e, existingIds = [], { credentialsOnly = false } = {}) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return 'bad-root';
   const id = String(e.id || '').trim();
   if (!B_ID_RE.test(id)) return `id 须形如 bid-N（常规，N≥2）或 nbid-N（NB，N≥1）：「${id}」`;
@@ -492,12 +492,11 @@ export function validateBSet(e, existingIds = []) {
   if (name !== setName(chain, edan)) return `name 须=「链-面板」（作者裁决1）：应为 ${setName(chain, edan)}，实为「${name}」`;
   const sfx = String(e.chanSfx || '').trim();
   if (!B_SFX_RE.test(sfx)) return `chanSfx 须形如 -b2（防同书跨档 12h 撞名 + handoff 分键）：「${sfx}」`;
-  if (e.l1Only !== undefined && typeof e.l1Only !== 'boolean') return 'l1Only 必须为布尔值';
   const lib = String(e.libId || '').trim();
   // 2026-11-17 作者令⑦「是否入库都必填商品库ID」（推翻 2026-11-14「libIn=false → libId 须留空」）：
   //   libIn 只决定 L2 分支（是=送L4前走巨量入库两段式；否=跳过入库、L4 商品×抖音号轮换），两档都必须给库 ID；
   //   保存前由 accSetSaveProbes 恒跑 products 探针核该库在创量存在（0 行/不存在 → 拒存提示）。
-  if (e.l1Only !== true && !LIB_ID_RE.test(lib)) return `libId（商品库ID）必填（入库=是/否都要）须为 6~24 位数字：「${lib.slice(0, 24)}」`;
+  if (!credentialsOnly && !LIB_ID_RE.test(lib)) return `libId（商品库ID）必填（入库=是/否都要）须为 6~24 位数字：「${lib.slice(0, 24)}」`;
   // 2026-11-14 作者令「NB链弄两个选项，一个轮换，一个复用（单账户可建多个策略）」：池用法随档 nbMode（仅 NB）
   //   rotate=现行为（一策略一账户、台账发放、用尽停问）／reuse=池内表序循环、用完绕回 #1、永不报池用尽。
   //   缺省（字段缺/空）=rotate → 老档逐字节零变化；std=整池注入无轮换语义，带此字段即拒。
@@ -569,23 +568,24 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     if (error) throw Error(error);
     const saved = { ...previous, plats: { ...previous.plats, [platformOnly]: node }, revision: randomUUID() };
     if (!platformLoginConfigured(saved, platformOnly)) throw Error('平台账密已经变更，请重新登录并初始化');
-    if (previous.l1Only === true) {
+    if (!previous.libId && e.edan !== undefined) {
       saved.edan = e.edan;
       saved.name = setName(saved.chain, saved.edan);
-      const error = validateBSet(saved);
+      const error = validateBSet(saved, [], { credentialsOnly:true });
       if (error) throw Error(error);
     }
+    delete saved.l1Only;
     d.sets[d.sets.indexOf(previous)] = saved;
   } else if (credentialsOnly) {
     const previous = all.find(x => x.id === e?.id);
     if (!e || e.acc !== acc || e.id === B_BUILTIN && !previous) throw Error('请使用自建档保存平台账密');
     const shell = { id: e.id, acc, chain: e.chain, name: e.name, label: e.label, edan: e.edan,
-      chanSfx: e.chanSfx, l1Only: true, libIn: false, libId: '', plats: {}, clTpl: {}, pool: [] };
+      chanSfx: e.chanSfx, libIn: false, libId: '', plats: {}, clTpl: {}, pool: [] };
     if (previous && previous.chain !== e.chain) throw Error('编辑已保存的档不能更换链类型');
     if (!previous && !/^(?:bid|nbid)-[1-9]\d*$/.test(e.id)) throw Error('档 ID 须为 bid-N 或 nbid-N，数字不能带前导零');
     if ((d.retiredSets?.[acc] || []).some(row => (!previous && row.id === e.id) || row.chanSfx === e.chanSfx)) throw Error('档 ID 或尾标已退役');
     const others = all.filter(x => x.id !== e.id);
-    const error = validateBSet(shell, others.map(x => x.id)) || validateUnique(shell, all);
+    const error = validateBSet(shell, others.map(x => x.id), { credentialsOnly:true }) || validateUnique(shell, all);
     if (error) throw Error(error);
     const loginPlatforms = normalizeLoginPlatforms(e.loginPlatforms, acc, e.chain);
     const providedSystems = e.loginSystems ?? {};
@@ -598,6 +598,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     if (all.some(row => row.id !== e.id && (row.loginName || row.name) === loginName)) throw Error('档位显示名已使用');
     const preset = e.deliveryPreset === undefined ? previous?.deliveryPreset : normalizeDeliveryPreset(e.deliveryPreset);
     const saved = { ...(previous || shell), ...(preset && { deliveryPreset: preset }), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
+    delete saved.l1Only;
     if (previous) d.sets[d.sets.indexOf(previous)] = saved;
     else d.sets.push(saved);
   } else if (deleteId) {
@@ -626,15 +627,12 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
         throw Error('平台账号已变更，请用投放账户保存的账密重新登录并初始化');
       }
     } else { delete e.loginPlatforms; delete e.loginSystems; delete e.loginName; }
-    if (e.l1Only !== true) {
-      if (!systemLoginConfigured(e, 'cl') || (e.libIn !== false && !systemLoginConfigured(e, 'ocean'))) {
-        throw Error('请用档内已保存账密完成巨量或创量登录，并保存投放设置');
-      }
-      const routingError = validateClTpl(e.clTpl, acc, e.chain, e.plats, true) || validatePool(e.pool) || validateSysCred(e.sysCred);
-      if (routingError) throw new Error(routingError);
-    } else {
-      e = { ...e, libIn: false, libId: '', clTpl: {}, templateBindings: {}, pool: [], sysCred: undefined };
+    delete e.l1Only;
+    if (!systemLoginConfigured(e, 'cl') || (e.libIn !== false && !systemLoginConfigured(e, 'ocean'))) {
+      throw Error('请用档内已保存账密完成巨量或创量登录，并保存投放设置');
     }
+    const routingError = validateClTpl(e.clTpl, acc, e.chain, e.plats, true) || validatePool(e.pool) || validateSysCred(e.sysCred);
+    if (routingError) throw new Error(routingError);
     if (e.acc !== acc) throw new Error('Account registry scope mismatch');
     // 2026-11-16 作者令「保存档前输入巨量和创量账户密码」：sysCred 归一——账号 trim、全空键删、整空删字段（存盘只留真值）
     if (e.sysCred && typeof e.sysCred === 'object') {

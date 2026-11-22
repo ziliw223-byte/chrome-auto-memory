@@ -42,7 +42,7 @@ const materialChecksPath = fileURLToPath(new URL('./tmp/l8-material-checks.json'
 
 function platformConfigured(account, tier, platform) {
   const entry = bSetOf(tier, account, 'std');
-  if (!entry || entry.builtin || entry.l1Only || entry.libIn !== false ||
+  if (!entry || entry.builtin || entry.libIn !== false ||
     !accSetConfiguredPlatforms(entry.plats, account, 'std').includes(platform) || !entry.clTpl?.[platform] ||
     !entry.sysCred?.cl?.account || !entry.sysCred?.cl?.password) return false;
   const node = entry.plats[platform];

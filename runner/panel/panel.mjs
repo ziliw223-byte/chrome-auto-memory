@@ -2716,7 +2716,7 @@ function l8FollowContext(account, tier, platform) {
     return { reason: '点众缺少本档双槽身份锚' };
   }
   if (['七猫','知乎','宜阅'].includes(platform) && !node?.idAnchor) return { reason: `${platform} 缺少本档登录身份锚` };
-  if (entry.l1Only || !entry.sysCred?.cl?.account || !entry.sysCred?.cl?.password ||
+  if (!entry.sysCred?.cl?.account || !entry.sysCred?.cl?.password ||
       !accSetConfiguredPlatforms(entry.plats, account, 'std').includes(platform) || !entry.clTpl?.[platform]) {
     return { reason: '此档未配齐该平台、创量账户或策略模板' };
   }
@@ -5578,7 +5578,7 @@ const server = http.createServer((req, res) => {
           const others = all.filter(x => x.id !== e.id).map(x => x.id);
           const ve = validateBSet(e, others) || validateUnique(e, all) ||
             validatePlats(e.plats, account, e.chain, true) ||
-            (e.l1Only !== true && (validateClTpl(e.clTpl, account, e.chain, e.plats, true) || validatePoolDraft(e.pool) || validateSysCred(e.sysCred)));
+            validateClTpl(e.clTpl, account, e.chain, e.plats, true) || validatePoolDraft(e.pool) || validateSysCred(e.sysCred);
           if (ve) return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-rejected', note: ve }), MIME['.json']);
           // ①.5 2026-11-16 作者令「在保存档前输入巨量和创量账户密码」：所给凭据先登录（创量 9265 / 巨量 9287）——没填=零动作
           diagnostic.stage('auth');
@@ -5587,18 +5587,18 @@ const server = http.createServer((req, res) => {
           }
           const saved = bSetOf(e.id, account, e.chain);
           const intended = { ...e, loginSystems: saved?.loginSystems };
-          if (e.l1Only !== true && (!systemLoginConfigured(intended, 'cl') ||
-              (e.libIn !== false && !systemLoginConfigured(intended, 'ocean')))) {
+          if (!systemLoginConfigured(intended, 'cl') ||
+              (e.libIn !== false && !systemLoginConfigured(intended, 'ocean'))) {
             return send(res, 400, JSON.stringify({ ok:false, error:'delivery-login-required', note:'请使用档内账密登录巨量或创量后再保存投放设置' }), MIME['.json']);
           }
-          const lg = e.l1Only === true ? { ok: true, skipped: true } : await accSetPreLogin(e, portLeases);
+          const lg = await accSetPreLogin(e, portLeases);
           if (!lg.ok) {
             console.error('[accsets] prelogin 拒存 ' + JSON.stringify({ id: e.id, error: lg.error, stage: lg.stage || '', exitCode: lg.exitCode, note: String(lg.note || '').slice(0, 400) }));
             return send(res, 200, JSON.stringify({ ok: false, prelogin: true, ...lg }), MIME['.json']);
           }
           // ② 2026-11-14 作者令8：保存前双探针（巨量池账户存在 + 创量九平台策略模板已建）——不过不落盘；失败原文呈报禁换路
           diagnostic.stage('candidate');
-          const pr = e.l1Only === true ? { ok: true } : await accSetSaveProbes(e, portLeases, lg);
+          const pr = await accSetSaveProbes(e, portLeases, lg);
           if (!pr.ok) {
             console.error('[accsets] probe 拒存 ' + JSON.stringify({ id: e.id, error: pr.error, prelogin: lg.skipped ? 'skip' : lg.note, missing: pr.missing || [], note: String(pr.note || '').slice(0, 400) }));
             return send(res, 200, JSON.stringify({ ok: false, probe: true, prelogin: lg.skipped ? null : lg.note, ...pr }), MIME['.json']);
@@ -5610,7 +5610,7 @@ const server = http.createServer((req, res) => {
           let cleanup;
           try { cleanup = await cleanupOwnedSessions({ owner: body.ownerDraft, candidates: cleanupCandidates, sessions: LOGIN_TEST_SESSIONS, active: LOGIN_TEST_ACTIVE, busyPlatforms: ACC_PROBE_BUSY, inUse: LOGIN_TEST_USES, verify: ownsLoginTestProcess, close: port => chromeCtl.killPort(port), alive: loginTestAlive, remove: removeLoginTestProfile }); }
           catch { cleanup = { closed: 0, skipped: cleanupCandidates.length, failed: 1, complete: false }; }
-          console.log(`[accsets] save id=${e.id} name=${e.name} pool=${Array.isArray(e.pool) ? e.pool.length : 0} prelogin=${lg.skipped ? 'skip' : lg.note} probe=${lg.skipped ? '仅 L1' : '账户池、模板和商品库已验证'}`);
+          console.log(`[accsets] save id=${e.id} name=${e.name} pool=${Array.isArray(e.pool) ? e.pool.length : 0} prelogin=${lg.skipped ? 'skip' : lg.note} probe=账户池、模板和商品库已验证`);
           return send(res, 200, JSON.stringify({ ok: true, saved: true, commitCleanupPending: !!commitResult.commitCleanupPending, cleanup, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: credDraftRead(account), prelogin: lg.skipped ? null : lg.note }), MIME['.json']); // 2026-11-16：回包带登录段结果（jz1 展示；其余键同旧回包零破坏）
         } else if (op === 'delete') {
           const id = String(body.id || '').trim();
@@ -6725,7 +6725,7 @@ const server = http.createServer((req, res) => {
       if (result.enabled && url.searchParams.get('tiers')==='1') {
         try {
           result.tiers=bSetsList('A','std')
-            .filter(entry=>!entry.builtin && entry.libIn===false && !entry.l1Only && /^bid-[1-9][0-9]*$/.test(entry.id))
+            .filter(entry=>!entry.builtin && entry.libIn===false && /^bid-[1-9][0-9]*$/.test(entry.id))
             .map(({id,name})=>({id,name}));
         } catch {
           result.tierError='无法读取 A 账号常规档，正在重试…';

@@ -75,13 +75,18 @@ try {
     plats: { 七猫: { account: 'fixture', password: 'fixture-password', miniapp: 'fixture-app', idAnchor: '42',
       callback: { name: 'fixture-callback', id: '1' }, recharge: { name: 'fixture-recharge', id: '2' } } } };
   const saveL1 = async entry => JSON.parse((await request('/api/accsets', { op: 'save', acc: 'A', entry })).text);
-  const incomplete = await saveL1({ ...l1Entry, plats: {} });
-  assert.match(incomplete.note, /至少启用一个/); checks++;
-  const savedL1 = await saveL1(l1Entry);
-  assert.equal(savedL1.ok, true, JSON.stringify(savedL1)); checks++;
+  const incomplete = await saveL1(l1Entry);
+  assert.match(incomplete.note, /商品库ID/); checks++;
+  const credentials = JSON.parse((await request('/api/accsets',{op:'save-credentials',entry:{
+    ...l1Entry,loginName:'fixture',deliveryPreset:{operatorName:'fixture'},loginPlatforms:{七猫:{account:'fixture',password:'fixture-password'}}
+  }})).text);
+  assert.equal(credentials.ok,true);
+  const prior = credentials.sets.find(row=>row.id===l1Entry.id);
+  const savedL1 = JSON.parse((await request('/api/accsets',{op:'save-platform',plat:'七猫',entry:{...l1Entry,revision:prior.revision}})).text);
+  assert.equal(savedL1.ok,true); checks++;
   const reloadedL1 = JSON.parse((await request('/api/accsets')).text).sets.find(entry => entry.id === l1Entry.id);
   assert.deepEqual(Object.keys(reloadedL1.plats), ['七猫']);
-  assert.equal(reloadedL1.l1Only, true);
+  assert.equal(reloadedL1.l1Only, undefined);
   assert.equal(reloadedL1.libIn, false);
   assert.deepEqual(reloadedL1.pool, []); checks++;
   const authStatus = async platform => JSON.parse((await request('/api/l1/auth/status?account_id=A&tier=std:bid-2&platform=' + platform)).text);
@@ -90,14 +95,14 @@ try {
   assert.equal((await authStatus('qm')).auth_status, 'SAVED', 'status does not start Chrome or assign a new port'); checks++;
   const l1Match = { id: l1Entry.id, acc: 'A', chain: 'std', platform: '七猫' };
   const l1Context = makeRunContext(reloadedL1, l1Match);
-  assert.equal(l1Context.public.l1Only, true);
+  assert.equal(l1Context.public.l1Only, undefined);
   assert.throws(() => makeRunContext(reloadedL1, { ...l1Match, platform: '点众' }), /缺 点众 配置/);
-  assert.throws(() => assertExecutionContext(reloadedL1, l1Context.public, l1Match), /仅启用 L1/);
-  assert.throws(() => assertExecutionContext(reloadedL1, l1Context.public, l1Match, { requireIngest: false }), /仅启用 L1/); checks++;
+  assert.throws(() => assertExecutionContext(reloadedL1, l1Context.public, l1Match), /商品库ID/);
+  assert.throws(() => assertExecutionContext(reloadedL1, l1Context.public, l1Match, { requireIngest: false }), /商品库ID/); checks++;
   const materials = { keyword: 'fixture', acc: 'A', chain: 'std', platform: 'qm', accSet: l1Entry.id, accSetContext: l1Context.public };
   const l1Material = JSON.parse((await request('/api/l4/mat-search', materials)).text);
   assert.equal(l1Material.error, 'acc-set-context-invalid');
-  assert.match(l1Material.note, /仅启用 L1/); checks++;
+  assert.match(l1Material.note, /商品库ID/); checks++;
   const staleMaterial = JSON.parse((await request('/api/l4/mat-search', { ...materials, accSet: 'bid-999' })).text);
   assert.equal(staleMaterial.error, 'acc-set-stale'); checks++;
   const diagnosticFile = path.join(root, 'runner/tmp/accset-diagnostics-v1.jsonl');

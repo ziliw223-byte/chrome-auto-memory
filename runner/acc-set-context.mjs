@@ -59,7 +59,7 @@ export function makeRunContext(entry, { acc, id, chain, platform } = {}) {
   if (copy.deliveryPreset) copy.deliveryPreset = normalizeDeliveryPreset(copy.deliveryPreset);
   const digest = setDigest(copy);
   return { entry: freeze(copy), digest, encoded: Buffer.from(JSON.stringify({ entry: copy, digest, platform })).toString('base64'),
-    public: { id, acc, chain, platform, digest: linkDigest(copy, platform), executionDigest: executionDigest(copy, platform), libIn: copy.libIn !== false, ...(copy.l1Only === true ? { l1Only: true } : {}), libId: String(copy.libId || ''), miniapp: String(node.miniapp || '') } };
+    public: { id, acc, chain, platform, digest: linkDigest(copy, platform), executionDigest: executionDigest(copy, platform), libIn: copy.libIn !== false, libId: String(copy.libId || ''), miniapp: String(node.miniapp || '') } };
 }
 let lastEncoded = '', lastSnapshot = null;
 export function readRunContext(env = process.env) {
@@ -108,12 +108,12 @@ export function assertExecutionContext(entry, context, meta, { requireIngest = t
     if (context) throw new Error('内置账户档不接受自建档上下文');
     return null;
   }
-  if (entry.l1Only === true) throw new Error('此账户档仅启用 L1');
   if (!context || context.id !== meta.id || context.acc !== meta.acc || context.chain !== meta.chain || context.platform !== meta.platform) {
     throw new Error('执行上下文与本机账号/档/链/平台不匹配');
   }
   const run = assertL4Context(entry, context.digest, meta);
   if (!context.executionDigest || !matchesExecutionDigest(entry, meta.platform, context.executionDigest)) throw new Error('本行商品库/账户池/模板配置已变更，请在L1核对后重新送出，禁止先入库');
+  if (entry.libId === '' && !Object.keys(entry.clTpl || {}).length) throw new Error('请先在后续投放设置中保存商品库ID和策略模板');
   if (requireIngest && entry.libIn === false) throw new Error('本档未启用入库，拒绝启动入库或批查');
   return run;
 }

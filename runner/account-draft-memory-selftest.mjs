@@ -161,11 +161,11 @@ try {
   checked('the existing tier dropdown shows the saved name', () => assert.match(option.textContent, /七猫主账号/));
   assert(book.w.document.getElementById('btnDeliverySettings').disabled);
   assert.match(book.w.document.getElementById('l1DeliveryStatus').textContent, /请先登录/);
-  checked('book header hides system login for L1 and offers Ocean for standard tiers without ingest', () => {
+  checked('legacy L1 flag leaves delivery systems and ingestion controls available', () => {
     assert(!book.w.document.getElementById('l1Delivery').hidden);
-    assert(book.w.document.getElementById('l1DeliverySystems').hidden);
+    assert.equal(book.w.document.querySelector('#l1Only, #afL1Only'),null);
+    assert(!book.w.document.getElementById('l1LibId').disabled);
     book.change('#l1LibIn', '0');
-    book.w.document.getElementById('l1Only').click();
     assert(!book.w.document.getElementById('l1DeliverySystems').hidden);
     assert(!book.w.document.querySelector('[data-systest=ocean]').hidden);
   });
@@ -245,7 +245,6 @@ try {
     assert.equal(result.plats.七猫.callback.id, 'fixture-cb');
     assert.equal(result.plats.七猫.recharge.id, 'fixture-rc');
     assert(!book.w.document.getElementById('l1PlatformSetup').open);
-    assert(!book.w.document.getElementById('l1Only').checked);
   });
   const deliveryButton = book.w.document.getElementById('btnDeliverySettings');
   const deliveryDialog = book.w.document.getElementById('l1PlatformSetup');

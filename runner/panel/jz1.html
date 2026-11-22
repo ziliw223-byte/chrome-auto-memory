@@ -466,7 +466,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 #l1PlatformSetup #afPlats .af-row:has([data-loginmsg]),
 #l1PlatformSetup :is(#btnSetDel,#btnSetCancel),
 .suite-account-view #accSetForm > :not(:first-child):not(#afLoginCredentials):not(:last-child),
-.suite-account-view #accSetForm .suite-account-field:has(:is(#afEdan,#afL1Only,#afLib,[name=afLibIn])){display:none!important}
+.suite-account-view #accSetForm .suite-account-field:has(:is(#afEdan,#afLib,[name=afLibIn])){display:none!important}
 #afLoginCredentials>label:not(.ck){display:grid;gap:4px;margin:8px 0;max-width:28rem}
 #l1Delivery{margin:12px 0 18px}
 #l1Delivery[hidden],#l1Delivery [hidden]{display:none!important}
@@ -578,7 +578,6 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
   <section id="l1Delivery" aria-label="投放设置">
     <div class="bar" id="l1DeliveryInputs">
       <label for="l1Edan">面板（E 段）</label><input id="l1Edan" class="inp" list="afEdanList" disabled>
-      <label class="ck"><input type="checkbox" id="l1Only" disabled> 仅 L1</label>
       <label for="l1LibIn">入库</label>
       <select id="l1LibIn" class="inp" disabled><option value="1">是</option><option value="0">否</option></select>
       <label for="l1LibId">商品库 ID</label><input id="l1LibId" class="inp" inputmode="numeric" disabled>
@@ -654,7 +653,6 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
           <datalist id="afEdanList"><option value="抖大"></option><option value="抖小"></option><option value="抖超超小"></option><option value="微大"></option><option value="微小"></option></datalist>
           <input type="hidden" id="afName">
           <span class="acc-lab">链名尾标</span><input class="inp" id="afSfx" style="width:64px" placeholder="-b2">
-          <span class="acc-lab">用途</span><label class="ck"><input type="checkbox" id="afL1Only"> 仅 L1（只生成推广参数）</label>
           <span class="acc-lab">入库</span>
           <label class="ck"><input type="radio" name="afLibIn" value="1" checked> 是</label>
           <label class="ck"><input type="radio" name="afLibIn" value="0"> 否</label>
@@ -1378,12 +1376,9 @@ function afNextId(chain){ // 下一个自建档号：std=bid-N（N≥2，bid-1 �
   const nums = [...list.map(x => x.id), ...AF_RESERVED_IDS.filter(id => id.startsWith(pfx + '-')), ...afMemoryRows().map(record => record.entry.id).filter(id => id.startsWith(pfx + '-'))].map(id => Number(String(id).slice(String(id).indexOf('-') + 1)) || 0);
   return `${pfx}-${nums.length ? Math.max(...nums) + 1 : start}`;
 }
-function afL1OnlySync(){
-  const only = document.getElementById('afL1Only').checked;
-  document.querySelectorAll('#afLib, input[name=afLibIn], [data-syscred], #afPool, input[name=afNbMode], #afClTpls input').forEach(el => { el.disabled = only; });
-  document.getElementById('btnSetSave').textContent = accountWorkspace ? '保存投放账户' : L1_INITIALIZING ? '保存平台参数' : only ? '保存 L1 账户档' : '保存档（先双探针）';
+function updateAccountSaveLabel(){
+  document.getElementById('btnSetSave').textContent = accountWorkspace ? '保存投放账户' : L1_INITIALIZING ? '保存平台参数' : '保存档（先双探针）';
 }
-document.getElementById('afL1Only').addEventListener('change', afL1OnlySync);
 function afLibInSync(){ // 2026-11-17 作者令⑦「是否入库都必填商品库ID」：入库开关不再置灰/清空库ID（libIn 只切 L2 分支）
   const lib = document.getElementById('afLib');
   if (lib) { lib.disabled = false; }
@@ -1481,8 +1476,7 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
   updatePoolCnt();
   document.getElementById('btnSetDel').hidden = !editing;
   const form = document.getElementById('accSetForm');
-  document.getElementById('afL1Only').checked = AF_DRAFT.l1Only === true;
-  afL1OnlySync();
+  updateAccountSaveLabel();
   form.hidden = false;
   form.scrollIntoView({ block: 'nearest' });
   if (remembered) afMsg('已恢复未完成配置，可接着填写。登录测试状态需重新核验；正式保存仍执行原校验。');
@@ -1508,8 +1502,7 @@ function afCollectIntoDraft(){ // 表单 → AF_DRAFT（探针/重渲/保存前�
   e.name = `${AF_CHAIN_LAB[e.chain]}-${e.edan}`; // 档名=链-面板（作者裁决1；禁手改）
   // 2026-11-17 作者令⑥「标签删掉」：标签输入已删 → 不再收集（服务端 label 改可选，老档带 label 零影响）
   e.chanSfx = document.getElementById('afSfx').value.trim();
-  if (document.getElementById('afL1Only').checked) e.l1Only = true;
-  else delete e.l1Only;
+  delete e.l1Only;
   { // 2026-11-14 NB 池用法收集（轮换/复用两选项）：仅 nb 落 nbMode（缺省 rotate）；std 删键禁带
     if (e.chain === 'nb') e.nbMode = (document.querySelector('input[name=afNbMode]:checked') || { value: 'rotate' }).value;
     else delete e.nbMode;
@@ -1649,7 +1642,6 @@ function collectSet(){
   if (!afEditorTplKeys().length) { afMsg('请至少启用一个 L1 平台'); return null; }
   e.acc = ACC_SET_ACCOUNT || acc(); // 档保存归属当前本机账号，不写死 B
   const { inactivePlats, ...payload } = e;
-  if (e.l1Only === true) return { ...payload, libIn: false, libId: '', clTpl: {}, pool: [], sysCred: undefined };
   for (const p of afEditorTplKeys()) if (!e.clTpl[p]) e.clTpl[p] = afAutoTpl(e.chain, p, e.edan); // 空=按命名规则补（防手滑；保存前仍可改）
   const pr = parsePool(document.getElementById('afPool').value);
   if (pr.err) { afMsg('✗ ' + pr.err); return null; }
@@ -1775,7 +1767,7 @@ async function saveSet(){
   const platformOnly = $('#l1PlatformSetup').dataset.mode === 'platform' && $('#l1PlatformSetup').open ? L1_INITIALIZING : '';
   const e = platformOnly ? afCollectIntoDraft() : collectSet();
   if (!e) return;
-  const deliveryDraft = platformOnly ? { edan:$('#l1Edan').value, only:$('#l1Only').checked,
+  const deliveryDraft = platformOnly ? { edan:$('#l1Edan').value,
     ingest:$('#l1LibIn').value, lib:$('#l1LibId').value } : null;
   const btn = document.getElementById('btnSetSave');
   invalidateQmMini();
@@ -1783,7 +1775,7 @@ async function saveSet(){
   AF_SAVING = true;
   document.getElementById('accSetForm').inert = true;
   btn.disabled = true;
-  afMsg(platformOnly ? '正在保存平台参数…' : e.l1Only ? '正在保存 L1 账户档…' : '保存中…（登录核验 → 账户、模板和商品库校验 → 保存 → 回收本次空闲测试会话）');
+  afMsg(platformOnly ? '正在保存平台参数…' : '保存中…（登录核验 → 账户、模板和商品库校验 → 保存 → 回收本次空闲测试会话）');
   try {
     const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(platformOnly
       ? { ownerDraft:AF_OWNER, op:'save-platform', plat:platformOnly, entry:{ id:e.id, acc:e.acc, chain:e.chain, edan:e.edan, revision:e.revision, plats:{ [platformOnly]:e.plats[platformOnly] } } }
@@ -1805,7 +1797,6 @@ async function saveSet(){
     afMemoryStatus('✓ 配置已正式保存。新建或编辑时自动暂存。');
     if (deliveryDraft && currentDeliveryTier()?.id === e.id) {
       $('#l1Edan').value = deliveryDraft.edan;
-      $('#l1Only').checked = deliveryDraft.only;
       $('#l1LibIn').value = deliveryDraft.ingest;
       $('#l1LibId').value = deliveryDraft.lib;
       updateDeliveryControls(currentDeliveryTier());
@@ -1815,7 +1806,7 @@ async function saveSet(){
       $('#l1DeliveryStatus').textContent = platformOnly + '参数已保存';
       return;
     }
-    afMsg(`✓ 已保存 ${e.id}（${e.name}；${e.l1Only ? '仅 L1' : '账户、模板和商品库校验通过'}）${(j.cleanup?.complete === false || j.commitCleanupPending) ? '；部分清理尚未完成，配置已保存' : `；已回收 ${j.cleanup?.closed || 0} 个本次空闲测试会话`}`);
+    afMsg(`✓ 已保存 ${e.id}（${e.name}；账户、模板和商品库校验通过）${(j.cleanup?.complete === false || j.commitCleanupPending) ? '；部分清理尚未完成，配置已保存' : `；已回收 ${j.cleanup?.closed || 0} 个本次空闲测试会话`}`);
   } catch (err) { afMsg('✗ 保存失败：' + err); }
   finally { AF_SAVING = false; document.getElementById('accSetForm').inert = false; btn.disabled = false; }
 }
@@ -1907,7 +1898,7 @@ document.getElementById('afEnabledPlats').addEventListener('change', event => {
   }
   renderClTpls();
   renderPlatEditors();
-  afL1OnlySync();
+  updateAccountSaveLabel();
   afMemoryRemember();
 });
 document.getElementById('accSetList').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.edit) openSetForm(b.dataset.edit); else if (b.dataset.del) delSet(b.dataset.del); else if (b.dataset.copy) openSetForm(b.dataset.copy, null, true); });
@@ -2649,19 +2640,18 @@ function currentDeliveryTier() {
   return (gate.chain === 'nb' ? B_NB_SETS : B_SETS)?.find(row => row.id === gate.setId && !row.builtin);
 }
 function updateDeliveryControls(tier) {
-  const only = $('#l1Only').checked, ingest = $('#l1LibIn').value === '1';
+  const ingest = $('#l1LibIn').value === '1';
   $('#l1Edan').disabled = !tier;
-  $('#l1Only').disabled = !tier;
-  $('#l1LibIn').disabled = !tier || only;
-  $('#l1LibId').disabled = !tier || only;
+  $('#l1LibIn').disabled = !tier;
+  $('#l1LibId').disabled = !tier;
   const needsPlatform = tier && !afConfiguredKeys(tier.plats, tier.chain).length;
   $('#btnDeliverySettings').disabled = !tier || Boolean(needsPlatform);
   if (needsPlatform) $('#l1DeliveryStatus').textContent = '请先登录至少一个平台并保存参数。';
-  $('#l1DeliverySystems').hidden = !tier || only;
+  $('#l1DeliverySystems').hidden = !tier;
   const showOcean = tier?.chain === 'std' || ingest;
   $('#l1DeliverySystems [data-systest=ocean]').hidden = !showOcean;
   $('#l1DeliverySystems [data-loginmsg="巨量"]').hidden = !showOcean;
-  $('#btnDeliverySettings').textContent = only ? '保存投放设置' : '后续投放设置';
+  $('#btnDeliverySettings').textContent = '后续投放设置';
   for (const button of document.querySelectorAll('#l1DeliverySystems [data-systest]')) {
     const pair = tier?.loginSystems?.[button.dataset.systest] || tier?.sysCred?.[button.dataset.systest];
     if (!button.dataset.inFlight) button.disabled = !pair?.account || !pair?.password;
@@ -2679,7 +2669,6 @@ function syncDeliveryHeader() {
   if (panel.dataset.tier !== key) {
     panel.dataset.tier = key;
     $('#l1Edan').value = tier?.edan || '';
-    $('#l1Only').checked = tier?.l1Only === true;
     $('#l1LibIn').value = tier?.libIn === false ? '0' : '1';
     $('#l1LibId').value = tier?.libId || '';
     $('#l1DeliveryStatus').textContent = builtin ? '沿用本机原配置。' : tier ? '' : '选自建档后可设置入库及商品库。';
@@ -2690,7 +2679,6 @@ function syncDeliveryHeader() {
 function applyDeliveryHeader(draft) {
   if (accountWorkspace || currentDeliveryTier()?.id !== draft.id) return;
   $('#afEdan').value = $('#l1Edan').value;
-  $('#afL1Only').checked = $('#l1Only').checked;
   $('#afLib').value = $('#l1LibId').value;
   for (const input of document.querySelectorAll('[name=afLibIn]')) input.checked = input.value === $('#l1LibIn').value;
   for (const input of document.querySelectorAll('[data-syscred]')) {
@@ -2716,7 +2704,7 @@ async function prepareDeliveryDraft({ resume = false } = {}) {
   if (currentDeliveryTier()?.id !== tier.id || AF_DRAFT?.id !== tier.id) return false;
   applyDeliveryHeader(AF_DRAFT);
   afCollectIntoDraft();
-  afL1OnlySync();
+  updateAccountSaveLabel();
   renderClTpls();
   return true;
 }
@@ -2733,7 +2721,7 @@ $('#l1DeliverySystems').addEventListener('click', async event => {
     updateDeliveryControls(currentDeliveryTier());
   }
 });
-for (const id of ['l1Only','l1LibIn']) document.getElementById(id).addEventListener('change', () => updateDeliveryControls(currentDeliveryTier()));
+document.getElementById('l1LibIn').addEventListener('change', () => updateDeliveryControls(currentDeliveryTier()));
 $('#btnDeliverySettings').addEventListener('click', async () => {
   if (deliveryAction) return;
   deliveryAction = true;
@@ -2743,10 +2731,7 @@ $('#btnDeliverySettings').addEventListener('click', async () => {
       $('#l1DeliveryStatus').textContent = '请先登录一个书单平台并保存平台参数';
       return;
     }
-    if ($('#l1Only').checked) {
-      await saveSet();
-      $('#l1DeliveryStatus').textContent = $('#afMsg').textContent;
-    } else showTierDialog('delivery', '后续投放设置');
+    showTierDialog('delivery', '后续投放设置');
   } finally { deliveryAction = false; }
 });
 const l1SetupDialog = $('#l1PlatformSetup');
@@ -2858,9 +2843,8 @@ async function authGate(rows) {
   const selected = currentDeliveryTier();
   if (selected && rows.some(row => rowLive(row) && row.accSet === selected.id) &&
       ($('#l1Edan').value.trim() !== (selected.edan || '') ||
-       $('#l1Only').checked !== (selected.l1Only === true) ||
-       (!$('#l1Only').checked && ($('#l1LibIn').value !== (selected.libIn === false ? '0' : '1') ||
-         $('#l1LibId').value.trim() !== String(selected.libId || ''))))) {
+       $('#l1LibIn').value !== (selected.libIn === false ? '0' : '1') ||
+         $('#l1LibId').value.trim() !== String(selected.libId || ''))) {
     return { ok:false, why:'顶部投放参数有未保存的修改，请先保存投放设置' };
   }
   const scopes = new Map();
@@ -2888,7 +2872,6 @@ function l4Row(rec, one){
     startCh: String(one['首个付费章'] ?? ''), mark: String(one['标号'] ?? ''), gender: String(one['男女频'] || '') };
 }
 function l4Btn(rec, one, si){
-  if (rec.accSetContext?.l1Only) return '<span class="dim">仅 L1</span>';
   const a = rec.acc || 'A';
   if (!L4_ACCS.includes(a)) return `<span class="dim" title="本机 L4 不服务账号 ${a}（L4_ACCS=${L4_ACCS.join(',')}）——A 在电脑D、B 在机器1、C 在机器C，到对应机器的页面送">L4·${a}</span>`;
   const r = l4Row(rec, one);
@@ -3039,7 +3022,7 @@ async function sendToL4(rows, isRetry){
   } finally { window._sendingL4 = false; }
 }
 async function sendToL4Inner(rows){
-  const use = (rows || []).filter(r => r && !r.accSetContext?.l1Only && String(r.book || '').trim() && r.nc && r.page && L4_ACCS.includes(['A','B','C'].includes(String(r.acc||'').toUpperCase()) ? String(r.acc).toUpperCase() : 'A'));
+  const use = (rows || []).filter(r => r && String(r.book || '').trim() && r.nc && r.page && L4_ACCS.includes(['A','B','C'].includes(String(r.acc||'').toUpperCase()) ? String(r.acc).toUpperCase() : 'A'));
   if (!use.length){ $('#msg').textContent = `没有可送 L4 的出参行（须有命名码 + 启动页面，且账号 ∈ 本机 L4 服务集 ${L4_ACCS.join('/')}）`; return; }
   // 2026-11-09 两段式改版（docs/NB两段式-全量入库批回查-计划.md）：C·NB／客户机 NB 行改「全量入库 → 一起回查」——
   //   第一段逐本 POST /api/nb-ingest（SKIP_CHECK 档：复用档即时出行 ID、新建档行 ID 延后）；全部跑完后

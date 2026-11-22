@@ -224,7 +224,8 @@ try {
     sets.accSetsSave(initialized, {expectedRevision:saved.revision,platformOnly:'七猫'});
     const ready = sets.bSetOf(draft.id,'A','std');
     assert.equal(sets.platformLoginConfigured(ready,'七猫'),true);
-    assert.equal(ready.l1Only,true);
+    assert.equal(ready.l1Only,undefined);
+    assert.match(sets.validateBSet({...ready,l1Only:true,libId:''}),/商品库ID/);
     assert.deepEqual(ready.deliveryPreset,saved.deliveryPreset);
     assert.equal(ready.loginSystems.cl.account,'fixture-cl-plan');
     sets.accSetsSave({ ...ready, chanSfx:'-renamed90', loginName:'七猫新名称', loginPlatforms:{ 七猫:{account:'other-fixture',password:'fixture-secret'} } }, {expectedRevision:ready.revision,credentialsOnly:true});

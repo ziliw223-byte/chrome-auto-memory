@@ -70,10 +70,15 @@ export async function runSetProbe(kind, input, call) {
         advertiser_ids:[id], refresh_cache:1, search_field:'aweme_name', search_keyword:'', search_type:'like'
       });
       const names = new Map();
-      for (const row of rows) {
-        const key = String(row.aweme_id ?? ''), name = String(row.aweme_name || '').trim();
-        if (!/^\d+$/.test(key) || !name) throw Error('抖音号数据不完整');
-        if (row.advertiser_id != null && String(row.advertiser_id) !== id) throw Error('抖音号所属广告账户不匹配');
+      for (const [index, row] of rows.entries()) {
+        const location = `广告账户 ${id} 第 ${index + 1} 条`;
+        const rawId = row?.aweme_id;
+        if (rawId == null || (typeof rawId === 'string' && !rawId.trim())) throw Error(location + '缺少抖音号 ID');
+        if (typeof rawId !== 'string' && !(Number.isSafeInteger(rawId) && rawId >= 0)) throw Error(location + '抖音号 ID 格式无效');
+        const key = String(rawId);
+        const name = typeof row.aweme_name === 'string' ? row.aweme_name.trim() : '';
+        if (!name) throw Error(location + '抖音号昵称为空');
+        if (row.advertiser_id != null && String(row.advertiser_id) !== id) throw Error(location + '抖音号所属广告账户不匹配');
         names.set(key, name);
       }
       if (!names.size) throw Error('广告账户 ' + id + ' 未查到已绑定的抖音号');

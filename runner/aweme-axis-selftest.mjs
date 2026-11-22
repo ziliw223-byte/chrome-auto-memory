@@ -10,8 +10,8 @@ import {alloc,stats,release,resetAxis} from './combo.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'aweme-axis-'));
 const ids = ['1881542346581323','1881542346581324'];
-const x = '9223372036854775801', y = '9223372036854775802';
-const byAccount = [[x,y],[y]];
+const x = '9223372036854775801', y = '00Mixed_Id-123';
+const byAccount = [[x,y,y],[y]];
 const probe = await runSetProbe('awemes', ids, async (_,route,args) => {
   assert.equal(route,'/Toutiao/Tools/getIesAccountSearch');
   assert.equal(args.advertiser_ids.length,1);
@@ -20,13 +20,22 @@ const probe = await runSetProbe('awemes', ids, async (_,route,args) => {
 });
 const bindings = probe.bindings, pool = ids.map(id=>({id,name:id}));
 await assert.rejects(runSetProbe('awemes',ids,async()=>({data:[]})), /未查到/);
+const probeRow = row => runSetProbe('awemes',[ids[0]],async()=>({data:[{aweme_id:123,aweme_name:'测试'},row]}));
+for (const [row, reason] of [
+  [{aweme_id:' ',aweme_name:'号'},'缺少抖音号 ID'],
+  [{aweme_id:Number.MAX_SAFE_INTEGER+1,aweme_name:'号'},'抖音号 ID 格式无效'],
+  [{aweme_id:'abc',aweme_name:' '},'抖音号昵称为空'],
+  [{aweme_id:'abc',aweme_name:'号',advertiser_id:ids[1]},'抖音号所属广告账户不匹配'],
+]) await assert.rejects(probeRow(row), {message:`广告账户 ${ids[0]} 第 2 条${reason}`});
+const padded = await probeRow({aweme_id:'00123',aweme_name:'测试'});
+assert.deepEqual(padded.bindings[ids[0]].map(row=>row.id),['123','00123']);
 const entry = {acc:'A',chain:'std',id:'bid-2',pool,libIn:false,libId:'123456',awemeBindings:bindings};
 const dependencies = {root,servedAccounts:['A'],lookup:()=>entry,requireBindings:true,comboFiles:()=>({account:'A',ledger:path.join(root,'unused.json'),axis:['全局号']})};
 const scope = advertiserIds => resolveL4LedgerScope({acc:'A',chain:'std',set:entry.id,advertiserIds}, dependencies).combo;
 try {
   const all=scope(), subset=scope([ids[0]]);
   assert.deepEqual(all.boundAxis.map(r=>r.id),[y]);
-  assert.deepEqual(subset.boundAxis.map(r=>r.id),[x,y]);
+  assert.deepEqual(subset.boundAxis.map(r=>r.id),[y,x]);
   fs.mkdirSync(path.dirname(all.libFile),{recursive:true});
   fs.writeFileSync(all.libFile,Array.from({length:118},(_,i)=>[i+1,'商品'+i,1000+i].join('\t')).join('\n'));
   assert.equal(stats(all).容量,118); assert.equal(stats(all).剩余,117);

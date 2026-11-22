@@ -134,14 +134,14 @@ export function planMediaTargets({basePlan,params,pools,facts,previous,refresh,c
 }
 
 // Replay is a fixed, user-selected list built from actual L8 submission receipts.
-export function manualReplayTasks({records,facts,pools,eligible,checks=[],missingBooks=[]}) {
+export function manualReplayTasks({account='A',records,facts,pools,eligible,checks=[],missingBooks=[]}) {
   const groups=new Map(), assigned=new Set(), contexts=new Map();
   for(const record of [...records].sort((a,b)=>b.createdAt-a.createdAt)){
     const {row,opt}=record.input||{}, receipt=record.result?.submitState;
-    if(opt?.acc!=='A' || row?.chain!=='std' || !row.l8Follow?.book || !['accepted','verified'].includes(receipt?.status) || !receipt.taskId)continue;
+    if(opt?.acc!==account || row?.chain!=='std' || !row.l8Follow?.book || !['accepted','verified'].includes(receipt?.status) || !receipt.taskId)continue;
     const book=receiptBook(row),platform=row.platform,key=JSON.stringify([platform,book]);
     const platformName=Object.keys(followPlatforms).find(name=>followPlatforms[name]===platform);
-    if(!platformName || platform==='ga' || missingBooks.includes(JSON.stringify(['A',platform,book])))continue;
+    if(!platformName || platform==='ga' || missingBooks.includes(JSON.stringify([account,platform,book])))continue;
     const prior=facts(platform,book), source=prior.find(f=>f.requestId===record.id && f.accepted && !f.unknown);
     if(!source)continue;
     const kind=row.matKind || 'ordinary';
@@ -151,7 +151,7 @@ export function manualReplayTasks({records,facts,pools,eligible,checks=[],missin
       const context=contexts.get(scope);
       if(context.reason)continue;
       const names=[...new Set(row.matNames || [])].filter(n=>followMaterialBook(n,null,platformName)===book &&
-        !checks.some(c=>c.account==='A' && c.tier===tier && c.chain==='std' && c.book===book && [platform,platformName].includes(c.platform) && c.name===n && (c.matKind||'ordinary')===kind)).slice(0,20);
+        !checks.some(c=>c.account===account && c.tier===tier && c.chain==='std' && c.book===book && [platform,platformName].includes(c.platform) && c.name===n && (c.matKind||'ordinary')===kind)).slice(0,20);
       if(!names.length)continue;
       const ids=pool.filter(id=>source.ids.includes(id) && !assigned.has(JSON.stringify([key,id])) &&
         !prior.some(f=>!f.accepted && covers(f,id)));

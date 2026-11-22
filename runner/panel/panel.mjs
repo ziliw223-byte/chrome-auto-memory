@@ -2615,7 +2615,8 @@ async function l4RunGatedOnce(v, opt) {
 const L4_RECOVERY=openRecoveryStore();
 const L4_RECOVERY_ACTIVE=new Set();
 const l8Appends = appendJournal(path.join(PROJECT_ROOT,'runner','tmp','l8-project-appends'));
-const l8AutoEnabled = () => !CUSTOMER_PANEL && L4_ACC().includes('A') && process.env.L1_PROBE_ALLOW === '1';
+const l8Accounts = L4_ACC().filter(account=>['A','B'].includes(account));
+const l8AutoEnabled = (account=l8Accounts[0]) => !CUSTOMER_PANEL && l8Accounts.includes(account) && process.env.L1_PROBE_ALLOW === '1';
 const l8StateFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-state.json');
 async function clSnapshotFor(entry,open=openClHttp) {
   const credentials=entry.sysCred?.cl;
@@ -2668,7 +2669,7 @@ async function checkFollowMaterial(api,scope,book,name,matKind,follow=false) {
 }
 function l8FollowContext(account, tier, platform) {
   const entry = bSetOf(tier, account, 'std');
-  if (account !== 'A' || !entry || entry.builtin) return { reason: '自动跟投仅支持 A 账号常规自建档' };
+  if (!['A','B'].includes(account) || !entry || entry.builtin) return { reason: '自动跟投需要本账号的常规自建档' };
   if (entry.libIn !== false) return { reason: '此档需要入库，请走手动流程' };
   const node = entry.plats?.[platform];
   if (platform === '九州' && (!node?.idAnchor || (CUSTOMER_PANEL && !node.sessionKey))) return { reason: '九州缺少本档扫码会话或小程序身份锚' };
@@ -2713,35 +2714,35 @@ function liveMediaFacts(account,previous,since) {
   return mediaHistory({account,since,records:readMediaRecords(),appends,history:readPoolHistory()});
 }
 const replayPreviews=new Map();
-function previewReplay(tiers,intervalSeconds) {
+function previewReplay(tiers,intervalSeconds,account) {
   if(!Number.isInteger(intervalSeconds) || intervalSeconds<1 || intervalSeconds>86400)throw Error('跟投派发间隔须为 1 到 86400 秒的整数');
-  const pools=Object.fromEntries(tiers.map(tier=>[tier,mediaIds(bSetOf(tier,'A','std')?.pool?.map(r=>r.id))]));
-  const previous=L8_AUTO.view();
-  const tasks=manualReplayTasks({records:readMediaRecords(),facts:liveMediaFacts('A',previous),pools,
-    eligible:(tier,platform)=>l8FollowContext('A',tier,platform),checks:l8MaterialChecks(),missingBooks:previous?.missingBookKeys});
-  const token=createHash('sha256').update(JSON.stringify([tiers,pools,intervalSeconds,tasks])).digest('hex');
-  return {account:'A',manualReplay:true,tiers,pools,tasks,intervalSeconds,token};
+  const pools=Object.fromEntries(tiers.map(tier=>[tier,mediaIds(bSetOf(tier,account,'std')?.pool?.map(r=>r.id))]));
+  const previous=l8Queues.get(account).view();
+  const tasks=manualReplayTasks({account,records:readMediaRecords(),facts:liveMediaFacts(account,previous),pools,
+    eligible:(tier,platform)=>l8FollowContext(account,tier,platform),checks:l8MaterialChecks(),missingBooks:previous?.missingBookKeys});
+  const token=createHash('sha256').update(JSON.stringify([account,tiers,pools,intervalSeconds,tasks])).digest('hex');
+  return {account,manualReplay:true,tiers,pools,tasks,intervalSeconds,token};
 }
-function planForSelectedPool(tiers,snapshot,intervalSeconds=DEFAULT_FOLLOW_INTERVAL_SECONDS,{excludeRoundAttempts=false}={}) {
+function planForSelectedPool(tiers,snapshot,intervalSeconds=DEFAULT_FOLLOW_INTERVAL_SECONDS,{excludeRoundAttempts=false,account='A'}={}) {
   if(snapshot?.ok!==true || !Array.isArray(snapshot.hits))throw Error('请先成功采集一轮 L8 起量素材');
-  const previous=L8_AUTO.view();
-  if(excludeRoundAttempts && previous && !previous.pools && previous.status==='running') return l8FollowPlan(tiers,snapshot,intervalSeconds,{excludeRoundAttempts});
-  const pools=Object.fromEntries(tiers.map(tier=>[tier,mediaIds(bSetOf(tier,'A','std')?.pool?.map(r=>r.id))]));
-  const params={hits:snapshot.hits,dadui:snapshot.dadui,account:'A',tiers,intervalSeconds,
-    missingBookKeys:previous?.missingBookKeys,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)};
-  const result=planMediaTargets({basePlan:planAutoFollow,params,pools,facts:liveMediaFacts('A',previous,reportDayStart()),
+  const previous=l8Queues.get(account).view();
+  if(excludeRoundAttempts && previous && !previous.pools && previous.status==='running') return l8FollowPlan(tiers,snapshot,intervalSeconds,{excludeRoundAttempts,account});
+  const pools=Object.fromEntries(tiers.map(tier=>[tier,mediaIds(bSetOf(tier,account,'std')?.pool?.map(r=>r.id))]));
+  const params={hits:snapshot.hits,dadui:snapshot.dadui,account,tiers,intervalSeconds,
+    missingBookKeys:previous?.missingBookKeys,eligible:(tier,platform)=>l8FollowContext(account,tier,platform)};
+  const result=planMediaTargets({basePlan:planAutoFollow,params,pools,facts:liveMediaFacts(account,previous,reportDayStart()),
     previous,refresh:excludeRoundAttempts && previous?.snapshotAt>=reportDayStart(),checks:l8MaterialChecks()});
-  const token=createHash('sha256').update(JSON.stringify([snapshot.date,tiers,pools,result,intervalSeconds])).digest('hex');
-  return {...result,account:'A',tiers,pools,intervalSeconds,token,snapshotAt:Date.parse(snapshot.ts)||0};
+  const token=createHash('sha256').update(JSON.stringify([account,snapshot.date,tiers,pools,result,intervalSeconds])).digest('hex');
+  return {...result,account,tiers,pools,intervalSeconds,token,snapshotAt:Date.parse(snapshot.ts)||0};
 }
-function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excludeRoundAttempts = false} = {}) {
+function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excludeRoundAttempts = false, account='A'} = {}) {
   if (snapshot?.ok !== true || !Array.isArray(snapshot.hits)) throw Error('请先成功采集一轮 L8 起量素材');
   const { hits } = snapshot;
-  const previous = L8_AUTO.view();
+  const previous = l8Queues.get(account).view();
   const accepted = new Map();
   const followedBooks = new Set();
-  function markFollowed(account,tier,platform,book) {
-    if (account === 'A' && tiers.includes(tier) && platform && book) followedBooks.add(JSON.stringify([platform,book]));
+  function markFollowed(owner,tier,platform,book) {
+    if (owner === account && tiers.includes(tier) && platform && book) followedBooks.add(JSON.stringify([platform,book]));
   }
   for (const row of l8Appends.rows()) {
     if (!currentPoolRecord(row.account,row.tier,row.at)) continue;
@@ -2770,10 +2771,10 @@ function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excl
     const result = record.result || {};
     const submission = result.submitState || {};
     if (record.status === 'settled' && result.saveState === 'not-sent' && l8FollowResult(result).status === 'failed') continue;
-    if (opt?.acc === 'A' && row && ['accepted','verified'].includes(submission.status)) {
+    if (opt?.acc === account && row && ['accepted','verified'].includes(submission.status)) {
       markFollowed(opt.acc,opt.accSet || 'bid-1',row.platform,receiptBook(row));
     }
-    if (opt?.acc !== 'A' || !row?.matNames?.length ||
+    if (opt?.acc !== account || !row?.matNames?.length ||
         !(['pending','accepted','verified','unknown'].includes(submission.status) ||
           (opt.autoSubmit && (record.status === 'running' || result.saveState === 'unknown')))) continue;
     if (['accepted','verified'].includes(submission.status) && !poolCutovers[opt.acc]?.[opt.accSet]) continue;
@@ -2790,11 +2791,11 @@ function l8FollowPlan(tiers, snapshot = readL8Snapshot(), intervalSeconds, {excl
     task.targets.filter(target=>target.status==='review').map(target=>({book:task.book,platform:task.platform,target})))];
   for (const {book,platform,target} of reviews) {
     const receipt = L4_RECOVERY.findClient('l8-l4-'+target.runId);
-    if (!currentPoolRecord('A',target.tier,receipt?.createdAt || target.at)) continue;
+    if (!currentPoolRecord(account,target.tier,receipt?.createdAt || target.at)) continue;
     if (receipt?.status==='settled' && l8FollowResult(receipt.result,receipt.updatedAt).status==='failed') continue;
-    excludeMaterials('A',target.tier,platform,book,target.checkedNames || target.names);
+    excludeMaterials(account,target.tier,platform,book,target.checkedNames || target.names);
   }
-  const plan = planAutoFollow({hits,poolSince:poolCutovers.A,forRefresh:excludeRoundAttempts,dadui:snapshot.dadui,account:'A',tiers,accepted,followedBooks,missingBookKeys:previous?.missingBookKeys,blockedMaterialKeys:previous?.blockedMaterialKeys,admittedRecordKeys:previous?.admittedRecordKeys,intervalSeconds,eligible:(tier,platform)=>l8FollowContext('A',tier,platform)});
+  const plan = planAutoFollow({hits,poolSince:poolCutovers[account],forRefresh:excludeRoundAttempts,dadui:snapshot.dadui,account,tiers,accepted,followedBooks,missingBookKeys:previous?.missingBookKeys,blockedMaterialKeys:previous?.blockedMaterialKeys,admittedRecordKeys:previous?.admittedRecordKeys,intervalSeconds,eligible:(tier,platform)=>l8FollowContext(account,tier,platform)});
   return {...plan,snapshotAt:Date.parse(snapshot.ts) || 0};
 }
 async function l8FollowPost(route,body) {
@@ -2926,12 +2927,12 @@ async function executeL8Follow(account,task,target,stage) {
     confirmReal:true,autoSubmit:true,clientRunId:'l8-l4-'+target.runId});
   return l8FollowResult(l4,Date.now());
 }
-function readL8FollowUpdate(after, tiers, snapshot = readL8Snapshot()) {
+function readL8FollowUpdate(after, tiers, snapshot = readL8Snapshot(), account='A') {
   // A failed collection preserves the previous successful payload on disk.
   const ts = snapshot?.ok === true ? snapshot.ts : snapshot?.lastSuccessAt;
   const at = Date.parse(ts) || 0;
   if (at < after || !at || !Array.isArray(snapshot?.hits)) return null;
-  return {at, plan:planForSelectedPool(tiers,{...snapshot,ok:true,ts},undefined,{excludeRoundAttempts:true})};
+  return {at, plan:planForSelectedPool(tiers,{...snapshot,ok:true,ts},undefined,{excludeRoundAttempts:true,account})};
 }
 const candidateFile = path.join(PROJECT_ROOT,'runner','tmp','l8-candidates.json');
 const candidates = candidateCache({
@@ -2941,7 +2942,9 @@ const candidates = candidateCache({
     return runOnce({candidateOnly:true,direct:true,statePath:candidateFile});
   },
 });
-const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-follow.json'),{
+function openL8Queue(account) {
+  const filename = account === 'A' ? 'l8-auto-follow.json' : 'l8-auto-follow-B.json';
+  return openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp',filename),{
   poolCutovers,
   clearedSubmitBlock(account,task,target) {
     const record = L4_RECOVERY.findClient('l8-l4-'+target.runId);
@@ -2954,7 +2957,7 @@ const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-fo
     const old = journal(target.poolSince-1);
     return old?.status === 'accepted' && old.at < target.poolSince && !journal(Date.now());
   },
-  enabled:l8AutoEnabled,execute:executeL8Follow,readUpdate:(after,tiers)=>readL8FollowUpdate(after,tiers,candidates.fresh()),
+  enabled:()=>l8AutoEnabled(account),execute:executeL8Follow,readUpdate:(after,tiers)=>readL8FollowUpdate(after,tiers,candidates.fresh(),account),
   needsSnapshot:()=>!candidates.fresh(),
   collect:()=>Promise.resolve(candidates.ensure()),reconcile:target=>{
     if (target.stage==='cleanup') return {status:'review',reason:'未启用项目批量删除结果待核对'};
@@ -2968,7 +2971,9 @@ const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-fo
     if (target.status==='review' && record?.status!=='settled') return null;
     return l8FollowResult(record?.status==='settled' ? record.result : null,record?.status==='settled' ? record.updatedAt : Date.now());
   },
-});
+  });
+}
+const l8Queues = new Map(l8Accounts.map(account=>[account,openL8Queue(account)]));
 
 function recoveryOptions(body,acc) {
   const c=body.accSetContext;
@@ -3097,7 +3102,7 @@ async function recoverL4(body) {
   let retryRow = original;
   if (requested !== 'reconcile' && opt.autoSubmit && original.matIds?.length && original.matKind == null) {
     // Older receipts omitted the material library. Recover it only from the original dispatch.
-    const round = L8_AUTO.view();
+    const round = l8Queues.get(opt.acc)?.view();
     const task = round?.account === opt.acc && round.tasks.find(item =>
       item.platform === original.platform && item.book === original.l8Follow?.book &&
       item.targets.some(target => target.runId && 'l8-l4-'+target.runId === record.clientRunId &&
@@ -5392,7 +5397,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === 'GET' && url.pathname === '/api/ping') {
-    return send(res, 200, JSON.stringify({ ok: true, port: PORT, build: PANEL_BUILD, buildScope: PANEL_BUILD_INFO.buildScope, buildFiles: PANEL_BUILD_INFO.buildFiles, busy: { l1: live.size, l4: l4Busy.size, accsets: accsetOperations, l8Auto: Number(L8_AUTO.inFlight()) } }), MIME['.json']);
+    return send(res, 200, JSON.stringify({ ok: true, port: PORT, build: PANEL_BUILD, buildScope: PANEL_BUILD_INFO.buildScope, buildFiles: PANEL_BUILD_INFO.buildFiles, busy: { l1: live.size, l4: l4Busy.size, accsets: accsetOperations, l8Auto: [...l8Queues.values()].filter(queue=>queue.inFlight()).length } }), MIME['.json']);
   }
   if (req.method === 'GET' && url.pathname === '/api/account-compat') {
     return send(res, 200, JSON.stringify(accountArchiveReport()), MIME['.json']);
@@ -6491,7 +6496,7 @@ const server = http.createServer((req, res) => {
         request.state = 'preparing';
         const opt=recoveryOptions(body,acc);
         if(clientRunId.startsWith('l8-l4-')){
-          const replayRound=confirmedReplayRound(L8_AUTO.view(),clientRunId,chk.v,opt);
+          const replayRound=confirmedReplayRound(l8Queues.get(opt.acc)?.view(),clientRunId,chk.v,opt);
           if(replayRound)opt.replayRound=replayRound;
         }
         return durableL4Run(chk.v, opt, { clientRunId });
@@ -6613,22 +6618,25 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/api/l8/auto-follow') {
     const reply=(result,status=200)=>send(res,status,JSON.stringify(result),MIME['.json']);
+    const account=url.searchParams.get('acc') || l8Accounts[0];
+    if (account && !l8Accounts.includes(account)) return reply({ok:false,error:'本机不服务此跟投账号'},403);
+    const queue=l8Queues.get(account);
     if (req.method==='GET') {
-      const state=L8_AUTO.view();
-      const result={ok:true,enabled:l8AutoEnabled(),state,intervalSeconds:state?.intervalSeconds ?? DEFAULT_FOLLOW_INTERVAL_SECONDS};
+      const state=queue?.view();
+      const result={ok:true,enabled:l8AutoEnabled(account),accounts:l8Accounts,account,state,intervalSeconds:state?.intervalSeconds ?? DEFAULT_FOLLOW_INTERVAL_SECONDS};
       if (result.enabled && url.searchParams.get('tiers')==='1') {
         try {
-          result.tiers=bSetsList('A','std')
+          result.tiers=bSetsList(account,'std')
             .filter(entry=>!entry.builtin && entry.libIn===false && !entry.l1Only && /^bid-[1-9][0-9]*$/.test(entry.id))
             .map(({id,name})=>({id,name}));
         } catch {
-          result.tierError='无法读取 A 账号常规档，正在重试…';
+          result.tierError='无法读取 '+account+' 账号常规档，正在重试…';
         }
       }
       return reply(result);
     }
     if (req.method!=='POST') return reply({ok:false,error:'请求方法不支持'},405);
-    if (!l8AutoEnabled()) return reply({ok:false,error:'本机未开放自动跟投'},403);
+    if (!l8AutoEnabled(account)) return reply({ok:false,error:'本机未开放自动跟投'},403);
     const origin=req.headers.origin;
     if (origin && origin!==('http://'+req.headers.host)) return reply({ok:false,error:'只接受当前 Panel 页面操作'},403);
     if (!String(req.headers['content-type']||'').startsWith('application/json')) return reply({ok:false,error:'请求格式错误'},415);
@@ -6637,12 +6645,12 @@ const server = http.createServer((req, res) => {
     req.on('end',async ()=>{
       try {
         const body=JSON.parse(raw);
-        if (body.action==='retry') return reply({ok:true,state:L8_AUTO.retry(body.roundId,body.runId)});
-        if (['pause','continue','stop'].includes(body.action)) return reply({ok:true,state:L8_AUTO.control(body.action)});
+        if (body.action==='retry') return reply({ok:true,state:queue.retry(body.roundId,body.runId)});
+        if (['pause','continue','stop'].includes(body.action)) return reply({ok:true,state:queue.control(body.action)});
         const tiers = Array.isArray(body.tiers) ? [...new Set(body.tiers)] : [];
         if (!tiers.length || tiers.length>10 || tiers.some(tier=>typeof tier!=='string'||!/^bid-[1-9][0-9]*$/.test(tier))) throw Error('请选择常规账户档');
         if(body.action==='preview-replay' || body.action==='start-replay'){
-          const plan=previewReplay(tiers,body.intervalSeconds);
+          const plan=previewReplay(tiers,body.intervalSeconds,account);
           if(body.action==='preview-replay'){
             const previewId=randomUUID();
             if(replayPreviews.size>=64)replayPreviews.delete(replayPreviews.keys().next().value);
@@ -6654,14 +6662,14 @@ const server = http.createServer((req, res) => {
           const selected=new Set(body.books);
           plan.tasks=plan.tasks.filter(t=>selected.has(JSON.stringify([t.platform,t.book])));
           if(plan.tasks.length!==selected.size)throw Error('所选书籍已变化，请重新预览');
-          const state=L8_AUTO.start(plan);
+          const state=queue.start(plan);
           replayPreviews.clear();
           return reply({ok:true,state});
         }
-        const plan=planForSelectedPool(tiers, candidates.fresh() || await candidates.refresh(), body.intervalSeconds);
+        const plan=planForSelectedPool(tiers, candidates.fresh() || await candidates.refresh(), body.intervalSeconds,{account});
         if (body.action==='preview') return reply({ok:true,plan});
         if (body.action!=='start' || body.confirmReal!==true || body.token!==plan.token) throw Error('请重新预览并确认本轮真实投放');
-        return reply({ok:true,state:L8_AUTO.start(plan)});
+        return reply({ok:true,state:queue.start(plan)});
       } catch (error) { return reply({ok:false,error:error.message},400); }
     });
     return;
@@ -6743,7 +6751,7 @@ server.listen(PORT, HOST, () => {
   };
   warmCandidates();
   setInterval(warmCandidates, 15000);
-  setInterval(() => L8_AUTO.tick().catch(error=>console.error('[l8-auto] '+error.message)), 1000);
+  for (const queue of l8Queues.values()) setInterval(() => queue.tick().catch(error=>console.error('[l8-auto] '+error.message)), 1000);
   console.log(`跑书工作台 → http://${HOST}:${PORT}${HOST === '127.0.0.1' ? '（仅本机）' : '（全网绑定）'}`);
   // 2026-11-20 RCA：启动对账——外部脚本全杀全拉 Chrome 后 registry 的 chromePid 永久 stale（session-worker-owner-changed）→ 按 profile+port 精确命中采纳回写
   ACCOUNT_SESSIONS.reconcileWorkerOwners().catch(e => console.error('[sess-reconcile] reason=' + diagnosticReason({ error: e?.message })));

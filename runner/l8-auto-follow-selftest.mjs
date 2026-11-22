@@ -486,7 +486,9 @@ try {
     return submissions === 1 ? {status:'failed',at:customNow} : {status:'accepted',at:customNow};
   }};
   const intervalQueue = openAutoFollow(customFile,customOptions);
+  const bQueue = openAutoFollow(path.join(root,'b-queue.json'),customOptions);
   const intervalFixture = {
+    l8Accounts:['A','B'], l8Queues:{get:account=>account==='B' ? bQueue : intervalFixture.L8_AUTO},
     receiptBook, l8Appends:{rows:()=>[]}, L8_AUTO:intervalQueue, l8AutoEnabled:()=>true, DEFAULT_FOLLOW_INTERVAL_SECONDS:120,
     path, PROJECT_ROOT:root, fs:{existsSync:()=>false}, readL8Snapshot:()=>({ok:true,hits}), candidates:{fresh:()=>({ok:true,hits})},
     l8FollowContext:intervalOptions.eligible, planAutoFollow,
@@ -499,8 +501,9 @@ try {
     'globalThis.handle=(req,res,url)=>{'+handler+'}',intervalFixture);
   // Exercise the legacy plan fixtures separately from the media-account integration suite.
   intervalFixture.planForSelectedPool=intervalFixture.l8FollowPlan;
-  const intervalRequest = body => {
+  const intervalRequest = (body,account) => {
     const url = new URL('http://fixture/api/l8/auto-follow');
+    if (account) url.searchParams.set('acc',account);
     const res = {};
     if (!body) {
       intervalFixture.handle({method:'GET'},res,url);
@@ -513,6 +516,11 @@ try {
     return res.reply;
   };
   assert.equal(intervalRequest().data.intervalSeconds,120);
+  const bPreview=intervalRequest({action:'preview',intervalSeconds:45},'B').data.plan;
+  assert.equal(bPreview.account,'B');
+  assert.equal(intervalRequest({action:'start',intervalSeconds:45,token:bPreview.token,confirmReal:true},'B').data.state.account,'B');
+  assert.equal(intervalQueue.view(),null);
+  assert.equal(intervalRequest(null,'C').status,403);
   for (const intervalSeconds of [null,0,-1,1.5,'45',86401]) {
     assert.match(intervalRequest({action:'preview',intervalSeconds}).data.error,/1 到 86400 秒/);
   }

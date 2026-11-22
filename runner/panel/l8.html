@@ -369,6 +369,7 @@ tr.hit td:nth-child(7),tr.hit td:nth-child(8){font-weight:600}
 
   <div class="card" id="autoFollowPanel" hidden>
     <h2>自动跟投</h2>
+    <label id="followAccountLabel" hidden>跟投账号 <select id="followAccount"></select></label>
     <fieldset id="autoTiers" aria-describedby="autoTierHint">
       <legend>常规档（可多选）</legend>
       <div id="autoTierOptions"></div>
@@ -792,7 +793,14 @@ $('#autoRows').addEventListener('click',async event=>{
   if (autoExpanded.has(key)) autoExpanded.delete(key); else autoExpanded.add(key);
   renderAutoFollow();
 });
+let followAccount = new URLSearchParams(location.search).get('acc') || '';
+$('#followAccount').addEventListener('change',event=>{
+  const url=new URL(location.href);
+  url.searchParams.set('acc',event.target.value);
+  location.assign(url);
+});
 async function autoRequest(body, query='') {
+  if (followAccount) query += (query ? '&' : '?')+'acc='+encodeURIComponent(followAccount);
   const options=body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {};
   const data=await fetch('/api/l8/auto-follow'+query,options).then(response=>response.json());
   if (!data.ok) throw Error(data.error);
@@ -802,7 +810,13 @@ async function readAutoFollow() {
   if (autoPosting) return;
   try {
     const data=await autoRequest(null, autoTiersLoaded ? '' : '?tiers=1');
-    if (autoPosting) return;
+    if (autoPosting || (followAccount && data.account!==followAccount)) return;
+    followAccount=data.account || '';
+    if (data.accounts?.length && !$('#followAccount').options.length) {
+      for (const account of data.accounts) $('#followAccount').add(new Option(account,account));
+      $('#followAccount').value=followAccount;
+      $('#followAccountLabel').hidden=false;
+    }
     autoState=data.state;
     if (data.enabled && !autoIntervalLoaded) {
       $('#autoInterval').value=data.intervalSeconds;

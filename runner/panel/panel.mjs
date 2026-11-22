@@ -240,7 +240,7 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
   let held = true;
   const releaseUse = () => { if (!held) return; held = false; const n = (LOGIN_TEST_USES.get(key) || 1) - 1; if (n) LOGIN_TEST_USES.set(key,n); else LOGIN_TEST_USES.delete(key); };
   if (scope) scope.releases.push(releaseUse);
-  const detachedFq = platform === '番茄' && !FQ_DOM && scope?.kind === 'l1';
+  const detachedFq = platform === '番茄' && scope?.kind === 'l1';
   let verificationLease;
   try {
     if (detachedFq) {
@@ -911,20 +911,12 @@ function runL1Probe(plat, acc) {
 //       ② 写操作闸 confirmReal!==true → confirm-required，绝不静默真写；
 //       ③ 非 0 退出只回原文（exit + stderr 尾），不重试不换路（铁规 1），12h 防重窗由跑手自判；
 //       ④ 契约=跑手 stdout JSON（整段或逐行），原样透传，仅在缺 启动页面/启动参数 时按推广链接首个 ? 补拆。
-// 2026-11-10 作者令「番茄切档+带开关」：FQ_DOM=true → 番茄回 DOM 逃生档 fq-create1（独占浏览器口）；
-//   缺省（不设 FQ_RUNNER 或其它值）→ fq-api3 真·纯 fetch 档（零浏览器零端口，jz1 番茄 3 路并行）。
-const FQ_DOM = process.env.FQ_RUNNER === 'fq-create1';
 const L1_PLATS = {
   jz: { name: '九州', runner: 'jz-api.mjs', pkey: null, timeout: 240000, env: a => ({ ACCOUNT: a }), idEnv: 'JZ_BOOK_UID' },
   dz: { name: '点众', runner: 'dz-run1.mjs', pkey: 'dz', timeout: 600000, env: a => ({ ACCOUNT: a, DZ_STAGES: '1-2', DZ_SKIP_OCEAN: '1', DZ_SKIP_CL: '1', DZ_API: '1' }), idEnv: 'DZ_BOOK_ID' },
-  qm: { name: '七猫', runner: 'qm-run1.mjs', pkey: 'qm', timeout: 360000, env: a => ({ ACCOUNT: a }), link: 'qm-link.mjs', idEnv: 'QM_BOOK_ID' },
+  qm: { name: '七猫', runner: 'qm-run1.mjs', pkey: 'qm', timeout: 360000, env: a => ({ ACCOUNT: a }), idEnv: 'QM_BOOK_ID' },
   zh: { name: '知乎', runner: 'zh-api.mjs', pkey: 'zh', timeout: 360000, env: a => ({ ACCOUNT: a }), idEnv: 'ZH_WORK_ID' },
-  // 2026-11-10 作者令「番茄切档 + 带开关」：生产档 = fq-api3 真·纯 fetch（本地签名+profile cookie，零浏览器零端口，
-  //   可入多路并行 → jz1 番茄 3 路并发闸）；逃生位 `FQ_RUNNER=fq-create1` → 回落 DOM 档（独占浏览器口，jz1 闸自动回 1）。
-  //   切档真源=RULES.md §2 番茄行 + memories/番茄平台.md 2026-11-10 节。
-  fq: FQ_DOM
-    ? { name: '番茄', runner: 'fq-create1.mjs', pkey: 'fq', timeout: 600000, env: a => ({ ACCOUNT: a }), idEnv: 'FQ_BOOK_ID' } // DOM 逃生档：独占浏览器口（2026-11-10 开关回退位）
-    : { name: '番茄', runner: 'fq-api3.mjs', pkey: null, timeout: 600000, env: a => ({ ACCOUNT: a }), idEnv: 'FQ_BOOK_ID' }, // 2026-11-10 真·纯 fetch 档（零口并行）；timeout 600s 不变（跑手 FQ_BUDGET_S=540s，原 360s→600s 加固保留）
+  fq: { name: '番茄', runner: 'fq-api3.mjs', pkey: null, timeout: 600000, env: a => ({ ACCOUNT: a }), idEnv: 'FQ_BOOK_ID' },
   sw: { name: '边锋', runner: 'sw-api.mjs', pkey: 'sw', timeout: 360000, env: a => ({ ACCOUNT: a }), idEnv: null }, // 边锋搜书仅 keyword、ID 直选未接线 → 不收 ID（禁静默忽略，runL1 拒收）
   // 2026-11-09 掌阅入 jz1（作者「jz1 加入平台掌阅」+ 新表=抖音小程序 墨影故事会/回传卡50%W(3121)/充值按标号）：
   //   gaia-run1 argv=端口/页面match/应用搜索词/书名 → 用 args 定规格（应用空串=走 l1-params 真源 l1Miniapp，缺文件再回落 account.MINIAPP）；
@@ -1229,7 +1221,7 @@ function publicComboStats(stats) {
 function l4LedgerMetadata(acc) {
   return { acc, accs: L4_ACC(), customer: (MACH.machine && MACH.machine.customer) || '', role: resolveRole({ machine: MACH.machine }),
     accLabels: accLabels(), accountSets: L4_ACC().filter(accSetsSupported),
-    l4Routes: acc === 'B' && !customerMode() ? ['zy', 'legacy'] : ['zy'], maxConc: l4PoolSize(), fqMode: FQ_DOM ? 'dom' : 'fetch3' };
+    l4Routes: acc === 'B' && !customerMode() ? ['zy', 'legacy'] : ['zy'], maxConc: l4PoolSize(), fqMode: 'fetch3' };
 }
 function l4LedgerState(input, combo, rotate) {
   const scope = l4LedgerScope(input, combo);
@@ -1506,7 +1498,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
       let selected;try{selected=await selectedJzTicket(acc,node.sessionKey);}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}
       phoenixEnv={JZ_SESSION_FILE:selected.file,JZ_APP_NAME:node.miniapp||''};
     } else {
-      const detachedFq = platform === 'fq' && !FQ_DOM;
+      const detachedFq = platform === 'fq';
       const select = () => selectedSession(spec.name, acc, node, '', null, l1Set);
       const session = detachedFq ? await ensureExclusive(select) : await select();
       if (!session.ok) return session;
@@ -1518,8 +1510,6 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
       phoenixEnv = { [portKey]: String(session.port), L1_PROBE_SESSION: session.session, L1_LOGIN_ACCOUNT: node.account, L1_LOGIN_PASSWORD: node.password };
       if (detachedFq) {
         phoenixEnv = { L1_PROBE_SESSION: session.session, FQ_VERIFIED_COOKIE_B64: Buffer.from(session.fqCookie, 'latin1').toString('base64') };
-      } else if (platform === 'fq') {
-        phoenixEnv.FQ_PROFILE = chromeCtl.profilePath(session.record.profile);
       }
       if (platform === 'yy') Object.assign(phoenixEnv,{YY_VERIFIED_SESSION:'1',YY_ID_ANCHOR:String(node.idAnchor)});
       if (platform === 'qm') phoenixEnv.QM_ID_ANCHOR = String(node.idAnchor);
@@ -1584,29 +1574,14 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
     });
     runProgress.delete(runId);   // 本本跑完出表（结果由 results 回执落仓）
     let contract = pickContract(r.stdout);
-    let note = '';
-    if (r.exitCode === 0 && contract && !Array.isArray(contract) && spec.link && contract['推广链接'] == null) {
-      // 七猫 L1 契约只有推广链接ID → 补跑 qm-link 取 promoteUrl（取不到只留缺项不阻断）
-      const lk = path.join(PROJECT_ROOT, 'runner', spec.link);
-      if (fs.existsSync(lk)) {
-        const lkName = String(contract['书名'] || book.name || '').trim() || book.name; // 2026-11-09 纯ID行档：书名跑手反查结果在契约「书名」键 → 补跑名用它
-        const l = await l1Spawn(lk, [lkName], { ...spec.env(acc), ...phoenixEnv, ...contextEnv }, 120000); // 2026-11-03 chain 透传 qm-link（读 nb handoff 分键）；2026-11-13 L1_ACC_SET 同步透传（漏=qm-link 读 cid-1 handoff 把旧推广链接塞进 cid-2 契约，spec §4.2 评审点）
-        if (l.exitCode === 0) {
-          try {
-            const lo = JSON.parse(String(l.stdout).trim());
-            const one = Array.isArray(lo) ? (lo.find(x => x && x.bookName === lkName) || lo[0]) : lo;
-            if (one && one.promoteUrl) contract['推广链接'] = String(one.promoteUrl);
-            else note = 'qm-link 未回 promoteUrl';
-          } catch { note = 'qm-link 输出不可解析'; }
-        } else note = `qm-link exit ${l.exitCode}（推广链接缺，其余参数照出）`;
-      }
-    }
+    const note = '';
     contract = Array.isArray(contract) ? contract.map(injectSplit) : injectSplit(contract);
     const _c1 = Array.isArray(contract) ? contract[0] : contract;
     results.push({
       // 2026-11-09 纯ID行档：书名空 → 用跑手反查回传的契约「书名」键回填（仓/送L4 拿到真名）
       book: book.name || String((_c1 && (_c1['书名'] || _c1.bookName)) || '').trim(), bookId: bid || undefined, ok: r.exitCode === 0 && !!contract, exitCode: r.exitCode, timeout: r.timeout,
       ms: Date.now() - t0, contract, stderrTail: r.stderr.slice(-1500), note,
+      ...(platform === 'fh' && r.stderr.split(/\r?\n/).includes('FH_LINK_CREATE_PENDING') ? { linkCreateAttempted: true } : {}),
       accSetContext: context ? context.public : null,
     });
     // 2026-11-09 作者令「全部继续跑完」（多路并行档）：失败不再中断后续本——逐本独立 exit 照旧呈报、禁自动重试不变；
@@ -2521,8 +2496,8 @@ async function l4RunGatedOnce(v, opt) {
 const L4_RECOVERY=openRecoveryStore();
 const L4_RECOVERY_ACTIVE=new Set();
 const l8Appends = appendJournal(path.join(PROJECT_ROOT,'runner','tmp','l8-project-appends'));
-const l8StateFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-state.json');
 const l8AutoEnabled = () => !CUSTOMER_PANEL && L4_ACC().includes('A') && process.env.L1_PROBE_ALLOW === '1';
+const l8StateFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-state.json');
 function clSnapshotFor(entry) {
   const {account:login,password}=entry.sysCred.cl;
   const key=loginTestKey('创量','',login,password,entry.acc);
@@ -2798,9 +2773,20 @@ async function executeL8Follow(account,task,target,stage) {
       submit:body=>api.submit(body,destinations),stage:()=>stage('append',matNames)});
   }).catch(error=>({status:target.stage==='append'?'review':'failed',reason:error.message}));
   if (append) return append.status ? append : {status:'failed',reason:append.note || append.error || '无法取得本档工作会话'};
-  stage('l1',matNames);
   // Carry the actual selected names into the durable interruption record.
+  stage('l1',matNames);
   const l1=await l8FollowPost('/api/jz1',{...scope,books:[book],confirmReal:true,clientRunId:'l8-l1-'+target.runId});
+  if (platform === 'fh') {
+    const run = l1.results?.[0];
+    const receipt = run?.contract;
+    const status = receipt?.链接处理;
+    const id = String(receipt?.推广ID ?? '');
+    if (run?.ok && run.accSetContext?.executionDigest === contextDigest && ['reused','created'].includes(status) && /^\d+$/.test(id)) {
+      stage('l1', null, { status, id, createdAt: receipt.链接创建时间 });
+    } else if (run?.linkCreateAttempted || run?.ok) {
+      stage('l1', null, { status:'unknown' });
+    }
+  }
   const {book:contractBook,fields,context: runContext,reason: handoffReason}=followContract(l1,{book,platform,account,contextDigest});
   if (!fields) return {status:'failed',reason:handoffReason,
     ...(['account-mismatch','identity-anchor-required','login-test-required','session-stale','jz-login-test-required','jz-ticket-invalid'].includes(l1.error) ||

@@ -57,44 +57,23 @@ check('scope check copies page fields that CDP cannot serialize from the reactiv
   assert.equal(read(), null);
 });
 check('initial capture and page material restoration use the same production reader', () => { assert.equal((runner.match(/await readQmBuildRuntime\(ev\)/g) || []).length, 2); assert(!runner.includes("const u = performance.getEntriesByType('resource')")); });
-for (const outcome of ['delayed', 'wrong-scope', 'wrong-account']) {
+for (const outcome of ['ok', 'wrong-scope', 'wrong-account', 'response-lost']) {
   const expected = { projectId: 'fixture-project', appId: 'fixture-app', accountId: 'fixture-account' };
-  const scopeStart = runner.indexOf('const QM_SCOPE_KEYS');
-  const scopeEnd = runner.indexOf('async function apiInit', scopeStart);
-  const postStart = runner.indexOf('const apiPost =');
-  const postEnd = runner.indexOf('// API 搜书', postStart);
-  let now = 0, reads = 0, submits = 0, locked = false;
-  const context = {
-    QM_VERIFIED: true, QM_EXPECTED_ANCHOR: expected.accountId, ENVX: expected, capturedAuth: '',
-    ws: {}, send() {}, console: { error() {} }, Date: { now: () => now },
-    sleep: async ms => { now += ms; },
-    pageLockRun: async fn => { locked = true; try { return await fn(); } finally { locked = false; } },
-    readQmIdentity: async (_, options) => {
-      assert(locked);
-      assert.equal(options.expectedId, expected.accountId);
-      if (outcome === 'wrong-account') throw new Error('qm-account-mismatch');
+  const start = runner.indexOf('const apiPost =');
+  const end = runner.indexOf('let API_BOOK', start);
+  let submits = 0;
+  const submit = vm.runInNewContext(runner.slice(start, end) + '\napiPost', {
+    ENVX: expected, liveMaterials: expected, QM_EXPECTED_ANCHOR: expected.accountId,
+    qmScopeMatches: () => outcome !== 'wrong-scope',
+    apiGet: async () => ({ code: 200, data: { account_id: outcome === 'wrong-account' ? 'other' : expected.accountId } }),
+    qmNodeCall: async (url, method) => {
+      assert.equal(method, 'POST'); submits++;
+      if (outcome === 'response-lost') throw Error('response-lost');
+      return { code: 200 };
     },
-    qmPageEnvEnsure: async () => 'ok',
-    qmNodeCall: () => assert.fail('verified submission must use the locked browser'),
-    ev: async expression => {
-      assert(locked);
-      if (expression.includes('?.userSelectorValue')) {
-        reads++;
-        return outcome === 'delayed' && reads > 2 ? expected : { ...expected, appId: 'other-app' };
-      }
-      assert(expression.includes('qm-page-scope-mismatch'));
-      submits++;
-      return '{"code":200}';
-    },
-  };
-  const submit = vm.runInNewContext(runner.slice(scopeStart, scopeEnd) + runner.slice(postStart, postEnd) + '\napiPost', context);
-  if (outcome === 'delayed') assert.equal((await submit('/fixture', {})).code, 200);
-  else await assert.rejects(() => submit('/fixture', {}), outcome === 'wrong-account' ? /qm-account-mismatch/ : /qm-page-scope-not-ready-before-submit/);
-  check('verified submit ' + outcome, () => {
-    assert.equal(submits, outcome === 'delayed' ? 1 : 0);
-    assert.equal(locked, false);
-    if (outcome === 'delayed') assert.equal(reads, 3);
-    if (outcome === 'wrong-scope') assert.equal(now, 15000);
   });
+  if (outcome === 'ok') assert.equal((await submit('/fixture', {})).code, 200);
+  else await assert.rejects(() => submit('/fixture', {}), /scope-mismatch|account-mismatch|response-lost/);
+  check('verified Node submission ' + outcome, () => assert.equal(submits, ['ok','response-lost'].includes(outcome) ? 1 : 0));
 }
 console.log(`qm-build-runtime: ${checks}/${checks} passed; production page checks and mocked browser calls, zero platform requests`);

@@ -77,10 +77,8 @@ for (const parse of [yyDouyinLaunch, injectedLaunch]) {
 // 执行跑手本体的两份取参/契约代码；页内版本先经过真实模板插值。
 const runnerSource = fs.readFileSync(new URL('./yy-api.mjs', import.meta.url), 'utf8');
 const nodeStart = runnerSource.indexOf('  // 2.12 作者令：');
-const pageStart = runnerSource.indexOf('      // 2.12 与 node 通道同源：');
-assert(nodeStart >= 0 && pageStart >= 0);
+assert(nodeStart >= 0);
 const nodeBlock = runnerSource.slice(nodeStart, runnerSource.indexOf("  console.error('[yy-node] 终态回查OK');", nodeStart));
-const pageBlock = runnerSource.slice(pageStart, runnerSource.indexOf("      log('终态回查OK');", pageStart));
 // 现场 copy 结构（仅保留字段结构，全部值为合成夹具）：无 dy 字段时不可冒充成功。
 const missingDyFixture = { app_id: 'fixture-app', original_id: 'fixture-original',
   miniprogram_path: 'pages/ordinary/index?link_id=222', miniprogram_work_path: 'pages/work/index', link_url: 'https://fixture.invalid/short' };
@@ -88,8 +86,7 @@ const responses = [ { data: launchFixture }, { data: missingDyFixture },
   { data: { ...launchFixture, dy_start_path: '' } }, { data: { ...launchFixture, dy_start_params: '' } },
   { data: { ...launchFixture, dy_start_path: 'https://fixture.invalid/' } },
   { data: { ...launchFixture, dy_start_params: 'link_id=222&link_id=333' } }, { err: 'fixture-copy-error' } ];
-for (const block of [nodeBlock, pageBlock]) {
-  for (const response of responses) {
+for (const response of responses) {
     let requests = 0;
     const context = { yyDouyinLaunch, fin: { id: '222', link_url: 'https://fixture.invalid/short' },
       row: { book_name: 'fixture book' }, BOOK: 'fixture book', pay: 3, mark: 1, out: { row: { book_name: 'fixture book' }, chapters: { pay: 3 } },
@@ -101,7 +98,7 @@ for (const block of [nodeBlock, pageBlock]) {
         return response;
       },
     };
-    const code = block === pageBlock ? vm.runInNewContext('`' + block + '`', context) : block;
+    const code = nodeBlock;
     const output = await vm.runInNewContext('(async () => {' + code + '; return out; })()', context);
     assert.equal(requests, 1);
     if (response === responses[0]) {
@@ -112,7 +109,6 @@ for (const block of [nodeBlock, pageBlock]) {
       assert.equal(output.contract, undefined); assert(output.detail.includes('禁止重建'));
     }
     checks++;
-  }
 }
 // 跑手本体只读分流：全部请求 GET、固定已有ID、失败不会调用生产通道/清缓存/登录。
 const probeStart = runnerSource.indexOf('async function yyCopyProbeMain() {');

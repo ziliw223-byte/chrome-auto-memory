@@ -105,21 +105,32 @@ const setScope = scope => ev(`(() => {
   return document.cookie;
 })()`);
 
-// ── 页面内 fetch 工具（POST 表单 / GET 页，返回 HTML 由页面自己解析）────────────────────
-const postForm = (url, obj) => ev(`(async () => {
-  const b = new URLSearchParams(${JSON.stringify(obj)});
-  const t = await fetch(${JSON.stringify(url)}, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: b }).then(r => r.text());
-  if (/login/i.test(location.href) || t.includes('login_login')) return { __loginDead: true };
-  const d = new DOMParser().parseFromString(t, 'text/html');
-  const ths = [...d.querySelectorAll('th')].map(x => x.innerText.trim()).filter(Boolean);
-  const rows = [...d.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.innerText.trim().replace(/\\s+/g, ' ')));
-  return { ths, rows, htmlLen: t.length };
-})()`);
-const getHtml = url => ev(`(async () => {
-  const t = await fetch(${JSON.stringify(url)}).then(r => r.text());
-  if (t.includes('login_login')) return { __loginDead: true };
-  return { html: t };
-})()`);
+// The selected session supplies cookies once. Table and form parsing use DOMParser.
+let businessBase, businessCookie;
+async function requestHtml(route, fields) {
+  const url = new URL(route, businessBase);
+  if (url.origin !== 'https://cp.yc.ifeng.com') throw new Error('凤凰网接口域不匹配');
+  const response = await fetch(url, {
+    method: fields ? 'POST' : 'GET',
+    headers: { Cookie: businessCookie },
+    body: fields ? new URLSearchParams(fields) : undefined,
+    redirect: 'manual', signal: AbortSignal.timeout(30000),
+  });
+  const html = await response.text();
+  if (response.status >= 300 && response.status < 400) throw new Error('凤凰网接口重定向，请复核登录态及已有链接');
+  if (!response.ok) throw new Error('凤凰网接口 HTTP ' + response.status);
+  return { status: response.status, html, __loginDead: html.includes('login_login') };
+}
+async function postForm(url, fields) {
+  const result = await requestHtml(url, fields);
+  if (result.__loginDead) return result;
+  return ev(`(() => {
+    const d = new DOMParser().parseFromString(${JSON.stringify(result.html)}, 'text/html');
+    const ths = [...d.querySelectorAll('th')].map(x => x.innerText.trim()).filter(Boolean);
+    const rows = [...d.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.innerText.trim().replace(/\\s+/g, ' ')));
+    return { ths, rows };
+  })()`);
+}
 
 const cellIdx = (ths, name, nTd) => {           // 列定位：表头数 vs 单元格数差 1 = 首列复选框
   const i = ths.indexOf(name); if (i < 0) return -1;
@@ -176,6 +187,16 @@ if (process.env.FH_POOL_PROBE === '1') {
  console.log(JSON.stringify({...c,miniapp:[selected],whoami:session.whoami,scope:selected.scope,manualLogin:true}));if(_ws)_ws.close();await flushExit(0);
 }
 
+businessBase = await ev('document.baseURI');
+if (new URL(businessBase).origin !== 'https://cp.yc.ifeng.com') die(3, '凤凰网页面域不匹配');
+const cookieUrl = new URL('put/rule/list.do', businessBase).href;
+const jar = (await send('Network.getCookies', { urls: [cookieUrl] })).cookies || [];
+const scopeNames = ['session_distributor_id', 'session_platform_id', 'session_package_value'];
+businessCookie = [
+  ...jar.filter(c => !scopeNames.includes(c.name)).map(c => c.name + '=' + c.value),
+  ...scopeNames.map(name => name + '=' + selected.scope[name]),
+].join('; ');
+
 // ── 2. 搜书（可选书单，按名精确匹配）──────────────────────────────────────────────────
 let bookId = process.env.FH_BOOK_ID || '';
 let verifiedBookName = '';
@@ -205,7 +226,7 @@ log(`bookId=${bookId} 备注=${REMARK}`);
 // ⛔ 2026-11-12 RCA 根治（UI 真实请求 diff 实证）：**必须 `?is_iaa=0`**——UI 弹窗 URL 带 `is_iaa=0`、
 //   hidden 提交 `is_iaa=0`；我方原先用 `?is_iaa=`（空）→ 服务端回 `msg="success"` 页却**静默不落行**
 //   （4 次实证零落行，全维扫描查无）。其余字段与 UI 逐字段一致（diff 见 runner/tmp/fh-rca3-report 系列）。
-const addPage = await getHtml('put/rule/add.do?is_iaa=0');
+const addPage = await requestHtml('put/rule/add.do?is_iaa=0');
 if (addPage.__loginDead) die(3, '创建页被弹回登录页 → 登录态失效，需作者人工登录');
 const formInfo = await ev(`(() => {
   const d = new DOMParser().parseFromString(${JSON.stringify(addPage.html)}, 'text/html');
@@ -241,14 +262,17 @@ const pickLatest = (r, wantRemark) => {
     at: cellIdx(ths, '创建时间', nTd), remark: cellIdx(ths, '备注信息', nTd), bookType: cellIdx(ths, '书籍类型', nTd)
   };
   if (Object.values(c).some(v => v < 0)) die(2, `规则列表表头不符: ${ths.join('/')}`);
-  const hits = rows.filter(x => String(x[c.remark] || '').trim() === wantRemark);   // 两侧 trim（UI 手填备注会带前导空格）
+  const hits = rows.filter(row =>
+    String(row[c.remark] || '').trim() === wantRemark &&
+    String(row[c.bookId]).trim() === String(bookId).trim() &&
+    row[c.lid]);
   if (!hits.length) return null;
   hits.sort((a, b) => String(b[c.at]).localeCompare(String(a[c.at])));
   const top = hits[0];
   const t = Date.parse(String(top[c.at]).replace(/\.\d+$/, '').replace(' ', 'T'));
   return { row: top, c, atMs: t, lid: top[c.lid], utm: top[c.utm], page: top[c.page], param: top[c.param], url: top[c.url], bookType: top[c.bookType] };
 };
-const contractOf = hit => ({
+const contractOf = (hit, linkAction) => ({
   账号: ACC,
   ...(verifiedBookName ? { 书名: verifiedBookName } : {}),
   书籍ID: String(bookId),
@@ -256,6 +280,8 @@ const contractOf = hit => ({
   //   cl-run4 NC_RE 已容忍 `(?:NB)?` 前缀）
   命名码: `${CHAIN === 'nb' ? 'NB' : ''}【T${HOLDER_NAME}-B${ncBookLocal(BOOK)}-P${PLAT}-PF${PF}-E${E}-FG${hit.lid}】`,
   推广ID: String(hit.lid),
+  链接处理: linkAction,
+  链接创建时间: Number.isFinite(hit.atMs) ? new Date(hit.atMs).toISOString() : '',
   推广链接: hit.url && hit.url.includes('?') ? hit.url : `${hit.page}?${hit.param}`,
   首个付费章: '',
   标号: String(MARK),
@@ -271,7 +297,7 @@ if (found && !FORCE) {
   const age = Date.now() - found.atMs;
   if (Number.isFinite(found.atMs) && age < DEDUP_MS && age >= 0) {
     log(`12h 防重窗命中：lid=${found.lid} 创建于 ${found.atMs ? new Date(found.atMs).toISOString() : '?'}（<12h）→ 复用吐契约`);
-    console.log(JSON.stringify(contractOf(found)));
+    console.log(JSON.stringify(contractOf(found, 'reused')));
     await flushExit(0);
   }
   log(`同名最新一条 ${age >= 0 ? Math.round(age / 3600000) + 'h' : '时间不可解析'} ≥12h → 放行重建`);
@@ -298,12 +324,10 @@ if (!SUBMIT) {
   await flushExit(0);
 }
 
-const saved = await ev(`(async () => {
-  const b = new URLSearchParams(${JSON.stringify(payload)});
-  const r = await fetch(${JSON.stringify(formInfo.action || 'put/rule/save.do')}, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: b });
-  const t = await r.text();
-  return { status: r.status, len: t.length, login: t.includes('login_login'), body: t.slice(0, 6000) };
-})()`);
+// Flush the attempt marker so the Panel can distinguish an uncertain write from a preflight failure.
+await new Promise(resolve => process.stderr.write('FH_LINK_CREATE_PENDING\n', resolve));
+const response = await requestHtml(formInfo.action || 'put/rule/save.do', payload);
+const saved = { status: response.status, len: response.html.length, login: response.__loginDead, body: response.html.slice(0, 6000) };
 if (saved.login) die(3, '创建被弹回登录页 → 登录态失效，需作者人工登录（禁重发防重复建链）');
 // 正文存档（RCA 用；2026-11-12 作者令第③项补检测：服务端异常页=HTTP 200 + `?????? (500)` + Java 栈，
 //   不含旧标记 `应用程序异常`/`异常 (\d+)` → 旧检测对此族全盲，exit 6 假回查未命中）
@@ -318,10 +342,11 @@ log(`save.do status=${saved.status} len=${saved.len}（正文存档 runner/tmp/f
 // ── 6. 回查裁决（未命中 exit 6，禁重发）───────────────────────────────────────────────
 let hit = null;
 for (let i = 0; i < 6 && !hit; i++) {
-  hit = pickLatest(await queryRules(), REMARK);
+  const latest = pickLatest(await queryRules(), REMARK);
+  if (latest && latest.lid !== found?.lid) hit = latest;
   if (!hit) await new Promise(r => setTimeout(r, 1500));
 }
 if (!hit) die(6, `创建后回查未命中（bookId=${bookId} remark=${REMARK}）→ 禁重发防重复建链，停问作者`);
-const out = contractOf(hit);
+const out = contractOf(hit, 'created');
 console.log(JSON.stringify(out));
 await flushExit(0);

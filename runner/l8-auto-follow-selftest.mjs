@@ -830,12 +830,12 @@ try {
   const phoenixFixture = {
     ACC:'A', HOLDER_NAME:'测试', BOOK:phoenixBook, verifiedBookName:phoenixBook, bookId:'1234567890123456789',
     CHAIN:'std', PLAT:'凤凰网', PF:'测试', E:'抖小', MARK:1, gender:'',
-    hit:{lid:42, page:'pages/fixture', param:'bookId=1234567890123456789'},
+    hit:{lid:42, page:'pages/fixture', param:'bookId=1234567890123456789', atMs:Date.parse('2026-11-21T04:00:00Z')},
   };
   vm.runInNewContext([
     section('const contractOf =', 'const found = pickLatest', phoenix),
     section('function injectSplit(', '// 2026-11-09 多路并行'),
-    'globalThis.receipt = () => injectSplit(JSON.parse(JSON.stringify(contractOf(hit))));',
+    'globalThis.receipt = (action) => injectSplit(JSON.parse(JSON.stringify(contractOf(hit, action))));',
   ].join('\n'), phoenixFixture);
   returnedContract = phoenixFixture.receipt();
   assert.equal(returnedContract.账号,'A');
@@ -851,6 +851,40 @@ try {
     assert.equal(attempts,1);
     assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
   }
+  for (const [tier, status] of [['bid-2','reused'],['bid-3','created'],['bid-3','unknown']]) {
+    const filename = path.join(root,`phoenix-${status}.json`);
+    returnedContract = phoenixFixture.receipt(status);
+    const expected = status === 'unknown' ? {status} : {status,id:'42',createdAt:'2026-11-21T04:00:00.000Z'};
+    const originalPost = fixture.l8FollowPost;
+    fixture.l8FollowPost = async (route, body) => {
+      if (route === '/api/jz1' && status === 'unknown') return {results:[{ok:false,exitCode:6,linkCreateAttempted:true}]};
+      if (route === '/api/l4') {
+        assert.deepEqual(JSON.parse(fs.readFileSync(filename)).tasks[0].targets[0].linkReceipt,expected);
+        return {ok:false,note:'模拟 L4 失败'};
+      }
+      return originalPost(route, body);
+    };
+    const queueOptions = {configured:()=>true,execute:fixture.runFollow,reconcile:()=>null,now:()=>1000};
+    const queue = openAutoFollow(filename,queueOptions);
+    queue.start(planAutoFollow({
+      hits:[{剧集:'投放书-凤凰网-抖小',素材名称:`top-${phoenixBook}-261120`,消耗:8}],
+      account:'A',tiers:[tier],eligible:()=>({contextDigest:'fixture'}),accepted:new Map(),
+    }));
+    await queue.tick();
+    const savedTarget = openAutoFollow(filename,queueOptions).view().tasks[0].targets[0];
+    assert.deepEqual(savedTarget.linkReceipt,expected);
+    assert.equal(savedTarget.status,'failed');
+    assert.equal(savedTarget.stage,status === 'unknown' ? 'l1' : 'submit');
+    fixture.l8FollowPost = originalPost;
+  }
+  routes.length = 0;
+  const l8Html = fs.readFileSync(new URL('./panel/l8.html',import.meta.url),'utf8');
+  const render = vm.runInNewContext(
+    section('const beijingTime =', 'function renderAutoReport(', l8Html)+'\nrenderLinkReceipt',
+    {esc:String},
+  );
+  assert.match(render('fh',{linkReceipt:{status:'reused',id:'42',createdAt:'2026-11-21T04:00:00Z'}}),/推广链接 · 复用 · 推广 ID 42.*12:00:00/);
+  assert.match(render('fh',{stage:'l1',status:'failed'}),/推广链接 · 待核对/);
   phoenixFixture.verifiedBookName = '';
   assert.equal(phoenixFixture.receipt().书名,undefined);
   assert.equal(phoenixFixture.receipt().书籍ID,phoenixFixture.bookId);

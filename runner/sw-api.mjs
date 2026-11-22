@@ -47,7 +47,7 @@ const BASE = 'https://nds.sweetystory.com';
 const NO_SUBMIT = process.env.SW_TEST === '1';
 const LIST_TPL = process.env.SW_LIST_TPL === '1'; // 2026-10-24 只读枚举档（作者令「自己去探针」）：书名可省
 const LOGIN_PROBE = process.env.SW_LOGIN_PROBE === '1'; // 2026-11-03 A/B 双机掉登 RCA 判定探针（只读档，同 SW_LIST_TPL 先例）：不搜书不 POST 不建链
-const FETCH_MODE = (process.env.SW_FETCH || 'auto').toLowerCase(); // 2026-11-06 RCA 三轮·作者令「c1+c2」：auto=C1 页内执行+失败回落 C2 浏览器头；node=仅 C2；raw=旧三头裸 fetch（对拍逃生）
+const FETCH_MODE = process.env.SW_FETCH === 'raw' ? 'raw' : 'node';
 const BOOK = process.argv[2] || (LIST_TPL ? '(枚举档)' : LOGIN_PROBE ? '(探针档)' : '');
 if (!BOOK) { console.error('用法: node runner/sw-api.mjs "书名"（或 SW_LIST_TPL=1 只读枚举充值/回传候选表；SW_LOGIN_PROBE=1 只读登录判定探针）'); process.exit(2); }
 
@@ -70,7 +70,7 @@ const LINK_NAME = chanName(BOOK, 'sweetystory'); // A=抖小-汪自立-书名 / 
 const PLAT = '边锋'; // 作者定名 2026-10-19：命名码 P 段用「边锋」（原「掌心」作废）
 console.error('[stage] start');
 console.error(`审题: 书名=${BOOK} 账号=${isB() ? 'B' : 'A'} 小程序=${WANT_MP_NAME} 充值模板=${WANT_PAY_TPL} 回传模板=${WANT_CB_TPL} 链接名=${LINK_NAME}${NO_SUBMIT ? '（零写入档 SW_TEST=1）' : ''}`);
-console.error(`fetch: ${FETCH_MODE === 'auto' ? 'C1 页内执行（CDP Runtime.evaluate，失败回落 C2 浏览器头）' : FETCH_MODE === 'node' ? 'C2 node 浏览器头' : 'raw 旧三头裸 fetch（逃生档）'}`);
+console.error(`fetch: ${FETCH_MODE === 'node' ? 'C2 node 浏览器头' : 'raw 旧三头裸 fetch（逃生档）'}`);
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws, id = 0; const pend = new Map();
@@ -161,31 +161,6 @@ function c2Headers(method) {
 }
 // 页内 fetch：sent=false=确定未派出（可安全回落 C2）；sent=true+status=HTTP 码=已回包；
 // sent=true+status=0=已派发但失败/未知（禁对创建重发；读请求可回落 C2 补一次）
-async function pageFetch(method, path, body) {
-  if (!ws) { try { await connect(true); } catch { ws = null; } if (!ws) return { sent: false, err: 'cdp-unavailable' }; }
-  const expr = `(async () => {
-    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 30000);
-    try {
-      const r = await fetch(${JSON.stringify(BASE + path)}, { method: ${JSON.stringify(method)},
-        headers: { Authorization: ${JSON.stringify(TOKEN)}, 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: ${body ? JSON.stringify(JSON.stringify(body)) : 'undefined'}, signal: ctl.signal });
-      const text = await r.text();
-      return JSON.stringify({ status: r.status, text });
-    } catch (e) { return JSON.stringify({ status: 0, err: String((e && e.message) || e) }); }
-    finally { clearTimeout(to); }
-  })()`;
-  let out;
-  try {
-    let to; const limit = new Promise((_, rej) => { to = setTimeout(() => rej(new Error('ev-timeout 35s')), 35000); });
-    try { out = await Promise.race([ev(expr), limit]); } finally { clearTimeout(to); }
-  } catch (e) { return { sent: true, status: 0, err: 'ev:' + String((e && e.message) || e).slice(0, 160) }; }
-  let o; try { o = JSON.parse(String(out)); } catch { return { sent: true, status: 0, err: 'bad-out' }; }
-  if (!o || typeof o.status !== 'number') return { sent: true, status: 0, err: 'bad-out' };
-  if (o.status === 0) return { sent: true, status: 0, err: String(o.err || 'page-fetch-fail').slice(0, 160) };
-  let json = null; try { json = JSON.parse(o.text); } catch {}
-  return { sent: true, status: o.status, json, raw: json ? null : String(o.text || '').slice(0, 300) };
-}
-
 // ── node 侧 fetch（带 token；与 axios 同源等价）────────────────────────────
 // 2026-10-27 网络自愈（作者令「失败自己找问题」；照 clFetch 先例「网络级瞬时错误自愈 ≤2 次」）：
 //   批跑实测 8 连 7 挂 UND_ERR_CONNECT_TIMEOUT（机器1→nds 线路/负载分钟级抖动：失败时刻总伴随
@@ -204,19 +179,6 @@ async function api(method, path, body) {
   //   依据=受控对照：安静 20/20（avg 146ms）vs 负载 19/20（max 10578ms）——重试晚于高峰即可成。
   let lastErr = null;
   for (let att = 1; att <= tries; att++) {
-    // ── C1 页内执行（auto 档；node/raw 档跳过）──────────────────────────
-    if (FETCH_MODE === 'auto') {
-      const p = await pageFetch(method, path, body);
-      if (p.sent && p.status) return { status: p.status, json: p.json, raw: p.raw };
-      if (p.sent && !p.status) { // 已派发但失败/未知
-        if (isCreate) { console.error(`请求异常 ${method} ${path}: ${p.err}（创建请求已派发，禁重发防重复建链）`); process.exit(2); }
-        console.error(`C1 页内请求异常(第${att}次) ${method} ${path}: ${p.err} → 回落 C2${att < tries ? '' : '（末次）'}`);
-        // 读请求：同轮直接落 C2 补一次（页内已派发失败，读重发无副作用）
-      } else {
-        // sent=false（CDP 不可用）→ 直接落 C2，不计页内异常
-      }
-    }
-    // ── C2 node fetch（auto 回落 / node 档；raw 档=旧三头裸 fetch）────────
     const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 30000);
     let r;
     try {

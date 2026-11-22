@@ -90,8 +90,8 @@ const tplUsed = m => TPL_FORCE || ((l1Recharge('七猫', acc(), NB_CHAIN ? 'nb' 
 // 定价三档（2026-10-18 作者令「B账号以后改成2」；2026-10-20 C=小额档同 B）：B/C=2 元/章、A=4 元/章
 const _qmPriceNode = l1Chain('七猫', acc(), process.env.L1_CHAIN === 'nb' ? 'nb' : 'std') || {};
 const PRICE = process.env.QM_PRICE || _qmPriceNode.price || l1Deploy('qm.price.' + acc()) || (isB() || isC() ? '2' : '4'); // 账户档 > env > deploy > 原缺省
-const API_MODE = process.env.QM_API !== '0';           // 2026-10-19「修」：缺省 API 主路，QM_API=0 回 UI 旧路保底
-const API_SUBMIT = process.env.QM_API_SUBMIT !== '0';
+const API_MODE = true;           // 2026-10-19「修」：缺省 API 主路，QM_API=0 回 UI 旧路保底
+const API_SUBMIT = true;
 if (QM_CONTEXT && (!API_MODE || !API_SUBMIT)) throw new Error('qm-selected-set-requires-api-route'); // 2026-10-19 作者令「改」：建链纯 API POST 缺省开（A/B 双档真发实证）；QM_API_SUBMIT=0 回 DOM 弹窗路
 const QM_WS_TIMEOUT = +(process.env.QM_WS_TIMEOUT || 90000); // CDP send 超时闸（exit 13 挂死防护）
 let NAME = BOOK ? chanName(BOOK) : ''; // A=抖小-汪自立-书名 / B=抖小-向子龙-书名（2026-11-02 渠道名前缀改版；见 chanName）；2026-11-09 纯ID行档书名反查后补落
@@ -287,7 +287,7 @@ async function apiInit(env) {
   }
   const envReal = await readQmBuildRuntime(ev);
   if (envReal.err) { console.error('[API] 构建常量提取失败:', envReal.err, '→ 停下问'); process.exit(2); }
-  console.error(`[API] 构建常量 ${JSON.stringify(envReal)}`);
+  console.error('[API] 当前应用的请求材料已就绪');
   const me = await apiInPage('/api/account/user-info?env=&t=' + Date.now());
   if (me.code !== 200 || !me.data || !me.data.account_id) {
     console.error('登录态失效（user-info 无 account_id）→ exit 3');
@@ -308,7 +308,8 @@ async function apiInit(env) {
       const u = st.userSelectorValue || {};
       return JSON.stringify({ secret: (E.project || '') + (E.secret || ''), prefix: (E.apiUrl || '') + (E.prefix || ''), projectId: u.projectId, appId: u.appId, accountId: u.accountId, uid: st.userId || '' });
     })()`)));
-    if (mats.secret && mats.secret.length > 20) {
+    if (mats.secret && mats.secret.length > 20 && qmScopeMatches(mats, env)) {
+      liveMaterials = { ...mats, auth: capturedAuth };
       fs.mkdirSync(new URL('./tmp/', import.meta.url), { recursive: true });
       fs.writeFileSync(qmAuthFile(), JSON.stringify(Object.assign({ auth: capturedAuth }, mats, { capturedAt: Date.now() })), { mode: 0o600 });
       console.error('[qm-node] 直跑材料已缓存（供 node 直跑）');
@@ -332,12 +333,10 @@ function qmLoadMats() {
   } catch (e) { if ((e && e.code) !== 'ENOENT') console.error('[qm-node] 材料读取失败: ' + String(e && e.message || e)); }
   return null;
 }
-let QM_NODE_TRIED = false, QM_NODE_LOGGED = false;
+let liveMaterials = null;
 async function qmNodeCall(full, method, D) {
-  if (QM_VERIFIED) return null; // Verified sets only use this live scratch page; never an old valid auth cache.
-  if (process.env.QM_NODE === '0') return null; // 逃生/对照开关（2026-10-23）：QM_NODE=0 强制页内通道
-  const M = QM_NODE_TRIED ? null : qmLoadMats();
-  if (!M) return null; // null=回落页内
+  const M = liveMaterials;
+  if (!M) throw new Error('七猫当前账号或小程序缺少已校验的请求材料');
   let u2 = full; if (M.prefix && u2.startsWith(M.prefix)) u2 = u2.slice(M.prefix.length);
   const authPart = 'Authorization=' + JSON.stringify(M.auth);
   const dataPart = method === 'POST' && D ? Object.keys(D).sort().filter(k => D[k] !== undefined).map(k => k + '=' + JSON.stringify(D[k])).join('&') : '';
@@ -352,11 +351,9 @@ async function qmNodeCall(full, method, D) {
   try {
     const r = await fetch(full, { method, headers: Object.assign(hs, method === 'POST' ? { 'Content-Type': 'application/json' } : {}), body: method === 'POST' ? JSON.stringify(D) : undefined, signal: ctl.signal });
     clearTimeout(to);
-    if (r.status !== 200) { QM_NODE_TRIED = true; console.error(`[qm-node] 纯 HTTP 非 200（${r.status}）→ 回落页内通道`); return null; }
-    const t = await r.text();
-    if (!QM_NODE_LOGGED) { QM_NODE_LOGGED = true; console.error('[qm-node] 纯 HTTP 直跑命中缓存材料（签名 node 复算，免浏览器）'); }
-    try { return JSON.parse(t); } catch { return { code: 0, _raw: t.slice(0, 160) }; }
-  } catch (e) { clearTimeout(to); QM_NODE_TRIED = true; console.error('[qm-node] node 直跑异常 → 回落页内通道: ' + String(e && e.message || e)); return null; }
+    if (r.status !== 200) throw new Error('七猫 HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(to); }
 }
 const qmPageEnvEnsure = async () => {
   if (String(await ev('!!window.__qm_env')) === 'true') return 'alive';
@@ -392,62 +389,19 @@ const apiInPage = async pathq => { if (await qmPageEnvEnsure() === 'no-index-js'
 // ── 2026-11-09 多路并行：鉴权懒初始化 + 页内通道互斥锁 ─────────────────────────
 //   材料缓存新鲜时全程纯 HTTP 零页面（fetch 位并行安全）；缺鉴权/回落页内通道才碰页面，且持锁独占该口。
 let ENVX = null; // main 流程 ensureEnv() 后落定（懒 apiInit 用）
-let AUTH_TRYING = false;
-async function ensureAuth() {
-  if (capturedAuth || AUTH_TRYING) return;
-  AUTH_TRYING = true;
-  try { await apiInit(ENVX || (await ensureEnv())); } finally { AUTH_TRYING = false; }
-}
-async function pageLockRun(fn) {
-  await ensureAuth();
-  if (!(await acquirePageLock(`qm-${PORT}`))) { console.error('[qm-page] 页内通道互斥锁等待超时 → 停下问作者（禁硬闯共用页）'); process.exit(2); }
-  try { return await fn(); } finally { releasePageLock(`qm-${PORT}`); }
-}
-const apiGet = async (p, extra = '') => {
-  const pathq = `${p}${p.includes('?') ? '&' : '?'}env=&t=${Date.now()}${extra}`;
-  const n = await qmNodeCall('https://new-media-fx.qimao.com' + pathq, 'GET', null); // node 直跑优先；null=回落页内
-  if (n) return n;
-  return pageLockRun(() => apiInPage(pathq)); // 2026-11-09 回落页内通道持锁独占
+const apiGet = (path, extra = '') => {
+  const query = path + (path.includes('?') ? '&' : '?') + 'env=&t=' + Date.now() + extra;
+  return qmNodeCall('https://new-media-fx.qimao.com' + query, 'GET', null);
 };
-const apiPost = async (pathq, data) => {
-  if (!QM_VERIFIED) {
-    const n = await qmNodeCall('https://new-media-fx.qimao.com' + pathq + '?env=&t=' + Date.now(), 'POST', data);
-    if (n) return n;
-  }
-  return pageLockRun(async () => {
-  if (QM_VERIFIED) {
-    await readQmIdentity({ ws, send, ev }, { expectedId: QM_EXPECTED_ANCHOR });
-    if (!await waitForQmScope(ENVX)) throw new Error('qm-page-scope-not-ready-before-submit');
-  }
-  if (await qmPageEnvEnsure() === 'no-index-js') throw new Error('qm-build-not-ready');
-  return JSON.parse(String(await ev(`(async () => {
-  const E = window.__qm_env || {};
-  const el = document.querySelector('#app') || document.body;
-  const st = el.__vue_app__.config.globalProperties.$pinia.state.value;
-  const u = (st.user && st.user.userSelectorValue) || {};
-  const uid = (st.user && st.user.userId) || '';
-  const auth = ${JSON.stringify(capturedAuth)};
-  const secret = (E.project || '') + (E.secret || '');
-  const prefix = (E.apiUrl || '') + (E.prefix || '');
-  let full = ${JSON.stringify(pathq)} + '?env=&t=' + Date.now();
-  if (!/^http/.test(full)) full = location.origin + full;
-  let u2 = full; if (prefix && u2.startsWith(prefix)) u2 = u2.slice(prefix.length);
-  const D = ${JSON.stringify(data)};
-  const expected = ${JSON.stringify(ENVX)};
-  if (expected && !['projectId', 'appId', 'accountId'].every(key => String(u[key] ?? '') === String(expected[key]))) throw new Error('qm-page-scope-mismatch');
-  const authPart = 'Authorization=' + JSON.stringify(auth);
-  const dataPart = Object.keys(D).sort().filter(k => D[k] !== undefined).map(k => k + '=' + JSON.stringify(D[k])).join('&');
-  const raw = u2 + '&' + authPart + '&' + dataPart + '&' + secret;
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
-  const sig = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-  const hs = { 'Content-Type': 'application/json', Authorization: auth, signature: sig, 'X-Requested-With': 'XMLHttpRequest',
-    project: u.projectId === '0' ? '' : (u.projectId || ''), 'app-id': u.appId === '0' ? '' : (u.appId || ''), 'target-id': u.accountId === '0' ? '' : (u.accountId || '') };
-  if (uid) hs['Current-Account-Id'] = String(uid);
-  const r = await fetch(full, { method: 'POST', credentials: 'include', headers: hs, body: JSON.stringify(D) });
-  return await r.text();
-})()`))); }); };
-// API 搜书：全名原样精确匹配（无精确 exit 5；多精确=取 create_time〔添加时间〕最新一本，2026-11-14 作者令——取代 2026-11-05「默认取第一本」旧令；
-//   仅第一页 page_size=50 内比不跨页；时间缺失/不可解析行排末尾，全缺失→回落返回序第一本+warn 保守不阻断；并列→返回序靠前者；模糊候选只报不取）
+const apiPost = async (path, data) => {
+  if (!qmScopeMatches(liveMaterials, ENVX)) throw new Error('qm-request-scope-mismatch');
+  const me = await apiGet('/api/account/user-info');
+  const identity = String(me?.data?.account_id || '');
+  if (me.code !== 200 || identity !== String(ENVX.accountId) ||
+      (QM_EXPECTED_ANCHOR && identity !== QM_EXPECTED_ANCHOR)) throw new Error('qm-account-mismatch');
+  return qmNodeCall('https://new-media-fx.qimao.com' + path + '?env=&t=' + Date.now(), 'POST', data);
+};
+
 let API_BOOK = null;
 async function apiSearchBook() {
   const t0 = Date.now();
@@ -627,7 +581,8 @@ async function apiCreate(bookId) {
       console.error('payload: ' + JSON.stringify(payload));
       console.log(JSON.stringify({ 书名: BOOK, 书籍ID: bookId, 价格: PRICE, 总章节: TOTAL, 首个付费章: FIRST_PAID, 差值: DIFF, 标号: MARK, 推广链接ID: '', 命名码: `【T${holder()}-B${ncBook(BOOK)}-P七猫-PF中短-E${edan()}-FG】`, 建链payload: payload, 冒烟: true, 未提交: true }));
       // 2026-10-30 根治：stdout=管道异步写，写完契约立即 exit(0) 会截断未刷出的缓冲 → 等排空再退（同 zh-api/jz-api 口径）
-      process.stdout.write('', () => process.exit(0));
+      await new Promise(resolve => process.stdout.write('', resolve));
+      process.exit(0);
     }
     const cr = await apiPost('/api/promotion/create', payload);
     if (cr.code === 200) {
@@ -659,7 +614,7 @@ const FIND_END = _fqDate(new Date());
 let PROMOTE_URL = '';
 async function apiFindLink(env, bookId) {
   const pm = await qmPromoMine(env);
-  if (pm.err) { console.error('[API] → 回退 DOM 回查'); return findLink(env, bookId); }
+  if (pm.err) throw new Error('七猫推广列表回查失败');
   if (!pm.rows.length) return null;
   const m = pm.rows[0];
   PROMOTE_URL = String(m.promotion_url || '');   // 2026-11-05 提速：回查命中即取平台真值 URL，供契约直出
@@ -670,21 +625,6 @@ async function apiFindLink(env, bookId) {
 //   签名通道就绪（刀2 缺省免导航）+ 近 90 天窗分页 + 前缀匹配渠道名（实际名带系统 _N 补号后缀）
 //   返回 { err, rows }：err=true=接口异常（调用方自行降级）；rows 按 create_time 倒序（最新在前）
 async function qmPromoMine(env) {
-  if (process.env.QM_API_FIND_NAV === '1') {
-    const curUrl = String(await ev('location.href'));
-    if (!curUrl.includes('/promotion-link') || String(await ev('!!window.__qm_env')) !== 'true') {
-      await nav(`${BASE}/backend/link-manage/promotion-link?projectId=${env.projectId}&appId=${env.appId}&accountId=${env.accountId}`);
-      await qmPageEnvEnsure();
-    }
-  } else {
-    const st = await qmPageEnvEnsure();
-    console.error(`[API] promotion/list 通道就绪：__qm_env=${st}（当前页直调）`);
-    if (st === 'no-index-js') {
-      console.error('[API] 当前页取不到 bundle → 回退旧路：导航到推广页再签');
-      await nav(`${BASE}/backend/link-manage/promotion-link?projectId=${env.projectId}&appId=${env.appId}&accountId=${env.accountId}`);
-      await qmPageEnvEnsure();
-    }
-  }
   let mine = [];
   for (let pg = 1; pg <= 3 && mine.length === 0; pg++) {
     const lr = await apiGet(`/api/promotion/list?page=${pg}&page_size=50`, `&start_time=${FIND_START}&end_time=${FIND_END}`);
@@ -700,81 +640,6 @@ async function qmPromoMine(env) {
 // ── 12h 预检（2026-11-02 作者令·L1 12h 统一防重窗，真源 runner/l1dup.mjs）──────
 //   同名最新一条 <12h → 复用（跳过建链，交回查段吐契约）；≥12h → 放行重建；
 //   接口异常 → null（放行建链，回查段兜底裁决——预检是防呆，不比回查更硬）。
-async function apiPreCheck12h(env) {
-  try {
-    const pm = await qmPromoMine(env);
-    if (pm.err) { console.error('[12h窗] 预检列表接口异常 → 放行建链（回查段兜底）'); return null; }
-    return pm.rows[0] || null;
-  } catch (e) { console.error('[12h窗] 预检异常 → 放行建链: ' + String(e && e.message || e)); return null; }
-}
-
-// ── 真实键入（antd 表单原生 setter 不触发查询，2026-10-09 实测必须键入）──
-async function typeInto(sel, text) {
-  const box = await q(`(() => { const i = document.querySelector(${JSON.stringify(sel)}); if (!i) return null; i.scrollIntoView({block:'center'}); const r = i.getBoundingClientRect(); return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+r.height/2)}; })()`);
-  if (!box || box.err) return false;
-  await clickAt(box.x, box.y);
-  await sleep(400);
-  await ev(`(document.querySelector(${JSON.stringify(sel)}).focus(), 1)`);
-  await sleep(250);
-  // 清旧值（逐字符退格，最多 40）
-  await ev(`(() => { const i = document.querySelector(${JSON.stringify(sel)}); i.select && i.select(); return 1; })()`);
-  for (let k = 0; k < 40; k++) await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
-  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
-  await sleep(300);
-  await send('Input.insertText', { text: String(text) });
-  await sleep(600);
-  const got = String(await ev(`(document.querySelector(${JSON.stringify(sel)})||{value:''}).value`));
-  return got === String(text);
-}
-
-// ── 关下拉（不能用 Esc：会连「生成推广链接」弹窗一起关掉，2026-10-09 实测）→ 点弹窗标题栏 ──
-async function closeDdl() {
-  const has = await q(`!!document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')`);
-  if (!has) return;
-  const t = await q(`(() => { const m = [...document.querySelectorAll('.ant-modal')].find(x => x.getBoundingClientRect().width>0); if (m) { const h = m.querySelector('.ant-modal-header') || m; const r = h.getBoundingClientRect(); if (r.width) return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+Math.min(r.height/2, 20))}; } return {x: 6, y: 6}; })()`);
-  if (t && t.x !== undefined) await clickAt(t.x, t.y);
-  await sleep(500);
-}
-
-// ── antd select 点选（by.id=字段input id）：hover 首项+mouseWheel 翻页 ──
-async function pickSelect(by, want) {
-  const read = async () => await q(by.id
-    ? `(() => { const i = document.querySelector('#${by.id}'); const s = (i && i.closest('.ant-form-item')) || null; const sel = (s && s.querySelector('.ant-select')) || i; return sel ? (sel.innerText||'').replace(/\\s+/g,' ').trim() : '(无)'; })()`
-    : `(() => { const s = [...document.querySelectorAll('.ant-select')].filter(x=>x.getBoundingClientRect().width>0)[${by.idx}]; return s ? (s.innerText||'').replace(/\\s+/g,' ').trim() : '(无)'; })()`);
-  for (let att = 1; att <= 3; att++) {
-    const cur = await read();
-    if (String(cur).includes(want)) { console.error(`  已是「${cur}」`); return true; }
-    await closeDdl();
-    const box = await q(by.id
-      ? `(() => { const i = document.querySelector('#${by.id}'); const holder = (i && i.closest('.ant-form-item')) || document; const sel = holder.querySelector('.ant-select') || i; if (!sel) return null; sel.scrollIntoView({block:'center'}); const r = sel.getBoundingClientRect(); return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+r.height/2)}; })()`
-      : `(() => { const s = [...document.querySelectorAll('.ant-select')].filter(x=>x.getBoundingClientRect().width>0)[${by.idx}]; if (!s) return null; const r = s.getBoundingClientRect(); return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+r.height/2)}; })()`);
-    if (!box || box.err) { console.error('  选择器未找到', JSON.stringify(by)); continue; }
-    await clickAt(box.x, box.y);
-    let opened = false;
-    for (let i = 0; i < 6; i++) { await sleep(500); const n = await q(`[...document.querySelectorAll('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option, .ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item')].filter(x=>x.getBoundingClientRect().width>0).length`); if (n) { opened = true; break; } }
-    if (!opened) { console.error(`  第${att}次下拉未渲染`); continue; }
-    let hit = null;
-    for (let i = 0; i < 8; i++) {
-      hit = await q(`(() => { const items = [...document.querySelectorAll('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option, .ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item')].filter(x=>x.getBoundingClientRect().width>0); const t = items.find(x => (x.innerText||'').replace(/\\s+/g,'').includes(${JSON.stringify(want)})); if (!t) return null; const b = t.getBoundingClientRect(); return {x: Math.round(b.x+b.width/2), y: Math.round(b.y+b.height/2), t: (t.innerText||'').replace(/\\s+/g,' ').trim()}; })()`);
-      if (hit && !hit.err) break;
-      const first = await q(`(() => { const items = [...document.querySelectorAll('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option, .ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item')].filter(x=>x.getBoundingClientRect().width>0); if (!items.length) return null; const b = items[0].getBoundingClientRect(); return {x: Math.round(b.x+b.width/2), y: Math.round(b.y+b.height/2)}; })()`);
-      if (!first) break;
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: first.x, y: first.y });
-      await sleep(350);
-      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: first.x, y: first.y, deltaX: 0, deltaY: 240 });
-      await sleep(700);
-    }
-    if (!hit) { console.error(`  第${att}次无候选「${want}」`); await closeDdl(); continue; }
-    console.error(`  候选「${hit.t}」→ 点击`);
-    await clickAt(hit.x, hit.y);
-    await sleep(1800);
-    const got = await read();
-    if (String(got).includes(want)) { console.error(`  → ${got}`); return true; }
-    console.error(`  第${att}次点后回读「${got}」`);
-  }
-  return false;
-}
-
 // ── 环境：走 qm-env 跑手本体 ──
 // 刀4（2026-10-22 提速，作者裁决「可以」）：qm-env 子进程 TTL 复用——同账号、同小程序、env 文件在 QM_ENV_TTL 内（缺省 10min）
 //   直接复用 tmp/qm-env*.json，不再每本重跑 qm-env（登录判定/双选择器识别那一大段）。=0 每本重跑=旧行为。
@@ -818,357 +683,18 @@ async function ensureEnv() {
   } finally { releasePageLock(`qm-${PORT}`); }
 }
 
-// ── 「全部书库」tab（作者令 2026-10-13，p12《新婚夜…》教训）：书库内容页默认停在「短篇书库」tab，
-//   长篇书在短篇 tab 下查询 rows=0 判成「书库无此书」→ 搜书前必须先切「全部书库」tab 再键入查询 ──
-async function selectAllLibTab() {
-  const readTab = `(() => { const t = [...document.querySelectorAll('.ant-tabs-tab')].find(x => (x.innerText||'').replace(/\\s+/g,'') === '全部书库'); if (!t) return null; const b = (t.querySelector('.ant-tabs-tab-btn') || t).getBoundingClientRect(); return { active: t.classList.contains('ant-tabs-tab-active'), x: Math.round(b.x+b.width/2), y: Math.round(b.y+b.height/2) }; })()`;
-  // 2026-10-19 修（作者令「修之后补跑」）：nav+固定 4s 后 .ant-tabs-tab 有时还没挂上（batch-20261019-2132
-  //   A 侧 6 本 3 过 3 挂=间歇性绘页时序，非平台改版）→ 先轮询 ≤15s 等 tab 出现，仍无才判结构变化停下问。
-  let cur = await q(readTab);
-  for (let i = 1; i <= 15 && (!cur || cur.err); i++) { await sleep(1000); cur = await q(readTab); }
-  if (!cur || cur.err) {
-    console.error('页面无「全部书库」tab（页面结构变化），停下问用户');
-    console.error('  诊断: href=' + String(await ev('location.href')).slice(0, 160) +
-      ' tabs=' + JSON.stringify(await q(`[...document.querySelectorAll('.ant-tabs-tab')].map(x=>(x.innerText||'').trim())`)).slice(0, 200));
-    process.exit(2);
-  }
-  if (cur.active) { console.error('  已在「全部书库」tab'); return true; }
-  await send('Page.bringToFront'); await sleep(500);
-  for (let att = 1; att <= 3; att++) {
-    const pos = att === 1 ? cur : await q(readTab);
-    if (!pos) break;
-    console.error(`  切「全部书库」tab @${pos.x},${pos.y}（第${att}次）`);
-    await clickAt(pos.x, pos.y);
-    for (let i = 0; i < 8; i++) {
-      await sleep(1000);
-      const act = await q(`(() => { const t = [...document.querySelectorAll('.ant-tabs-tab')].find(x => (x.innerText||'').replace(/\\s+/g,'') === '全部书库'); return !!(t && t.classList.contains('ant-tabs-tab-active')); })()`);
-      if (act) { console.error('  → 已切到「全部书库」，等表格重绘'); await sleep(2500); return true; }
-    }
-  }
-  console.error('「全部书库」tab 切换失败，停下问用户'); process.exit(2);
-}
-
-// ── 目标行：搜书名 → 唯一命中行（返回 bookId + 行内按钮坐标）──
-let ROW = null;
-async function findBookRow(env) {
-  await nav(`${BASE}/backend/book-manage/book-content/index?projectId=${env.projectId}&appId=${env.appId}&accountId=${env.accountId}`);
-  await sleep(4000);
-  await selectAllLibTab();
-  if (!await typeInto('#form_item_book_name', BOOK)) { console.error('书名筛选框键入失败，停下问用户'); process.exit(2); }
-  const clicked = await ev(`(() => { const btns = [...document.querySelectorAll('button')].filter(x => (x.innerText||'').replace(/\\s+/g,'') === '查询' && x.getBoundingClientRect().width>0); if (!btns.length) return 0; btns[0].click(); return btns.length; })()`);
-  if (!clicked) { console.error('查询按钮未找到'); process.exit(2); }
-  // 2026-11-13 分型（雷霆机加固）：18s 内「零行（渲染卡/未回）」与「有行无精确命中（真无书）」原本同句 exit 5
-  //   → 慢渲染被误判 A 类无书。末段按现场分三型：有行无命中 / 空态已渲染(真无书) / 零行无空态(渲染卡=页面异常)。
-  let sawRows = 0;
-  for (let i = 0; i < 12; i++) {
-    await sleep(1500);
-    const r = await q(`(() => {
-      const rows = [...document.querySelectorAll('.ant-table-tbody tr')].filter(tr => (tr.innerText||'').trim().length > 10);
-      if (!rows.length) return {rows: 0};
-      const exact = rows.filter(tr => (tr.innerText||'').includes(${JSON.stringify(BOOK.slice(0, 4))}));
-      // 2026-11-14 作者令：同名多行取「添加时间」最新行（与 API 路 create_time 口径对齐，防 QM_XCHECK=1 对账 exit 4）；
-      //   行内读不到时间（无该列/渲染缺失）→ 时间行排前、并列取首行，退化行为=旧取首行。
-      const dtOf = tr => ((tr.innerText||'').match(/\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}/) || [''])[0] || null;
-      const pick = exact.length > 1
-        ? exact.map((tr, i) => ({tr, i, t: dtOf(tr)})).sort((a, b) => (b.t?1:0)-(a.t?1:0) || (a.t && b.t && a.t !== b.t ? (a.t < b.t ? 1 : -1) : 0) || a.i - b.i)[0].tr
-        : (exact[0] || null);
-      if (!pick) return {rows: rows.length, exact: 0};
-      const td = [...pick.querySelectorAll('td')].map(c => (c.innerText||'').replace(/\\s+/g,' ').trim());
-      const bookId = td.find(c => /^\\d{5,}$/.test(c));
-      const btn = name => { const b = [...pick.querySelectorAll('button, a')].find(x => (x.innerText||'').replace(/\\s+/g,'') === name); if (!b) return null; const r2 = b.getBoundingClientRect(); return {x: Math.round(r2.x+r2.width/2), y: Math.round(r2.y+r2.height/2)}; };
-      return {rows: rows.length, exact: exact.length, bookId, name: (td[2]||'').slice(0,40), price: (td.find(c=>/起始付费章节/.test(c))||''), when: dtOf(pick), mod: btn('修改定价'), promo: btn('推广')};
-    })()`);
-    if (r.err) break;
-    if (r.rows) sawRows = r.rows;
-    if (r.bookId && r.exact) {
-      if (!r.mod || !r.promo) { console.error('行内按钮缺失:', JSON.stringify({mod: !!r.mod, promo: !!r.promo})); process.exit(2); }
-      console.error(`命中: ${r.bookId} 《${r.name}》 ${r.price} 添加时间=${r.when || '?'}（候选${r.rows} 命中${r.exact}）`);
-      ROW = r;
-      return r;
-    }
-    if (r.rows && !r.exact) { console.error(`有 ${r.rows} 行但无书名命中，等待...`); }
-  }
-  if (sawRows > 0) {
-    console.error(`书库有 ${sawRows} 行但无「${BOOK}」精确命中，停下问用户（禁模糊取行）`);
-    process.exit(5);
-  }
-  const emptySeen = await q(`!!(document.querySelector('.ant-empty') || [...document.querySelectorAll('.ant-table-tbody tr')].some(tr => /暂无数据|暂无内容/.test(tr.innerText||'')))`);
-  if (emptySeen) { console.error(`书库查询空态已渲染（真无书）「${BOOK}」，停下问用户`); process.exit(5); }
-  console.error(`[PRICE-DUMP] 书库行 18s 零渲染（无行且无空态，疑渲染不足/查询未回）→ ` + await priceDump());
-  process.exit(2);
-}
-
-// ── 定价 die 现场取证（2026-11-13 雷霆机加固；配方同番茄 fq-create1 [FORM-DUMP]）──
-//   覆盖 modifyPrice/findBookRow 全部定价相关 die 点：下次停问直接带 DOM 现场，不再盲判。
-async function priceDump() {
-  try {
-    const d = await q(`(() => {
-      const m = [...document.querySelectorAll('.ant-modal')].find(x => x.getBoundingClientRect().width>0 && ((x.querySelector('.ant-modal-title')||{}).innerText||'').includes('修改定价'));
-      const pi = document.querySelector('#form_item_new_media_price');
-      const rows = [...document.querySelectorAll('.ant-table-tbody tr')].filter(tr => (tr.innerText||'').trim().length > 10);
-      const toast = [...document.querySelectorAll('.ant-message-notice, .ant-notification-notice')].map(x => (x.innerText||'').replace(/\\s+/g,' ').slice(0, 120));
-      return { href: (location.href||'').slice(0, 140), modalOpen: !!m, inputMounted: !!pi, inputValue: pi ? String(pi.value ?? '') : null, rows: rows.length, toast, body: (document.body.innerText||'').replace(/\\s+/g,' ').slice(0, 160) };
-    })()`);
-    return JSON.stringify(d);
-  } catch (e) { return JSON.stringify({ dumpErr: String(e && e.message || e).slice(0, 120) }); }
-}
-
-// ── 修改定价 → 价格=PRICE → 确定 ──
-async function modifyPrice() {
-  await send('Page.bringToFront'); await sleep(600);
-  await clickAt(ROW.mod.x, ROW.mod.y);
-  // 弹窗轮询（固定 2.5s 曾漏判，2026-10-09 改 10s 轮询）
-  let opened = false;
-  for (let i = 0; i < 20; i++) {
-    await sleep(500);
-    opened = await q(`(() => { const m = [...document.querySelectorAll('.ant-modal')].find(x => x.getBoundingClientRect().width>0 && ((x.querySelector('.ant-modal-title')||{}).innerText||'').includes('修改定价')); return !!m; })()`);
-    if (opened) break;
-    if (i === 6 || i === 13) {   // 未开则重点击（防首次点击被吞）
-      console.error(`  第${Math.floor(i/7)+1}次点击未开弹窗，补点`);
-      const re = await q(`(() => { const tr = [...document.querySelectorAll('.ant-table-tbody tr')].find(x => (x.innerText||'').trim().length > 10); if (!tr) return null; const b = [...tr.querySelectorAll('button, a')].find(x => (x.innerText||'').replace(/\\s+/g,'') === '修改定价'); if (!b) return null; const r = b.getBoundingClientRect(); return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+r.height/2)}; })()`);
-      if (re) await clickAt(re.x, re.y);
-    }
-  }
-  if (!opened) { console.error('[PRICE-DUMP] 修改定价弹窗未打开｜' + await priceDump()); process.exit(2); }
-  // 2026-11-13 UI 路加固（雷霆机低内存「渲染不足」）：弹窗可见≠表单 input 已挂载 → 先轮询等 input 入 DOM ≤5s；
-  //   键入失败重取坐标再试 1 次（原单次 typeInto 失败即 exit 4）
-  let typed = false;
-  for (let a = 1; a <= 2 && !typed; a++) {
-    for (let w = 0; w < 10 && !typed; w++) {
-      const has = await q(`!!document.querySelector('#form_item_new_media_price')`);
-      if (has) typed = await typeInto('#form_item_new_media_price', PRICE);
-      if (!typed) await sleep(500);
-    }
-    if (!typed) { console.error(`  第${a}轮键入未过，重取再试`); await sleep(800); }
-  }
-  if (!typed) { console.error(`[PRICE-DUMP] 价格键入失败（2 轮含挂载等待）｜` + await priceDump()); process.exit(4); }
-  const rb = await q(`(() => ({ price: (document.querySelector('#form_item_new_media_price')||{}).value, first: (document.querySelector('#form_item_new_media_first_paid_chapter_num')||{}).value }))()`);
-  console.error('弹窗回读:', JSON.stringify(rb));
-  if (String(rb.price) !== PRICE) { console.error('[PRICE-DUMP] 价格回读不符｜' + await priceDump()); process.exit(4); }
-  if (process.env.QM_NO_PRICE === '1') { console.error('【跳过】QM_NO_PRICE=1 不点确定'); await esc(); return; }
-  let ok = await q(`(() => { const m = [...document.querySelectorAll('.ant-modal')].find(x => x.getBoundingClientRect().width>0 && (x.querySelector('.ant-modal-title')||{}).innerText.includes('修改定价')); if (!m) return null; const b = [...m.querySelectorAll('button')].find(x => (x.innerText||'').replace(/\\s+/g,'') === '确定'); if (!b) return null; const r = b.getBoundingClientRect(); return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+r.height/2)}; })()`);
-  if (!ok || ok.err) { await sleep(1200); ok = await q(`(() => { const m = [...document.querySelectorAll('.ant-modal')].find(x => x.getBoundingClientRect().width>0 && (x.querySelector('.ant-modal-title')||{}).innerText.includes('修改定价')); if (!m) return null; const b = [...m.querySelectorAll('button')].find(x => (x.innerText||'').replace(/\\s+/g,'') === '确定'); if (!b) return null; const r = b.getBoundingClientRect(); return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+r.height/2)}; })()`); }   // 2026-11-13 慢渲染晚挂载 → 1.2s 后重取一次
-  if (!ok || ok.err) { console.error('[PRICE-DUMP] 确定按钮未找到｜' + await priceDump()); process.exit(2); }
-  await clickAt(ok.x, ok.y);
-  for (let i = 0; i < 15; i++) { await sleep(1000); const closed = await q(`![...document.querySelectorAll('.ant-modal')].some(x => x.getBoundingClientRect().width>0 && ((x.querySelector('.ant-modal-title')||{}).innerText||'').includes('修改定价'))`); if (closed) break; }
-  const still = await q(`[...document.querySelectorAll('.ant-modal')].some(x => x.getBoundingClientRect().width>0 && ((x.querySelector('.ant-modal-title')||{}).innerText||'').includes('修改定价'))`);
-  if (still) { console.error('[PRICE-DUMP] 弹窗未关闭（保存可能失败）｜' + await priceDump()); process.exit(2); }
-  console.error(`✅ 修改定价 → ${PRICE} 元/章`);
-  await sleep(2000);
-}
-
-// ── 章节明细读取（作者令 2026-10-09）：分步滚到底累计采集 {序号,价格} → total=最大序号、firstPaid=价格首个>0 的序号 ──
-async function readChapters() {
-  await ev(`(() => { const b = document.querySelector('.ant-table-body') || document.querySelector('.ant-table-content') || document.scrollingElement; b.scrollTop = 0; return 1; })()`);
-  await sleep(1000);
-  const rows = new Map();
-  let firstPaid = null, noMove = 0, prevScroll = -1;
-  for (let i = 0; i < 60; i++) {
-    const r = await q(`(() => {
-      const trs = [...document.querySelectorAll('.ant-table-tbody tr')].filter(tr => tr.querySelectorAll('td').length >= 4);
-      const out = [];
-      for (const tr of trs) { const td = [...tr.querySelectorAll('td')]; const idx = parseInt((td[0].innerText||'').trim(), 10); const price = parseFloat((td[3].innerText||'').trim()); if (!isNaN(idx)) out.push({i: idx, p: isNaN(price) ? 0 : price}); }
-      const b = document.querySelector('.ant-table-body') || document.querySelector('.ant-table-content') || document.scrollingElement;
-      const before = b.scrollTop;
-      b.scrollTop = b.scrollHeight;
-      return { out, before, after: b.scrollTop, max: Math.max(0, b.scrollHeight - b.clientHeight) };
-    })()`);
-    if (r.err) break;
-    for (const x of r.out) { rows.set(x.i, x.p); }
-    if (firstPaid === null) {
-      const sorted = [...rows.entries()].sort((a, b) => a[0] - b[0]);
-      const hitP = sorted.find(([, p]) => p > 0);
-      if (hitP) firstPaid = hitP[0];
-    }
-    // 到底判定：滚动位置不再前进
-    if (r.after >= r.max - 2 && r.after === prevScroll) { noMove++; if (noMove >= 3) break; }
-    else noMove = 0;
-    prevScroll = r.after;
-    await sleep(500);
-  }
-  const total = rows.size ? Math.max(...rows.keys()) : 0;
-  if (firstPaid === null) {   // 全书免费 → 特殊口径先停下问（不猜）
-    return { err: 'no-paid', total, rows: rows.size };
-  }
-  return { total, firstPaid, rows: rows.size };
-}
-
-// ── 行内「推广」→ 章节明细 → 弹窗 → 生成 ──
 async function createLink(env, bookId) {
-  if (API_MODE) await apiChaptersOpts(bookId);   // API：总章/首付费/标号/充值模板 + 选项集唯一命中校验（B 档 ID 交叉核对）
-  if (API_MODE && API_SUBMIT) {
-    // ── 2026-11-02 作者令·L1 12h 统一防重窗（真源 runner/l1dup.mjs）──────────
-    //   同名（含系统 _N 补号；链名含 E 段 → NB/常规分键互不相通）最新一条
-    //   <12h → 复用跳过建链（交 928 行回查段吐契约）；≥12h → 放行重建（旧链保留，重名平台补 _N 新名）
-    const pre = await apiPreCheck12h(env);
-    if (pre && l1ShouldReuse(pre.create_time)) {
-      console.error(`[12h窗] 已有同名推广链 ${pre.promotion_id}「${pre.promotion_name}」创建=${pre.create_time}（<12h）→ 复用不重建，交回查段吐契约`);
-      return;
-    }
-    if (pre) console.error(`[12h窗] 已有同名推广链 ${pre.promotion_id}「${pre.promotion_name}」创建=${pre.create_time}（≥12h）→ 按 2026-11-02 统一口径重建（旧链保留）`);
-    await apiCreate(bookId); return;
-  }  // 建链纯 API POST → 交回查段验真；2026-10-20 作者令「改」：冒烟档也走此路（原 `&& !NO_SUBMIT` 把纯 API 短路掉 → 落 DOM 保底段 → C 后台「切全部书库」后 renderer 卡死、Runtime.evaluate/Page.enable 90s 超时 exit 2，当日 3 次同点位复现；NO_SUBMIT 改在 apiCreate 内零写入短路，不再进 DOM 段）
-  // 弹窗关闭后表格会重绘，旧坐标作废：进列表页重新定位行（按书籍ID搜出的行）
-  console.error('[DOM] 回书库列表页定位行...');
-  await nav(`${BASE}/backend/book-manage/book-content/index?projectId=${env.projectId}&appId=${env.appId}&accountId=${env.accountId}`);
-  await sleep(4000);
-  await selectAllLibTab();   // 重进书库同样先切「全部书库」（与 findBookRow 同口径）
-  if (!await typeInto('#form_item_book_name', BOOK)) { console.error('重进书库：书名键入失败'); process.exit(2); }
-  console.error('[DOM] 书名已键入，点查询...');
-  await ev(`(() => { const btns = [...document.querySelectorAll('button')].filter(x => (x.innerText||'').replace(/\\s+/g,'') === '查询' && x.getBoundingClientRect().width>0); if (btns.length) btns[0].click(); return 1; })()`);
-  await sleep(4000);
-  console.error('[DOM] 定位行内「推广」按钮...');
-  let promo = null;
-  for (let i = 0; i < 8; i++) {
-    promo = await q(`(() => { const tr = [...document.querySelectorAll('.ant-table-tbody tr')].find(x => (x.innerText||'').includes(${JSON.stringify(BOOK.slice(0, 4))}) && (x.innerText||'').trim().length > 10); if (!tr) return null; const b = [...tr.querySelectorAll('button, a')].find(x => (x.innerText||'').replace(/\\s+/g,'') === '推广'); if (!b) return null; const r = b.getBoundingClientRect(); if (r.y < 0 || r.y > innerHeight) { b.scrollIntoView({block:'center'}); return {wait: true}; } const top = document.elementFromPoint(Math.round(r.x+r.width/2), Math.round(r.y+r.height/2)); const okTop = !!(top && (b.contains(top) || top.contains(b) || b === top)); return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+r.height/2), okTop}; })()`);
-    if (promo && promo.x) break;
-    await sleep(1200);
+  await apiChaptersOpts(bookId);
+  const existing = await qmPromoMine(env);
+  if (existing.err) throw new Error('七猫建链前推广列表查询失败');
+  const latest = existing.rows[0];
+  if (latest && l1ShouldReuse(latest.create_time)) {
+    console.error('[12h窗] 复用已核验的推广链接 ' + latest.promotion_id);
+    return;
   }
-  if (!promo || !promo.x) { console.error('重新定位「推广」按钮失败'); process.exit(2); }
-  if (!promo.okTop) console.error('⚠ 推广按钮点击点顶层被盖，仍尝试点击');
-  // 「推广」会开新 tab（2026-10-09 实测 4→5 tab），记录旧 tab 集合再点
-  const beforeIds = new Set((await listPages()).map(p => p.id));
-  await send('Page.bringToFront'); await sleep(500);
-  console.error('[DOM] 点「推广」，等新 tab...');
-  await clickAt(promo.x, promo.y);
-  let nt = null;
-  for (let i = 0; i < 15; i++) {
-    await sleep(1000);
-    const ps = await listPages();
-    nt = ps.find(p => !beforeIds.has(p.id));
-    if (nt) break;
-    // 兜底：无新 tab 时看本 tab 是否原地跳转
-    const href = String(await ev('location.href'));
-    if (href.includes('promotion-link')) break;
-  }
-  if (nt) {
-    console.error('新 tab:', nt.url.slice(0, 110));
-    await connectTo(nt);
-  }
-  await sleep(2500);
-  // 链路（2026-10-09 实测定稿）：推广 → 章节明细(chapter-detail) → 读章节做标号判定 → 第一章行「生成推广链接」→ 弹窗（真表单）
-  const dlgSel = `[...document.querySelectorAll('.ant-modal')].find(x => x.getBoundingClientRect().width>0 && ((x.querySelector('.ant-modal-title')||{}).innerText||'').includes('生成推广链接'))`;
-  let dlg = await q(`!!(${dlgSel})`);
-  if (String(await ev('location.href')).includes('chapter-detail')) {
-    if (!dlg) {
-      if (!API_MODE) {
-        // ── 标号判定（作者令 2026-10-09）：滑到底读总章节；章节价格首个>0=首付费章；差值≥4→1→A-wzl / <4→2→B-wzl ──
-        const ch = await readChapters();
-        if (ch.err || !ch.total || !ch.firstPaid) { console.error('章节读取失败:', JSON.stringify(ch), '停下问'); process.exit(2); }
-        TOTAL = ch.total; FIRST_PAID = ch.firstPaid;
-        DIFF = TOTAL - FIRST_PAID;
-        MARK = DIFF >= 4 ? 1 : 2;
-        // 2026-10-17 A/B 分档：B 恒「中短小额X」不随标号切（历史 7 份 B handoff 标号=1 仍用中短小额X 实证）
-        TPL_USED = tplUsed(MARK);
-        console.error(`章节判定: 总章节=${TOTAL} 首付费=${FIRST_PAID} 差值=${DIFF} → 标号${MARK} → 充值模板=${TPL_USED}`);
-      }   // API_MODE：标号/充值模板已在 createLink 顶部 apiChaptersOpts 算好并选项校验过
-      // ── 第一章行（章节序号=1）的「生成推广链接」（作者令：必须拿第一章生成）──
-      console.error('章节明细页 → 点第一章行「生成推广链接」开弹窗');
-      let g = null;
-      for (let i = 0; i < 8 && !g; i++) {
-        g = await q(`(() => {
-          const tr = [...document.querySelectorAll('.ant-table-tbody tr')].find(tr => { const td = tr.querySelector('td'); return td && td.innerText.trim() === '1'; });
-          if (!tr) return null;
-          const b = [...tr.querySelectorAll('button, a')].find(x => (x.innerText||'').replace(/\\s+/g,'') === '生成推广链接');
-          if (!b) return null;
-          b.scrollIntoView({block:'center'});
-          return {scroll: true};
-        })()`);
-        if (g && g.scroll) {
-          await sleep(700);
-          g = await q(`(() => {
-            const tr = [...document.querySelectorAll('.ant-table-tbody tr')].find(tr => { const td = tr.querySelector('td'); return td && td.innerText.trim() === '1'; });
-            if (!tr) return null;
-            const b = [...tr.querySelectorAll('button, a')].find(x => (x.innerText||'').replace(/\\s+/g,'') === '生成推广链接');
-            if (!b) return null;
-            const r = b.getBoundingClientRect();
-            if (r.y < 0 || r.y > innerHeight) return null;
-            const top = document.elementFromPoint(Math.round(r.x+r.width/2), Math.round(r.y+r.height/2));
-            const okTop = !!(top && (b.contains(top) || top.contains(b) || b === top));
-            return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+r.height/2), okTop};
-          })()`);
-        }
-        if (!g || !g.x) { g = null; await sleep(900); }
-      }
-      if (!g) { console.error('第一章行「生成推广链接」按钮未找到'); process.exit(2); }
-      if (!g.okTop) console.error('⚠ 按钮被盖，仍尝试');
-      await send('Page.bringToFront'); await sleep(400);
-      await clickAt(g.x, g.y);
-      for (let i = 0; i < 16; i++) { await sleep(500); dlg = await q(`!!(${dlgSel})`); if (dlg) break; }
-    }
-  }
-  if (!dlg) { console.error('「生成推广链接」弹窗未打开:', await ev('location.href')); process.exit(2); }
-  console.error('弹窗已开，填表');
-  // 带入字段核对：书籍ID/书名/章节序号
-  const pre = await q(`(() => { const m = (${dlgSel}); const txt = L => { const f = [...m.querySelectorAll('.ant-form-item')].find(x => ((x.querySelector('label')||{}).innerText||'').trim() === L); return f ? (f.innerText||'').replace(/\\s+/g,' ').replace(L,'').trim() : '(无)'; }; return { 书籍ID: txt('书籍ID'), 书名: txt('书名'), 章节序号: txt('章节序号') }; })()`);
-  console.error('带入:', JSON.stringify(pre));
-  if (pre.书籍ID !== String(bookId)) { console.error('书籍ID带入不符，停下问'); process.exit(4); }
-  if (!String(pre.书名).includes(BOOK.slice(0, 4))) { console.error('书名带入不符，停下问'); process.exit(4); }
-  // 创建数量=1、链接名称=NAME（真实键入）
-  if (!await typeInto('#form_item_batch_num', '1')) { console.error('创建数量键入失败'); process.exit(4); }
-  if (!await typeInto('#form_item_promotion_name', NAME)) { console.error('链接名称键入失败'); process.exit(4); }
-  if (!await pickSelect({ id: 'form_item_postback_rule_id' }, POSTBACK)) { console.error(`回传规则「${POSTBACK}」选择失败`); process.exit(4); }
-  if (!await pickSelect({ id: 'form_item_panel_group_id' }, TPL_USED)) { console.error(`充值模板「${TPL_USED}」选择失败`); process.exit(4); }
-  // 全字段回读（弹窗内）
-  const rb = await q(`(() => { const m = (${dlgSel}); if (!m) return {err:'弹窗没了'};
-    const txt = L => { const f = [...m.querySelectorAll('.ant-form-item')].find(x => ((x.querySelector('label')||{}).innerText||'').trim() === L); return f ? (f.innerText||'').replace(/\\s+/g,' ').replace(L,'').trim() : '(无)'; };
-    const gv = id => { const i = m.querySelector('#'+id); return i ? String(i.value ?? '') : '(无)'; };
-    const selTxt = id => { const i = m.querySelector('#'+id); const s = (i && i.closest('.ant-form-item')) || null; const el = (s && s.querySelector('.ant-select')) || i; return el ? (el.innerText||'').replace(/\\s+/g,' ').trim().slice(0,30) : '(无)'; };
-    const radio = m.querySelector('input[type=radio]:checked');
-    return { 书籍ID: txt('书籍ID'), 书名: txt('书名').slice(0,20), 章节序号: txt('章节序号'), 创建数量: gv('form_item_batch_num'), 链接名称: gv('form_item_promotion_name'), 媒体: selTxt('form_item_media_id'), 回传规则: selTxt('form_item_postback_rule_id'), 充值模板: selTxt('form_item_panel_group_id'), 企微: radio ? radio.value : '(无)' }; })()`);
-  console.error('弹窗回读:', JSON.stringify(rb));
-  const ok = !rb.err && rb.书籍ID === String(bookId) && String(rb.书名).includes(BOOK.slice(0, 4)) && rb.章节序号 === '1'
-    && rb.创建数量 === '1' && rb.链接名称 === NAME && rb.回传规则.includes(POSTBACK) && rb.充值模板.includes(TPL_USED)
-    && (isB() ? true : rb.企微 === '2'); // 2026-10-16 作者 SOP：B 弹窗无企微字段（零 radio），B 档跳过该项；A 保持严格断言
-  if (!ok) { console.error('回读不符，停下问'); process.exit(4); }
-  // ── B 档 ID 说明（2026-10-17 作者给定 回传规则 14738 / 充值配置 7727）──────────────
-  // 选型阶段的 antd select 是 react 受控组件：#input.value 恒空（搜索框）、选中项 title
-  // 只存显示文本（实测 dump：LABEL + search input(空) + SPAN title=文本）→ **数字 ID 不落 DOM**，
-  // 故此处不作 ID 硬校验（数据源不存在，硬校验只会永远误炸）。
-  // ID 的真实落点=最终推广链接的 micro_pannel_id（A 实证 29577 / B 7727，见历史 B 批
-  // stage4-input-...-B.json 的 promoteUrl），下游取到 promoteUrl 后才可校验；此处只作台账记账。
-  if (NO_SUBMIT) {
-    console.error('【冒烟】QM_NO_SUBMIT=1，不点确定');
-    console.log(JSON.stringify({ 书名: BOOK, 书籍ID: bookId, 价格: PRICE, 总章节: TOTAL, 首个付费章: FIRST_PAID, 差值: DIFF, 标号: MARK, 推广链接ID: '', 命名码: `【T${holder()}-B${ncBook(BOOK)}-P七猫-PF中短-E${edan()}-FG】`, 弹窗回读: rb, 冒烟: true, 未提交: true }));
-    // 2026-10-30 根治：stdout=管道异步写，写完契约立即 exit(0) 会截断未刷出的缓冲 → 等排空再退（同 zh-api/jz-api 口径）
-    process.stdout.write('', () => process.exit(0));
-  }
-  // 确定 → 等弹窗关（可能开新 tab）
-  const before3 = new Set((await listPages()).map(p => p.id));
-  const okBtn = await q(`(() => { const m = (${dlgSel}); if (!m) return null; const b = [...m.querySelectorAll('button')].find(x => (x.innerText||'').replace(/\\s+/g,'') === '确定'); if (!b) return null; const r = b.getBoundingClientRect(); return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+r.height/2)}; })()`);
-  if (!okBtn || okBtn.err) { console.error('弹窗确定按钮未找到'); process.exit(2); }
-  await clickAt(okBtn.x, okBtn.y);
-  console.error('已点确定，等待弹窗关...');
-  for (let i = 0; i < 20; i++) { await sleep(1000); const open = await q(`!!(${dlgSel})`); if (!open) break; }
-  const still = await q(`!!(${dlgSel})`);
-  if (still) { console.error('弹窗未关闭（提交可能失败），停下问'); process.exit(2); }
-  const nt3 = (await listPages()).find(p => !before3.has(p.id));
-  if (nt3) { console.error('确定后新 tab:', nt3.url.slice(0, 110)); await connectTo(nt3); }
-  console.error('✅ 弹窗已提交');
-  await sleep(2000);
+  await apiCreate(bookId);
 }
 
-// ── 列表回查（真实键入书籍ID筛选）──
-async function findLink(env, bookId) {
-  for (let att = 1; att <= 3; att++) {
-    await nav(`${BASE}/backend/link-manage/promotion-link?projectId=${env.projectId}&appId=${env.appId}&accountId=${env.accountId}`);
-    await sleep(3500);
-    if (!await typeInto('input[placeholder="推广书籍ID"]', bookId)) { console.error(`第${att}次书籍ID键入失败`); continue; }
-    await ev(`(() => { const b = [...document.querySelectorAll('button')].find(x => (x.innerText||'').replace(/\\s+/g,'') === '查询' && x.getBoundingClientRect().width>0); if (b) b.click(); return !!b; })()`);
-    for (let i = 0; i < 8; i++) {
-      await sleep(1500);
-      const rows = await q(`(() => { return [...document.querySelectorAll('.ant-table-tbody tr')].filter(tr=>(tr.innerText||'').trim().length>10).map(tr => [...tr.querySelectorAll('td')].map(c => (c.innerText||'').replace(/\\s+/g,' ').trim())); })()`);
-      if (rows.err) break;
-      const hit = rows.find(td => td.includes(String(bookId)));
-      if (hit) return hit;
-      if (rows.length) break;   // 有行但不含目标 → 出内环换 att
-    }
-    console.error(`第${att}att回查未命中`);
-  }
-  return null;
-}
-
-console.error('[stage] start');
 // ── 主流程 ──
 // ── 2026-10-29 renderer 卡死自愈（batch-20261029-1525-c RCA 根治；实锤=常驻口 /json/version 活、页面 CDP 无响应，C 七猫 9310 一次卡死 17 本连灭）──
 //   开跑前探针 ×2 → 仍死即本机杀实例 + ensure-port 重拉（登录态在持久 profile 不丢；此刻尚无任何写入=安全重启点）。
@@ -1194,8 +720,9 @@ ENVX = env;
 // 2026-11-09 多路并行·鉴权懒初始化：材料缓存新鲜 → 免 apiInit（其必导航页面抓鉴权=并行互踩点），
 //   登录判定由首个查询事实承担（qmNodeCall 非 200 → 回落页内通道时 ensureAuth 补跑 apiInit，零回归）。
 if (API_MODE) {
-  if (!QM_VERIFIED && qmLoadMats()) console.error('[qm-node] 材料新鲜 → 免 apiInit（多路并行直起档）');
-  else await apiInit(env);   // API 主路前置：鉴权捕获+构建常量+登录态判定+串账号硬闸（QM_API=0 跳过=UI 旧路）
+  liveMaterials = QM_VERIFIED ? null : qmLoadMats();
+  if (!liveMaterials) await apiInit(env);
+  if (!liveMaterials) throw new Error('七猫登录材料与当前小程序范围不符');
 }
 
 // 2026-10-21 只读枚举档（作者授权「给跑手加只读枚举档」）：QM_LIST_TPL=1 → 把「充值配置 / 回传规则」候选表
@@ -1227,29 +754,15 @@ if (API_MODE && process.env.QM_WHOAMI === '1') {
   console.log(JSON.stringify({ 登录身份: { 账号: String(me.data.account_id), 名: String(me.data.account_name || '') } }));
   process.stdout.write('', () => process.exit(0));
 }
-if (!API_MODE && String(process.env.QM_BOOK_ID || '').trim()) { console.error('QM_BOOK_ID 直选仅 API 主路支持（QM_API=0 时禁静默忽略）→ 停问'); process.exit(4); } // 2026-11-09 ID 直选守卫
 console.error('[stage] search');
-const apiBook = API_MODE ? await apiSearchBook() : null;   // API 搜书：全名精确命中（无精确 exit 5、模糊候选不取）
-// 刀3（2026-10-22 提速；同日晚 作者令「转」→ 缺省跳过）：API 主路+API 建链 → 不跑页面书库行整段（省 ~15s，
-//   且整段消灭「切全部书库」点击=七猫 CDP renderer 卡死唯一病灶，历史批 16/35 失败全在它）；bookId 直接取 API 搜书真源
-//   （apiSearchBook 已全名精确匹配、多精确取添加时间最新一本〔2026-11-14〕，findBookRow 同口径取最新行）。QM_XCHECK=1 逃生回旧路（页面行 + book_id 交叉校验）；DOM 路/UI 路自动忽略此门。
-const SKIP_XCHECK = process.env.QM_XCHECK !== '1' && API_MODE && API_SUBMIT;
-let bookId;
-if (SKIP_XCHECK) {
-  if (!apiBook) { console.error('API 搜书无结果（apiBook 空）→ 无真源可取，停下问'); process.exit(2); }
-  bookId = apiBook.book_id;
-  console.error(`[API] 跳过页面行交叉校验（QM_XCHECK 缺省档），bookId=API 搜书真源 ${bookId}`);
-} else {
-  const row = await findBookRow(env);
-  bookId = row.bookId;
-  if (apiBook && String(apiBook.book_id) !== String(bookId)) { console.error(`API 搜书 book_id(${apiBook.book_id}) ≠ 页面命中行(${bookId}) → 交叉校验失败，停下问`); process.exit(4); }
-}
+const apiBook = await apiSearchBook();
+const bookId = apiBook.book_id;
 console.error('[stage] prep');
-if (!NO_SUBMIT) { if (API_MODE) await apiModifyPrice(apiBook); else await modifyPrice(); }   // 冒烟零写入（2026-10-12）：QM_NO_SUBMIT=1 连定价都不碰
+if (!NO_SUBMIT) await apiModifyPrice(apiBook);
 console.error('[stage] create');
 await createLink(env, bookId);
 console.error('[stage] verify');
-const hit = API_MODE ? await apiFindLink(env, bookId) : await findLink(env, bookId);   // API 回查（接口异常自动回退 DOM 回查）
+const hit = await apiFindLink(env, bookId);
 if (!hit) { console.error('推广列表回查不到新链，停下问用户'); process.exit(2); }
 // ── 服务端回读硬校验（2026-10-17 A/B 分档）：列表行是平台库里的真值，比弹窗回读更硬 ──
 // （弹窗回读只证明「我方点对了」，列表回查证明「平台真存成了」；2026-11-02 起 A=ROI+标号两档抖大A/B-wzl、B=ROI+中短小额X（真源抖小-xzl），C 恒卡50%+小额）
@@ -1262,6 +775,7 @@ const linkName = hit.find(c => c.startsWith(NAME)) || hit.find(c => c.includes(B
 if (!linkId) { console.error('行内未取到推广链接ID:', hit.join(' | ').slice(0, 200)); process.exit(2); }
 // 2026-11-05 提速：promotion_url → 契约「推广链接」（提取口径=qm-link.mjs 的 pages/\S+ 逐字同）；取不到=不带该键，panel 照旧补跑 qm-link
 const _pu = (String(PROMOTE_URL).match(/pages\/\S+/) || [''])[0];
+if (!_pu) throw new Error('七猫推广列表缺推广路径，请核对已有链接');
 const out = { 书名: BOOK, 书籍ID: bookId, 价格: PRICE, 总章节: TOTAL, 首个付费章: FIRST_PAID, 差值: DIFF, 标号: MARK, 推广链接ID: linkId, 推广链接名称: linkName, 回传规则: POSTBACK, 充值模板: TPL_USED, ...((isB() || isC()) ? { 回传规则ID: isB() ? (isT1() ? B1_POSTBACK_ID : B_POSTBACK_ID) : C_POSTBACK_ID, 充值配置ID: isB() ? (isT1() ? B1_PANEL_ID : B_PANEL_ID) : C_PANEL_ID } : {}), 命名码: `【T${holder()}-B${ncBook(BOOK)}-P七猫-PF中短-E${edan()}-FG${linkId}】`, ...(_pu ? { 推广链接: _pu } : {}), 行: hit };
 if (_pu) console.error(`[提速] 推广链接直取自 promotion_url（免 qm-link 二次进程+浏览器导航）：${_pu}`);
 else console.error('[提速] 未取到 promotion_url（DOM 回查降级路或字段缺失）→ 契约不带「推广链接」，panel 照旧补跑 qm-link');

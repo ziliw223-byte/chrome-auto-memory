@@ -595,9 +595,10 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     }
     active = true;
     try {
-      const stage = (value, matNames) => {
+      const stage = (value, matNames, linkReceipt) => {
         target.stage = value;
         if (matNames) target.checkedNames = matNames;
+        if (linkReceipt) target.linkReceipt = linkReceipt;
         save(state);
       };
       Object.assign(target, { status: 'running', runId: randomUUID() });

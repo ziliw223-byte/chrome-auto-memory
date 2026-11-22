@@ -542,6 +542,18 @@ function renderAcceptedTime(target, label = '') {
     : '<span class="af-accepted-time">'+label+'未记录</span>';
 }
 
+function renderLinkReceipt(platform, target) {
+  if (platform !== 'fh') return '';
+  const receipt = target.linkReceipt;
+  if (!receipt && (target.status === 'running' || !['l1','submit'].includes(target.stage) || target.status === 'skipped')) return '';
+  const labels = { reused:'复用', created:'新建', unknown:'待核对' };
+  const label = labels[receipt?.status] || labels.unknown;
+  const at = Date.parse(receipt?.createdAt);
+  const details = Number.isFinite(at) ? ' · 创建于 '+beijingTime.format(at)+'（北京时间）' : '';
+  return '<div class="af-explanation">'+esc('推广链接 · '+label+
+    (receipt?.id ? ' · 推广 ID '+receipt.id : '')+details)+'</div>';
+}
+
 function renderAutoReport() {
   const books = (autoState?.tasks || []).map(task=>({task, targets:acceptedTargets(task)}))
     .filter(({targets})=>targets.length)
@@ -726,7 +738,8 @@ function renderAutoFollow() {
         const explanation=target.status==='accepted' && target.taskId ? '任务 '+target.taskId : target.reason;
         return '<div><strong>'+esc(target.tier)+'</strong> · '+(target.advertiserIds ? (target.mediaMode==='append'?'补素材':target.mediaMode==='replay'?'复投':'首投')+' '+target.advertiserIds.length+' 个媒体账户 · ' : '')+esc(label)+
           (target.status==='accepted' ? ' · '+renderAcceptedTime(target,'北京时间 ') : '')+
-          (explanation && explanation!==label ? '<div class="af-explanation">'+esc(explanation)+'</div>' : '')+'</div>';
+          (explanation && explanation!==label ? '<div class="af-explanation">'+esc(explanation)+'</div>' : '')+
+          renderLinkReceipt(task.platform,target)+'</div>';
       }).join('')+'</div></td></tr>';
     return main+detail;
   }).join('');

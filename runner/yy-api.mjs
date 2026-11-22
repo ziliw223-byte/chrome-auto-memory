@@ -232,7 +232,8 @@ async function nodeMain(t0, verifiedAuth = null) {
     if (lst.err) { console.error('【宜阅枚举档】失败: ' + JSON.stringify(lst)); process.exit(3); }
     console.log(JSON.stringify((lst.data || []).map(x => ({ 名: yyRechargeName(x), owner: x.owner, biz_id: x.biz_id, template_id: x.template_id })), null, 1));
     // 2026-10-30 根治：stdout=管道异步写，写完契约立即 exit(0) 会截断未刷出的缓冲 → 等排空再退（同 zh-api/jz-api 口径）
-    process.stdout.write('', () => process.exit(0));
+    await new Promise(resolve => process.stdout.write('', resolve));
+    process.exit(0);
   }
   const out = { appId: H.appId };
 
@@ -483,219 +484,10 @@ async function main() {
       console.error('【宜阅API】app_id 自愈 ' + (healed ? 'OK = ' + await ev('localStorage.getItem("app_id")').catch(() => '?') : '失败(open=' + opened + ',opt=' + optFound + ')'));
     }
 
-    // ── 1.9 只读枚举档（2026-10-21；YY_LIST_TPL=1 → 打「充值模板」候选表后 exit 0，不查书不建链零写入）──
-    //   2026-11-19 作者令「所有充值配置都需要拿到手」：stdout 改全量（不再只出 owner=parent），非父模板名不加「父-」；
-    //   动机：宜阅充值模板只能在建链后改、外部探针进不去（同 FQ/QM/GAIA 各 LIST_TPL 的原因）；
-    //   用于实证《一类账号配置.txt》宜阅行「父-【微小】品精组专用-(4)」在表内是否存在/是否同族多条（多条须交作者裁决）。
-    //   用法：YY_LIST_TPL=1 node runner/yy-api.mjs（BOOK 可省）
-    if (process.env.YY_LIST_TPL === '1') {
-      const lst = await ev(`(async () => {
-        const H = {};
-        for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k) || ''; if (/token/i.test(k) && v.length > 20) H.token = v; }
-        if (!H.token) { const u = localStorage.getItem('userInfo') || ''; const m = u.match(/"token"\\s*:\\s*"([^"]{20,})"/); if (m) H.token = m[1]; }
-        H.appId = localStorage.getItem('app_id');
-        if (!H.token || !H.appId) return { err: 'no-auth token=' + (H.token ? '有' : '无') + ' app_id=' + (H.appId ? '有' : '无') };
-        const res = await fetch('/api/tenant/recharge/template/list', { headers: { 'applet-access-token': H.token, 'app-id': H.appId } });
-        const j = await res.json().catch(() => null);
-        if (!j || j.code !== 200) return { err: (j && (j.code + ':' + j.message)) || ('http ' + res.status) };
-        return { rows: (j.data || []).map(x => ({ 名: (x.owner === 'parent' ? '父-' : '') + x.template_name, owner: x.owner, biz_id: x.biz_id, template_id: x.template_id })) };
-      })()`);
-      await closeTab();
-      if (!lst || lst.err) { console.error('【宜阅枚举档】失败: ' + JSON.stringify(lst)); process.exit(3); }
-      const parents = (lst.rows || []).filter(x => x.owner === 'parent');
-      console.error(`[枚举档] 充值模板共 ${lst.rows.length} 条｜owner=parent ${parents.length} 条｜非父 ${lst.rows.length - parents.length} 条｜APP_NAME=${miniappOf('宜阅')}`);
-      console.log(JSON.stringify(lst.rows, null, 1)); // 2026-11-19 作者令：全量出参（父模板仍留 parents 供下方实证行按名核对）
-      const hit = parents.filter(x => x.名 === '父-【微小】品精组专用-(4)');
-      const pre = parents.filter(x => x.名.startsWith('父-【微小】品精组专用'));
-      console.error(`[实证] 一类B 精确名「父-【微小】品精组专用-(4)」命中 ${hit.length} 条；同前缀共 ${pre.length} 条: ${pre.map(x => x.名).join(' / ') || '空'}`);
-      console.error(`[实证] 二类B 名「父-【小额W】品精组专用」同前缀共 ${parents.filter(x => x.名.startsWith('父-【小额W】品精组专用')).length} 条`);
-      // 2026-10-30 根治：stdout=管道异步写，写完契约立即 exit(0) 会截断未刷出的缓冲 → 等排空再退（同 zh-api/jz-api 口径）
-      process.stdout.write('', () => process.exit(0));
-    }
-
-    // 2. 页内 API 通道：token/app-id 页内取用（永不回传 Node 侧）
-    const run = await ev(`(async () => {
-      const log = (...a) => console.error('[yy-api]', ...a);
-      const H = {};
-      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k) || ''; if (/token/i.test(k) && v.length > 20) H.token = v; }
-      if (!H.token) { const u = localStorage.getItem('userInfo') || ''; const m = u.match(/"token"\\s*:\\s*"([^"]{20,})"/); if (m) H.token = m[1]; }
-      H.appId = localStorage.getItem('app_id');
-      if (!H.token || !H.appId) {
-        // 救援诊断（2026-10-20 作者令「先救A」）：区分缺哪枚键 + 存量键名（只打键名不打值，token 不回显）
-        const keys = []; for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
-        return { fatal: 'no-auth', detail: 'token=' + (H.token ? '有' : '无') + ' app_id=' + (H.appId ? '有' : '无') + ' path=' + location.pathname + '；存量键=' + keys.join('|').slice(0, 400) };
-      }
-      const headers = { 'applet-access-token': H.token, 'app-id': H.appId };
-      const call = async (method, url, body) => {
-        const res = await fetch('/api' + url, { method, headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers, body: body ? JSON.stringify(body) : undefined });
-        const j = await res.json().catch(() => null);
-        if (!j || j.code !== 200) return { err: (j && (j.code + ':' + j.message)) || ('http' + res.status) };
-        return { data: j.data };
-      };
-      const out = { appId: H.appId };
-      // 2026-11-18 根治 bad-nc：页内通道的命名码 B 段同样改与契约书名（平台书名 row.book_name）同源截断；
-      //   页内无模块作用域 → 注入 ncBook 真源（同下方 yyDouyinLaunch 注入法），禁在页内复写一份截断逻辑。
-      const ncBk = ${ncBook.toString()};
-
-      // 2.1 会话与应用校验（app 必须==本账号档的小程序：A=指梦宜倾 / B=阅乡书文；2026-10-17 作者令「修」——
-      //   旧码硬编码「指梦宜倾」致 B 三链(104257-59)建在 A 应用下，book_id/link_id 全不可用）
-      const info = await call('GET', '/tenant/biz/info');
-      if (info.err) return { fatal: 'session', detail: info.err };
-      const yyWhoami = ${yyWhoami.toString()};
-      const expected = ${JSON.stringify(YNODE ? String(YNODE.idAnchor) : '')};
-      if (expected && yyWhoami(info.data) !== expected) return {fatal:'identity',detail:'当前宜阅登录身份与账户池不符，已在建链前拦截'};
-      const apps = await call('GET', '/tenant/biz/app/list');
-      const APP_NAME = ${JSON.stringify(YAPP)};
-      const app = (apps.data || []).find(a => String(a.app_name || '').startsWith(APP_NAME));
-      if (!app) return { fatal: 'no-app', detail: '应用列表无「' + APP_NAME + '」' };
-      if (String(app.app_id) !== String(H.appId)) {
-        // 案a 2026-10-16 作者令：以 app 列表按名命中 id 为准并回写 localStorage（B 克隆 profile 的 app_id 是 A 源残留 → 用列表值覆盖；A 侧 721==721 恒等零变化）
-        try { localStorage.setItem('app_id', String(app.app_id)); } catch {}
-        H.appId = String(app.app_id);
-        headers['app-id'] = H.appId;   // headers 在 2.1 之前已按旧值构造，须同步
-        out.appId = H.appId;
-        log('app_id 按名命中回写 → ' + H.appId);
-      }
-      log('会话OK app=' + APP_NAME + '(' + app.app_id + ')');
-
-      // 2.2 搜书（全/半角冒号变体退避；精确规范化匹配取首行=最新上架）
-      const norm = s => (s || '').replace(/:/g, '：');
-      const variants = [...new Set([${JSON.stringify(BOOK)}, ${JSON.stringify(BOOK.replace(/：/g, ':'))}, ${JSON.stringify(BOOK.replace(/:/g, '：'))}])];
-      let row = null, matchCount = 0, total = null;
-      for (const q of variants) {
-        const bl = await call('GET', '/tenant/book/list?limit=10&page=1&search_name=' + encodeURIComponent(q));
-        if (bl.err) return { fatal: 'api', detail: 'book/list ' + bl.err };
-        const list = bl.data?.list || [];
-        total = bl.data?.count;
-        const hits = list.filter(x => norm(x.book_name).includes(norm(q)));
-        if (hits.length) { row = hits[0]; matchCount = hits.length; break; }
-      }
-      if (!row) return { fatal: 'not-found', detail: ${JSON.stringify(BOOK)} + '（全平台 ' + total + ' 条模糊命中 0 条精确）' };
-      log('搜书OK ' + row.book_name + ' id=' + row.book_id + ' 同名命中' + matchCount + '条');
-      out.row = { book_id: row.book_id, book_name: row.book_name, pay_sort: row.pay_sort, book_status: row.book_status, is_wx_auth: row.is_wx_auth, matchCount };
-
-      // 2.3 章节运算：总章=max(sort)，起始收费章=pay_sort；≥4→标号1 <4→标号2
-      const ch = await call('GET', '/tenant/book/chapter/list?limit=999&page=1&book_id=' + encodeURIComponent(row.book_id));
-      if (ch.err) return { fatal: 'api', detail: 'chapter/list ' + ch.err };
-      const list = ch.data?.list || [];
-      if (!list.length) return { fatal: 'api', detail: '章节列表为空 book_id=' + row.book_id };
-      const total_ch = Math.max(...list.map(c => +c.sort));
-      const pay = +row.pay_sort;
-      const diff = total_ch - pay;
-      const mark = diff >= 4 ? 1 : 2;
-      out.chapters = { total: total_ch, pay, diff, mark };
-      log('章节OK 总' + total_ch + '/付' + pay + '/差' + diff + '→标号' + mark);
-
-      // 2.4 查重 → 2026-11-02 作者令·L1 12h 统一防重窗（真源 runner/l1dup.mjs；原「同备注同日去重 dup-link-today exit 1」废除）
-      //   同备注最新一条 <12h → 自动接管复用；≥12h → 放行重建新链；时间不可解析 → 保守复用（页内同款内联实现）
-      // 2026-10-17 作者令「宜阅定口径用微小/改微小」：B 档备注忽略 config-b 旧模板，E 段走例外表 edan('yiyue')=微小；A 档仍走 config 原模板零扰动
-      const remark = ${JSON.stringify(YREMARK)} || (${isB()} ? ${JSON.stringify(`${edan('yiyue')}+${holder()}+{book}`)} : (${JSON.stringify(CFG.remarkTemplate)} || ${JSON.stringify(`${edan('yiyue')}+${holder()}+{book}`)})).replace('{book}', ${JSON.stringify(BOOK)});
-      const ll = await call('GET', '/tenant/link/list?limit=20&page=1&book_name=' + encodeURIComponent(row.book_name));
-      if (ll.err) return { fatal: 'api', detail: 'link/list ' + ll.err };
-      const sameRemark = (ll.data?.list || []).filter(x => x.remark === remark);
-      const within12h = ts => { const t = Date.parse(String(ts || '')); return !isFinite(t) ? true : (Date.now() - t) < 43200000; };
-      const yyNewest = sameRemark[0] || null; // link/list 已按创建时间倒序
-      const yyAutoReuse = !${RESUME} && !!yyNewest && within12h(yyNewest.created_at);
-      if (yyAutoReuse) log('[12h窗] 同备注链接 ' + yyNewest.id + '（' + yyNewest.created_at + '，<12h）→ 自动接管复用（原同日停问 2026-11-02 废除）');
-      else if (yyNewest && !${RESUME}) log('[12h窗] 同备注最新链接 ' + yyNewest.id + '（' + yyNewest.created_at + '，≥12h）→ 按 2026-11-02 统一口径重建新链');
-      out.remark = remark;
-
-      // 2.5 零写入冒烟分叉（停在生成链接前；标号记录照写，同 run.mjs 口径）
-      if (${NO_SUBMIT}) {
-        const code = '【T${holder()}-B' + ncBk(row.book_name) + '-P宜阅-PF中短-E${edan('yiyue')}-FG】';
-        return { smoke: true, row: out.row, chapters: out.chapters, remark, contract: { 命名码: code, 推广ID: '', 推广链接: '', 首个付费章: pay, 标号: mark, 书名: row.book_name, 未提交: true } };
-      }
-
-      // 2.6 真提交闸门（同 run.mjs：--confirm 或 config.stopBeforeConfirm=false）
-      if (!(${CONFIRM}) && ${!!CFG.stopBeforeConfirm}) return { fatal: 'no-confirm', detail: '未提交（缺 --confirm 且 stopBeforeConfirm=true）', chapters: out.chapters };
-
-      // 2.7 生成推广链接（RESUME / 12h 窗自动接管 = 接管最近一条同备注链接，不新建）
-      let linkId = null;
-      if (${RESUME} || yyAutoReuse) {
-        if (!sameRemark.length) return { fatal: 'no-resume-target', detail: '无同备注链接可接管（book_name=' + row.book_name + '）' };
-        linkId = sameRemark[0].id; // link/list 已按创建时间倒序
-        out.linkId = linkId;
-        log((${RESUME} ? '续跑接管' : '[12h窗] 自动接管复用') + ' link_id=' + linkId + ' created=' + sameRemark[0].created_at);
-      } else {
-        const launchMedia = ${JSON.stringify(MEDIA_MAP[String(CFG.media)]) || 'undefined'};
-        if (!launchMedia) return { fatal: 'cfg', detail: '未知媒体: ' + ${JSON.stringify(CFG.media)} };
-        const linkType = ${JSON.stringify(PAYTYPE_MAP[String(CFG.payType)]) || 'undefined'};
-        if (!linkType) return { fatal: 'cfg', detail: '未知付费类型: ' + ${JSON.stringify(CFG.payType)} };
-        if (!${REPORT_BEHAVIOR}) return { fatal: 'cfg', detail: '无法解析 reportBehavior: ' + ${JSON.stringify(rbRaw)} };
-        const gen = await call('POST', '/tenant/link/generate', { book_id: row.book_id, remark, launch_media: launchMedia, chapter_pay_num: Number(${JSON.stringify(AMOUNT)}), link_type: linkType });
-        if (gen.err || !gen.data?.link_id) return { fatal: 'api', detail: 'link/generate ' + (gen.err || '无 link_id') };
-        linkId = gen.data.link_id;
-        out.linkId = linkId;
-        log('生成链接OK link_id=' + linkId);
-      }
-      const launchMedia = ${JSON.stringify(MEDIA_MAP[String(CFG.media)]) || 'undefined'};
-      const linkType = ${JSON.stringify(PAYTYPE_MAP[String(CFG.payType)]) || 'undefined'};
-
-      // 2.8 回查新行 + 断言关键字段
-      const ll2 = await call('GET', '/tenant/link/list?limit=20&page=1&book_name=' + encodeURIComponent(row.book_name));
-      const lrow = (ll2.data?.list || []).find(x => x.id === linkId);
-      if (!lrow) return { fatal: 'api', detail: 'link/list 未找到新链接 ' + linkId };
-      if (lrow.remark !== remark || lrow.link_type !== linkType || +lrow.chapter_pay_num !== Number(${JSON.stringify(AMOUNT)})) return { fatal: 'assert', detail: '新行字段不符: ' + JSON.stringify({ remark: lrow.remark, link_type: lrow.link_type, chapter_pay_num: lrow.chapter_pay_num }) };
-      log('回查OK ' + JSON.stringify({ id: lrow.id, link_url: lrow.link_url }));
-
-      // 2.9 按链接回传（仅 report_status=0 未配置时；口径=开/小程序直投/首次充值/X小时/最大金额999/1:1）
-      // ⚠️ 真实接口=link/edit（2026-10-15 有头抓包底牌）；bundle 里的 report/config/set 是废弃端点——收参数回200但不落库
-      if (+lrow.report_status === 0) {
-        const set = await call('POST', '/tenant/link/edit', {
-          link_id: linkId, report_status: 1, iaa_report_type: 1,
-          rule_condition: ${JSON.stringify(YRULE)}
-        });
-        if (set.err) return { fatal: 'api', detail: 'link/edit(回传) ' + set.err, linkId: out.linkId };
-        log('回传配置OK via link/edit');
-      } else log('回传已配置，跳过');
-
-      // 2.10 充值配置：A=按标号选父模板（全名前缀口径同 run.mjs）；
-      //   B=固定「父-【小额W】品精组专用」唯一模板、不随标号切（2026-10-17 作者令两次定稿：721 阅乡书文域 tid1，链接显示名带 -(1) 后缀=平台按 tid 追加，前缀匹配）。
-      //   ⚠ 2026-10-21 一类档：作者先令「宜阅指定 txt 内的『父-【微小】品精组专用-(4)』」→ 双域零写入枚举实证后**改判「沿用」**：
-      //     该名只在 **A 域（指梦宜倾）tid=4**（-(4) 正是 tid 追加口径），B 域（阅乡书文）12 条父模板里根本没有 →
-      //     一类 B = 二类 B 同值沿用；作者令「A账号侧的所有平台均不变！」→ A 按标号分支零改动。
-      //   匹配=精确相等优先（-(N) 后缀=平台按 tid 追加）→ 唯一前缀才回落；同族多条 → 打候选列表交作者裁决，禁猜禁取第一条
-      //   （A/B 域实证名皆唯一 → 与旧 find 行为全等，零回归；只在将来出现同族多条时才由静默取第一条改为停问）。
-      const yNode = ${JSON.stringify(YNODE ? { recharge: YNODE.recharge } : null)};
-      // 2026-11-19 作者令「所有充值配置都需要拿到手」：候选不再按 owner==='parent' 过滤 → 页内同源注入名称真源（同 yyDouyinLaunch 注入法）
-      const yyRechargeName = ${yyRechargeName.toString()};
-      const tplName = yNode ? yNode.recharge.name : (${isB()} ? '父-【小额W】品精组专用' : ({ 1: '父-【中短大额】品精组专用', 2: '父-【超短大额】品精组专用' }[mark]));
-      const tplExact = tplName;
-      const tl = await call('GET', '/tenant/recharge/template/list');
-      if (tl.err) return { fatal: 'api', detail: 'template/list ' + tl.err };
-      const cands = (tl.data || []).filter(x => (yNode ? String(x.biz_id) + '|' + String(x.template_id) === String(yNode.recharge.id) && yyRechargeName(x) === tplName : yyRechargeName(x).startsWith(tplName)));
-      const tpl = cands.find(x => yyRechargeName(x) === tplExact) || (cands.length === 1 ? cands[0] : null);
-      if (!tpl) return { fatal: 'api', detail: '充值模板缺失或多条候选（标号' + mark + '）精确名=' + tplExact + ' → 候选=' + (cands.map(yyRechargeName).join(' / ') || '空') };
-      const rt = await call('POST', '/tenant/link/recharge/template', { link_id: linkId, new_tpl_biz_id: String(tpl.biz_id), recharge_template_id: Number(tpl.template_id) });
-      if (rt.err) return { fatal: 'api', detail: 'link/recharge/template ' + rt.err };
-      log('充值配置OK ' + tplName);
-
-      // 2.11 终态回查
-      const ll3 = await call('GET', '/tenant/link/list?limit=20&page=1&book_name=' + encodeURIComponent(row.book_name));
-      const fin = (ll3.data?.list || []).find(x => x.id === linkId);
-      if (!fin) return { fatal: 'api', detail: '终态回查未找到 ' + linkId };
-      if (+fin.report_status !== 1) return { fatal: 'assert', detail: '回传未生效 report_status=' + fin.report_status };
-      if (String(fin.new_recharge_template_id) !== tpl.biz_id + '|' + tpl.template_id) return { fatal: 'assert', detail: '充值模板未生效: ' + fin.new_recharge_template_id };
-      // 2.12 与 node 通道同源：抖音内容库两字段直接出参，不拆旧小程序路径。
-      const cp = await call('GET', '/tenant/link/copy?link_id=' + fin.id);
-      const yyDouyinLaunch = ${yyDouyinLaunch.toString()};
-      const launch = yyDouyinLaunch(cp.data, fin.id);
-      if (cp.err || launch.error) return { ...out, fatal: 'launch-params', detail: '当前已选应用「' + APP_NAME + '」(type=' + String(app.type) + ') 未返回有效抖音内容库两值；请核对本档原应用后台同链复制弹窗及内容库配置/权限（既有链接 ' + fin.id + ' 保留，禁止重建）: ' + (cp.err || launch.error), linkId: fin.id };
-      else log('抖音内容库投放路径 ' + launch.url);
-      out.linkInfo = { 链接ID: fin.id, 推广链接: fin.link_url, 投放路径: launch.url, 启动页面: launch.page, 启动参数: launch.params, 创建时间: fin.created_at, 模板名称: fin.recharge_template_name, 按链接回传: '已配置(' + fin.report_status + ')' };
-      const code = '【T${holder()}-B' + ncBk(row.book_name) + '-P宜阅-PF中短-E${edan('yiyue')}-FG' + fin.id + '】';
-      out.contract = { 命名码: code, 推广ID: String(fin.id), 推广链接: launch.url, 启动页面: launch.page, 启动参数: launch.params, 首个付费章: pay, 标号: mark, 书名: row.book_name };
-      log('终态回查OK');
-      return out;
-    })()`);
-
-    // 3. 结果分流（抽为 handleRun，页内/node 两通道共用）
-    // 2026-10-23 改造：页内通道成功后顺手回写鉴权缓存（供下次 node 直跑；值禁打印）
-    try {
-      const a = await ev(`(async () => { let t=null; for (let i=0;i<localStorage.length;i++){const k=localStorage.key(i),v=localStorage.getItem(k)||''; if(/token/i.test(k)&&v.length>20)t=v;} if(!t){const u=localStorage.getItem('userInfo')||''; const m=u.match(/"token"\\s*:\\s*"([^"]{20,})"/); if(m)t=m[1];} return JSON.stringify({t, a: localStorage.getItem('app_id')}); })()`).catch(() => null);
-      const P = JSON.parse(String(a || '{}'));
-      if (P.t && P.a) { yySaveAuth(P.t, P.a); console.error('【宜阅API】鉴权已缓存（供 node 直跑）'); }
-    } catch {}
+    const auth = await yyReadSession(ev, { baseUrl: CFG.baseUrl });
+    yySaveAuth(auth.token, auth.appId);
+    const run = await nodeMain(t0);
+    if (run?.__fallback) throw new Error(run.__fallback);
     await handleRun(run, closeTab, t0);
   } catch (e) {
     console.error('【宜阅API】异常: ' + e.message);
@@ -715,7 +507,7 @@ if (process.env.YY_APPS_PROBE === '1') {
   process.exit(probe.ok ? 0 : 3);
 } else {
   const t0 = Date.now();
-  const nrun = await nodeMain(t0).catch(e => ({ __fallback: 'node通道异常:' + String(e && e.message || e) }));
+  const nrun = await nodeMain(t0);
   if (nrun && !nrun.__fallback) { await handleRun(nrun, async () => {}, t0); }
-  else { console.error('【宜阅API】node 直跑跳过（' + (nrun?.__fallback || '空') + '）→ 走页内通道'); main(); }
+  else { console.error('【宜阅API】node 直跑跳过（' + (nrun?.__fallback || '空') + '）→ 从浏览器获取登录态'); await main(); }
 }

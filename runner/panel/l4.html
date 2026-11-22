@@ -6,7 +6,7 @@
 <title>策略编排 / 一分传媒</title>
 <link rel="icon" href="data:,">
 <style>
-html[data-customer-panel] [data-ad-submit] { display: none; }
+html[data-submit-disabled] [data-ad-submit] { display: none; }
 /*ZAPLINE-CSS-START*/
 :root{
   --bg:#000000;
@@ -798,7 +798,7 @@ function recoveryControl(r, i){
   if (r._queueState === 'running' && r.prog && !r.prog.failed) return '';
   const action = r._queueState === 'running' ? 'reconcile' : r._recovery?.action;
   if (action === 'none' && r._receipt?.submitState?.reason !== 'duplicate-blocked') return '<span class="tag">已核对完成，请刷新</span>';
-  if (document.documentElement.hasAttribute('data-customer-panel') && (action === 'submit-resume' || (action === 'create-retry' && r._receipt?.autoSubmit))) return '';
+  if (document.documentElement.hasAttribute('data-submit-disabled') && (action === 'submit-resume' || (action === 'create-retry' && r._receipt?.autoSubmit))) return '';
   const label = action === 'create-retry' ? (r._receipt?.autoSubmit ? '重试提交' : '重试保存') : action === 'submit-resume' ? '继续提交' : '核对结果';
   const state = r._receipt?.saveState || r._recovery?.saveState;
   const save = r._receipt?.autoSubmit && state === 'not-sent' ? '提交待核对' : ['saved','verified'].includes(state) ? '策略已保存' : state === 'not-sent' ? '策略未保存' : '保存结果待核对';
@@ -1408,7 +1408,7 @@ $('#go').addEventListener('click', async () => {
   const attempted = rows.filter(r => String(r.book || '').trim()).length;
   if (!attempted){ $('#msg').textContent = qrows.length ? '没有待创建行；失败行请使用「重试保存 / 继续提交 / 核对结果」' : '待发表格无有效书名'; return; }
   const confirmReal = $('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除（恒真存单路）
-  const autoSubmit = !document.documentElement.hasAttribute('data-customer-panel') && $('#autoSubmit').checked; // One explicit intention for the entire batch.
+  const autoSubmit = !document.documentElement.hasAttribute('data-submit-disabled') && $('#autoSubmit').checked; // One explicit intention for the entire batch.
   if (autoSubmit) {
     const missing = rows.filter(r => String(r.book || '').trim() && (!(Array.isArray(r.matIds) && r.matIds.length) && !(Array.isArray(r.matGroupIds) && r.matGroupIds.length)));   // 2026-11-20 P2：图文组也可作提交素材
     if (missing.length) { $('#msg').textContent = '自动提交未开始：请先为这些书选择并保存素材：' + missing.map(r => '《' + r.book + '》').join('、'); return; }

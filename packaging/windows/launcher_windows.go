@@ -131,6 +131,7 @@ func run() error {
 	node := filepath.Join(root, "runtime", "node.exe")
 	os.Setenv("PATH", filepath.Dir(node)+";"+os.Getenv("PATH"))
 	os.Setenv("YIFEN_DESKTOP", "1")
+	os.Setenv("YIFEN_EDITION", "windows-customer")
 	os.Setenv("PANEL_BIND", "127.0.0.1")
 	os.Setenv("L1_REDIS_PORT", "16379")
 	os.Setenv("L1_PROBE_ALLOW", "1")

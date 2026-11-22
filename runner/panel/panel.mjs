@@ -1956,6 +1956,11 @@ function accLabels() {
 //   缺档案 = 与旧硬编码逐字段一致（三机零扰动）；客户机以 machine.json 配自己的账号/口池/资产。
 const MACH = loadMachine();
 const CUSTOMER_PANEL = resolveRole({ machine: MACH.machine }) === 'customer';
+const windowsCustomer = process.env.YIFEN_EDITION === 'windows-customer';
+const productFeatures = Object.freeze({
+  desktopSetup: process.env.YIFEN_DESKTOP === '1',
+  submitAds: !windowsCustomer && !CUSTOMER_PANEL,
+});
 const accountArchiveReport = (inspectRegistry = true) => checkLocalAccountArchives({ machine: MACH, requireMachine: CUSTOMER_PANEL, inspectRegistry });
 const L4_ACCS = resolveAccounts({ machine: MACH.machine }); // 本机服务的 L4 账号集（A/B/C）
 const L4_ACC = () => (L4_ACCS.length ? L4_ACCS : ['A']);
@@ -2098,7 +2103,7 @@ async function l4Run(v, opt) {
     return { ok: false, error: 'confirm-required', note: '保存策略与提交广告均为写操作，请先勾选「我确认执行」' };
   }
   const autoSubmit = opt.autoSubmit === true;
-  if (CUSTOMER_PANEL && (autoSubmit || opt.recoveryAction === 'submit-resume')) {
+  if (!productFeatures.submitAds && (autoSubmit || opt.recoveryAction === 'submit-resume')) {
     return { ok: false, error: 'customer-strategy-only', note: '客户版 L4 仅支持生成和保存策略' };
   }
   const materialCount = (Array.isArray(v.matIds) ? v.matIds.length : 0) + (Array.isArray(v.matGroupIds) ? v.matGroupIds.length : 0);   // 2026-11-20 P2：图文组计入素材闸
@@ -5349,7 +5354,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname === '/platforms.js') {
     return send(res, 200, fs.readFileSync(path.join(PANEL_DIR, 'platforms.js')), MIME['.js']);
   }
-  if (process.env.YIFEN_DESKTOP === '1' && url.pathname === '/api/desktop-setup') {
+  if (productFeatures.desktopSetup && url.pathname === '/api/desktop-setup') {
     import('./desktop-setup.mjs').then(m=>m.desktopSetup(req,res,L4_ACCS,PORT)).catch(()=>send(res,500,'本机参数服务不可用'));
     return;
   }
@@ -6422,7 +6427,7 @@ const server = http.createServer((req, res) => {
     req.on('data', c => { raw += c; if (raw.length > 1e5) req.destroy(); });
     req.on('end', () => {
       let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ error: 'bad json' }), MIME['.json']); }
-      if (CUSTOMER_PANEL && body?.autoSubmit === true) return send(res, 403, JSON.stringify({ ok: false, error: 'customer-strategy-only' }), MIME['.json']);
+      if (!productFeatures.submitAds && body?.autoSubmit === true) return send(res, 403, JSON.stringify({ ok: false, error: 'customer-strategy-only' }), MIME['.json']);
       const acc = ['A', 'B', 'C'].includes(body.acc) ? body.acc : 'A'; // 2026-11-08 接 C（机器C L4_ACCS=C），坏值缺省 A
       if (!L4_ACC().includes(acc)) {
         return send(res, 400, JSON.stringify({ error: 'account-not-served', note: `本机 panel 不服务 L4 账号 ${acc}（L4_ACCS=${L4_ACC().join(',')}）——A 在电脑D、B 在机器1（方案甲），禁换路`, accs: L4_ACC() }), MIME['.json']);
@@ -6648,12 +6653,15 @@ const server = http.createServer((req, res) => {
     const within = abs === PANEL_DIR || abs.startsWith(PANEL_DIR + path.sep);
     if (within && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
       let buf = fs.readFileSync(abs);
-      if (process.env.YIFEN_DESKTOP === '1' && ['jz1.html','l1params.html'].includes(name)) {
+      if (productFeatures.desktopSetup && ['jz1.html','l1params.html'].includes(name)) {
         const menu='<nav class="suite-links" aria-label="管理与设置">';
         buf=Buffer.from(String(buf).replace(menu,menu+'<a href="desktop-setup.html">本机参数初始化</a>'));
       }
       if ((name === 'l4.html' || name === 'jz1.html') && CUSTOMER_PANEL) {
         buf = Buffer.from(String(buf).replace('<html lang="zh-CN">', '<html lang="zh-CN" data-customer-panel>'));
+      }
+      if (name === 'l4.html' && !productFeatures.submitAds) {
+        buf = Buffer.from(String(buf).replace('<html lang="zh-CN"', '<html lang="zh-CN" data-submit-disabled'));
       }
       return send(res, 200, buf, MIME[ext] || 'text/plain; charset=utf-8');
     }

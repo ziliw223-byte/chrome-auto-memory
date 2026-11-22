@@ -3243,7 +3243,10 @@ $('#go').addEventListener('click', async () => {
   let yyRunning = 0; // 宜阅沿用旧跑手，单路串行，避免同会话并发建链
   let fhRunning = 0; // 凤凰网作用域是会话 cookie；同会话串行防跨池/小程序串参
   let fqRunning = 0;   // 番茄并发计数闸（2026-11-10 作者令「开 fetch 位 3」；原 fqBusy 独占闸作废）：同刻最多 FQ_MAX 本番茄（纯 fetch 档=3，DOM 逃生档=1）
-  const worker = async () => { let heldFq = false, heldYy = false, heldFh = false; while (true) {
+  const PLAT_SERIAL = { qm: 1, ga: 1, zh: 1, sw: 1, dz: 1 }; // 2026-11-20 知乎并行 port-busy 根治：同会话口平台单发（panel holdWorkPort 对会话口独占，同平台并发第二本必被拒 exit 200 port-busy）→ 改单发排队，不再被拒成失败
+  const platRunning = {};   // 同平台在跑计数（qm/ga/zh/sw/dz 各自单发；yy/fh 沿用下方旧闸、fq 走 FQ_MAX、jz 纯 fetch 零口不限）
+  const worker = async () => { let heldFq = false, heldYy = false, heldFh = false, heldPlat = ''; while (true) {
+    if (heldPlat) { platRunning[heldPlat]--; heldPlat = ''; }
     if(heldFh){fhRunning--;heldFh=false;}
     if (heldYy) { yyRunning--; heldYy = false; }
     if (heldFq) { fqRunning--; heldFq = false; }   // 本 worker 上一单番茄已收尾 → 释放一个番茄位
@@ -3275,6 +3278,12 @@ $('#go').addEventListener('click', async () => {
       while ((fqRunning >= FQ_MAX || paused) && !abort && !stopFlag) await new Promise(res => setTimeout(res, 300));   // 番茄并发闸：等番茄位空出 + 暂停同闸（DOM 逃生档 FQ_MAX=1 即原独占语义；2026-11-09 修洞：等位期间遇暂停不再放行）
       if (abort || stopFlag) return;
       fqRunning++; heldFq = true;
+    }
+    const serialMax = PLAT_SERIAL[P];   // 同会话口平台单发闸（2026-11-20）：等同平台位空出，不再被 panel port-busy 拒成失败
+    if (serialMax) {
+      while (((platRunning[P] || 0) >= serialMax || paused) && !abort && !stopFlag) await new Promise(res => setTimeout(res, 300));
+      if (abort || stopFlag) return;
+      platRunning[P] = (platRunning[P] || 0) + 1; heldPlat = P;
     }
     execN++;
     $('#msg').textContent = `执行 ${execN}/${attempted} · ${PLAT_NAMES[P]} · 账号${A} · ${CHAIN_NAMES[C]}链 · 《${label}》（单本最长 14 分钟）`;

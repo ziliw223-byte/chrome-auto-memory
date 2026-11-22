@@ -22,17 +22,27 @@
     body > button:first-child { position: absolute; right: 1rem; top: .75rem; }
     main { width: min(78rem, 100%); align-content: center; column-gap: clamp(2rem, 6vw, 6rem); row-gap: 2.5rem; padding-block: 3.5rem; }
     main > img { max-width: 27rem; justify-self: center; }
-    .developer { position: relative; isolation: isolate; overflow: hidden; grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1.5rem; padding: 2rem 2.5rem; border: 1px solid #36595e; border-radius: .65rem; background: linear-gradient(110deg, #15333a, #0c202c 75%); }
+    .developer { position: relative; isolation: isolate; grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1.5rem; padding: 2rem 2.5rem; border: 1px solid #36595e; border-radius: .65rem; background: linear-gradient(110deg, #15333a, #0c202c 75%); }
     .developer::after { content: ""; position: absolute; z-index: -1; inset: 0 0 0 55%; opacity: .35; background: radial-gradient(#538b88 1px, transparent 1px) 0 0 / 12px 12px; mask-image: linear-gradient(90deg, transparent, black); }
     .developer h2 { margin: 0; color: #91ded0; font-size: 1.12rem; font-weight: 550; }
     .developer ul { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: 0; padding: 0; }
-    .developer li { display: flex; gap: 1rem; align-items: center; padding-left: 1rem; border-left: 1px solid #36595e; font-size: 1.25rem; }
+    .developer li { position: relative; padding-left: 1rem; border-left: 1px solid #36595e; font-size: 1.25rem; }
+    .person { display: flex; gap: 1rem; align-items: center; padding: 0; color: inherit; background: transparent; border: 0; cursor: pointer; font: inherit; }
+    .developer button:focus-visible { outline: 2px solid #85eadd; outline-offset: 3px; }
+    .contact { position: absolute; bottom: 100%; left: 1rem; padding-bottom: .4rem; width: max-content; z-index: 1; }
+    .contact-box { display: grid; grid-template-columns: auto auto; align-items: center; gap: .25rem 1rem; padding: .8rem 1rem; border: 1px solid #54817f; border-radius: .6rem; background: #102732; box-shadow: 0 .4rem 1rem #07121980; font-size: 1rem; }
+    .contact-box small { grid-column: 1 / -1; color: #a4cec8; }
+    .contact-box button { padding: .35rem .55rem; cursor: pointer; color: #a8f3e6; border: 1px solid #497370; border-radius: .35rem; background: #18373c; }
     .developer li img { width: 4rem; height: 4rem; border-radius: 50%; object-fit: cover; border: 1px solid #547879; }
     @media (max-width: 680px) {
       main { row-gap: 1.5rem; padding: 3rem 1.25rem 1.5rem; }
       main > img { max-width: 13rem; }
       .developer { grid-template-columns: 1fr; gap: 1.25rem; padding: 1.25rem; }
-      .developer li { flex-direction: column; padding: 0; border: 0; gap: .5rem; font-size: 1rem; }
+      .developer li { padding: 0; border: 0; font-size: 1rem; }
+      .person { flex-direction: column; gap: .5rem; margin: auto; }
+      .contact { left: 50%; transform: translateX(-50%); }
+      li:first-child .contact { left: 0; transform: none; }
+      li:last-child .contact { left: auto; right: 0; transform: none; }
     }
   </style>
 </head>
@@ -50,11 +60,62 @@
     <section class="developer" aria-labelledby="developer-name">
       <h2 id="developer-name">开发团队</h2>
       <ul>
-        <li><img src="assets/developer-wang-zili.jpeg" alt="" width="64" height="64">汪自立</li>
-        <li><img src="assets/developer-xiang-zilong.jpeg" alt="" width="64" height="64">向子龙</li>
-        <li><img src="assets/developer-hu-yanshen.jpeg" alt="" width="64" height="64">胡延伸</li>
+        <li>
+          <button type="button" class="person" aria-label="查看汪自立的微信号" aria-expanded="false" aria-controls="contact-wang-zili"><img src="assets/developer-wang-zili.jpeg" alt="" width="64" height="64">汪自立</button>
+          <div class="contact" id="contact-wang-zili" hidden><div class="contact-box"><small>微信号</small><span>17879828570</span><button type="button" data-copy>复制</button></div></div>
+        </li>
+        <li>
+          <button type="button" class="person" aria-label="查看向子龙的微信号" aria-expanded="false" aria-controls="contact-xiang-zilong"><img src="assets/developer-xiang-zilong.jpeg" alt="" width="64" height="64">向子龙</button>
+          <div class="contact" id="contact-xiang-zilong" hidden><div class="contact-box"><small>微信号</small><span>18872538413</span><button type="button" data-copy>复制</button></div></div>
+        </li>
+        <li>
+          <button type="button" class="person" aria-label="查看胡延伸的微信号" aria-expanded="false" aria-controls="contact-hu-yanshen"><img src="assets/developer-hu-yanshen.jpeg" alt="" width="64" height="64">胡延伸</button>
+          <div class="contact" id="contact-hu-yanshen" hidden><div class="contact-box"><small>微信号</small><span>暂无</span></div></div>
+        </li>
       </ul>
     </section>
   </main>
+  <script>
+    const people = document.querySelectorAll('.developer li');
+    function showContact(active) {
+      for (const person of people) {
+        const open = person === active;
+        person.querySelector('.contact').hidden = !open;
+        person.querySelector('.person').setAttribute('aria-expanded', String(open));
+        const copy = person.querySelector('[data-copy]');
+        if (!open && copy) copy.textContent = '复制';
+      }
+    }
+    for (const person of people) {
+      const trigger = person.querySelector('.person');
+      trigger.onclick = () => showContact(person);
+      person.onpointerenter = event => { if (event.pointerType === 'mouse') showContact(person); };
+      person.onpointerleave = () => { if (!person.contains(document.activeElement)) showContact(null); };
+      person.addEventListener('focusin', () => showContact(person));
+      person.addEventListener('focusout', event => { if (!person.contains(event.relatedTarget)) showContact(null); });
+      const copy = person.querySelector('[data-copy]');
+      if (copy) copy.onclick = async () => {
+        const value = person.querySelector('.contact-box span');
+        try {
+          await navigator.clipboard.writeText(value.textContent);
+          copy.textContent = '已复制';
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(value);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          copy.textContent = document.execCommand('copy') ? '已复制' : '请手动复制';
+        }
+      };
+    }
+    document.addEventListener('pointerdown', event => { if (!event.target.closest('.developer li')) showContact(null); });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      const open = document.querySelector('.person[aria-expanded="true"]');
+      if (open && open.parentElement.contains(document.activeElement)) open.focus();
+      showContact(null);
+    });
+  </script>
 </body>
 </html>

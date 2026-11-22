@@ -8,30 +8,23 @@ export const setDigest = entry => createHash('sha256').update(JSON.stringify(sta
 export function linkDigest(entry, platform) {
   return setDigest({ operatorName: entry.deliveryPreset?.operatorName, id: entry.id, acc: entry.acc, chain: entry.chain, edan: entry.edan, chanSfx: entry.chanSfx, platform, node: entry.plats?.[platform] });
 }
+function executionHash(entry, platform, deliveryPreset) {
+  return setDigest({ deliveryPreset, link: linkDigest(entry, platform), libIn: entry.libIn !== false, libId: entry.libId, template: entry.clTpl?.[platform], templateBinding: entry.templateBindings?.[platform], pool: entry.pool, nbMode: entry.nbMode, sysCred: entry.sysCred });
+}
 export function executionDigest(entry, platform) {
-  return setDigest({ deliveryPreset: entry.deliveryPreset, link: linkDigest(entry, platform), libIn: entry.libIn !== false, libId: entry.libId, template: entry.clTpl?.[platform], templateBinding: entry.templateBindings?.[platform], pool: entry.pool, nbMode: entry.nbMode, sysCred: entry.sysCred });
+  const preset = entry.deliveryPreset;
+  return executionHash(entry, platform, preset && { operatorName: preset.operatorName });
+}
+export function matchesExecutionDigest(entry, platform, digest) {
+  return executionDigest(entry, platform) === digest ||
+    (entry.deliveryPreset && executionHash(entry, platform, entry.deliveryPreset) === digest);
 }
 export function normalizeDeliveryPreset(preset) {
   const name = typeof preset?.operatorName === 'string' ? preset.operatorName.trim() : '';
   if (!name || name.length > 30 || !/^[\p{L}\p{N} ·._（）()-]+$/u.test(name) || name.includes('-B')) {
     throw Error('投手名称须为 1~30 字，请使用文字、数字、空格或常用姓名符号');
   }
-  const amount = (value, label) => {
-    if (!['number','string'].includes(typeof value) || !/^\d+(?:\.\d{1,2})?$/.test(String(value)) ||
-        !(Number(value) > 0) || !Number.isSafeInteger(Math.round(Number(value) * 100))) {
-      throw Error(label + '须为大于零的金额，最多两位小数');
-    }
-    return Number(value);
-  };
-  return { operatorName: name, fixedBid: amount(preset.fixedBid, 'L4 固定出价'), dailyBudget: amount(preset.dailyBudget, '日预算') };
-}
-
-export function applyDeliveryPreset(config, preset, mode) {
-  const { fixedBid, dailyBudget } = normalizeDeliveryPreset(preset);
-  config.dailyBudget = dailyBudget;
-  config.bidConfig = mode === 'nobid'
-    ? { ...config.bidConfig, strategy: 'max_convert' }
-    : { ...config.bidConfig, strategy: 'stable_cost', bidMode: 'fixed', fixedValue: fixedBid };
+  return { operatorName: name };
 }
 
 export function handoffIdentity(snapshot) {
@@ -63,6 +56,7 @@ export function makeRunContext(entry, { acc, id, chain, platform } = {}) {
     }
   }
   if (APP_PLATFORMS.includes(platform) && !String(node.miniapp || '').trim()) throw new Error(`所选档缺 ${platform} 小程序，禁止回落原配置`);
+  if (copy.deliveryPreset) copy.deliveryPreset = normalizeDeliveryPreset(copy.deliveryPreset);
   const digest = setDigest(copy);
   return { entry: freeze(copy), digest, encoded: Buffer.from(JSON.stringify({ entry: copy, digest, platform })).toString('base64'),
     public: { id, acc, chain, platform, digest: linkDigest(copy, platform), executionDigest: executionDigest(copy, platform), libIn: copy.libIn !== false, ...(copy.l1Only === true ? { l1Only: true } : {}), libId: String(copy.libId || ''), miniapp: String(node.miniapp || '') } };
@@ -101,8 +95,9 @@ export function cleanL1BusinessEnv(inherited, overrides) {
 }
 export function assertL4Context(entry, digest, meta) {
   if (!entry || entry.builtin) return null;
-  if (!digest || ![setDigest(entry), linkDigest(entry, meta.platform)].includes(digest)) throw new Error('本行L1档配置已变更或缺少版本，请回L1重新生成参数后送L4');
-  return makeRunContext(entry, meta);
+  const run = makeRunContext(entry, meta);
+  if (!digest || ![run.digest, setDigest(entry), run.public.digest].includes(digest)) throw new Error('本行L1档配置已变更或缺少版本，请回L1重新生成参数后送L4');
+  return run;
 }
 export function assertExecutionContext(entry, context, meta, { requireIngest = true } = {}) {
   if (!entry) {
@@ -118,7 +113,7 @@ export function assertExecutionContext(entry, context, meta, { requireIngest = t
     throw new Error('执行上下文与本机账号/档/链/平台不匹配');
   }
   const run = assertL4Context(entry, context.digest, meta);
-  if (!context.executionDigest || context.executionDigest !== executionDigest(entry, meta.platform)) throw new Error('本行商品库/账户池/模板配置已变更，请在L1核对后重新送出，禁止先入库');
+  if (!context.executionDigest || !matchesExecutionDigest(entry, meta.platform, context.executionDigest)) throw new Error('本行商品库/账户池/模板配置已变更，请在L1核对后重新送出，禁止先入库');
   if (requireIngest && entry.libIn === false) throw new Error('本档未启用入库，拒绝启动入库或批查');
   return run;
 }

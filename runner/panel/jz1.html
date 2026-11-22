@@ -1499,8 +1499,7 @@ function afCollectIntoDraft(){ // 表单 → AF_DRAFT（探针/重渲/保存前�
   const e = AF_DRAFT;
   if (accountWorkspace && !AF_MEMORY_HYDRATING && document.getElementById('afOperator')) {
     e.loginName = document.getElementById('afLoginName').value.trim();
-    e.deliveryPreset = { operatorName: document.getElementById('afOperator').value.trim(),
-      fixedBid: document.getElementById('afFixedBid').value, dailyBudget: document.getElementById('afDailyBudget').value };
+    e.deliveryPreset = { operatorName: document.getElementById('afOperator').value.trim() };
   }
   if (accountWorkspace && !AF_EDITING) e.id = document.getElementById('afId').value.trim();
   applyDeliveryHeader(e);
@@ -1603,9 +1602,7 @@ function renderSavedCredentialFields() {
   };
   const preset = AF_DRAFT.deliveryPreset || {};
   box.innerHTML = `<label>账户名称 <input id="afLoginName" class="inp" maxlength="30" value="${esc(AF_DRAFT.loginName || AF_DRAFT.name)}"></label>` +
-    `<label>投手名称 <input id="afOperator" class="inp" maxlength="30" value="${esc(preset.operatorName)}"></label>
-     <label>L4 固定出价 <input id="afFixedBid" class="inp" type="number" min="0.01" step="0.01" value="${esc(preset.fixedBid)}"></label>
-     <label>日预算 <input id="afDailyBudget" class="inp" type="number" min="0.01" step="0.01" value="${esc(preset.dailyBudget)}"></label>` +
+    `<label>投手名称 <input id="afOperator" class="inp" maxlength="30" value="${esc(preset.operatorName)}"></label>` +
     row('巨量') + row('创量') + afPlatKeys().map(platform => platform === '九州'
     ? `<label class="ck"><input id="afEnableJz" type="checkbox"${planned.九州 ? ' checked' : ''}> 九州（书单出参时扫码）</label>`
     : platform === '点众' ? row(platform, 'A') + row(platform, 'B') : row(platform)).join('');
@@ -2035,10 +2032,8 @@ function accTip(){
   if (CUSTOMER_PANEL) {
     const tier = currentDeliveryTier();
     if (!tier) return '请在左侧选择投放账户。';
-    if (!tier.deliveryPreset) return '请在投放账户中补齐投手名称、L4 固定出价和日预算。';
-    const preset = tier.deliveryPreset;
-    return tier.chain === 'nb' ? `投手 ${preset.operatorName} · NB 最大转化 · 日预算 ${preset.dailyBudget}`
-      : `投手 ${preset.operatorName} · 固定出价 ${preset.fixedBid} · 日预算 ${preset.dailyBudget}`;
+    if (!tier.deliveryPreset) return '请在投放账户中填写投手名称。';
+    return `投手 ${tier.deliveryPreset.operatorName}`;
   }
   if (plat() === 'ga') {
     // 掌阅 2026-11-09 新表（jz1 接线）：A/B=抖音小程序 墨影故事会、C=青檐小说；回传/充值分账号分链

@@ -7,7 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { applyDeliveryPreset, normalizeDeliveryPreset, makeRunContext, readRunContext, cleanL1BusinessEnv, assertL4Context, assertExecutionContext, resolveZhAsset, pickSetOption, setDigest, linkDigest, executionDigest, handoffIdentity, handoffIdentityMatches } from './acc-set-context.mjs';
+import { normalizeDeliveryPreset, makeRunContext, readRunContext, cleanL1BusinessEnv, assertL4Context, assertExecutionContext, resolveZhAsset, pickSetOption, setDigest, linkDigest, executionDigest, handoffIdentity, handoffIdentityMatches } from './acc-set-context.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const read = p => fs.readFileSync(path.join(root, p), 'utf8');
 const slice = (s, a, b) => { const i = s.indexOf(a), j = s.indexOf(b, i + a.length); assert(i >= 0 && j > i, a); return s.slice(i, j); };
@@ -42,22 +42,15 @@ check('L2 handlers validate local account and row context before ensure-port or 
 check('editing revision, unchanged saves and other platforms do not invalidate current link', () => { const edited = structuredClone(b); edited.revision = 'new-edit-lock'; edited.label = 'new-label'; edited.plats.番茄.miniapp = 'other-platform'; assert.equal(linkDigest(edited, '知乎'), cb.public.digest); assert.equal(executionDigest(edited, '知乎'), cb.public.executionDigest); assertExecutionContext(edited, cb.public, meta(b)); const moved = { ...edited, libId: 'other-library' }; assert.equal(linkDigest(moved, '知乎'), cb.public.digest); assert.throws(() => assertExecutionContext(moved, cb.public, meta(b)), /商品库/); });
 check('C account-set suffix uses the same registered identity while cid-2 stays legacy', () => { const ctx = vm.createContext({ acc: () => 'C', process: { env: { L1_CHAIN: 'std', L1_ACC_SET: 'bid-2' } }, bSetActive: () => ({ id: 'bid-2', chanSfx: '-fixturec' }) }); vm.runInContext(slice(read('account.mjs'), 'export const chanSfx =', 'export const chanPrefix =').replace('export const', 'const') + ';globalThis.pick=chanSfx;', ctx); assert.equal(ctx.pick(), '-fixturec'); ctx.process.env.L1_ACC_SET = 'cid-2'; assert.equal(ctx.pick(), '-c2'); });
 check('builtin retains original behavior', () => assert.equal(assertL4Context({ builtin: true }, '', {}), null));
-check('operator binds L1; pricing binds L4 and preserves NB bidding mode', () => {
+check('legacy pricing fields have no effect on execution or operator binding', () => {
   const preset = {operatorName:'甲（测试）',fixedBid:12.5,dailyBudget:200};
   const e = {...b,deliveryPreset:preset};
-  const changed = {...e,deliveryPreset:{...preset,fixedBid:11}};
-  assert.equal(linkDigest(e,'知乎'),linkDigest(changed,'知乎'));
-  assert.notEqual(executionDigest(e,'知乎'),executionDigest(changed,'知乎'));
-  assert.notEqual(linkDigest(e,'知乎'),linkDigest({...e,deliveryPreset:{...preset,operatorName:'乙'}},'知乎'));
-  const cfg = {dailyBudget:5,bidConfig:{other:1}};
-  applyDeliveryPreset(cfg,preset,'regular');
-  assert.deepEqual(cfg,{dailyBudget:200,bidConfig:{other:1,strategy:'stable_cost',bidMode:'fixed',fixedValue:12.5}});
-  const nb = {};
-  applyDeliveryPreset(nb,preset,'nobid');
-  assert.deepEqual(nb,{dailyBudget:200,bidConfig:{strategy:'max_convert'}});
-  for (const invalid of [{operatorName:'甲-B丙'},{fixedBid:0},{dailyBudget:''},{fixedBid:'1.123'}]) {
-    assert.throws(()=>normalizeDeliveryPreset({...preset,...invalid}));
-  }
+  const changed = {...e,deliveryPreset:{operatorName:preset.operatorName}};
+  assert.equal(makeRunContext(e,meta(e)).digest,makeRunContext(changed,meta(e)).digest);
+  assert.equal(executionDigest(e,'知乎'),executionDigest(changed,'知乎'));
+  assert.notEqual(linkDigest(e,'知乎'),linkDigest({...e,deliveryPreset:{operatorName:'乙'}},'知乎'));
+  assert.deepEqual(normalizeDeliveryPreset({...preset,fixedBid:0,dailyBudget:''}),changed.deliveryPreset);
+  assert.throws(()=>normalizeDeliveryPreset({operatorName:'甲-B丙'}));
 });
 const groups = [{ app_type_name: 'fixture-new-type', data: [{ app_id: 'new-app-id', app_type: 4 }] }, { app_type_name: 'fixture-old-type', data: [{ app_id: 'old-app-id', app_type: 6 }] }];
 check('ZH derives asset type from actual selected app', () => assert.equal(resolveZhAsset(groups, 'new-app-id').type, 'fixture-new-type'));

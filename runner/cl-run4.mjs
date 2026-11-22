@@ -73,7 +73,7 @@ import { materializeSetPool } from './acc-set-pool.mjs';
 import { fileURLToPath } from 'node:url'; // 2026-10-19 跨平台 codemod 补
 import fs from 'node:fs';
 import { ncBook, normClTag, clStrategyName, clVariants } from './nc.mjs';
-import { applyDeliveryPreset, readRunContext } from './acc-set-context.mjs';
+import { readRunContext } from './acc-set-context.mjs';
 import { holder, edan, goodsLib, MINIAPP, acc, envBFile, portOf, tplPrefix, miniappMap, isT1, tier, clTplOf, miniappIidOf, clMiniappNbOf, assertDNotRunning, HOLDER, accountForPort, mobgiCfgName } from './account.mjs'; // A/B 双账号 2026-10-16；2026-10-21 一类档（模板名/商品库/小程序按档取）；D 守卫 2026-10-23；2026-10-24 三模板 clTplOf；2026-10-26 HOLDER=T段白名单真源；2026-11-12 RCA 身份闸取凭据名
 import { apOr, customerMode } from './account-params.mjs'; // 2026-01-08 PACKAGE-DESIGN T7：account.json 客户档案覆盖层（出价/预算基线）；2026-11-10 加 customerMode=C·NB 轮换扩三客户机
 import { l1Miniapp, l4MiniappMatches } from './l1-params.mjs'; // 2026-11-02 T0 修订：L4 小程序直读 L1 三参数真源 l1-params.json（与 L1 同一份数据；文件缺失/非A·B/frozen → null 落回硬编码零变化）
@@ -1032,7 +1032,9 @@ if (process.env.CL_UI !== '1') {
     // ✅ 2026-11-10 作者裁决「九州出价是 10」+ A 换新创量号后 7 条常规模板实测 fixedValue=10（九州/掌阅曾缺字段，
     //   作者后台补齐后复测亦=10）→ A 基线 28→10（旧 28 属旧号 `抖大-常规-董-50` 时代，随换号作废）。
     if (runPreset) {
-      applyDeliveryPreset(cfg, runPreset, MODE);
+      cfg.bidConfig = MODE === 'nobid'
+        ? { ...cfg.bidConfig, strategy: 'max_convert' }
+        : { ...cfg.bidConfig, strategy: 'stable_cost', bidMode: 'fixed' };
     } else {
       const BID_FIXED = apOr('BID_FIXED', acc() === 'B' ? 10 : acc() === 'C' ? 36 : 10); // 2026-01-08 T7：account.json 可覆盖（缺键=停问）
       if (MODE === 'regular') {

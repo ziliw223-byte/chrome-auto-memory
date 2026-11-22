@@ -214,7 +214,7 @@ try {
     sets.accSetsSave(draft, { expectedRevision:'new', credentialsOnly:true });
     const saved = sets.bSetOf(draft.id, 'A', 'std');
     assert.equal(saved.loginName, '七猫主账号');
-    assert.deepEqual(saved.deliveryPreset, {operatorName:'测试投手',fixedBid:13.25,dailyBudget:800});
+    assert.deepEqual(saved.deliveryPreset, {operatorName:'测试投手'});
     assert.deepEqual(saved.plats, {});
     assert.equal(saved.loginSystems.cl.account, 'fixture-cl-plan');
     assert.equal(sets.systemLoginConfigured(saved, 'cl'), false);

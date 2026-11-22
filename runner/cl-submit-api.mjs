@@ -45,7 +45,7 @@ import { acquireLease, releaseLease } from './operation-lease.mjs';
 import { buildRuntimeFixture, assertPreviewLaunch } from './cl-runtime-fixture.mjs';
 import { assertMediaEcho, covers, mediaHistory, readPoolHistory, readMediaRecords, checkMediaSend } from './l8-media-pool.mjs';
 import { accSetsRead } from './acc-sets.mjs';
-import { executionDigest } from './acc-set-context.mjs';
+import { matchesExecutionDigest } from './acc-set-context.mjs';
 import { openRecoveryStore } from './l4-recovery-store.mjs';
 import { mediaSubmitJournal, directPoolSince, directSubmitJournal, submitJournal } from './l4-submit-journal.mjs';
 
@@ -844,7 +844,7 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, groupI
       if(expectedIds){
         const opt=source.input.opt;
         const live=accSetsRead().sets.find(entry=>entry.acc===acct && entry.id===bid && entry.chain===chainKey);
-        if(!live || executionDigest(live,opt.accSetContext?.platform)!==opt.accSetContext?.executionDigest ||
+        if(!live || !matchesExecutionDigest(live,opt.accSetContext?.platform,opt.accSetContext?.executionDigest) ||
           !expectedIds.every(id=>live.pool.some(row=>String(row.id)===id)))throw fail('账户档配置已变化，请重新预览',4);
         const records=readMediaRecords();
         const facts=mediaHistory({account:acct,records,history:readPoolHistory(),ignoreId:requestId});

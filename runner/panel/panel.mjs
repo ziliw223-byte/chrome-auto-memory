@@ -1499,7 +1499,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
   if (L1C.plats.has(platform)) return { ok: false, error: 'login-refresh-running', note: `平台「${L1_PLATS[platform] ? L1_PLATS[platform].name : platform}」正在登录缓存刷新，等它完成再跑 L1` };
   if (!confirmReal) return { ok: false, error: 'confirm-required', note: '真建链是写操作，需勾选「我确认真建链」后重发' };
   const selectedEntry = l1Set ? bSetOf(l1Set, acc, ch) : null;
-  if (windowsCustomer && !selectedEntry?.deliveryPreset) return { ok: false, error: 'delivery-preset-required', note: '请在投放账户中补齐投手名称、固定出价和日预算' };
+  if (windowsCustomer && !selectedEntry?.deliveryPreset) return { ok: false, error: 'delivery-preset-required', note: '请在投放账户中填写投手名称' };
   if (selectedEntry && !selectedEntry.builtin && L1_PLATS[platform] &&
       (!accSetConfiguredPlatforms(selectedEntry?.plats, acc, ch).includes(L1_PLATS[platform].name) ||
        !platformLoginConfigured(selectedEntry, L1_PLATS[platform].name))) {
@@ -2142,7 +2142,7 @@ async function l4Run(v, opt) {
   if (accSetsSupported(acc) && v.chain === 'nb' && accSet && !bsetNb) {
     return { ok: false, error: 'acc-set-required', note: 'B·NB 账户档须为注册的 nbid-N（或不选=现 NB 行为）——回 jz1 重新「生成参数」后送L4' };
   }
-  if (windowsCustomer && !(bsetStd || bsetNb)?.deliveryPreset) return { ok: false, error: 'delivery-preset-required', note: '请从已填写投手名称、出价和预算的账户生成书单并送 L4' };
+  if (windowsCustomer && !(bsetStd || bsetNb)?.deliveryPreset) return { ok: false, error: 'delivery-preset-required', note: '请从已填写投手名称的账户生成书单并送 L4' };
   let l4Context;
   try { l4Context = assertExecutionContext(bsetStd || bsetNb, opt.accSetContext || null, { id: accSet, acc, chain: v.chain, platform: v.platCN }, { requireIngest: false }); }
   catch (e) { return { ok: false, error: 'acc-set-context-changed', note: e.message }; }
@@ -5482,7 +5482,7 @@ const server = http.createServer((req, res) => {
         if (op === 'save-credentials') {
           const e = body.entry;
           if (!e || e.acc !== account) return send(res, 400, JSON.stringify({ ok: false, error: 'bad-entry' }), MIME['.json']);
-          if (windowsCustomer && !e.deliveryPreset) throw Error('请填写投手名称、L4 固定出价和日预算');
+          if (windowsCustomer && !e.deliveryPreset) throw Error('请填写投手名称');
           accSetsSave(e, { expectedRevision: e.revision, credentialsOnly: true });
           return send(res, 200, JSON.stringify({ ok: true, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb') }), MIME['.json']);
         }

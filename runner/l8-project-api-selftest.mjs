@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import {openProjectApi} from './l8-project-api.mjs';
 import {appendPayload,findFollowProjects} from './l8-project-material.mjs';
 
@@ -18,6 +20,45 @@ function transport(handle) {
     return new Response(JSON.stringify(response).replaceAll('"9007199254740993"','9007199254740993'));
   };
 }
+
+test('L8 authenticates once before material reads and L4 can reuse the resulting snapshot',async()=>{
+  const panel=fs.readFileSync(new URL('./panel/panel.mjs',import.meta.url),'utf8');
+  const source=panel.slice(panel.indexOf('async function clSnapshotFor('),panel.indexOf('async function checkFollowMaterial('));
+  const entry={acc:'A',sysCred:{cl:{account:'fixture',password:'test'}}};
+  for(const initial of ['missing','expired','server-expired','network']){
+    const records=new Map();
+    const receipt={identity:'user',authFingerprint:'proof',plat:'创量',servedAccount:'A',sessionVersion:'current'};
+    if(initial!=='missing')records.set('key',{...receipt,sessionVersion:initial==='expired'?'old':'current'});
+    let stored={...snapshot,...receipt,platform:'创量'},logins=0,opens=0;
+    const worker={port:1234,profile:'fixture',chromePid:2};
+    async function open(value,login){
+      opens++;
+      const request=async(url,opts)=>{
+        if(initial==='network')throw Error('network unavailable');
+        if(initial==='server-expired' && !logins)return new Response(JSON.stringify({code:-10002}));
+        return transport(()=>({code:0,data:{list:[]}}))(url,opts);
+      };
+      return openProjectApi(value,login,request);
+    }
+    const api=vm.runInNewContext(source+';({l8ProjectApi,clSnapshotFor})',{
+      PROJECT_ROOT:'.',loginTestKey:()=>'key',LOGIN_TEST_SESSIONS:records,ACCOUNT_WORK:{getStore:()=>({})},
+      getCurrentSessionVersion:()=>'current',sessionReusable:r=>r?.sessionVersion==='current',
+      readBrowserSnapshot:()=>stored,writeBrowserSnapshot:(_r,_k,s)=>{stored=s;},refreshSessionReferences:()=>{},
+      verifiedLoginTestSession:async()=>({ok:true}),openProjectApi:open,openClHttp:open,
+      ACCOUNT_SESSIONS:{workerFor:async()=>worker,authenticate:async(_w,plat,cred)=>{
+        assert.equal(plat,'创量');assert.equal(cred,entry.sysCred.cl);logins++;return {ok:true,receipt};
+      },capture:async()=>snapshot}
+    });
+    if(initial==='network'){
+      await assert.rejects(api.l8ProjectApi(entry),/network unavailable/);
+      assert.equal(logins,0);continue;
+    }
+    const client=await api.l8ProjectApi(entry);
+    assert.equal((await client.material('fixture','carousel','follow')).found,false);
+    assert.equal((await api.clSnapshotFor(entry)).key,'key');
+    assert.equal(logins,1);assert.equal(opens,initial==='server-expired'?3:2);
+  }
+});
 
 test('bulk API append validates identity and forwards acceptance, rejection or lost reply once',async()=>{
   for (const outcome of ['accepted','rejected','unknown','disabled']) {

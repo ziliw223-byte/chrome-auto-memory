@@ -29,6 +29,7 @@ import path from 'node:path';
 import { manualReplayTasks, confirmedReplayRound, mediaIds, selectedPool, readPoolHistory, mediaHistory, readMediaRecords, planMediaTargets, covers } from '../l8-media-pool.mjs';
 import { receiptBook, findFollowProjects, remainingProjects, appendJournal } from '../l8-project-material.mjs';
 import { appendFollowMaterials } from '../l8-ad-assets.mjs';
+import { openClHttp } from '../cl-http.mjs';
 import { openProjectApi } from '../l8-project-api.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
 import { spawn } from 'node:child_process';
@@ -2126,7 +2127,7 @@ async function l4Run(v, opt) {
   const customSet=bsetStd||bsetNb;
   let directSession;
   if (customSet && !customSet.builtin) {
-    try { directSession=clSnapshotFor(customSet); }
+    try { directSession=await clSnapshotFor(customSet); }
     catch (error) { return {ok:false,error:'material-session-unavailable',note:error.message}; }
   }
   // 1) 端口保活（拉不起来=不带病跑；同样在分配前）
@@ -2544,21 +2545,45 @@ const L4_RECOVERY_ACTIVE=new Set();
 const l8Appends = appendJournal(path.join(PROJECT_ROOT,'runner','tmp','l8-project-appends'));
 const l8AutoEnabled = () => !CUSTOMER_PANEL && L4_ACC().includes('A') && process.env.L1_PROBE_ALLOW === '1';
 const l8StateFile = path.join(PROJECT_ROOT, 'runner', 'tmp', 'l8-state.json');
-function clSnapshotFor(entry) {
-  const {account:login,password}=entry.sysCred.cl;
-  const key=loginTestKey('创量','',login,password,entry.acc);
+async function clSnapshotFor(entry,open=openClHttp) {
+  const credentials=entry.sysCred?.cl;
+  const login=credentials?.account?.trim();
+  if (!login || !credentials.password) throw Error('本档缺少创量账号或密码');
+  const key=loginTestKey('创量','',login,credentials.password,entry.acc);
   const record=LOGIN_TEST_SESSIONS.get(key);
-  if (!record || record.closing || record.plat!=='创量' || record.servedAccount!==entry.acc ||
-      !sessionReusable(record,getCurrentSessionVersion())) throw Error('请在本档重新测试创量登录');
-  let snapshot;
-  try {snapshot=readBrowserSnapshot(PROJECT_ROOT,key);} catch {throw Error('本档缺创量登录快照，请重新测试登录');}
-  if (snapshot.platform!=='创量' || snapshot.servedAccount!==entry.acc || snapshot.sessionVersion!==record.sessionVersion ||
-      snapshot.identity!==record.identity || snapshot.authFingerprint!==record.authFingerprint) throw Error('本档创量快照与登录记录不符');
-  return {key,snapshot,login};
+  if (record && (record.closing || record.plat!=='创量' || record.servedAccount!==entry.acc)) throw Error('本档创量会话归属已变化');
+  if (sessionReusable(record,getCurrentSessionVersion())) {
+    let snapshot;
+    try {snapshot=readBrowserSnapshot(PROJECT_ROOT,key);} catch { /* Rebuild a missing or unreadable snapshot below. */ }
+    if (snapshot?.platform==='创量' && snapshot.servedAccount===entry.acc && snapshot.sessionVersion===record.sessionVersion &&
+        snapshot.identity===record.identity && snapshot.authFingerprint===record.authFingerprint) {
+      try {return {key,snapshot,api:await open(snapshot,login)};}
+      catch(error){if(!error.authRequired)throw error;}
+    }
+  }
+
+  const scope=ACCOUNT_WORK.getStore();
+  const worker=await ACCOUNT_SESSIONS.workerFor('创量',entry.acc,'',scope);
+  worker.loadedKey='';
+  const authenticated=await ACCOUNT_SESSIONS.authenticate(worker,'创量',credentials,'');
+  if (!authenticated.ok) throw Error('本档创量自动登录失败（'+authenticated.error+'）');
+  const fresh={...record,servedAccount:entry.acc,plat:'创量',slot:'',mode:'automatic',port:worker.port,
+    profile:worker.profile,chromePid:worker.chromePid,...authenticated.receipt,loginAccount:login,
+    sessionVersion:getCurrentSessionVersion(),createdAt:Date.now()};
+  if (record?.identity && record.identity!==fresh.identity) throw Error('创量自动登录身份与本档原记录不符');
+  const checked=await verifiedLoginTestSession(fresh);
+  if (!checked.ok) throw Error('创量自动登录核验失败（'+checked.reason+'）');
+  const snapshot={...await ACCOUNT_SESSIONS.capture(worker),key,platform:'创量',servedAccount:entry.acc,
+    sessionVersion:fresh.sessionVersion,identity:fresh.identity,authFingerprint:fresh.authFingerprint,createdAt:fresh.createdAt};
+  const api=await open(snapshot,login);
+  writeBrowserSnapshot(PROJECT_ROOT,key,snapshot);
+  LOGIN_TEST_SESSIONS.set(key,fresh);
+  worker.loadedKey=key;
+  refreshSessionReferences(entry.acc);
+  return {key,snapshot,api};
 }
 async function l8ProjectApi(entry) {
-  const {snapshot,login}=clSnapshotFor(entry);
-  return openProjectApi(snapshot,login);
+  return (await clSnapshotFor(entry,openProjectApi)).api;
 }
 async function checkFollowMaterial(api,scope,book,name,matKind,follow=false) {
   const result=matKind==='carousel' && follow ? await api.material(name,matKind,'follow') : await api.material(name,matKind);

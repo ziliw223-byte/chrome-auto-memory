@@ -28,8 +28,9 @@
       dialog.showModal();
     }
     form.hidden=data.state!=='password';
-    const text=data.state==='password' ? '第 '+data.period+' / 52 期，有效至北京时间 '+format(data.until) : messages[data.state]||'请重试授权验证';
+    const text=data.state==='password' ? '' : messages[data.state]||'请重试授权验证';
     message.textContent=data.error || (data.state==='early'?text+'，北京时间 '+format(data.until):text);
+    message.hidden=!message.textContent;
   }
   form.addEventListener('submit',e=>{e.preventDefault();const value=input.value.trim();input.value='';check('unlock',value);});
   dialog.querySelector('[data-retry]').onclick=()=>check('retry');

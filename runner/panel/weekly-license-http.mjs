@@ -9,10 +9,16 @@ export function licenseRoute(req,res,url,license,port) {
   const json=(code,obj)=>send(code,'application/json; charset=utf-8',JSON.stringify(obj));
   const host='127.0.0.1:'+port;
   if (req.headers.host!==host && req.headers.host!=='localhost:'+port) { json(403,{error:'local-only'}); return true; }
+  const openShowcase = () => {
+    res.writeHead(303, {Location:'/atelier/customer-showcase.html','Cache-Control':'no-store'});
+    res.end();
+  };
   if (req.method==='GET' && url.pathname==='/license-entry') {
-    license.sync(true).then(()=>{
-      res.writeHead(303,{Location:'/jz1.html','Cache-Control':'no-store'});res.end();
-    });
+    license.sync(true).then(openShowcase);
+    return true;
+  }
+  if (req.method==='GET' && url.pathname==='/' && license.status().state==='open') {
+    openShowcase();
     return true;
   }
   if (req.method==='GET' && url.pathname==='/api/ping') return false;

@@ -6646,10 +6646,15 @@ const server = http.createServer((req, res) => {
     return send(res, 200, JSON.stringify({ ok: true, started: true, manual: l8Manual }), MIME['.json']);
   }
   if (req.method === 'GET') {
-    let name = url.pathname === '/' ? 'home.html' : url.pathname.replace(/^\/+/, '');
+    const customerPagesOnly = windowsCustomer || CUSTOMER_PANEL;
+    const landingPage = customerPagesOnly ? 'jz1.html' : 'home.html';
+    let name = url.pathname === '/' ? landingPage : url.pathname.replace(/^\/+/, '');
     try { name = decodeURIComponent(name); } catch { /* 保留原值 */ }
     const ext = path.extname(name).toLowerCase();
-    const abs = path.resolve(PANEL_DIR, name || 'home.html');
+    if (customerPagesOnly && ext === '.html' && !['jz1.html', 'l4.html'].includes(name)) {
+      return send(res, 200, fs.readFileSync(path.join(PANEL_DIR, 'customer-preview.html')), MIME['.html']);
+    }
+    const abs = path.resolve(PANEL_DIR, name || landingPage);
     const within = abs === PANEL_DIR || abs.startsWith(PANEL_DIR + path.sep);
     if (within && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
       let buf = fs.readFileSync(abs);

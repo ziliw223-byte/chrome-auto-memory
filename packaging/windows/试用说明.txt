@@ -1,4 +1,4 @@
-一分传媒 · 跑书工作台 Windows x64 内测试用版
+兰宇科技 · 跑书工作台 Windows x64 内测试用版
 
 适用目标：Windows 11 x64 / Windows 10 22H2 x64。先安装 Google Chrome。
 请右键 ZIP 选择“全部解压”，双击“跑书工作台.exe”。普通用户即可，无需安装 Git 或 Node。

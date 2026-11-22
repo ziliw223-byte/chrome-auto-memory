@@ -1191,14 +1191,14 @@ async function afLoginTest(btn){ // 独立 scratch 会话真登录测；2026-11-
   const mk = afLoginKey(p, slot);
   const q = () => document.querySelector(`[data-loginmsg="${CSS.escape(mk)}"]`);
   if (p === '九州') { // 九州无账户字段；仅拉有头登录窗口，用户自行完成登录。
-    let m = q(); if (m) m.textContent = ' 正在九州有头窗口确认登录，请扫码；成功后停留5s加载缓存…';
+    let m = q(); if (m) m.textContent = ' 正在核验九州会话；需要扫码时请按窗口提示操作…';
     btn.disabled = true;
     try {
       const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'testlogin', plat: '九州', sessionKey: AF_DRAFT?.plats?.九州?.sessionKey || '' }) }).then(x => x.json());
       m = q();
       if (!r.ok) { if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '未确认登录', p).slice(0, 160); return; }
       afCollectIntoDraft();AF_DRAFT.plats.九州.sessionKey=r.sessionKey;AF_LOGIN_STATE['九州']=true;
-      m = q(); if (m) m.textContent = ' ✓ 九州登录已确认 · ' + AF_DRAFT.id + ' 端口 ' + r.test?.port + '，可最小化；关闭后需重新测试登录';
+      m = q(); if (m) m.textContent = ' ✓ 九州登录已确认 · ' + (r.test?.detail || '') + ' · 端口 ' + r.test?.port;
     } catch (e) { m = q(); if (m) m.textContent = ' ✗ 测失败: ' + String(e).slice(0, 100); }
     finally { btn.disabled = false; }
     return;
@@ -2548,7 +2548,7 @@ async function initializeL1Platform(code, entry, alreadyVerified, button, state)
   if (L1_INITIALIZING || deliveryAction || running) return;
   const platform = PLAT_NAMES[code];
   L1_INITIALIZING = platform;
-  state.textContent = alreadyVerified ? '正在打开参数' : platform === '九州' ? '正在确认九州登录；窗口打开后请扫码并按提示选择小程序' : '正在登录…';
+  state.textContent = alreadyVerified ? '正在打开参数' : platform === '九州' ? '正在确认九州登录；需要扫码时请按窗口提示操作' : '正在登录…';
   button.disabled = true;
   try {
     await openSetForm(entry.id, entry.chain, false, '', true);

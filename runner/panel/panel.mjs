@@ -20,6 +20,8 @@ import { openSessionStore } from '../verified-session-store.mjs';
 import { automaticSession, sessionReferences } from '../account-session-policy.mjs';
 import { createSessionRuntime } from '../account-session-runtime.mjs';
 import { connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
+import {l1Miniapp} from '../l1-params.mjs';
+import {sharedJzSession,verifySharedJz} from '../jz-shared-session.mjs';
 import {testJzSession,jzSessionKey,jzSessionFile,jzSessionReady} from '../jz-session.mjs';
 import { beginAccsetDiagnostic, diagnosticReason, diagnosticStage } from '../accset-diagnostics.mjs';
 import { sendResponseOnce } from '../http-response-once.mjs';
@@ -999,6 +1001,44 @@ async function closeHeaded(ports, leases = new Map()) { // 关有头：涉事口
   }
   return out.join(' · ');
 }
+async function sharedJzTicket(account,scope) {
+  const shared=sharedJzSession(PROJECT_ROOT,account);
+  holdWorkPort(shared.port,null,scope);
+  const {identity}=await verifySharedJz(PROJECT_ROOT,account,LOGIN_TEST_SESSIONS,shared);
+  return {record:shared,file:shared.file,identity};
+}
+async function tierJzTicket(account,key,scope=ACCOUNT_WORK.getStore()) {
+  return CUSTOMER_PANEL ? selectedJzTicket(account,key,scope) : sharedJzTicket(account,scope);
+}
+async function sharedJzStatus(account,anchor) {
+  const scope={account,kind:'jz-status',ports:new Map(),releases:[]};
+  try {
+    const {record,identity}=await sharedJzTicket(account,scope);
+    if (anchor && String(anchor)!==identity.wechatAppId) return {ok:true,alive:false,error:'account-mismatch'};
+    return {ok:true,alive:true,ports:[record.port],detail:'九州共享会话已验证'};
+  } catch(error) {
+    return {ok:true,alive:false,needHuman:true,error:error.message};
+  } finally {for(const release of scope.releases.reverse())await release();}
+}
+async function loginSharedJz(account,scope) {
+  const shared=sharedJzSession(PROJECT_ROOT,account);
+  holdWorkPort(shared.port,null,scope);
+  const success={ok:true,plat:'九州',sessionKey:shared.key,test:{ok:true,port:shared.port,detail:'九州共享会话已验证'}};
+  try {await verifySharedJz(PROJECT_ROOT,account,LOGIN_TEST_SESSIONS,shared);return success;}
+  catch(error){if(!['jz-ticket-invalid','jz-login-test-required'].includes(error.message))throw error;}
+  const failure=await ensurePortsUp([shared.port],{ENSURE_FORM:'headed'},scope.ports);
+  if(failure)return {ok:false,...failure};
+  if(!await findOwnedSessionProcess({port:shared.port,profilePath:chromeCtl.profilePath(shared.profile)}))return {ok:false,error:'port-busy'};
+  const result=await probeSpawn(path.join(PROJECT_ROOT,'runner/jz-login-qr.mjs'),[String(shared.port),'--shared-login'],
+    {ACCOUNT:account,JZ_SESSION_FILE:shared.file},210000);
+  if(result.exitCode!==0){
+    const last=result.stdout.trim().split('\n').at(-1);
+    let info;try{info=JSON.parse(last);}catch{}
+    return {ok:false,error:info?.error||'jz-login-failed',needHuman:true,port:shared.port};
+  }
+  await verifySharedJz(PROJECT_ROOT,account,LOGIN_TEST_SESSIONS,shared);
+  return success;
+}
 async function selectedJzTicket(account,key,scope=ACCOUNT_WORK.getStore()) {
   const record=LOGIN_TEST_SESSIONS.get(String(key||''));
   if(!record || record.servedAccount!==account || record.plat!=='九州')throw Error('jz-login-test-required');
@@ -1117,7 +1157,7 @@ async function accSetProbePlat(plat, miniapp, account = 'B', opts = {}) {
   if (PORT_ENV_BY_PLAT[plat] && ports && ports[0]) extra[PORT_ENV_BY_PLAT[plat]] = String(ports[0]);
   if (plat === '七猫') extra.QM_ID_ANCHOR = String(lg0.identities?.[0] || '');
   if (plat === '宜阅') extra.YY_ID_ANCHOR = String(lg0.identities?.[0] || idAnchor || '');
-  if(plat==='九州'){try{const selected=await selectedJzTicket(account,opts.sessionKey);extra.JZ_SESSION_FILE=selected.file;extra.JZ_APP_NAME=mp;}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}}
+  if(plat==='九州'){try{const selected=await tierJzTicket(account,opts.sessionKey);extra.JZ_SESSION_FILE=selected.file;extra.JZ_APP_NAME=mp;}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}}
   // v3 硬闸（指令③）：候选按应用分域的四平台，未选小程序禁刷回传/充值（客户端门控的服务端兜底）
   if (!mp && ['番茄', '知乎', '掌阅', '七猫', '宜阅', '凤凰网'].includes(plat)) {
     return { ok: false, plat, error: 'miniapp-required', note: '先选小程序才能刷新回传/充值候选（候选按应用分域）——点「刷新小程序」选定后重试' };
@@ -1148,7 +1188,7 @@ async function accSetProbeMiniapp(plat, account = 'B', opts = {}) {
   if (PORT_ENV_BY_PLAT[plat] && ports && ports[0]) extra[PORT_ENV_BY_PLAT[plat]] = String(ports[0]);
   if (plat === '七猫') extra.QM_ID_ANCHOR = String(lg1.identities?.[0] || '');
   if (plat === '宜阅') extra.YY_ID_ANCHOR = String(lg1.identities?.[0] || idAnchor || '');
-  if(plat==='九州'){try{const selected=await selectedJzTicket(account,opts.sessionKey);extra.JZ_SESSION_FILE=selected.file;}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}}
+  if(plat==='九州'){try{const selected=await tierJzTicket(account,opts.sessionKey);extra.JZ_SESSION_FILE=selected.file;}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}}
   try {
     if(plat==='凤凰网' && (lg1.identities?.[0]||idAnchor))extra.FH_ID_ANCHOR=String(lg1.identities?.[0]||idAnchor);
     const rr = await paramsProbeMiniapp(plat, extra); // 2026-11-16 契约改 {cands, whoami}（旧数组形兼容）
@@ -1495,7 +1535,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
     } else if (platform === 'jz') {
       if (CUSTOMER_PANEL && node.sessionKey !== jzSessionKey(acc, l1Set)) return { ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录并保存' };
       if (!node.idAnchor) return { ok: false, error: 'identity-anchor-required', note: '九州账户档缺已核验的身份锚，未启动建链' };
-      let selected;try{selected=await selectedJzTicket(acc,node.sessionKey);}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}
+      let selected;try{selected=await tierJzTicket(acc,node.sessionKey);}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}
       phoenixEnv={JZ_SESSION_FILE:selected.file,JZ_APP_NAME:node.miniapp||''};
     } else {
       const detachedFq = platform === 'fq';
@@ -1515,6 +1555,12 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
       if (platform === 'qm') phoenixEnv.QM_ID_ANCHOR = String(node.idAnchor);
       if (platform === 'fh') Object.assign(phoenixEnv, { FH_APP: node.miniapp, FH_SCOPE: JSON.stringify(node.fhScope), FH_ID_ANCHOR: String(node.idAnchor || session.record.identity || '') });
     }
+  }
+  if (!selectedContext && platform==='jz' && !CUSTOMER_PANEL) {
+    try {
+      const selected=await sharedJzTicket(acc);
+      phoenixEnv={JZ_SESSION_FILE:selected.file,JZ_APP_NAME:l1Miniapp('九州',acc,ch)};
+    } catch(error){return {ok:false,error:error.message,needHuman:true};}
   }
   const ports = selectedPorts || (selectedContext ? null : await l1Ports(spec.pkey, acc));
   for (const port of ports || []) holdWorkPort(port);
@@ -2528,7 +2574,7 @@ function l8FollowContext(account, tier, platform) {
   if (account !== 'A' || !entry || entry.builtin) return { reason: '自动跟投仅支持 A 账号常规自建档' };
   if (entry.libIn !== false) return { reason: '此档需要入库，请走手动流程' };
   const node = entry.plats?.[platform];
-  if (platform === '九州' && (!node?.sessionKey || !node?.idAnchor)) return { reason: '九州缺少本档扫码会话或小程序身份锚' };
+  if (platform === '九州' && (!node?.idAnchor || (CUSTOMER_PANEL && !node.sessionKey))) return { reason: '九州缺少本档扫码会话或小程序身份锚' };
   if (platform === '点众' && !['A','B'].every(slot => /^\d+$/.test(String(node?.slots?.[slot]?.idAnchor || node?.idAnchor?.[slot] || '').trim()))) {
     return { reason: '点众缺少本档双槽身份锚' };
   }
@@ -5425,6 +5471,7 @@ const server = http.createServer((req, res) => {
             return send(res, 200, JSON.stringify({ ok: true, cleared: true, plat }), MIME['.json']);
           }
           if (plat === '九州') {
+            if (!CUSTOMER_PANEL) return send(res,200,JSON.stringify(await loginSharedJz(account,requestWork)),MIME['.json']);
             const owner = String(body.ownerDraft || '');
             const scope = /^(?:bid|nbid)-[1-9]\d*$/.test(bid) ? bid : owner;
             const key = CUSTOMER_PANEL ? jzSessionKey(account, bid) : String(body.sessionKey || '') || jzSessionKey(account, scope);
@@ -5633,7 +5680,7 @@ const server = http.createServer((req, res) => {
           if (!cacheWork) { L1C.plats.delete(p); line({pkey:p,ok:false,error:'work-lease-failed'}); continue; }
           try {
             if(p==='jz'){
-              const checked=await l1cSavedJz(acc);
+              const checked=await (CUSTOMER_PANEL ? l1cSavedJz : sharedJzStatus)(acc);
               const rec={pkey:p,mode,exitCode:checked.alive?0:3,...checked};line(rec);
               st[l1cKey(date,acc,p)]={status:rec.alive?'alive':rec.needHuman?'needHuman':'dead',detail:rec.detail,at:Date.now()};l1cStateWrite(st);
               continue;
@@ -5742,6 +5789,12 @@ const server = http.createServer((req, res) => {
     const ready = (auth_status, ports = []) => ({ auth_status, can_run: true, ports });
     if (!node || !platformLoginConfigured(entry, name)) return invalid('platform-set-not-configured');
     if (platform === 'jz') {
+      if (!CUSTOMER_PANEL) {
+        if (!node.idAnchor) return invalid('identity-anchor-required');
+        const check=await sharedJzStatus(entry.acc,node.idAnchor);
+        if (check.alive) return ready('VALID',check.ports);
+        return check.error.startsWith('port-busy') ? ready('SAVED') : invalid(check.error);
+      }
       const key = node.sessionKey;
       const record = key && LOGIN_TEST_SESSIONS.get(key);
       if (!node.idAnchor || (CUSTOMER_PANEL && key !== jzSessionKey(entry.acc, entry.id)) ||
@@ -5929,7 +5982,7 @@ const server = http.createServer((req, res) => {
             await zzz(3000);
             let alive = false;
             if (platform === 'jz') {
-              const c = await l1cSavedJz(account_id);
+              const c = await (CUSTOMER_PANEL ? l1cSavedJz : sharedJzStatus)(account_id);
               alive = !!(c && c.ok && c.alive);
             } else {
               const r = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'l1-login.mjs'), ['probe', platform, '--acc', account_id], { ACCOUNT: account_id }, 180000);

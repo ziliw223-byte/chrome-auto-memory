@@ -18,6 +18,22 @@
     a:hover strong, a:focus-visible strong { color: #85eadd; }
     a:focus-visible { outline: 2px solid #85eadd; outline-offset: 4px; }
     @media (max-width: 680px) { main { grid-template-columns: 1fr; gap: 1.5rem; } img { max-width: 24rem; margin: auto; } h1 { margin-bottom: 1rem; } }
+    body { background: radial-gradient(ellipse at 16% 58%, #0c232c, transparent 57%), #091521; }
+    body > button:first-child { position: absolute; right: 1rem; top: .75rem; }
+    main { width: min(78rem, 100%); align-content: center; column-gap: clamp(2rem, 6vw, 6rem); row-gap: 2.5rem; padding-block: 3.5rem; }
+    main > img { max-width: 27rem; justify-self: center; }
+    .developer { position: relative; isolation: isolate; overflow: hidden; grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(12rem, .85fr); align-items: center; gap: 1.5rem; padding: 2rem 2.5rem; border: 1px solid #36595e; border-radius: .65rem; background: linear-gradient(110deg, #15333a, #0c202c 75%); }
+    .developer::after { content: ""; position: absolute; z-index: -1; inset: 0 0 0 55%; opacity: .35; background: radial-gradient(#538b88 1px, transparent 1px) 0 0 / 12px 12px; mask-image: linear-gradient(90deg, transparent, black); }
+    .developer-icon { display: grid; place-items: center; width: 3.75rem; aspect-ratio: 1; border: 1px solid #4d7978; border-radius: .7rem; color: #9af2df; font: 600 1.35rem/1 Consolas, monospace; }
+    .developer-label { margin: 0 0 .45rem; font-size: .85rem; color: #90dccc; letter-spacing: .12em; }
+    .developer h2 { margin: 0; font-size: clamp(1.45rem, 2.1vw, 2rem); line-height: 1.3; font-weight: 550; }
+    .developer-intro { margin: 0; padding-left: 1.75rem; border-left: 1px solid #426365; line-height: 1.75; color: #c6d7d6; }
+    @media (max-width: 680px) {
+      main { row-gap: 1.5rem; padding: 3rem 1.25rem 1.5rem; }
+      main > img { max-width: 13rem; }
+      .developer { grid-template-columns: auto 1fr; gap: 1rem; padding: 1.25rem; }
+      .developer-intro { grid-column: 1 / -1; padding: .8rem 0 0; border: 0; border-top: 1px solid #426365; }
+    }
   </style>
 </head>
 <body>
@@ -30,6 +46,14 @@
         <a href="../jz1.html" target="_top"><strong>L1 书单出参</strong><small>选择账户和平台，生成书单推广参数。</small><span aria-hidden="true">→</span></a>
         <a href="../l4.html" target="_top"><strong>L4 策略编排</strong><small>接收 L1 参数，核对并保存投放策略。</small><span aria-hidden="true">→</span></a>
       </nav>
+    </section>
+    <section class="developer" aria-labelledby="developer-name">
+      <span class="developer-icon" aria-hidden="true">&lt;/&gt;</span>
+      <div>
+        <p class="developer-label">关于开发者</p>
+        <h2 id="developer-name">开发者署名</h2>
+      </div>
+      <p class="developer-intro">这里展示开发者的一句话介绍。</p>
     </section>
   </main>
 </body>

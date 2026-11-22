@@ -79,8 +79,29 @@ func run() error {
 		return lastErr
 	}
 	defer syscall.CloseHandle(syscall.Handle(h))
-	if lastErr == syscall.Errno(183) {
-		return openPage()
+	existing := lastErr == syscall.Errno(183)
+	eventName, _ := syscall.UTF16PtrFromString("Local\\YifenWorkbench-StopV2")
+	event, _, eventErr := kernel.NewProc("CreateEventW").Call(0, 1, 0, uintptr(unsafe.Pointer(eventName)))
+	if event == 0 {
+		return eventErr
+	}
+	defer syscall.CloseHandle(syscall.Handle(event))
+	if existing {
+		if !waitReady(30 * time.Second) {
+			return errors.New("已有启动器，但 Panel 未就绪。请查看启动日志；如仍在使用上一版，请先退出旧版")
+		}
+		switch message("工作台已在运行。\n\n是：打开网页\n否：退出工作台\n取消：保持运行", 0x23) {
+		case 6:
+			return openPage()
+		case 7:
+			if message("确认停止本机工作台？请先完成正在运行的任务。", 0x124) == 6 {
+				ok, _, e := kernel.NewProc("SetEvent").Call(event)
+				if ok == 0 {
+					return e
+				}
+			}
+		}
+		return nil
 	}
 	for _, port := range []string{"19223", "16379"} {
 		l, err := net.Listen("tcp4", "127.0.0.1:"+port)
@@ -164,29 +185,53 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer func() { panel.Process.Kill(); panel.Wait() }()
+	done := make(chan error, 1)
+	go func() { done <- panel.Wait() }()
+	defer panel.Process.Kill()
+	if !waitReady(25 * time.Second) {
+		return errors.New("Panel 在启动期限内没有响应，请查看日志中的首个错误")
+	}
+	fmt.Println(time.Now().Format(time.RFC3339), "Panel 已就绪，打开书单出参")
+	if err := openPage(); err != nil {
+		return err
+	}
+	for {
+		select {
+		case err := <-done:
+			return fmt.Errorf("Panel 已退出（%v），请查看启动日志", err)
+		default:
+		}
+		status, err := syscall.WaitForSingleObject(syscall.Handle(event), 500)
+		if err != nil {
+			return err
+		}
+		if status == syscall.WAIT_OBJECT_0 {
+			fmt.Println(time.Now().Format(time.RFC3339), "用户确认退出工作台")
+			return nil
+		}
+	}
+}
+
+func waitReady(timeout time.Duration) bool {
 	client := http.Client{Timeout: time.Second}
-	for i := 0; i < 100; i++ {
-		resp, e := client.Get(homeURL + "/api/ping")
-		if e == nil {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		resp, err := client.Get(homeURL + "/api/ping")
+		if err == nil {
 			var v struct {
 				Ok    bool
 				Port  int
 				Build string
 			}
-			json.NewDecoder(resp.Body).Decode(&v)
+			decodeErr := json.NewDecoder(resp.Body).Decode(&v)
 			resp.Body.Close()
-			if v.Ok && v.Port == 19223 && v.Build != "" {
-				if err := openPage(); err != nil {
-					return err
-				}
-				message("跑书工作台正在运行。请在浏览器中操作。\n\n任务完成后，点击“确定”退出工作台。", 0x40)
-				return nil
+			if resp.StatusCode == 200 && decodeErr == nil && v.Ok && v.Port == 19223 && v.Build != "" {
+				return true
 			}
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	return errors.New("工作台启动失败，请将本窗口的错误信息反馈给开发者")
+	return false
 }
 
 func openPage() error {
@@ -198,10 +243,11 @@ func openPage() error {
 	return nil
 }
 
-func message(text string, flags uintptr) {
+func message(text string, flags uintptr) uintptr {
 	title, _ := syscall.UTF16PtrFromString("跑书工作台")
 	body, _ := syscall.UTF16PtrFromString(text)
-	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
+	choice, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
+	return choice
 }
 
 func main() {
@@ -217,6 +263,7 @@ func main() {
 		os.Stderr = log
 	}
 	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, time.Now().Format(time.RFC3339), err)
 		message(err.Error()+"\n日志："+logPath, 0x10)
 		os.Exit(1)
 	}

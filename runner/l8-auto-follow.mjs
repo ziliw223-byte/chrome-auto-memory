@@ -173,6 +173,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
   let state = null;
   let active = false;
   let collection = null;
+  let nextIdleCheck = 0;
   let lastReviewCheck = -Infinity;
   try { state = JSON.parse(fs.readFileSync(file,'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -300,7 +301,8 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
   function applyLatestSnapshot() {
     if (!readUpdate) return;
     let update;
-    try { update = readUpdate(state.snapshotAt, selectedTiers()); }
+    const after = state.snapshotAt + (state.refresh?.status === 'idle' ? 1 : 0);
+    try { update = readUpdate(after, selectedTiers()); }
     catch (error) {
       if (state.refresh?.note !== error.message) {
         state.refresh = {status:'failed',note:error.message};
@@ -308,7 +310,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       }
       return;
     }
-    if (!update || update.at < state.snapshotAt) return;
+    if (!update || update.at < after) return;
 
     if (state.pools && JSON.stringify(state.pools)!==JSON.stringify(update.plan.pools)) {
       state.status='paused';
@@ -531,6 +533,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       if (!state.tasks.some(inPool) && !collection) {
         state.dispatchBook = null;
         if (state.manualReplay) { state.status='finished';save(state);return; }
+        if (state.refresh?.status === 'idle' && now() < nextIdleCheck) return;
         if (needsSnapshot?.()) {
           if (state.refresh?.status === 'failed') {
             state.status = 'paused';
@@ -547,7 +550,15 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     }
     const task = unfinished || state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
     if (!task) {
-      if (state.status === 'running' && !collection && !state.collectRequested) { state.status='finished';save(state); }
+      if (state.status === 'running' && !collection && !state.collectRequested) {
+        if (!readUpdate) { state.status='finished';save(state);return; }
+        if (state.refresh?.status === 'failed') { state.status='paused';save(state);return; }
+        nextIdleCheck = now() + 10000;
+        if (state.refresh?.status !== 'idle') {
+          state.refresh = {status:'idle',note:'等待新的合格素材，有数据后自动跟投'};
+          save(state);
+        }
+      }
       return;
     }
     if (now() < state.nextAt) return;

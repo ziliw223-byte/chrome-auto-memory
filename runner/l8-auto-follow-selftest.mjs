@@ -42,6 +42,37 @@ try {
   }
   const initialPlan=structuredClone(plan);
   {
+    const file=path.join(root,'idle-until-new-data.json');
+    const oneBook=index=>({...initialPlan,tasks:[initialPlan.tasks[index]]});
+    let time=1000, update={at:1,plan:oneBook(0)};
+    const calls=[];
+    const opts={now:()=>time,configured:()=>true,readUpdate:()=>update,
+      execute:async (_account,task)=>{calls.push(task.book);return {status:'accepted',at:time}}};
+    let queue=openAutoFollow(file,opts);
+    queue.start({...oneBook(0),snapshotAt:1});
+    for(let i=0;i<3;i++){time+=120001;await queue.tick()}
+    assert.equal(queue.view().refresh.status,'idle');
+    queue=openAutoFollow(file,opts);
+    time+=86400000;
+    await queue.tick();
+    assert.equal(queue.view().status,'running');
+    assert.equal(calls.length,2);
+    queue.control('pause');
+    update={at:time,plan:oneBook(1)};
+    time+=120001;
+    await queue.tick();
+    assert.equal(calls.length,2);
+    queue.control('continue');
+    await queue.tick();
+    assert.equal(calls[2],initialPlan.tasks[1].book);
+    time+=120001;
+    await queue.tick();
+    await queue.tick();
+    assert.equal(queue.view().refresh.status,'idle');
+    assert.equal(queue.control('stop').status,'stopped');
+  }
+
+  {
     const file=path.join(root,'retry.json');
     let nextSnapshot=null;
     const executed=[];
@@ -559,6 +590,7 @@ try {
   await holdQueue.tick();
   assert.equal(holdQueue.view().nextAt,customNow+45000);
   await holdQueue.tick();
+  holdQueue.control('stop');
   holdQueue.start(planAutoFollow({...intervalOptions,intervalSeconds:10}));
   customNow+=45000;
   settled=true;

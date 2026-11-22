@@ -256,7 +256,8 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
       verificationLease = acquireLease('port:' + record.port, { purpose: 'fq-session-read' });
       if (!verificationLease) return { ok: false, error: 'port-busy', note: '番茄登录窗口正被其他操作使用' };
     } else {
-      holdWorkPort(record.port, null, scope);
+      if (platform === '知乎' && scope?.zhPort) await scope.zhPort(record.port);
+      else holdWorkPort(record.port, null, scope);
     }
     if (!(await ownsLoginTestProcess(record))) return { ok: false, error: 'session-process-changed', needHuman: !automaticSession(platform), note: '登录窗口已关闭或会话进程已更换，请重新测试登录' };
     // load() verified the native identity (or freshly authenticated it) under this worker lease.
@@ -1448,14 +1449,65 @@ function ensureExclusive(fn) {
 let yyL1Chain = Promise.resolve();
 let fhL1Chain = Promise.resolve();
 let fhL1Busy = false;
-function runL1(platform, acc, books, confirmReal, chain, accSet) {
+const zhPortQueues = new Map();
+const zhRequests = new Set();
+async function holdZhPort(port, scope, books, chain, accSet, signal) {
+  port = Number(port);
+  if (scope.ports.has(port)) return;
+  const queue = zhPortQueues.get(port) || new Set();
+  zhPortQueues.set(port, queue);
+  const ticket = Symbol();
+  queue.add(ticket);
+  const waiting = [];
+  try {
+    while (!signal.aborted) {
+      if (queue.values().next().value === ticket) {
+        const lease = acquireLease('port:' + port, {purpose:'l1'});
+        if (lease) {
+          scope.ports.set(port, lease);
+          scope.releases.push(() => releaseLease(lease));
+          return;
+        }
+      }
+      if (!waiting.length) {
+        for (const book of books) {
+          const runId = randomUUID();
+          waiting.push(runId);
+          runProgress.set(runId, {runId,book:book.name || 'ID:'+book.id,platform:'zh',acc:scope.account,
+            chain:chain || 'std',accSet:accSet || '',stage:'waiting-port',stageSeq:0,lastLog:'等待知乎端口',startAt:Date.now()});
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    throw Error('等待知乎端口已取消，本次未执行');
+  } finally {
+    for (const id of waiting) runProgress.delete(id);
+    queue.delete(ticket);
+    if (!queue.size) zhPortQueues.delete(port);
+  }
+}
+function runL1(platform, acc, books, confirmReal, chain, accSet, signal) {
   const run = async () => {
     const gate = acquireLease('accset:' + acc, { purpose: 'l1-start' });
     if (!gate) return { ok: false, error: 'accset-busy', note: '账户档正在保存，本次未启动建链' };
     let readLease;
     try { readLease = acquireLease('l1:' + acc + ':' + randomUUID(), { purpose: 'l1' }); } finally { releaseLease(gate); }
     if (!readLease) return { ok: false, error: 'l1-lease-failed' };
-    try { return await withAccountWork(acc, 'l1', () => runL1Once(platform, acc, books, confirmReal, chain, accSet)); } finally { releaseLease(readLease); }
+    try {
+      return await withAccountWork(acc, 'l1', async () => {
+        if (platform !== 'zh') return runL1Once(platform, acc, books, confirmReal, chain, accSet);
+        const scope = ACCOUNT_WORK.getStore();
+        const stop = new AbortController();
+        zhRequests.add(stop);
+        const cancelled = signal ? AbortSignal.any([signal,stop.signal]) : stop.signal;
+        scope.zhPort = port => holdZhPort(port,scope,books,chain,accSet,cancelled);
+        try { return await runL1Once(platform, acc, books, confirmReal, chain, accSet, cancelled); }
+        catch (error) {
+          if (cancelled.aborted) return {ok:false,error:'request-cancelled',note:'知乎建链已取消'};
+          throw error;
+        } finally { zhRequests.delete(stop); }
+      });
+    } finally { releaseLease(readLease); }
   };
   if (platform === 'fh') {
     const exclusive = async () => {
@@ -1470,7 +1522,7 @@ function runL1(platform, acc, books, confirmReal, chain, accSet) {
   yyL1Chain = next.then(() => {}, () => {});
   return next;
 }
-async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
+async function runL1Once(platform, acc, books, confirmReal, chain, accSet, signal) {
   const ch = chain === 'nb' ? 'nb' : 'std'; // 2026-11-03 作者令 NB 并入本页：nb → env 注入 L1_CHAIN=nb（跑手据此 E段/充值/回传走 NB 档；缺省 std 零变化）
   // 2026-11-14 作者令清理：C·常规 cid-1/cid-2 选池闸与注入整体移除（C 回退 cid-1 原配置缺省）；
   //   accSet 形参保留——B 档行级池只认 L1 行载荷（2026-11-14 作者令「L1 绑池、L4 只选路」），B 门见下
@@ -1571,7 +1623,10 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
     } catch(error){return {ok:false,error:error.message,needHuman:true};}
   }
   const ports = selectedPorts || (selectedContext ? null : await l1Ports(spec.pkey, acc));
-  for (const port of ports || []) holdWorkPort(port);
+  for (const port of ports || []) {
+    if (platform === 'zh' && !selectedContext) await ACCOUNT_WORK.getStore().zhPort(port);
+    else holdWorkPort(port);
+  }
   if (ports && !selectedContext) {
     const er = await ensureExclusive(async () => {
     // 2026-11-05 提速（作者令「ensure-port 改只在 DOWN 时才跑」）：原每批固定 spawn 一次 ensure-port 子进程
@@ -1606,9 +1661,13 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
     const argv = spec.args ? spec.args(acc, book.name) : [book.name]; // 2026-11-09 掌阅 argv 定规格（端口/页面/应用/书名）；其余平台单书名参零变化
     // 2026-11-09 仓库进度条：本本注册进度条目，onChunk 实时解析 stderr [stage] 标记 + 最新日志行（失败不许影响主流程）
     const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const prog = { runId, book: book.name || `ID:${bid}`, platform, acc, chain: ch, stage: 'start', stageSeq: 1, lastLog: '', lastLogAt: Date.now(), startAt: Date.now() };
+    const prog = { runId, book: book.name || `ID:${bid}`, platform, acc, accSet:l1Set, chain: ch, stage: 'start', stageSeq: 1, lastLog: '', lastLogAt: Date.now(), startAt: Date.now() };
     runProgress.set(runId, prog);
     let _pbuf = '';
+    if (signal?.aborted) {
+      runProgress.delete(runId);
+      return {ok:false,error:'request-cancelled',note:'知乎建链已取消'};
+    }
     const r = await l1Spawn(abs, argv, {
       ...spec.env(acc),
       ...phoenixEnv,
@@ -5346,6 +5405,7 @@ const server = http.createServer((req, res) => {
   if (l5l6Route(req, res, url)) return;   // 2026-11-09 L5/L6 素材流水线路由（单入口安全包装）
   if (req.method === 'POST' && url.pathname === '/api/run') return handleRun(req, res);
   if (req.method === 'POST' && url.pathname === '/api/stop') {
+    for (const request of zhRequests) request.abort();
     for (const c of live) { try { c.kill('SIGTERM'); } catch {} }   // 2026-11-09 多路并行：全杀（原单 current）
     live.clear();
     if (current) { try { current.kill('SIGTERM'); } catch {} current = null; }
@@ -6146,7 +6206,9 @@ const server = http.createServer((req, res) => {
       }).filter(Boolean).join('|');
       const _t0 = Date.now();
       console.log(`[l1] req plat=${platform} acc=${acc} chain=${chain} books=${_bk}×${books.length} confirmReal=${body.confirmReal === true}`);
-      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim()).then(r => { // 2026-11-13 C·cid-2：accSet 由 jz1 选池后随请求体传入（缺=acc-set-required 拦）
+      const disconnect = new AbortController();
+      if (platform === 'zh') res.once('close', () => disconnect.abort());
+      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim(),disconnect.signal).then(r => { // 2026-11-13 C·cid-2：accSet 由 jz1 选池后随请求体传入（缺=acc-set-required 拦）
         const rs = Array.isArray(r && r.results) ? r.results : [];
         const _res = rs.length
           ? rs.map(x => `${String(x.book || '').slice(0, 20)}:exit=${x.exitCode}/ms=${x.ms}/timeout=${x.timeout ? 1 : 0}/ok=${x.ok ? 1 : 0}`).join(' | ')

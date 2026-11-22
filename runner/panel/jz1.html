@@ -3077,16 +3077,17 @@ function storeRowHTML(rec){
   if (rec.status === 'running'){
     // 2026-11-09 仓库进度条：跑中行=进度条按跑手 [stage] 阶段走格 + 当前阶段名 + 最新日志行（轮询刷新）
     const STAGES = ['启动', '登录', '搜书', '备参', '建链', '回查'];
+    const waiting = rec.prog?.stage === 'waiting-port';
     const seq = Math.min(Math.max((rec.prog && rec.prog.stageSeq) || 1, 1), 6);
     const bars = STAGES.map((s, i) => `<span title="${s}" style="display:inline-block;width:26px;height:7px;border-radius:3px;background:${i < seq ? '#4a9e5c' : '#e2e2e2'}"></span>`).join(' ');
     const el = rec.startedAt ? ((Date.now() - rec.startedAt) / 1000).toFixed(0) + 's' : '';
     return `<tr class="res run" data-rid="${rec.rid}">
       <td>《${esc(rec.book)}》</td><td>${esc(meta)}</td><td>${miniappInner(rec.plat, rec.acc, rec.chain, rec)}</td>
       <td colspan="4">
-        <span style="color:#2f6fd0;font-weight:600">跑中</span>
+        <span style="color:#2f6fd0;font-weight:600">${waiting ? '等待知乎端口' : '跑中'}</span>
         <span class="tag">${el}</span>
-        ${bars}
-        <span class="dim"> ${STAGES[seq - 1]}${rec.prog && rec.prog.lastLog ? ' · ' + esc(rec.prog.lastLog) : ''}</span>
+        ${waiting ? '' : bars}
+        <span class="dim"> ${waiting ? '' : STAGES[seq - 1]}${!waiting && rec.prog && rec.prog.lastLog ? ' · ' + esc(rec.prog.lastLog) : ''}</span>
       </td>
       <td></td></tr>`;
   }
@@ -3155,15 +3156,15 @@ function startProgPoll(){
       const runs = (j && j.runs) || [];
       const used = new Set();
       for (const rec of runs0){
-        const sameBook = other => other.book === rec.book && other.chain === rec.chain && other.plat === rec.plat;
-        // 进度接口只返回书、平台和链。同书使用不同账户档时等待各自的请求回执。
-        if (runs0.some(other => sameBook(other) && other.accSet !== rec.accSet)) continue;
+
         const k = runs.findIndex((x, i) => !used.has(i) && x.book === rec.book
-          && x.chain === rec.chain && x.platform === rec.plat && x.acc === runAcc);
+          && x.chain === rec.chain && x.platform === rec.plat && x.acc === runAcc && (x.accSet || '') === (rec.accSet || ''));
         if (k >= 0){
           used.add(k);
           const x = runs[k];
-          rec.prog = { stageSeq: x.stageSeq, lastLog: x.lastLog };
+          rec.prog = { stage: x.stage, stageSeq: x.stageSeq, lastLog: x.lastLog };
+        } else if (rec.prog?.stage === 'waiting-port') {
+          rec.prog = {stageSeq:1,lastLog:''};
         }
       }
       renderStore();   // 有跑中行就重渲（进度走格 + 已跑秒数跟着跳）
@@ -3308,7 +3309,7 @@ $('#go').addEventListener('click', async () => {
     const rowErr = status === 400 && j && ['bad-book','no-books','too-many','bad-book-id','book-id-needs-single-book'].includes(j.error);
     if (!j.ok && !j.results && !rowErr){
       failN++;
-      Object.assign(runRec, { status: 'fail', exitCode: status, note: `被拒：${j.error || ''} ${j.note || ''}` }); renderStore();
+      Object.assign(runRec, { status: 'fail', exitCode: j.exitCode, note: `被拒：${j.error || ''} ${j.note || ''}` }); renderStore();
       failLine(label, P);
       // 全局闸（run-disabled/confirm-required）→ 整批止（继续跑只是同因刷失败）；其余拒因=行级失败继续（作者令 2026-11-09 全部继续跑完）
       if (['run-disabled','confirm-required'].includes(j.error)) { abort = '闸门拒绝，未继续执行'; return; }
@@ -3316,14 +3317,14 @@ $('#go').addEventListener('click', async () => {
     }
     if (rowErr){
       failN++;
-      Object.assign(runRec, { status: 'fail', exitCode: status, note: `参数被拒：${j.error}` }); renderStore();
+      Object.assign(runRec, { status: 'fail', note: `参数被拒：${j.error}` }); renderStore();
       failLine(label, P);
       continue;
     }
     const res = j.results && j.results[0];
     if (!res){
       failN++;
-      Object.assign(runRec, { status: 'fail', exitCode: status, note: '无结果段' }); renderStore();
+      Object.assign(runRec, { status: 'fail', note: '无结果段' }); renderStore();
       failLine(label, P);
       continue;
     }

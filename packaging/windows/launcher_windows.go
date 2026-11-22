@@ -182,6 +182,15 @@ func run() error {
 	if !ready {
 		return errors.New("登录状态服务未就绪")
 	}
+	stopDir, err := os.MkdirTemp("", "YifenWorkbench-stop-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stopDir)
+	stopFile := filepath.Join(stopDir, "requested")
+	if err := os.Setenv("YIFEN_DESKTOP_STOP_FILE", stopFile); err != nil {
+		return err
+	}
 	panel, err := start("runner/panel/panel.mjs", "19223")
 	if err != nil {
 		return err
@@ -201,6 +210,19 @@ func run() error {
 		case err := <-done:
 			return fmt.Errorf("Panel 已退出（%v），请查看启动日志", err)
 		default:
+		}
+		if request, readErr := os.ReadFile(stopFile); readErr == nil && (string(request) == "idle" || string(request) == "busy") {
+			// Give the local HTTP acknowledgement time to reach the requesting tab.
+			time.Sleep(300 * time.Millisecond)
+			if string(request) == "busy" {
+				kill := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "taskkill.exe"), "/PID", fmt.Sprint(panel.Process.Pid), "/T", "/F")
+				kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+				if err := kill.Run(); err != nil {
+					fmt.Fprintln(os.Stderr, "退出时结束任务树：", err)
+				}
+			}
+			fmt.Println(time.Now().Format(time.RFC3339), "用户从网页退出工作台")
+			return nil
 		}
 		status, err := syscall.WaitForSingleObject(syscall.Handle(event), 500)
 		if err != nil {

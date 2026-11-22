@@ -12,6 +12,7 @@ import { followMaterialBook } from './l8-material-title.mjs';
 //       /api/l4（L4 出策略·「商品×抖音号」组合分配 + 真存策略，2026-11-04 A、2026-11-04（二）加 B）同双闸（2026-11-16 作者令⑥：零写入预演 dry 已删，恒须 confirmReal=true）。
 import { createLicense, receiptFile, packagedSchedule } from '../weekly-license.mjs';
 import { showLoginTab } from '../login-window-tab.mjs';
+import { desktopExitHandler } from './desktop-exit.mjs';
 import { licenseRoute } from './weekly-license-http.mjs';
 import http from 'node:http';
 import net from 'node:net';
@@ -5366,8 +5367,14 @@ async function l7RenderGrab(url) {
   }
 }
 
+const desktopStopFile = windowsCustomer && process.env.YIFEN_DESKTOP_STOP_FILE;
+const handleDesktopExit = desktopStopFile && desktopExitHandler(PORT,
+  () => live.size || current || L1C.active || l4Active || l4Busy.size || L4_RECOVERY_ACTIVE.size ||
+    accsetOperations || ACC_PROBE_BUSY.size || NB_ING.jobs.size || NB_VRF.running || L8_AUTO.inFlight(),
+  busy => fs.writeFileSync(desktopStopFile, busy ? 'busy' : 'idle', {flag:'wx', mode:0o600}));
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
+  if (handleDesktopExit && handleDesktopExit(req,res,url)) return;
   if (weeklyLicense && licenseRoute(req,res,url,weeklyLicense,PORT)) return;
   res.corsOrigin = String(req.headers.origin || ''); // 总控页跨机调用（CORS 闸见 send()）
   if (req.method === 'OPTIONS') return send(res, 204, ''); // 预检（POST application/json 先发 OPTIONS）

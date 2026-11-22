@@ -38,6 +38,9 @@ public class LoginWorkspace : Form {
     }
     void SelectTab(Tab t) {
         tabs.SelectedTab=t.Page; if(WindowState==FormWindowState.Minimized) WindowState=FormWindowState.Normal;
+        // PowerShell starts with SW_HIDE so its console does not flash.
+        // Restore the actual host HWND even when WinForms considers it visible.
+        ShowWindow(Handle,9);
         Fit(t); Activate(); SetForegroundWindow(Handle);
     }
     void Attach(int pid,string label) {

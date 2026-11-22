@@ -1,11 +1,11 @@
 """Build a portable x64 preview from committed public application files from the current commit."""
+import argparse
 import hashlib
 import io
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
@@ -33,7 +33,12 @@ def application_file(name):
 
 
 def main():
-    node_zip = Path(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("node_zip", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--exe-only", action="store_true", help="Update the fixed test EXE in the output directory")
+    args = parser.parse_args()
+    node_zip = args.node_zip
     if hashlib.sha256(node_zip.read_bytes()).hexdigest() != NODE_SHA:
         raise SystemExit("Node archive SHA-256 mismatch")
     ref = git("rev-parse", "HEAD").decode().strip()
@@ -57,8 +62,16 @@ def main():
         exe = work/"跑书工作台.exe"
         subprocess.run(["go","build","-trimpath","-ldflags=-s -w -H=windowsgui","-o",str(exe),"launcher_windows.go"],
                        cwd=work, env={**os.environ,"GOOS":"windows","GOARCH":"amd64","CGO_ENABLED":"0"},check=True)
-        out = Path(sys.argv[2]).resolve()
+        out = args.output.resolve()
         out.mkdir(parents=True, exist_ok=True)
+        if args.exe_only:
+            dest = out / exe.name
+            with tempfile.TemporaryDirectory(dir=out) as staging:
+                staged = Path(staging) / exe.name
+                shutil.copyfile(exe, staged)
+                os.replace(staged, dest)
+            print(dest, hashlib.sha256(dest.read_bytes()).hexdigest())
+            return
         dest = out/("YifenWorkbench-customer-win-x64-"+ref[:7]+".zip")
         with ZipFile(work/"release.zip","w",ZIP_STORED) as release:
             release.write(exe,exe.name)

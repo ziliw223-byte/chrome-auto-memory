@@ -8,7 +8,10 @@ import { readRunContext } from './acc-set-context.mjs';
 import { probeRenderer, probeRendererEx, hardRestartPort } from './cdp-heal.mjs'; // 2026-10-29 renderer 卡死自愈（batch-20261029-1525-c RCA 根治；见主流程注释）
 import { cfgName, portOf, isB, isC, isT1, miniappOf, qmEnvFile, MINIAPP_T1_B } from './account.mjs'; // A/B 双账号 2026-10-16；qmEnvFile=分账号环境文件 2026-10-19；TIER 档位 2026-10-21；**2026-11-02 补 isC/miniappOf（1102 换号改码加了 isC() 调用却漏 import → ReferenceError 双侧 L1 全灭，本次根治）**
 import { bSetLoginCred } from './acc-sets.mjs'; // 2026-11-15 P2 掉登自愈：档账号密码（两值齐）覆盖 config 登录凭据（作者裁定2/6；缺=回落 config 零变化）
-const CFG = JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
+const formProbe = process.env.QM_LIST_FORM === '1';
+if (formProbe && (!process.env.L1_PROBE_SESSION || !process.env.QM_PORT || !process.env.QM_APP)) throw Error('请先登录七猫并选择小程序');
+const scopedProbe = process.env.L1_PROBE_SESSION && process.env.QM_PORT && (formProbe || process.env.QM_LIST_APP === '1');
+const CFG = scopedProbe ? {} : JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
 const PORT = process.env.QM_PORT || String(CFG.port || 9230);
 const QM_CONTEXT = readRunContext();
 if (QM_CONTEXT && QM_CONTEXT.platform !== '七猫') throw new Error('qm-context-platform-mismatch');
@@ -21,7 +24,7 @@ if (QM_CONTEXT && (!process.env.L1_PROBE_SESSION || !QM_SELECTED_ANCHOR || (QM_E
 //   → A/B 现同号同小程序，恒走「抖音小程序」档（原 A=微信档、一类B=微信档 作废——豌豆阅读只在抖音档）
 //   → **2026-11-08 C 新表：C=书白小故事（AppID ttd922af9f4615f54901）=抖音小程序 → C 同步切抖音档**（原 风沐小说·微信档 作废）；QM_PLATFORM 仍可覆盖
 const WANT_PLATFORM = process.env.QM_PLATFORM || '抖音小程序';
-const WANT_APP = process.env.QM_APP || (isB() && isT1() ? MINIAPP_T1_B['七猫'] : '') || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书/江月故事会 作废）；取值源对齐 qm-run1.mjs 的 wantApp（miniappOf 优先，防 config 残留旧名→「≠期望」死循环）
+const WANT_APP = process.env.QM_LIST_APP === '1' ? '' : process.env.QM_APP || (isB() && isT1() ? MINIAPP_T1_B['七猫'] : '') || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书/江月故事会 作废）；取值源对齐 qm-run1.mjs 的 wantApp（miniappOf 优先，防 config 残留旧名→「≠期望」死循环）
 const QM_LIST_APP = process.env.QM_LIST_APP === '1'; // 2026-11-14 v3（小程序先行令）：零写入枚举档——只选平台+开小程序下拉收全候选，不选小程序不写 env
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -274,6 +277,13 @@ if (!rendererHealth.ok) {
 }
 await connect(PORT);
 const verifiedIdentity = await ensureLogin();
+async function finishFormProbe(scope) {
+  const {readQmFormOptions} = await import('./qm-form-options.mjs');
+  const result = await readQmFormOptions(+PORT, scope, verifiedIdentity.accountId);
+  const identity = await readQmIdentity({ws,send,ev},{expectedId:verifiedIdentity.accountId});
+  await new Promise(resolve => process.stdout.write(JSON.stringify({...result,whoami:identity.accountId}) + '\n', resolve));
+  process.exit(0);
+}
 // ── 2026-11-14 v3（小程序先行令）：QM_LIST_APP=1 零写入枚举档 ─────────────────────
 //   干净态重导航 → 选平台（UI 过滤，零业务写）→ 开小程序下拉滚到底收全 → stdout 单行 JSON
 //   {小程序:[{名,id:''}]}（params-probe 七猫 miniapp 适配器契约）→ exit 0；不选小程序、不写 env。
@@ -326,6 +336,7 @@ if (process.env.QM_SELECT !== 'click' && process.env.QM_RESET !== '1') {
     }
     if (ok) {
       const env = { platform: 'qimao', port: +PORT, projectId: ej.projectId, appId: ej.appId, accountId: ej.accountId, group: CFG.group || '', miniProgram: WANT_APP, url: String(snap.href), updatedAt: new Date().toISOString() };
+      if (formProbe) await finishFormProbe(env);
       fs.writeFileSync(new URL('./tmp/' + qmEnvFile(), import.meta.url), JSON.stringify(env, null, 1));
       console.error(`[H1] 直航校验过（菜单解锁+URL 保参+回显「${(snap.sels || []).filter(Boolean).join('｜')}」，${Date.now() - t0}ms）→ 零点击完成`);
       console.error(JSON.stringify(env, null, 1));   // 走 stderr 禁污染 stdout（同尾段口径）
@@ -365,6 +376,7 @@ if (!state.menu.includes('链接管理') || !state.menu.includes('推广链接')
 }
 if (!appId) { console.error('URL 无 appId，停下问用户'); process.exit(4); }
 const env = { platform: 'qimao', port: +PORT, projectId, appId, accountId, group: CFG.group || '', miniProgram: WANT_APP, url: state.url, updatedAt: new Date().toISOString() };
+if (formProbe) await finishFormProbe(env);
 fs.writeFileSync(new URL('./tmp/' + qmEnvFile(), import.meta.url), JSON.stringify(env, null, 1));
 console.error(JSON.stringify(env, null, 1));   // 2026-10-12：改走 stderr，禁污染 stdout（曾致 qm-run1 契约被双 JSON 吞）
 console.error(`✅ 环境识别完成 → tmp/${qmEnvFile()}`);

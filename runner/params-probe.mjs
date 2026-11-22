@@ -170,6 +170,9 @@ function runSpec(ad, extraEnv) { // spawn 适配器子进程 → close 后 parse
 
 export function probe(plat, extraEnv = {}) {
   const key = ALIAS[String(plat || '').trim()] || String(plat || '').trim();
+  if (key === '七猫' && extraEnv.L1_PROBE_SESSION) {
+    return runSpec({file:'qm-env.mjs',args:[],env:{QM_LIST_FORM:'1', QM_RESET:'1'},parse:JSON.parse}, extraEnv);
+  }
   const ad = ADAPTERS[key];
   if (!ad) return Promise.reject(new Error(`探针未接线: ${plat}（已接：${Object.keys(ADAPTERS).join('/')}；其余平台先手动填，接线后重跑 --probe）`));
   return runSpec(ad, extraEnv);

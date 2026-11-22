@@ -55,7 +55,8 @@ if (!BOOK && !process.env.DZ_BOOK_ID && process.env.DZ_LIST_TPL !== '1' && proce
 const ONLY = (process.argv[3] || '').toUpperCase();
 //   ⚠️ 2026-10-24 当天曾按「NB 链走 B 侧账号 DZ_L1_NB」改过本段，**同日作者令换回原策略**（「先把A侧的NB空出来，
 //      A的常规照以前的一类不变」）→ 已全量回滚：阶段1 一律原账号原口径，NB 只在创量(L4)侧多传微信小程序。
-const CFG = JSON.parse(fs.readFileSync(new URL('./' + dzCfgName(), import.meta.url)));
+const listingOnSelectedPort = process.env.DZ_PORT && (process.env.DZ_LIST_TPL === '1' || process.env.DZ_LIST_ACCT === '1');
+const CFG = listingOnSelectedPort ? {} : JSON.parse(fs.readFileSync(new URL('./' + dzCfgName(), import.meta.url)));
 const VERIFIED_SLOTS = resolveDzSlotSessions(process.env);
 const DZ_CONTEXT = readRunContext();
 if (DZ_CONTEXT) {
@@ -133,7 +134,8 @@ if (process.env.DZ_LIST_TPL === '1') {
   } catch (e) { console.error('[WHOAMI] 身份读取异常（不阻断候选表；空值由探针侧拒探）: ' + String((e && e.message) || e).slice(0, 160)); }
   ws.close();
   console.log(JSON.stringify({ 端口: PORT, 回传规则: cb, 充值资源: rc, 登录身份: who }, null, 1));
-  process.stdout.write('', () => process.exit(0));
+  await new Promise(resolve => process.stdout.write('', resolve));
+  process.exit(0);
 }
 // ── 2026-11-14 档管理·点众账号绑定枚举档（作者令「点众是账号和小程序捆绑，改为用户输入账号来绑定小程序」）──
 //   DZ_LIST_ACCT=1 DZ_PORT=<口> → 页内 GET /admin/auth/authswitch/index（绑定账号列表，零业务写）→

@@ -1080,7 +1080,7 @@ async function accSetProbeLogin(plat, account, creds, ports) {
     const auth = await verifiedLoginTestSession(session);
     if (!auth.ok) return { ok: false, error: auth.reason, note: '测试登录会话未通过当前认证检查；不自动重登、不继续探针，请重新测试登录' };
     verified.push(session.port);
-    identities.push(String(session.identity || ''));
+    identities.push(String((plat === '知乎' ? session.authFingerprint : session.identity) || ''));
     sessions.push(key.slice(0, 16));
   }
   return { ok: true, ports: verified, sessions, identities, note: `已在所填账号的测试登录会话中探针${plat === '点众' ? '（槽A/B独立）' : ''}` };
@@ -1146,6 +1146,7 @@ async function accSetProbePlat(plat, miniapp, account = 'B', opts = {}) {
   const extra = { ACCOUNT: account, ...mpEnv, ...(fallbackSession ? { L1_PROBE_SESSION: fallbackSession } : {}), ...(lg0.sessions ? { L1_PROBE_SESSION: lg0.sessions[0], L1_LOGIN_ACCOUNT: loginAccount, L1_LOGIN_PASSWORD: String(opts.loginPassword || '') } : {}) };
   if (PORT_ENV_BY_PLAT[plat] && ports && ports[0]) extra[PORT_ENV_BY_PLAT[plat]] = String(ports[0]);
   if (plat === '七猫') extra.QM_ID_ANCHOR = String(lg0.identities?.[0] || '');
+  if (plat === '知乎') extra.ZH_ID_ANCHOR = String(lg0.identities?.[0] || '');
   if (plat === '宜阅') extra.YY_ID_ANCHOR = String(lg0.identities?.[0] || idAnchor || '');
   if(plat==='九州'){try{const selected=await selectedJzTicket(account,opts.sessionKey);extra.JZ_SESSION_FILE=selected.file;extra.JZ_APP_NAME=mp;}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}}
   // v3 硬闸（指令③）：候选按应用分域的四平台，未选小程序禁刷回传/充值（客户端门控的服务端兜底）
@@ -1177,6 +1178,7 @@ async function accSetProbeMiniapp(plat, account = 'B', opts = {}) {
   const extra = { ACCOUNT: account, ...(plat === '边锋' ? { L1_PROBE_SESSION: createHash('sha256').update(`${plat}|${account}|${loginAccount}`).digest('hex').slice(0, 16) } : {}), ...(lg1.sessions ? { L1_PROBE_SESSION: lg1.sessions[0], L1_LOGIN_ACCOUNT: loginAccount, L1_LOGIN_PASSWORD: String(opts.loginPassword || '') } : {}) };
   if (PORT_ENV_BY_PLAT[plat] && ports && ports[0]) extra[PORT_ENV_BY_PLAT[plat]] = String(ports[0]);
   if (plat === '七猫') extra.QM_ID_ANCHOR = String(lg1.identities?.[0] || '');
+  if (plat === '知乎') extra.ZH_ID_ANCHOR = String(lg1.identities?.[0] || '');
   if (plat === '宜阅') extra.YY_ID_ANCHOR = String(lg1.identities?.[0] || idAnchor || '');
   if(plat==='九州'){try{const selected=await selectedJzTicket(account,opts.sessionKey);extra.JZ_SESSION_FILE=selected.file;}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}}
   try {

@@ -131,6 +131,17 @@ try {
     assert.equal(followQueueBookTitle(staleBook,parsed.tasks[0].targets),book);
     assert.equal(materialBookTitle('top-'+staleBook+'-261102'),staleBook);
   }
+  {
+    const name = '02 00A婧-01-幼宁-X莎01-260812-解压AIGC';
+    const staleBook = '02 00A婧-01-幼宁';
+    const plan = planAutoFollow({hits:[{剧集:'幼宁-知乎-抖超小',素材名称:name,消耗:12}],
+      account:'A',tiers:['bid-4'],eligible:()=>({}),accepted:new Map()});
+    assert.deepEqual(plan.tasks.map(task=>task.book),['幼宁']);
+    assert.deepEqual(plan.tasks[0].targets[0].names,[name]);
+    assert.equal(followQueueBookTitle(staleBook,plan.tasks[0].targets),'幼宁');
+    assert.equal(followQueueBookTitle(staleBook,[]),staleBook);
+    assert.equal(materialBookTitle('top-'+staleBook+'-260812'),staleBook);
+  }
   for (const [name,oldTitle,title] of [
     ['retop-宁愿她永远背对自己【改】-AIGC-261117','宁愿她永远背对自己【改】-AIGC','宁愿她永远背对自己'],
     ['retop-实名举报的代价-AIGC-261117-衍生','实名举报的代价-AIGC','实名举报的代价'],

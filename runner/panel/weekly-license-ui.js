@@ -2,7 +2,7 @@
   const dialog=document.createElement('dialog');
   dialog.setAttribute('aria-labelledby','license-heading');
   dialog.style.cssText='width:min(24rem,86vw);padding:1.5rem;border:1px solid #9caeae;border-radius:12px;color:#173337;background:#fff';
-  dialog.innerHTML='<h2 id="license-heading">工作台授权</h2><p role="status"></p><form><label>本期密码 <input type="password" autocomplete="off" maxlength="32" required></label> <button>解锁</button></form><p><button type="button" data-retry>重试联网</button></p><small>如需退出，请再次双击工作台并选择退出。</small>';
+  dialog.innerHTML='<h2 id="license-heading">工作台授权</h2><p role="status"></p><form><label>系统正在升级，如要使用请输入管理员密码：<input type="password" autocomplete="off" maxlength="32" required></label> <button>解锁</button></form><p><button type="button" data-retry>重试联网</button></p><small>如需退出，请再次双击工作台并选择退出。</small>';
   document.body.append(dialog);
   const form=dialog.querySelector('form'),input=form.querySelector('input'),message=dialog.querySelector('[role=status]');
   dialog.addEventListener('cancel',e=>e.preventDefault());

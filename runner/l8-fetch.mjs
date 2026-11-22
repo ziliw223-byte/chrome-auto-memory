@@ -1,11 +1,11 @@
 // runner/l8-fetch.mjs —— L8 起量素材数据抓取（2026-11-18 作者令「开始执行」）
 //
 // 只读采集：CDP 连 9240（.central-profile）→ 页内 fetch 回放 GET /admin/DpAdvMaterialCostNewData?dadui=3
-//   （不带日期参数＝平台默认「当天」）→ 按模式采集全量统计或在平台侧按最高客单价预筛
+//   （不带日期参数＝平台默认「当天」）→ 按模式采集全量统计或在平台侧按最高档位的转化成本上限预筛
 //   → 按表头名取列（禁固定下标）→ 判据 → 原子落盘 runner/tmp/l8-state.json
 //
 // 判据（作者 2026-11-18 定稿）：
-//   起量素材 = 转化数(计费时间) >= minConv(2) 且 转化成本(计费时间) < 该行档位客单价
+//   起量素材 = 转化数(计费时间) >= minConv(2) 且 转化成本(计费时间) ≤ 该行档位客单价 × 120%
 //   档位 = 「剧集」列名最后一段（如 净身出户协议生效-凤凰网-抖小 → 抖小），客单价查 runner/l8-price.json
 //   未配置档位 → 不判，单列 unpriced（禁猜价）
 //
@@ -39,7 +39,9 @@ const tierOf = name => {
   return i >= 0 ? name.slice(i + 1) : String(name); // 未命中 → 返回尾段本身（unpriced 用）
 };
 
-const isPricedHit = (price,conv,cost,minConv) => price!=null && conv!=null && conv>=minConv && cost!=null && cost<price;
+const costLimit = price => price * 12 / 10;
+const highestCostLimit = Math.max(...Object.values(PRICE.price).map(costLimit));
+const isPricedHit = (price,conv,cost,minConv) => price!=null && conv!=null && conv>=minConv && cost!=null && cost<=costLimit(price);
 const num = v => { const n = parseFloat(String(v ?? '').replace(/[^\d.\-]/g, '')); return Number.isFinite(n) ? n : null; };
 
 let ws, id = 0; const pend = new Map();
@@ -183,7 +185,7 @@ export async function grabAll(maxCandidateCost, evaluate=ev, pageSizeOverride) {
 }
 
 export async function runOnce({ candidateOnly = false, statePath = STATE, direct = false, credentials = CFG } = {}) {
-  const maxCandidateCost = candidateOnly ? Math.max(...Object.values(PRICE.price).map(Number)) : undefined;
+  const maxCandidateCost = candidateOnly ? highestCostLimit : undefined;
   if (candidateOnly && !Number.isFinite(maxCandidateCost)) throw fail(2, '无法从客单价表确定筛选上限');
   const reportDay = () => new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Shanghai'});
   const requestedDay = reportDay();
@@ -303,7 +305,7 @@ if (isMain && process.argv.includes('--verify-http')) {
   try {
     const {verifyCentralReports}=await import('./l8-verify-http.mjs');
     const result=await verifyCentralReports({credentials:CFG,target:TARGET,headers:HEADERS,maxPage:MAX_PAGE,
-      maxCost:Math.max(...Object.values(PRICE.price).map(Number)),grabAll,benchmark:process.argv.includes('--benchmark'),
+      maxCost:highestCostLimit,grabAll,benchmark:process.argv.includes('--benchmark'),
       eligible:row=>{
         const price=PRICE.price[tierOf(row[HEADERS.indexOf('剧集')])];
         const conv=num(row[HEADERS.indexOf('转化数(计费时间)')]), cost=num(row[HEADERS.indexOf('转化成本(计费时间)')]);

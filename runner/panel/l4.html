@@ -1003,7 +1003,7 @@ function renderMatCandidates(){
   // 2026-11-20 P2 图文组（并集：把 B/C 的内联组渲染并进上游 renderMatCandidates()）
   // 组不参与关键词过滤（与 B/C 原行为一致）；组数据来自检索回填的 MAT.groups
   const groups = MAT.groups || [];
-  const groupOn = localStorage.getItem('l4.matGroupFilter') !== '0';
+  const groupOn = MAT.kind !== 'carousel' && localStorage.getItem('l4.matGroupFilter') !== '0';
   const grpHtml = groups.map(x => {
     const on = MAT.gsel.has(Number(x.group_id)) ? ' checked' : '';
     return `<label style="display:flex;gap:8px;align-items:center;padding:4px 2px;border-bottom:1px solid var(--line)">
@@ -1018,7 +1018,7 @@ function renderMatCandidates(){
 }
 function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → 须 DOMContentLoaded 后注册（直接注册=null 炸全场）
   $mat('matKind').addEventListener('change', () => {
-    MAT = { ...MAT, kind: $mat('matKind').value, sel: new Map(), candidates: [] };
+    MAT = { ...MAT, kind: $mat('matKind').value, sel: new Map(), gsel: new Map(), groups: [], candidates: [] };
     $mat('matMsg').textContent = '';
     renderMatCandidates();
   });
@@ -1058,8 +1058,8 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     $mat('matMsg').textContent = '检索中…';
     try {
       // 2026-11-20 P2：双源检索——普通素材（material）+ 图文组（group）；组 flag=localStorage['l4.matGroupFilter']（'0'=停用）
-      const groupOn = localStorage.getItem('l4.matGroupFilter') !== '0';
-      const j = await matApi('/api/l4/mat-search', { keyword: kw }, selection.scope);
+      const groupOn = selection.kind !== 'carousel' && localStorage.getItem('l4.matGroupFilter') !== '0';
+      const j = await matApi('/api/l4/mat-search', { keyword: kw, matKind: selection.kind }, selection.scope);
       if (MAT !== selection) return;
       // 两路检索共用当前投放账户的创量会话，上一请求释放会话后再查图文组。
       const gj = groupOn
@@ -1071,7 +1071,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
       if (!j.ok && !gj.ok) { $mat('matMsg').textContent = '检索失败：' + (j.note || j.error || gj.note || gj.error || ''); return; }
       // 2026-11-21：组检索失败不再静默（原 .catch(() =>({ok:false})) 吞错 → 表现成「图文 0 条」误判检索空间错）
       const gErr = (groupOn && !gj.ok && !gj.disabled) ? ' · ⚠ 图文组检索失败：' + (gj.note || gj.error || '') : '';
-      $mat('matMsg').textContent = `普通素材 ${c.length} 条（展示前 ${Math.min(c.length, 50)}）${gj.ok ? ' · 图文组 ' + g.length + ' 条' : ''}` + (j.note ? ' · ' + j.note : '') + gErr;
+      $mat('matMsg').textContent = `${selection.kind === 'carousel' ? '图文素材' : '普通素材'} ${c.length} 条（展示前 ${Math.min(c.length, 50)}）${gj.ok ? ' · 图文组 ' + g.length + ' 条' : ''}` + (j.note ? ' · ' + j.note : '') + gErr;
       selection.candidates = c.slice(0, 50);
       selection.groups = g;   // 2026-11-20 P2：组候选回填，交由上游 renderMatCandidates() 与普通素材一并渲染
       renderMatCandidates();

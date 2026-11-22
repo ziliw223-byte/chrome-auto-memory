@@ -1,7 +1,7 @@
 import { openClHttp } from './cl-http.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildMaterialEntry } from './cl-submit-api.mjs';
-import { carouselLookup } from './cl-carousel.mjs';
+import { searchLocalGroups, carouselLookup } from './cl-carousel.mjs';
 import { materialSearchBody } from './cl-material-query.mjs';
 
 export async function openProjectApi(snapshot,login,request=fetch) {
@@ -13,6 +13,7 @@ export async function openProjectApi(snapshot,login,request=fetch) {
   create_time: r.create_time, file_md5: r.file_md5, audit_status: r.audit_status,
 });
   async function material(name,kind,mode='check',id) {
+    if (mode==='group') return searchLocalGroups(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name,id);
     if (kind==='carousel') return carouselLookup(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name,
       {search:mode==='search',id:mode==='entry'?id:undefined,follow:mode==='follow'?id:undefined});
     let selected=id;

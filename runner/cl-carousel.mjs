@@ -70,3 +70,85 @@ export async function carouselLookup(post, name, { search = false, id, follow } 
     seen.add(signature);
   }
 }
+
+const subjOf = s => String(s || '').replace(/[《》〈〉「」【】（）()，。！？、；：""''…—\-\s]/g, '');
+const GROUP_RETRY = Math.max(1, Number(process.env.CL_GRP_RETRY || 3));
+const GROUP_RETRY_GAP = Math.max(0, Number(process.env.CL_GRP_RETRY_GAP || 2000));
+const groupList = async (term, post) => {
+  // 2026-11-21 作者令「在本地素材这里去检索」：请求体对齐创量「批量选素材→素材类型图文→素材分配方式全部相同→本地素材」
+  //   弹层实捕黄金体（同端点 /Toutiao/Carousel/list；media_account_id 实测非作用域=0/缺省/任意值同结果 → 传 0；
+  //   report_media_type='toutiao_oc' + search_field/search_type/search_keyword 照 UI）。原最小体 {page,page_size,file_name} 退役。
+  // 检索词变体容错：书名带《》等包裹符时接口模糊过滤恒 0 行（实测）→ 去书名号变体同搜、首变体命中即用。
+  const variants = [...new Set([term, String(term).replace(/[《》〈〉「」【】]/g, '')])].filter(Boolean);
+  const merged = new Map();   // id → row
+  for (const vt of variants) {
+    // 单词扫全（分页 ≤20 页 × 100）；空结果加重试（防索引延迟漏检——cl-unitprobe6 同款口径）
+    for (let attempt = 1; attempt <= GROUP_RETRY; attempt++) {
+      const rows = [];
+      let total = 0;
+      for (let page = 1; page <= 20; page++) {
+        const j = await post({
+          file_name: '', media_account_id: 0, cate_ids: [], owner_user_id: '',
+          page, page_size: 100, total_count: 0,
+          search_field: 'file_name', search_type: 'like', search_keyword: vt,
+          report_media_type: 'toutiao_oc',
+        });
+        if (!j || j.__err || ![0,200].includes(j.code) || !Array.isArray(j.data?.list)) {
+          throw Object.assign(new Error('图文组检索失败（第' + page + '页），code=' + (j?.code ?? '未知')), {exit:j?.code === -10002 ? 3 : 2});
+        }
+        const d = j.data;
+        const list = d.list;
+        rows.push(...list);
+        total = (d.page_info && d.page_info.total_count) ?? rows.length;
+        if (!list.length || rows.length >= total) break;
+      }
+      if (rows.length) {
+        for (const r of rows) { const id = Number(r.id) || 0; if (!merged.has(id)) merged.set(id, r); }
+        break;
+      }
+      if (attempt < GROUP_RETRY) {
+        console.error(`  ↻ 组检索「${vt}」第${attempt}轮 0 行 → ${GROUP_RETRY_GAP}ms 后重试（防索引延迟漏检）`);
+        if (GROUP_RETRY_GAP) await new Promise(r => setTimeout(r, GROUP_RETRY_GAP));
+      }
+    }
+    if (merged.size) break;   // 变体顺序优先：首变体命中即返回（去书名号变体仅兜底）
+  }
+  return [...merged.values()];
+};
+
+
+export async function searchLocalGroups(post, kwArg, book = '') {
+  const mode = 'group';
+  // ── 2026-11-20 P2：图文组检索（Carousel/list；只读；feature flag CL_MAT_GROUP_FILTER=0 停用） ──
+  if (process.env.CL_MAT_GROUP_FILTER === '0') {
+    return { ok: true, mode, disabled: true, kw: kwArg, total: 0, groups: [], note: '图文组检索已停用（CL_MAT_GROUP_FILTER=0）' };
+  } else {
+    const terms = [...new Set([kwArg, book].filter(Boolean))];
+    const seen = new Map();   // id → row（多词去重）
+    for (const term of terms) {
+      for (const r of await groupList(term, post)) {
+        const id = Number(r.id) || 0;
+        if (!seen.has(id)) seen.set(id, r);
+      }
+    }
+    const subj = subjOf(book || kwArg);
+    const groups = [];
+    let deleted = 0;
+    for (const r of seen.values()) {
+      const fname = String(r.file_name || '');
+      if (Number(r.is_delete)) { deleted++; continue; }   // !is_delete 过滤（P0-B 口径）
+      // 匹配来源三类（2026-11-20 作者验收口径）：组名=书名 / 组名含KW / 组名含SUBJ（书名主体，双侧去标点比对）
+      let match = null;
+      if ((book && fname === book) || fname === kwArg) match = '组名=书名';
+      else if (fname.includes(kwArg)) match = '组名含KW';
+      else if (subj && subjOf(fname).includes(subj)) match = '组名含SUBJ';
+      if (!match) continue;   // 本地精确字符串判定：不匹配三类的模糊命中不收
+      groups.push({
+        group_id: Number(r.id) || null, file_name: fname,
+        images: Array.isArray(r.images) ? r.images.length : 0,
+        create_time: String(r.create_time || ''), match,
+      });
+    }
+    return { ok: true, mode, kw: kwArg, book: book || null, total: groups.length, deletedFiltered: deleted, groups };
+  }
+}

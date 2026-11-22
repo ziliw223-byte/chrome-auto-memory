@@ -161,6 +161,10 @@ function runSpec(ad, extraEnv) { // spawn 适配器子进程 → close 后 parse
       ch.stderr.on('data', d => process.stderr.write(d));
     }
     ch.on('close', code => { // 2026-01-08 番茄排障：'exit' 时大 stdout 可能未读完（截断段 parse 被丢弃）→ 'close' 等 stdio 全关闭
+      if (code !== 0 && ad.env.QM_LIST_FORM === '1') {
+        const note = err.match(/^QM_FORM_ERROR ([^\r\n]+)$/m)?.[1];
+        if (note) return rej(new Error(note));
+      }
       if (code !== 0) return rej(new Error(`探针 exit=${code}（原文末段）：\n${String(err).slice(-600)}`));
       try { res(ad.parse(out)); } catch (e) { rej(new Error('探针输出解析失败: ' + e.message)); }
     });

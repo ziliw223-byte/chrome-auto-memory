@@ -22,12 +22,27 @@ const detail = {
     assert(expr.includes('生成推广链接'));return true;
   }
 };
-const book = {ev:async()=>true,send:async()=>({targetInfos:[
-  {targetId:'foreign',openerId:'other',url:origin+'/chapter-detail',type:'page'},
-  {targetId:'chapter',openerId:'book',url:origin+'/chapter-detail',type:'page'}
-]}),close(){}};
+let mode='child', clicked=false;
+const library=origin+'/backend/book-manage/book-content/index?appId=2&projectId=3&accountId=123';
+const chapter=origin+'/new-reader/#/book/chapters?bookId=42';
+const libraryTab={targetId:'book',type:'page',url:library};
+const book = {
+  ws:new EventTarget(), close(){},
+  ev:async expr=>expr.includes('promotionButton') ? {x:20,y:10,bookId:'42',href:''} : true,
+  async send(method,params){
+    if(method==='Page.enable') return {};
+    if(method==='Input.dispatchMouseEvent'){if(params.type==='mouseReleased')clicked=true;return {};}
+    assert.equal(method,'Target.getTargets');
+    const old={targetId:'old',openerId:'book',url:chapter,type:'page'};
+    if(!clicked)return {targetInfos:[libraryTab,old]};
+    const tab={targetId:'chapter',openerId:mode==='child'?'book':undefined,url:chapter,type:'page'};
+    const wrong={...tab,targetId:'foreign',openerId:'other'};
+    return {targetInfos:[old,wrong,...(mode==='same'?[{...libraryTab,url:chapter}]:
+      mode==='ambiguous'?[libraryTab,tab,{...tab,targetId:'second'}]:[libraryTab,tab])]};
+  }
+};
 const context = {Buffer,URL,AbortSignal,setTimeout,QM_IDENTITY_ORIGIN:origin,
-  connectSessionPage:async(_port,{targetId})=>{assert(['book','chapter'].includes(targetId));return targetId==='book'?book:detail;},
+  connectSessionPage:async(_port,{targetId})=>{assert(['book','chapter'].includes(targetId));return targetId==='book' && (!clicked || mode!=='same')?book:detail;},
   fetch:async(raw,opts)=>{const url=new URL(raw);assert.equal(url.host,'127.0.0.1:12345');
     if(url.pathname==='/json/new'){assert.equal(opts.method,'PUT');return {ok:true,json:async()=>({id:'book'})};}
     closed.push(url.pathname);return {ok:true};}
@@ -35,8 +50,16 @@ const context = {Buffer,URL,AbortSignal,setTimeout,QM_IDENTITY_ORIGIN:origin,
 const probe=vm.runInNewContext(source+';readQmFormOptions',context);
 const scope={accountId:'123',appId:2,projectId:3};
 await assert.rejects(probe(12345,scope,'wrong'),/账号/);
-const lists=await probe(12345,scope,'123');
-assert.equal(lists.callback[0].id,'17');
-assert.equal(lists.recharge[0].名,'fixture #form_item_panel_group_id');
-assert.deepEqual(closed,['/json/close/book','/json/close/chapter']);
-console.log('Qimao scoped form probe passed (synthetic pages, zero platform requests)');
+for(mode of ['child','same','no-opener','ambiguous']){
+  clicked=false;closed.length=0;
+  if(mode==='ambiguous'){
+    await assert.rejects(probe(12345,scope,'123'),/多个匹配/);
+    assert.deepEqual(closed,['/json/close/book']);
+    continue;
+  }
+  const lists=await probe(12345,scope,'123');
+  assert.equal(lists.callback[0].id,'17');
+  assert.equal(lists.recharge[0].名,'fixture #form_item_panel_group_id');
+  assert.deepEqual(closed,mode!=='child'?['/json/close/book']:['/json/close/book','/json/close/chapter']);
+}
+console.log('Qimao form probe passed for original tab, popup, missing opener and ambiguous targets');

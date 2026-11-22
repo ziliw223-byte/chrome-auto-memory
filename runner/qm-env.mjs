@@ -279,7 +279,15 @@ await connect(PORT);
 const verifiedIdentity = await ensureLogin();
 async function finishFormProbe(scope) {
   const {readQmFormOptions} = await import('./qm-form-options.mjs');
-  const result = await readQmFormOptions(+PORT, scope, verifiedIdentity.accountId);
+  let result;
+  try {
+    result = await readQmFormOptions(+PORT, scope, verifiedIdentity.accountId);
+  } catch (error) {
+    const note = String(error.message);
+    const message = /^(七猫|当前小程序|推广后|已看到页面变化|点击推广后)/.test(note) ? note : '读取七猫候选页面时连接中断，请重新刷新';
+    await new Promise(resolve => process.stderr.write('QM_FORM_ERROR ' + message + '\n',resolve));
+    process.exit(1);
+  }
   const identity = await readQmIdentity({ws,send,ev},{expectedId:verifiedIdentity.accountId});
   await new Promise(resolve => process.stdout.write(JSON.stringify({...result,whoami:identity.accountId}) + '\n', resolve));
   process.exit(0);

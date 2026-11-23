@@ -37,21 +37,21 @@ export async function verifySharedJz(root, account, records, shared, verify = ve
       return await verify(saved);
     } catch { /* The shared browser may already have renewed this identity. */ }
   }
+  if (hasSaved && !saved?.proof) throw Error('jz-ticket-invalid');
   try {
-    if (hasSaved && !saved?.proof) throw Error('jz-ticket-invalid');
     const ticket = await readWindow(shared);
     const result = await verify(ticket,{expectedProof:saved?.proof});
     persist(shared.file,ticket,result.proof);
     return result;
   } catch (error) {
     if (error.code && error.code !== 'jz-ticket-invalid') throw error;
-    if (hasSaved) throw Error('jz-ticket-invalid');
   }
   const candidates = new Map();
   for (const [key,record] of records) {
     if (record.servedAccount!==account || record.plat!=='九州' || !record.savedReferences?.length ||
         !record.authFingerprint?.startsWith('jz-business-token-v2:')) continue;
     const proof = record.authFingerprint.slice('jz-business-token-v2:'.length);
+    if (hasSaved && proof !== saved.proof) continue;
     try {
       let ticket,result;
       try {
@@ -65,7 +65,7 @@ export async function verifySharedJz(root, account, records, shared, verify = ve
       candidates.set(result.proof,{ticket,result});
     } catch { continue; }
   }
-  if (candidates.size!==1) throw Error('jz-login-test-required');
+  if (candidates.size!==1) throw Error(hasSaved ? 'jz-ticket-invalid' : 'jz-login-test-required');
   const {ticket,result} = candidates.values().next().value;
   persist(shared.file,ticket,result.proof);
   return result;

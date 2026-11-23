@@ -56,7 +56,6 @@ const ONLY = (process.argv[3] || '').toUpperCase();
 //   ⚠️ 2026-10-24 当天曾按「NB 链走 B 侧账号 DZ_L1_NB」改过本段，**同日作者令换回原策略**（「先把A侧的NB空出来，
 //      A的常规照以前的一类不变」）→ 已全量回滚：阶段1 一律原账号原口径，NB 只在创量(L4)侧多传微信小程序。
 const listingOnSelectedPort = process.env.DZ_PORT && (process.env.DZ_LIST_TPL === '1' || process.env.DZ_LIST_ACCT === '1');
-const CFG = listingOnSelectedPort ? {} : JSON.parse(fs.readFileSync(new URL('./' + dzCfgName(), import.meta.url)));
 const VERIFIED_SLOTS = resolveDzSlotSessions(process.env);
 const DZ_CONTEXT = readRunContext();
 if (DZ_CONTEXT) {
@@ -68,6 +67,7 @@ if (DZ_CONTEXT) {
   }
 }
 
+const CFG = listingOnSelectedPort || VERIFIED_SLOTS ? { accounts: {} } : JSON.parse(fs.readFileSync(new URL('./' + dzCfgName(), import.meta.url)));
 const slotPort = slot => VERIFIED_SLOTS?.[slot]?.port || Number(process.env.DZ_PORT) || CFG.accounts?.[slot]?.port;
 const slotOwner = slot => VERIFIED_SLOTS?.[slot]?.idAnchor || String(CFG.accounts?.[slot]?.adminId || ''); // ACCOUNT=B→config-dz-b.json；B+TIER=1→config-dz-t1b.json（一类 B 新账号 9290/9291）
 

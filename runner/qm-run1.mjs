@@ -38,14 +38,15 @@ assertDNotRunning('qm-run1'); // D 未回填 → exit 4（禁用 A 的 POSTBACK/
 let BOOK = process.argv[2] || '';
 // 2026-10-21 只读枚举档（作者授权）：QM_LIST_TPL=1 时书名可省——本档只拉「充值配置/回传规则」候选表，不搜书不建链
 if (!BOOK && process.env.QM_LIST_TPL !== '1' && process.env.QM_WHOAMI !== '1' && !String(process.env.QM_BOOK_ID || '').trim()) { console.error('用法: node runner/qm-run1.mjs "书名"（或 QM_LIST_TPL=1 只读枚举充值/回传候选表；或 QM_WHOAMI=1 身份单读档〔2026-11-16 账号优先探针〕；或书名传空 + QM_BOOK_ID=<book_id> 按ID反查书名）'); process.exit(1); }
-const CFG = JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
-const PORT = process.env.QM_PORT || String(CFG.port || 9230);
 const QM_CONTEXT = readRunContext();
 if (QM_CONTEXT && QM_CONTEXT.platform !== '七猫') throw new Error('qm-context-platform-mismatch');
 const QM_SELECTED_ANCHOR = String(QM_CONTEXT?.entry?.plats?.七猫?.idAnchor || '').trim();
 const QM_EXPECTED_ANCHOR = String(process.env.QM_ID_ANCHOR || QM_SELECTED_ANCHOR).trim();
 const QM_VERIFIED = !!process.env.L1_PROBE_SESSION || !!QM_CONTEXT;
 if (QM_CONTEXT && (!process.env.L1_PROBE_SESSION || !QM_SELECTED_ANCHOR || (QM_EXPECTED_ANCHOR !== QM_SELECTED_ANCHOR))) throw new Error('qm-verified-identity-anchor-required');
+if (QM_VERIFIED && !/^[1-9]\d*$/.test(process.env.QM_PORT || '')) throw new Error('qm-verified-port-required');
+const CFG = QM_VERIFIED ? {} : JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
+const PORT = process.env.QM_PORT || String(CFG.port || 9230);
 
 const NO_SUBMIT = process.env.QM_NO_SUBMIT === '1';
 const TPL_FORCE = process.env.QM_TPL || '';   // 空=按 l1-params.json 分档（A=标号1抖大A-wzl/标号2抖大B-wzl〔1102 晚订正〕；B 中短小额X→真源抖小-xzl；C 恒小额）

@@ -15,6 +15,8 @@ import { ncBook } from './nc.mjs';
 import { holder, edan, chanName, isB, isC, isT1, acc, miniappOf, l1NbTplOf, assertDNotRunning } from './account.mjs'; // A/B 双账号 2026-10-16；isB/isT1/miniappOf=档位轴 2026-10-21；isC=三账号 2026-10-23；D 守卫 2026-10-23；acc 2026-11-02 三参数真源
 import { l1Callback, l1Recharge, l1Miniapp, l1AppType, l1Chain } from './l1-params.mjs'; // 2026-11-02 三参数真源；l1Chain=账户档定价
 import { loginHeal } from './login-heal.mjs'; // 2026-11-08 登录态自愈·自动填登（四段式第 3 段；滑块/验证码挡路仍 exit 3 停问）
+import { loadAutomaticTicket, gaiaRequest } from './automatic-l1-ticket.mjs';
+import { readRunContext } from './acc-set-context.mjs';
 import { bSetLoginCred } from './acc-sets.mjs'; // 2026-11-15 P2 掉登自愈：档账号密码（两值齐）覆盖 login-heal 的 config 凭据（作者裁定2/6；缺=回落 config 零变化）
 import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗（⚠️ 2026-11-15 加 import 时曾被误挤掉、当日补回——ReferenceError 只在 761 行跑批时爆，--check 抓不到）
 assertDNotRunning('gaia-run1'); // D 未回填 → exit 4（禁用 A 的 STRAT/PRICE/cashOf 跑 D）
@@ -39,26 +41,37 @@ const API_SUBMIT = process.env.GAIA_API_SUBMIT !== '0';  // P2 写段闸（缺�
 const SKIP_DRAWER = API_MODE && API_SUBMIT;              // 双开=全API流（自包含，终点必 exit）
 const T0 = Date.now();                                   // 本次运行起点（回查时间闸真源）
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(x => x.type === 'page');
-let t = MATCH ? pages.find(p => (p.url || '').includes(MATCH)) : pages[pages.length - 1];
-if (!t && MATCH) {
-  // 自愈（2026-10-13 实测）：端口上无匹配页（如 9223 只有宜阅页）→ 新建 tab 导航（复用同 profile 登录态）
-  console.error(`无匹配页面（${MATCH}）→ 新建 tab`);
-  let created = null;
-  try {
-    const r = await fetch(`http://127.0.0.1:${PORT}/json/new?${encodeURIComponent('https://' + MATCH)}`, { method: 'PUT' });
-    created = await r.json();
-  } catch (e) { console.error('新建 tab 失败', String(e)); }
-  await sleep(5000);
-  pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(x => x.type === 'page');
-  t = MATCH ? pages.find(p => (p.url || '').includes(MATCH)) : pages[pages.length - 1];
-  if (!t && created && created.webSocketDebuggerUrl) t = created; // 兜底用新建 tab
+const gaiaKey = process.env.GAIA_TICKET_KEY;
+let ticket;
+if (gaiaKey) {
+  const ctx = readRunContext();
+  if (!SKIP_DRAWER || ctx?.platform !== '掌阅' || !process.env.GAIA_TICKET_UID || gaiaKey.slice(0,16) !== process.env.L1_PROBE_SESSION) throw Error('gaia-ticket-context-required');
+  ticket = loadAutomaticTicket(process.cwd(),gaiaKey,'掌阅',acc(),ctx.entry.plats.掌阅.idAnchor);
 }
-if (!t) { console.error('无匹配页面（新建 tab 后仍无）'); process.exit(1); }
-const ws = new WebSocket(t.webSocketDebuggerUrl);
+async function browserSocket() {
+  let pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(x => x.type === 'page');
+  let t = MATCH ? pages.find(p => (p.url || '').includes(MATCH)) : pages[pages.length - 1];
+  if (!t && MATCH) {
+    // 自愈（2026-10-13 实测）：端口上无匹配页（如 9223 只有宜阅页）→ 新建 tab 导航（复用同 profile 登录态）
+    console.error(`无匹配页面（${MATCH}）→ 新建 tab`);
+    let created = null;
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/json/new?${encodeURIComponent('https://' + MATCH)}`, { method: 'PUT' });
+      created = await r.json();
+    } catch (e) { console.error('新建 tab 失败', String(e)); }
+    await sleep(5000);
+    pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(x => x.type === 'page');
+    t = MATCH ? pages.find(p => (p.url || '').includes(MATCH)) : pages[pages.length - 1];
+    if (!t && created && created.webSocketDebuggerUrl) t = created; // 兜底用新建 tab
+  }
+  if (!t) { console.error('无匹配页面（新建 tab 后仍无）'); process.exit(1); }
+  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  await new Promise(r => { ws.onopen = r; });
+  return ws;
+}
+const ws = ticket ? null : await browserSocket();
 let id = 0; const pend = new Map();
-await new Promise(r => { ws.onopen = r; });
-ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } };
+if (ws) ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } };
 const send = (m, p = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method: m, params: p })); });
 const ev = async e => { const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error('EXC ' + JSON.stringify(r.result.exceptionDetails).slice(0, 200)); return r.result?.result?.value; };
 const clickAt = async (x, y) => { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(180); for (const tp of ['mousePressed', 'mouseReleased']) { await send('Input.dispatchMouseEvent', { type: tp, x, y, button: 'left', clickCount: 1 }); await sleep(120); } };
@@ -244,6 +257,7 @@ function gaiaSaveAuth(token) {
 let GAIA_NODE_TRIED = false; // 401 后禁再走 node（防止死循环），本进程内恒走页内
 let GAIA_NODE_LOGGED = false; // 只打首条直跑日志（全链十几次调用，逐条打会刷屏）
 async function gfetch(path, opts = {}) {
+  if (ticket) return gaiaRequest(ticket,path,opts);
   const cached = GAIA_NODE_TRIED ? null : gaiaLoadAuth();
   if (cached) {
     const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000);
@@ -292,17 +306,18 @@ async function ensureSession(why) {
 let API_CTX = null;
 async function apiLoginResolve() {
   if (API_CTX) return API_CTX;
-  const me = await ensureSession('apiLoginResolve');
+  const me = ticket ? await gfetch('/gaia/v1/open_api/user') : await ensureSession('apiLoginResolve');
+  if (ticket && (String(me.body?.agent_id) !== String(ticket.identity) || String(me.body?.id) !== process.env.GAIA_TICKET_UID)) throw Error('gaia-ticket-identity-changed');
   const agentId = me.body.agent_id, uid = me.body.id;
   // 2026-10-23 改造：页内通道登录成功后回写 token 缓存（供下次 node 直跑；值禁打印）
-  try { const t = await ev(`localStorage.getItem('token') || localStorage.getItem('zyToken') || ''`); if (typeof t === 'string' && t.length > 20) { gaiaSaveAuth(t); console.error('[gaia] token 已缓存（供 node 直跑）'); } } catch {}
+  if (!ticket) try { const t = await ev(`localStorage.getItem('token') || localStorage.getItem('zyToken') || ''`); if (typeof t === 'string' && t.length > 20) { gaiaSaveAuth(t); console.error('[gaia] token 已缓存（供 node 直跑）'); } } catch {}
   const apps = await gfetch(`/gaia/v1/open_api/pay/book/reseller_app/list?reseller_id=${agentId}`);
   if ((listApps || listTemplates) && !Array.isArray(apps?.body?.items)) throw Error('掌阅应用列表查询失败，请重新刷新');
   const flat = [];
   for (const it of (apps && apps.body && apps.body.items) || []) for (const c of (it.children || [])) flat.push({ ...c, __group: String((it && it.name) || '') }); // 2026-11-09 留资产类型分组名（消歧用）
   // 小程序发现不依赖作者内置应用；新账号没有旧应用也能完整枚举。
   if (process.env.GAIA_LIST_APP === '1') return { agentId, uid, apps: flat };
-  let appHit = listTemplates ? flat.filter(x => x.name === APP) : flat.filter(x => String(x.name || '').includes(APP));
+  let appHit = listTemplates || ticket ? flat.filter(x => x.name === APP) : flat.filter(x => String(x.name || '').includes(APP));
   // 2026-11-09 appType 消歧（掌阅新表「抖音小程序：墨影故事会」）：同名应用跨资产类型多命中时按 l1-params appType 收窄
   const APP_TYPE = listTemplates ? '' : l1AppType('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || '';
   if (appHit.length > 1 && APP_TYPE) {
@@ -586,13 +601,28 @@ if (SKIP_DRAWER) {
   if (!CASHIER) CASHIER = cashOf(mark);
   console.error(`收集信息(API): 章节=${row.chapter_count} 默认付费章=${row.default_pay_section} 差值=${diff} → 标号${mark} → 收银台=${CASHIER} 开始付费章节=${PAYCH}`);
   console.error('[stage] create');
-  if (process.env.GAIA_LOOKUP !== '1') await apiSubmitFlow({ bookId: row.book_id, apiRow: row });
+  let hit;
+  if (ticket) {
+    const before = await apiExactLinkSnapshot(row.book_id);
+    const latest = [...before.values()].sort((a,b)=>String(b.create).localeCompare(String(a.create)))[0];
+    if (latest && (process.env.GAIA_LOOKUP === '1' || l1ShouldReuse(latest.create))) {
+      hit = latest;
+      console.error('[API] 已复用同名推广链接 '+hit.id);
+    } else {
+      if (process.env.GAIA_LOOKUP === '1') throw Error('所选档未找到同名推广链接');
+      await apiSubmitFlow({bookId:row.book_id,apiRow:row});
+      hit = gaiaNewLink(before,await apiExactLinkSnapshot(row.book_id));
+    }
+  } else {
+    if (process.env.GAIA_LOOKUP !== '1') await apiSubmitFlow({bookId:row.book_id,apiRow:row});
+    hit = await apiFindLinkHttp(String(row.book_id));
+    if (process.env.GAIA_LOOKUP !== '1') assertFresh(hit,'建后回查');
+  }
   console.error('[stage] verify');
-  const hit = await apiFindLinkHttp(String(row.book_id));
-  if (process.env.GAIA_LOOKUP !== '1') assertFresh(hit, '建后回查');
   await emitContract(hit, mark);
   // 2026-10-30 根治（batch-20261030-1447 同型竞态）：stdout=管道异步写，写完契约立即 exit(0) 会截断 → 等排空再退
   process.stdout.write('', () => process.exit(0));
+  await new Promise(() => {});
 }
 
 console.error('[stage] login');

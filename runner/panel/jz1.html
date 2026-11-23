@@ -2599,7 +2599,8 @@ function platEnabledForTier(code, g) {
 function authCell(p){ return document.querySelector('.plat-cell[data-p="' + p + '"]'); }
 async function authStatus(p, tier, restore = false) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), restore && p === 'yy' ? 460000 : 6000);
+  const restoreTimeout = p === 'dz' ? 920000 : ['ga', 'yy'].includes(p) ? 460000 : 6000;
+  const timer = setTimeout(() => controller.abort(), restore ? restoreTimeout : 6000);
   try {
     const query = new URLSearchParams({ platform: p, account_id: AUTH_ACC(), tier });
     const response = restore

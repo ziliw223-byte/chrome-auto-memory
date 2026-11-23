@@ -93,7 +93,7 @@ check(parsers.MINIAPP_ADAPTERS.番茄.env.FQ_LIST_APP === '1', '番茄小程序�
 assert.throws(() => parsers.MINIAPP_ADAPTERS.九州.parse(JSON.stringify({ 小程序: [{ 名: 'fixture-stale' }], 缓存: true })), /旧缓存/); checks++;
 // 直接执行掌阅登录解析函数：新账号只有新应用，旧默认应用不存在；仅列应用必须成功。
 const gaia = read('gaia-run1.mjs');
-const gaContext = vm.createContext({ API_CTX: null, process: { env: { GAIA_LIST_APP: '1' } }, listApps:true, listTemplates:false, APP: 'fixture-old-default',
+const gaContext = vm.createContext({ ticket:null, API_CTX: null, process: { env: { GAIA_LIST_APP: '1' } }, listApps:true, listTemplates:false, APP: 'fixture-old-default',
   ensureSession: async () => ({ body: { agent_id: 'fixture-agent', id: 'fixture-user' } }),
   ev: async () => '', gfetch: async () => ({ body: { items: [{ name: 'fixture-group', children: [{ name: 'fixture-only-new-app', uniq_id: 'fixture-app' }] }] } }),
 });
@@ -138,7 +138,7 @@ for (const env of [{SW_LIST_TPL:'1',SW_LIST_APP:'1'}, {SW_LIST_TPL:'1'}, {GAIA_L
     // Cover the entire initialization before network I/O and continue at the list branch.
     source = block(sw, 'const LIST_TPL =', 'const sleep =') + block(sw, 'if (LIST_TPL) {', '// ── 2. 小程序按名命中');
   } else {
-    source = block(gaia, 'const [PORT_ARG', 'let pages =') +
+    source = block(gaia, 'const [PORT_ARG', 'const gaiaKey =') +
       block(gaia, "if (process.env.GAIA_LIST_APP === '1') {", "console.error('[stage] start');");
   }
   await assert.rejects(vm.runInNewContext('(async()=>{' + source + '})()', runtime), error => error === done);

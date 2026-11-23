@@ -24,6 +24,7 @@ import { cleanupOwnedSessions } from '../owned-session-cleanup.mjs';
 import { openSessionStore } from '../verified-session-store.mjs';
 import { automaticSession, sessionReferences } from '../account-session-policy.mjs';
 import { createSessionRuntime } from '../account-session-runtime.mjs';
+import { loadAutomaticTicket, verifyAutomaticTicket } from '../automatic-l1-ticket.mjs';
 import { captureZhTicket, loadZhTicket, verifyZhTicket } from '../zh-ticket.mjs';
 import { yySnapshotAuth, verifyYyTicket } from '../yy-runtime-config.mjs';
 import { connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
@@ -1080,6 +1081,22 @@ async function reserveL1Port(scope, reserve) {
     await new Promise(resolve => setTimeout(resolve, 250));
   }
 }
+async function selectedAutomaticTicket(entry,platform,node,anchor,slot,recover) {
+  const key = await resolveLoginTestKey(platform,slot,node.account,node.password,entry.acc,entry.id);
+  const record = LOGIN_TEST_SESSIONS.get(key);
+  if (!record || record.closing || record.servedAccount !== entry.acc || record.plat !== platform ||
+      (record.slot || '') !== slot || !matchesPlatformSessionAnchor(anchor,record)) throw Error('login-test-required');
+  const verify = () => verifyAutomaticTicket(loadAutomaticTicket(PROJECT_ROOT,key,platform,entry.acc,anchor),node.account);
+  let identity;
+  try { identity = await verify(); }
+  catch (e) {
+    if (!recover || !(e.code === 'ENOENT' || ['ticket-expired','ticket-owner-mismatch','dz-owner-mismatch'].includes(e.message))) throw e;
+    await ACCOUNT_SESSIONS.load(key,node,ACCOUNT_WORK.getStore(),{force:true});
+    identity = await verify();
+  }
+  return {key,identity,port:LOGIN_TEST_SESSIONS.get(key).port};
+}
+
 async function selectedZhTicket(entry,node,migrate) {
   const key = await resolveLoginTestKey('知乎','',node.account,node.password,entry.acc,entry.id);
   const record = LOGIN_TEST_SESSIONS.get(key);
@@ -1675,6 +1692,13 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
       for (const slot of ['A', 'B']) {
         const expected = String(node.slots?.[slot]?.idAnchor || node.idAnchor?.[slot] || '').trim();
         if (!/^\d+$/.test(expected)) return { ok: false, error: 'identity-anchor-required', note: `点众槽${slot}缺实读admin_id锚，请先测试登录并保存该槽配置` };
+        if (CUSTOMER_PANEL && process.env.DZ_WRITE_UI !== '1') {
+          try {
+            const {key,port} = await selectedAutomaticTicket(selectedEntry,'点众',node.slots[slot],expected,slot,true);
+            Object.assign(phoenixEnv,{['DZ_TICKET_'+slot]:key,['DZ_PORT_'+slot]:String(port),['DZ_VERIFIED_SESSION_'+slot]:key.slice(0,16),['DZ_ID_ANCHOR_'+slot]:expected});
+            continue;
+          } catch (e) { return {ok:false,error:e.message,note:'点众槽 '+slot+' 未通过账号和归属核验'}; }
+        }
         const session = await selectedSession('点众', acc, node.slots?.[slot], slot);
         if (!session.ok) return session;
         if (String(session.record.identity || '') !== expected) return { ok: false, error: 'account-mismatch', note: `点众槽${slot}验证会话与本行档身份不符，未启动跑手` };
@@ -1686,6 +1710,12 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
       if (!node.idAnchor) return { ok: false, error: 'identity-anchor-required', note: '九州账户档缺已核验的身份锚，未启动建链' };
       let selected;try{selected=await selectedJzTicket(acc,node.sessionKey,node.idAnchor);}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}
       phoenixEnv={JZ_SESSION_FILE:selected.file,JZ_APP_NAME:node.miniapp||''};
+    } else if (platform === 'ga' && CUSTOMER_PANEL && process.env.GAIA_API !== '0' && process.env.GAIA_API_SUBMIT !== '0') {
+      try {
+        const {key,identity} = await selectedAutomaticTicket(selectedEntry,'掌阅',node,node.idAnchor,'',true);
+        selectedPorts = [];
+        phoenixEnv = { GAIA_TICKET_KEY:key,GAIA_TICKET_UID:identity,L1_PROBE_SESSION:key.slice(0,16) };
+      } catch (e) { return {ok:false,error:e.message,note:'掌阅登录身份未通过核验'}; }
     } else if (platform === 'zh' && CUSTOMER_PANEL) {
       try {
         const key = await selectedZhTicket(selectedEntry,node,true);
@@ -6177,6 +6207,18 @@ const server = http.createServer((req, res) => {
       } catch (error) {
         if (error.needHuman) return invalid(error.message);
         return {auth_status:'CHECK_ERROR',can_run:false,reason:'jz-ticket-check-unavailable'};
+      }
+    }
+    if (CUSTOMER_PANEL && matching && ['ga','dz'].includes(platform)) {
+      try {
+        for (const slot of platform === 'dz' ? ['A','B'] : ['']) {
+          const creds = slot ? saved.slots[slot] : saved;
+          await selectedAutomaticTicket(entry,name,creds,slot ? creds.idAnchor || saved.idAnchor?.[slot] : saved.idAnchor,slot,restore);
+        }
+        return ready('VALID');
+      } catch (e) {
+        if (e.code === 'ENOENT' || ['login-test-required','ticket-owner-mismatch','ticket-expired','dz-owner-mismatch','account-mismatch'].includes(e.message)) return invalid('login-test-required');
+        return {auth_status:'CHECK_ERROR',can_run:false,reason:'session-check-failed'};
       }
     }
     if (platform === 'zh' && CUSTOMER_PANEL && saved?.idAnchor && matching) {

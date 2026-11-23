@@ -30,7 +30,7 @@ function gaiaStateProof(state, identity) {
   if (typeof token !== 'string' || !token || typeof identity !== 'string' || !identity) throw Error('snapshot-gaia-auth-missing');
   return createHash('sha256').update(JSON.stringify([GAIA_AUTH_SCHEMA, GAIA_ORIGIN, token, identity])).digest('hex');
 }
-function assertSnapshot(snapshot) {
+export function assertSnapshot(snapshot) {
   if (snapshot?.version !== 1 || !Array.isArray(snapshot.cookies)) throw Error('snapshot-invalid');
   if (snapshot.cookies.some(c => !c || typeof c !== 'object' || typeof c.name !== 'string' || !c.name || typeof c.value !== 'string' || typeof c.domain !== 'string' || !c.domain || typeof c.path !== 'string' || !c.path.startsWith('/'))) throw Error('snapshot-invalid');
   const gaia = snapshotShape(snapshot);

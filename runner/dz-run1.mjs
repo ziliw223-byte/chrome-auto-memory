@@ -42,7 +42,8 @@ import { lookup as dnsLookup } from 'node:dns/promises'; // 2026-11-10 RCA B1-1�
 import net from 'node:net'; // 2026-11-10 RCA B1-5（第 2 轮）：网络可达性快探=纯 TCP connect 443（零 HTTP、零凭据）
 import { spawn } from 'node:child_process'; // 2026-11-19 作者令：ensure-port 前置（auto-login 档环境就绪闸）
 import { readDzBindings } from './dz-authswitch.mjs';
-import { readDzOwner } from './dz-owner.mjs';
+import { loadAutomaticTicket, verifyAutomaticTicket, dzRows, dzRequest } from './automatic-l1-ticket.mjs';
+import { extractDzOwner, readDzOwner } from './dz-owner.mjs';
 import { resolveDzSlotSessions, dzSlotCacheKey } from './dz-slot-session.mjs';
 import { readRunContext } from './acc-set-context.mjs';
 import { probeRenderer, hardRestartPort, machineSnapshot, diagCdp } from './cdp-heal.mjs'; // 2026-11-10 RCA B2：开跑前就绪闸 + 超时判因（照 cl-run4.mjs:72 同款接法：只读探针/自愈，零平台分支）
@@ -58,11 +59,15 @@ const ONLY = (process.argv[3] || '').toUpperCase();
 const listingOnSelectedPort = process.env.DZ_PORT && (process.env.DZ_LIST_TPL === '1' || process.env.DZ_LIST_ACCT === '1');
 const VERIFIED_SLOTS = resolveDzSlotSessions(process.env);
 const DZ_CONTEXT = readRunContext();
+const detachedSlots = Boolean(process.env.DZ_TICKET_A || process.env.DZ_TICKET_B);
+let slotTicket = null;
+if (detachedSlots && (!DZ_CONTEXT || !VERIFIED_SLOTS || process.env.DZ_API !== '1' || process.env.DZ_WRITE_UI === '1')) throw Error('dz-ticket-context-required');
 if (DZ_CONTEXT) {
   if (DZ_CONTEXT.platform !== '点众' || !VERIFIED_SLOTS) throw new Error('dz-selected-set-verified-slots-required');
   const node = DZ_CONTEXT.entry.plats?.点众;
   for (const slot of ['A', 'B']) {
     const anchor = String(node?.slots?.[slot]?.idAnchor || (typeof node?.idAnchor === 'object' ? node.idAnchor[slot] : '') || '');
+    if (detachedSlots && process.env['DZ_TICKET_'+slot]?.slice(0,16) !== VERIFIED_SLOTS[slot].session) throw Error('dz-ticket-slot-mismatch');
     if (!anchor || anchor !== VERIFIED_SLOTS[slot].idAnchor) throw new Error('dz-selected-set-owner-anchor-mismatch');
   }
 }
@@ -286,6 +291,7 @@ async function ensureReadyPort(port) {      // #2/#4：导航/重连前先确保
 // ── CDP ──
 let ws, id = 0; const pend = new Map();
 async function connect(port) {
+  if (detachedSlots) throw Error('dz-ticket-browser-fallback-forbidden');
   // 2026-11-19 作者令①：构造 URL 前端口硬校验——非法端口不再进 fetch（原报 ERR_INVALID_URL「端口 null…先跑 ensure-port null」）
   const cp = Number(port);
   if (!Number.isInteger(cp) || cp <= 0 || cp > 65535) envReadyFail(`connect 端口非法：${JSON.stringify(port)}（未 resolve 或配置缺失）——不导航、不重连`);
@@ -860,6 +866,7 @@ function dzInvalidateAuth() {
 }
 let DZ_NODE_TRIED = false, DZ_NODE_LOGGED = false;
 async function apiGet(pathq) {
+  if (slotTicket) return dzRows(slotTicket,pathq);
   const cached = DZ_NODE_TRIED ? null : dzLoadAuth();
   if (cached) {
     try {
@@ -915,10 +922,17 @@ async function apiGet(pathq) {
 //   ②链接行 admin/referral.referral/index filter book_id=（精确 total=1）→ book_name（仅已有链的书可走）
 //   都取不到 → 返回 null（调用方停问/换槽，禁拿 ID 当书名编造）。
 async function reverseNameById(id) {
+  if (slotTicket) {
+    const res = await dzRequest(slotTicket,'/admin/referral/referral/add?book_id='+encodeURIComponent(id)+'&chapter_id=1');
+    const html = await res.text();
+    if (extractDzOwner(html) !== String(slotTicket.identity)) throw Error('dz-owner-mismatch');
+    const name = html.match(/短剧名称[\s\S]{0,400}?value=\\?"([^"\\]+)\\?"/);
+    if (name) return name[1].trim();
+  }
   const RUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   // ① 建链页 HTML（只读 GET）
   try {
-    const cached = DZ_NODE_TRIED ? null : dzLoadAuth();
+    const cached = slotTicket || DZ_NODE_TRIED ? null : dzLoadAuth();
     if (cached) {
       const r = await dzNetRetry(() => fetch(`https://admin.wqxsw.com/admin/referral/referral/add?book_id=${id}&chapter_id=1`, {
         signal: AbortSignal.timeout(20000), redirect: 'manual',
@@ -1344,7 +1358,7 @@ async function submitApi() {
 //   逃生开关：DZ_WRITE_UI=1 → 回旧 submitApi（DOM 填表+浏览器序列化），零改动保留
 //   成败判定不在本段：提交后主流程照旧走 findFG 回查（查不到→exit 2 停问），与 UI 路同一道闸
 async function submitPureApi(bookId, mark) {
-  if (VERIFIED_SLOTS) await readDzOwner(ev, { expectedId: slotOwner(CUR_ACCT), bookId });
+  if (VERIFIED_SLOTS && !slotTicket) await readDzOwner(ev, { expectedId: slotOwner(CUR_ACCT), bookId });
   if (!CHARGE_KANDIAN) { console.error(`STOP: 自定义短剧收费配置看点值未覆盖 E段「${edan()}」（作者表只有 抖超超小[NB]=100/抖大=400/抖小=200）→ 停问作者，禁猜值不提交`); process.exit(4); }
   const addUrl = `https://admin.wqxsw.com/admin/referral/referral/add?book_id=${bookId}&chapter_id=1`;
   // ① 归属硬闸（纯 HTTP 实现，不再依赖 DOM 隐藏位——与 verifyOwner 同判据、同 config 真源）
@@ -1358,7 +1372,11 @@ async function submitPureApi(bookId, mark) {
   let nodeCh = false;   // GET 走了 node 通道 → POST 同通道（防 cookie 与页内会话不是同一登录态）
   const UA537 = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   const nzCookie = (VERIFIED_SLOTS || SINGLE_PORT || SLOT_PROBE) ? null : dzLoadAuth();   // 单口双号/探针档仍恒走页内（cookie 缓存按端口分、可能不是本槽登录态）
-  if (nzCookie) {
+  if (slotTicket) {
+    const response = await dzRequest(slotTicket,addUrl);
+    curAdmin = extractDzOwner(await response.text());
+    if (!curAdmin || curAdmin !== wantAcct) throw Error('dz-owner-mismatch');
+  } else if (nzCookie) {
     try {
       const r = await dzNetRetry(() => fetch(addUrl, { headers: { Cookie: nzCookie, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'User-Agent': UA537 }, redirect: 'manual', signal: AbortSignal.timeout(20000) }), '[纯API] 建链页 GET');
       if (r.status === 200) {
@@ -1404,7 +1422,11 @@ async function submitPureApi(bookId, mark) {
   if (NO_SUBMIT) { console.error('【冒烟】DZ_NO_SUBMIT=1，未提交'); return { dry: true, pure: true }; }
   // ③ POST（写）——2026-10-24 修：跟随 GET 同通道（nodeCh=node 直跑，cookie+XHR 头与页内提交逐字段一致；失败回落页内）
   let sub = null;
-  if (nodeCh && nzCookie) {
+  if (slotTicket) {
+    const response = await dzRequest(slotTicket,addUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body});
+    const text = await response.text();
+    sub = {status:response.status,len:text.length,body:text};
+  } else if (nodeCh && nzCookie) {
     try {
       const r = await fetch(addUrl, { method: 'POST', redirect: 'follow', headers: { Cookie: nzCookie, 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', 'User-Agent': UA537, Accept: '*/*' }, body, signal: AbortSignal.timeout(30000) });
       const t = await r.text();
@@ -1598,7 +1620,11 @@ for (const acct of order) {
   //   UI 保底路 / DZ_WRITE_UI=1 / SINGLE_PORT / SLOT_PROBE 维持原样先 connect（零回归）。
   DZ_CUR_PORT = _port;
   let slot;
-  if (VERIFIED_SLOTS) {
+  if (detachedSlots) {
+    slotTicket = loadAutomaticTicket(process.cwd(),process.env['DZ_TICKET_'+acct],'点众',acc(),slotOwner(acct));
+    await verifyAutomaticTicket(slotTicket,DZ_CONTEXT.entry.plats.点众.slots[acct].account);
+    slot = {skip:'verified-ticket',adminId:slotOwner(acct)};
+  } else if (VERIFIED_SLOTS) {
     await connect(_port);
     await readDzOwner(ev, { expectedId: slotOwner(acct) });
     slot = { skip: 'verified-session', adminId: slotOwner(acct) };

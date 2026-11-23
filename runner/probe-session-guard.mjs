@@ -59,8 +59,10 @@ export async function checkVerifiedSession(record,version,{fetcher=fetch,Socket=
     }
     if(record.plat==='点众'){
       if(!record.identity)return{ok:false,reason:'identity-anchor-required'};
-      const bindings=await readDzBindings(ev);
-      if(!bindings.some(row=>row.账号===record.loginAccount))return{ok:false,reason:'account-mismatch'};
+      if (record.mode !== 'human' || record.authFingerprint !== 'dz-manual-owner-v1') {
+        const bindings=await readDzBindings(ev);
+        if(!bindings.some(row=>row.账号===record.loginAccount))return{ok:false,reason:'account-mismatch'};
+      }
       await readDzOwner(ev,{expectedId:record.identity});
     }
     if(record.plat==='边锋'){

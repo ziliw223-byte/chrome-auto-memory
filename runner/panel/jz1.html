@@ -1147,11 +1147,60 @@ function afTestBtn(p, slot = ''){
     : `<span class="hint">该平台沿用现有登录方式；账号密码仍须填写</span>`;
 }
 function afTestMsg(p, slot = ''){ return `<span class="hint" data-loginmsg="${esc(afLoginKey(p, slot))}">${p === '九州' ? '点「测试登录」打开有头窗口，手动完成登录' : '先填账号和密码，再点「测试登录」'}</span>`; }
+const dzSlotMessages = new Map();
+async function handleDzSlot(button) {
+  const slot = button.dataset.dzSlot, action = button.dataset.action;
+  const draft = AF_DRAFT, owner = AF_OWNER;
+  const label = slot === 'A' ? '中短' : '超短';
+  const row = button.closest('.af-row');
+  const message = row.querySelector('[data-dz-message]');
+  const buttons = [...row.querySelectorAll('button')];
+  buttons.forEach(el => el.disabled = true);
+  const request = async (action, identity) => {
+    const response = await afFetch('/api/accsets', {method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({op:'testlogin',plat:'点众',bid:draft.id,slot,ownerDraft:owner,action,identity})});
+    const result = await response.json();
+    if (AF_OWNER !== owner || AF_DRAFT !== draft) throw Error('已切换账户档');
+    if (!result.ok) throw Error(result.note || result.error || '点众窗口操作失败');
+    return result;
+  };
+  try {
+    message.textContent = action === 'open' ? '正在打开窗口…' : '正在读取点众登录身份…';
+    const result = await request(action);
+    if (action === 'open') {
+      message.textContent = '请在点众窗口登录，完成后回到这里点击「验证' + label + '登录」。';
+      return;
+    }
+    const display = result.account + ' · ID ' + result.identity + (result.nick ? ' · ' + result.nick : '');
+    if (!window.confirm('确认将此点众账号用于' + label + '？\n' + display)) {
+      message.textContent = '尚未确认，可在本槽窗口切换账号。';
+      return;
+    }
+    const verified = await request('confirm', result.identity);
+    afCollectIntoDraft();
+    const node = draft.plats.点众.slots[slot];
+    node.idAnchor = verified.identity;
+    draft.plats.点众.idAnchor = {...draft.plats.点众.idAnchor, [slot]:verified.identity};
+    node.miniapp = verified.miniapp;
+    afDzSyncPrimary();
+    AF_LOGIN_STATE[afLoginKey('点众', slot)] = true;
+    dzSlotMessages.set(slot, display + (verified.miniapp ? ' · 已登录' : ' · 已登录，小程序绑定未读到，可点击「刷新小程序」'));
+    renderPlatEditors();
+  } catch (error) { message.textContent = error.message; }
+  finally { buttons.forEach(el => el.disabled = false); }
+}
 function afSlotCredRow(slot, label){ // 2026-11-16 点众双槽令：中短(槽A)/超短(槽B) 账密分开存+分开测（登录测试/掉登自愈按槽取；缺=回落旧单值→config）
   const n = (AF_DRAFT && AF_DRAFT.plats && AF_DRAFT.plats['点众'] && AF_DRAFT.plats['点众'].slots && AF_DRAFT.plats['点众'].slots[slot]) || {};
   const acc = n.account == null ? '' : String(n.account);
   const pw = n.password == null ? '' : String(n.password);
   const locked = afLoginLocked('点众', slot);
+  if (CUSTOMER_PANEL) {
+    const disabled = slot === 'B' && !afLoginLocked('点众','A') ? ' disabled' : '';
+    return `<div class="af-row"><span class="k">${label}（槽${slot}）</span>
+      <button type="button" class="mini" data-dz-slot="${slot}" data-action="open"${disabled}>打开${label}登录窗口</button>
+      <button type="button" class="mini" data-dz-slot="${slot}" data-action="inspect"${disabled}>验证${label}登录</button>
+      <span class="hint" data-dz-message>${esc(dzSlotMessages.get(slot) || (locked ? '已验证 · ' + acc : disabled ? '请先验证中短账号' : acc))}</span></div>`;
+  }
   return `<div class="af-row"><span class="k">${label}(槽${slot})</span>
     <input class="inp" style="width:170px" data-slotcred="${slot}" data-k="account" value="${esc(acc)}" placeholder="${label}登录账号"${locked ? ' disabled' : ''}>
     <input class="inp" type="password" style="width:150px" data-slotcred="${slot}" data-k="password" value="${esc(pw)}" placeholder="登录密码（须随账号）"${locked ? ' disabled' : ''}>
@@ -1403,6 +1452,7 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
   try {
   AF_EDIT_VERSION++;
   AF_OWNER = remembered?.owner || globalThis.crypto?.randomUUID?.() || ('draft-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
+  dzSlotMessages.clear();
   afMsg(''); AF_CAND = {}; AF_MP_CAND = {};
   for (const k of Object.keys(AF_LOGIN_STATE)) delete AF_LOGIN_STATE[k];
   const editing = remembered ? remembered.editing : !!id && !copying;
@@ -1656,10 +1706,15 @@ function collectSet(){
   e.pool = pr.rows;
   return { ...payload, pool: e.pool };
 }
-function afInvalidateSession(plat, reply){
+function afInvalidateSession(plat, reply, slot = reply?.slot){
   if (!['login-test-required', 'session-stale', 'session-process-changed', 'session-port-down', 'login-required', 'account-mismatch', 'session-check-failed'].includes(reply?.error)) return;
   afCollectIntoDraft();
-  if (plat === '点众') { delete AF_LOGIN_STATE['点众:A']; delete AF_LOGIN_STATE['点众:B']; }
+  if (plat === '点众') {
+    for (const s of ['A','B']) if (!slot || s === slot) {
+      delete AF_LOGIN_STATE[afLoginKey(plat,s)];
+      dzSlotMessages.delete(s);
+    }
+  }
   else delete AF_LOGIN_STATE[plat];
   renderPlatEditors(); // Unlock explicit retesting while preserving the user's selected configuration.
 }
@@ -1680,7 +1735,7 @@ async function afBindAcct(btn){ // 点众 A/B 槽分别探针：一次只接管�
   if (btn) btn.disabled = true;
   try {
     const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', plat: '点众', kind: 'acct', slot, loginAccounts, loginPasswords }) }).then(x => x.json());
-    if (!r.ok) { afInvalidateSession('点众', r); m = q(); if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '探针失败', '点众').slice(0, 200); return; }
+    if (!r.ok) { afInvalidateSession('点众', r, slot); m = q(); if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '探针失败', '点众').slice(0, 200); return; }
     const list = r.accounts || [];
     const hit = list.find(x => String(x.账号) === account);
     if (!hit) { m = q(); if (m) m.textContent = ` ✗ 槽${slot}账号 ${account} 未在该槽绑定列表中（候选 ${list.map(a => a.账号).join('、') || '空'}）`; return; }
@@ -1951,6 +2006,8 @@ document.getElementById('accSetForm').addEventListener('click', e => {   // 2026
     afCollectIntoDraft(); renderPlatEditors();
     return;
   }
+  const dzButton = e.target.closest('button[data-dz-slot]');
+  if (dzButton) { handleDzSlot(dzButton); return; }
   const bT = e.target.closest('button[data-login-test]'); if (bT) { afLoginTest(bT); return; } // 2026-11-16 作者令③：拉有头真登录测（scratch 窗）
   const bS = e.target.closest('button[data-systest]'); if (bS) { afSysTest(bS); return; } // 2026-11-16 sysCred 分体：巨量/创量各自独立探针
   const b2 = e.target.closest('button[data-acctprobe]'); if (b2) { afBindAcct(b2); return; } // v4 点众账号→小程序绑定
@@ -2642,6 +2699,11 @@ async function initializeL1Platform(code, entry, alreadyVerified, button, state)
       AF_DRAFT.plats[platform] = { ...credentials };
     }
     renderClTpls(); renderPlatEditors();
+    if (CUSTOMER_PANEL && platform === '点众' && !alreadyVerified) {
+      showTierDialog('platform', '点众 · 分槽登录');
+      state.textContent = '先验证中短，再验证超短';
+      return;
+    }
     for (const slot of platform === '点众' ? ['A', 'B'] : ['']) {
       if (alreadyVerified) AF_LOGIN_STATE[afLoginKey(platform, slot)] = true;
       else {

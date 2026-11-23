@@ -12,7 +12,9 @@ import { followMaterialBook } from './l8-material-title.mjs';
 //       /api/l4（L4 出策略·「商品×抖音号」组合分配 + 真存策略，2026-11-04 A、2026-11-04（二）加 B）同双闸（2026-11-16 作者令⑥：零写入预演 dry 已删，恒须 confirmReal=true）。
 import { createLicense, receiptFile, packagedSchedule } from '../weekly-license.mjs';
 import { eligibleAwemes } from '../aweme-axis.mjs';
-import { showLoginTab } from '../login-window-tab.mjs';
+import { dzLoginUrl, dzHost, dzLoginObserver, inspectDzSlot } from '../dz-manual-session.mjs';
+import { retainedProof } from '../retained-session.mjs';
+import { showLoginTab, selectLoginTab } from '../login-window-tab.mjs';
 import { desktopExitHandler } from './desktop-exit.mjs';
 import { licenseRoute } from './weekly-license-http.mjs';
 import http from 'node:http';
@@ -220,7 +222,7 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
   const selectedScope = scopeOverride || ACCOUNT_WORK.getStore();
   const materialSession = platform === '创量' && selectedScope?.kind === 'l4-material';
   const useLiveMaterialSession = materialSession && record && await loginTestAlive(record.port);
-  if (record && automaticSession(platform) && !useLiveMaterialSession) {
+  if (record && automaticSession(platform) && record.authFingerprint !== 'dz-manual-owner-v1' && !useLiveMaterialSession) {
     const old = record;
     const lane = selectedScope?.kind === 'l4' ? String(selectedScope.l4Lane || 'main') : 'main';
     try {
@@ -286,6 +288,87 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
   }
 }
 
+const dzPendingWindows = new Map();
+async function customerDzLogin(body, account, work) {
+  const { bid, slot, action } = body;
+  const entry = bSetOf(bid, account);
+  if (!entry || entry.builtin || !['A', 'B'].includes(slot)) throw Error('请先选择投放账户与点众槽位');
+  const planned = entry.loginPlatforms?.点众?.slots || entry.plats?.点众?.slots || {};
+  const other = slot === 'A' ? 'B' : 'A';
+  const scope = entry.loginScope || bid;
+  const keyOf = s => loginTestKey('点众', s, planned[s]?.account || '', planned[s]?.password || '', account, scope);
+  const user = String(planned[slot]?.account || '').trim();
+  if (!user || !planned[slot]?.password) throw Error('请先在投放账户保存本槽凭据');
+  if (user === String(planned[other]?.account || '').trim()) throw Error('中短与超短配置了同一个账号，请先更正投放账户');
+  const key = keyOf(slot);
+  const old = LOGIN_TEST_SESSIONS.get(key);
+  const savedAnchor = s => {
+    const n = entry.plats?.点众?.slots?.[s];
+    return n?.account === planned[s]?.account ? String(n.idAnchor || entry.plats.点众.idAnchor?.[s] || '') : '';
+  };
+  const otherAnchor = LOGIN_TEST_SESSIONS.get(keyOf(other))?.identity || savedAnchor(other);
+  if (slot === 'B' && !otherAnchor) throw Error('请先验证并确认中短账号');
+  let record = dzPendingWindows.get(key) || old;
+  if (action === 'open') {
+    let targetId;
+    if (record && await loginTestAlive(record.port)) {
+      holdWorkPort(record.port, null, work);
+      if (!await ownsLoginTestProcess(record)) throw Error('窗口归属已变更，请关闭占用窗口后重试');
+      if (old && record === old) await prepareVisibleBrowser(key, record);
+      targetId = await selectLoginTab(record.port, dzLoginUrl);
+    } else if (old && record === old) {
+      holdWorkPort(old.port, null, work);
+      await prepareVisibleBrowser(key, old);
+    } else {
+      const server = net.createServer();
+      await new Promise((resolve,reject) => { server.once('error',reject); server.listen(0,'127.0.0.1',resolve); });
+      const port = server.address().port;
+      await new Promise(resolve => server.close(resolve));
+      holdWorkPort(port, null, work);
+      const profile = record?.profile || 'credtest-点众-' + key.slice(0,12) + '-' + randomUUID().slice(0,8);
+      record = { servedAccount:account, plat:'点众', slot, port, profile, mode:'human', form:'headed' };
+      await chromeCtl.launchChrome(port, ['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,
+        '--user-data-dir='+chromeCtl.profilePath(profile),'--no-first-run','--no-default-browser-check','about:blank']);
+      for (let i=0; i<80; i++) {
+        if (await loginTestAlive(port)) {
+          record.chromePid = await loginTestProcess(record);
+          if (record.chromePid) break;
+        }
+        await new Promise(resolve=>setTimeout(resolve,200));
+      }
+      if (!record.chromePid) throw Error('点众窗口未就绪，请重新打开');
+      dzPendingWindows.set(key, record);
+    }
+    const page = await connectSessionPage(record.port, {targetId});
+    try {
+      await page.send('Page.addScriptToEvaluateOnNewDocument', {source:dzLoginObserver});
+      const url = new URL(page.page.url);
+      if (url.hostname !== dzHost) await page.send('Page.navigate',{url:dzLoginUrl});
+      else await page.ev(dzLoginObserver);
+    } finally { page.close(); }
+    return {ok:true};
+  }
+  if (!['inspect','confirm'].includes(action) || !record) throw Error('请先打开本槽登录窗口');
+  holdWorkPort(record.port, null, work);
+  if (!await ownsLoginTestProcess(record)) throw Error('本槽窗口已关闭，请重新打开');
+  const page = await connectSessionPage(record.port, {host:dzHost});
+  try {
+    const result = await inspectDzSlot(page, {user, anchor:old?.identity || savedAnchor(slot), otherAnchor});
+    if (action === 'confirm') {
+      if (body.identity !== result.identity) throw Error('确认期间账号已变化，请重新验证');
+      const authProof = await retainedProof(page);
+      const verified = {...record, identity:result.identity, loginAccount:user, authProof, authFingerprint:'dz-manual-owner-v1', verifiedHost:dzHost,
+        ownerDraft:String(body.ownerDraft || ''), createdAt:Date.now(), sessionVersion:getCurrentSessionVersion()};
+      const check = await verifiedLoginTestSession(verified);
+      if (!check.ok) throw Error('本槽登录身份复核失败，请重新验证');
+      LOGIN_TEST_SESSIONS.set(key, verified);
+      dzPendingWindows.delete(key);
+      refreshSessionReferences(account);
+    }
+    return {ok:true, ...result};
+  } finally { page.close(); }
+}
+
 const l4PortLeases = new Map();
 const loginTestKey = (plat, slot, user, pass, account = '', legacyBid = '') => {
   const identity = [account, plat, slot || '', String(user).trim(), pass];
@@ -301,6 +384,9 @@ function loginTestKeys(plat, slot, user, pass, account, bid, entries) {
   return keys;
 }
 async function resolveLoginTestKey(plat, slot, user, pass, account, bid) {
+  if (CUSTOMER_PANEL && plat === '点众' && bid) {
+    return loginTestKey(plat, slot, user, pass, account, bSetOf(bid,account)?.loginScope || bid);
+  }
   const entries = CUSTOMER_PANEL && !automaticSession(plat) ? [...bSetsList(account, 'std'), ...bSetsList(account, 'nb')] : [];
   if (CUSTOMER_PANEL && !automaticSession(plat) && /^(?:bid|nbid)-[1-9]\d*$/.test(bid)) {
     const owner = entries.find(entry => entry.id === bid);
@@ -381,7 +467,7 @@ function refreshSessionReferences(account) {
     record.savedReferences = entries.filter(entry => {
       const keys = sessionReferences([entry], (plat, slot, user, pass, acc) => loginTestKey(plat, slot, user, pass, acc));
       if (keys.has(key)) return true;
-      if (!CUSTOMER_PANEL || automaticSession(record.plat)) return false;
+      if (!CUSTOMER_PANEL || (automaticSession(record.plat) && record.mode !== 'human')) return false;
       return sessionReferences([entry], (plat, slot, user, pass, acc) =>
         loginTestKey(plat, slot, user, pass, acc, entry.loginScope || entry.id)).has(key);
     }).map(entry => entry.id);
@@ -1112,7 +1198,7 @@ async function accSetProbeLogin(plat, account, creds, ports) {
     const c = slot ? ((creds.slots || {})[slot] || {}) : creds;
     const key = await resolveLoginTestKey(plat, slot, String(c.account || '').trim(), String(c.password || ''), account, creds.bid);
     let session = LOGIN_TEST_SESSIONS.get(key);
-    if(session && automaticSession(plat)){const old=session;try{session=await ACCOUNT_SESSIONS.load(key,c,ACCOUNT_WORK.getStore());retireLegacyAutomatic(key,old,ACCOUNT_WORK.getStore());}catch(e){return {ok:false,error:e.message,note:'自动登录或恢复未通过，未读取候选'};}}
+    if(session && automaticSession(plat) && session.authFingerprint !== 'dz-manual-owner-v1'){const old=session;try{session=await ACCOUNT_SESSIONS.load(key,c,ACCOUNT_WORK.getStore());retireLegacyAutomatic(key,old,ACCOUNT_WORK.getStore());}catch(e){return {ok:false,error:e.message,note:'自动登录或恢复未通过，未读取候选'};}}
     if(session)holdWorkPort(session.port);
     if (session) session.loginAccount = String(c.account || '').trim();
     const alive = !!session && await loginTestAlive(session.port);
@@ -1248,7 +1334,7 @@ async function accSetProbeAcct(plat, account = 'B', opts = {}) { // 2026-11-14 �
   const loginPasswords = opts.loginPasswords || {};
   if (!String(loginAccounts[slot] || '').trim() || !String(loginPasswords[slot] || '')) return { ok: false, plat, kind: 'acct', error: 'credentials-required', note: `点众槽${slot}必须先填写账号和密码，禁止沿用旧小程序绑定` };
   const ports = null;
-  const lg = await accSetProbeLogin(plat, account, { slot, account: loginAccounts[slot], password: loginPasswords[slot], slots: { [slot]: { account: loginAccounts[slot], password: loginPasswords[slot] } } }, ports);
+  const lg = await accSetProbeLogin(plat, account, { bid:opts.bid, slot, account: loginAccounts[slot], password: loginPasswords[slot], slots: { [slot]: { account: loginAccounts[slot], password: loginPasswords[slot] } } }, ports);
   if (!lg.ok) return { ok: false, plat, kind: 'acct', ...lg };
   const p = lg.ports[0];
   try {
@@ -1596,7 +1682,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
       for (const slot of ['A', 'B']) {
         const expected = String(node.slots?.[slot]?.idAnchor || node.idAnchor?.[slot] || '').trim();
         if (!/^\d+$/.test(expected)) return { ok: false, error: 'identity-anchor-required', note: `点众槽${slot}缺实读admin_id锚，请先测试登录并保存该槽配置` };
-        const session = await selectedSession('点众', acc, node.slots?.[slot], slot);
+        const session = await selectedSession('点众', acc, node.slots?.[slot], slot, null, l1Set);
         if (!session.ok) return session;
         if (String(session.record.identity || '') !== expected) return { ok: false, error: 'account-mismatch', note: `点众槽${slot}验证会话与本行档身份不符，未启动跑手` };
         selectedPorts.push(session.port);
@@ -5578,6 +5664,15 @@ const server = http.createServer((req, res) => {
           if (CUSTOMER_PANEL && platform === '九州' && e.plats?.九州?.sessionKey !== jzSessionKey(account, bSetOf(e.id, account)?.loginScope || e.id)) {
             return send(res, 400, JSON.stringify({ ok:false, error:'jz-login-test-required' }), MIME['.json']);
           }
+          if (CUSTOMER_PANEL && platform === '点众') {
+            for (const slot of ['A','B']) {
+              const node = e.plats?.点众?.slots?.[slot];
+              const session = await selectedSession(platform,account,node,slot,requestWork,e.id);
+              if (!session.ok || session.record.identity !== String(node.idAnchor || e.plats.点众.idAnchor?.[slot] || '')) {
+                return send(res,400,JSON.stringify({ok:false,error:'dz-slot-unverified',note:'请先验证'+(slot === 'A' ? '中短' : '超短')+'登录，再保存平台参数'}),MIME['.json']);
+              }
+            }
+          }
           accSetsSave(e, { expectedRevision:e.revision, platformOnly:platform });
           refreshSessionReferences(account);
           return send(res, 200, JSON.stringify({ ok:true, saved:true, sets:bSetsList(account, 'std'), nbSets:bSetsList(account, 'nb') }), MIME['.json']);
@@ -5669,6 +5764,10 @@ const server = http.createServer((req, res) => {
           if (body.clearSession === true) {
             await closeLoginTestSessions(plat, body.slot || '', '', body.ownerDraft);
             return send(res, 200, JSON.stringify({ ok: true, cleared: true, plat }), MIME['.json']);
+          }
+          if (CUSTOMER_PANEL && plat === '点众') {
+            try { return send(res,200,JSON.stringify(await customerDzLogin(body,account,requestWork)),MIME['.json']); }
+            catch (err) { return send(res,200,JSON.stringify({ok:false,error:'dz-slot-login',note:err.message}),MIME['.json']); }
           }
           if (plat === '九州') {
             const owner = String(body.ownerDraft || '');

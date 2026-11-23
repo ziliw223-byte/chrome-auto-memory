@@ -56,19 +56,17 @@ mode='owner-wrong';r=await checkVerifiedSession(record,version,{fetcher,Socket,m
 const dz=fs.readFileSync(new URL('./dz-run1.mjs',import.meta.url),'utf8');check(dz.includes('accts = await readDzBindings(ev)'),'real binding probe shares parser');
 const retained=fs.readFileSync(new URL('./retained-session.mjs',import.meta.url),'utf8');check(retained.includes('readDzBindings(ctx.ev)'),'retention shares parser');
 const cred=fs.readFileSync(new URL('./cred-login-test.mjs',import.meta.url),'utf8');
-const bind=cred.slice(cred.indexOf('async function dzBindOut()'),cred.indexOf('async function testDianzhong('));
-const bindVm=bind.replace("const { spawnSync } = await import('node:child_process');",'const spawnSync = fixtureSpawn;');
-for(const [result,reason]of [
- [{status:3,stderr:'fixture-password-must-not-leak'},'dz-bindout-spawn-fail'],
- [{status:0,stdout:'HTML'},'dz-bindout-no-json'],
- [{status:0,stdout:'{"账号":[]}'},'dz-bindout-empty-list'],
- [{status:0,stdout:'{"账号":[{"账号":"other"}]}'},'dz-bindout-account-miss'],
-]){
- const context=vm.createContext({fixtureSpawn:()=>result,fileURLToPath:()=>'/fixture/runner.mjs',URL,process:{execPath:'node',env:{}},PORT:36301,CREDS:{user:'fixture-login'}});
- const fn=vm.runInContext(bindVm.replace('new URL(\'./dz-run1.mjs\', import.meta.url)','new URL(\'file:///fixture/runner.mjs\')')+';dzBindOut',context);
- await assert.rejects(fn,e=>e.message.startsWith(reason)&&!e.message.includes('must-not-leak'));n++;
+const bind=cred.slice(cred.indexOf('async function dzBindOut(ctx)'),cred.indexOf('async function testDianzhong('));
+for(const [result,reason] of [[[],'dz-bindout-empty-list'],[[{账号:'other'}],'dz-bindout-account-miss']]){
+ const context=vm.createContext({readDzBindings:async()=>result,CREDS:{user:'fixture-login'}});
+ const fn=vm.runInContext(bind+';dzBindOut',context);
+ await assert.rejects(()=>fn({ev}),e=>e.message===reason);n++;
 }
+mode='wrong';
+const manual={...record,mode:'human',authFingerprint:'dz-manual-owner-v1'};
+r=await checkVerifiedSession(manual,version,{fetcher,Socket,ms:20});check(r.ok,'confirmed manual slot remains usable without binding metadata');
+mode='owner-wrong';r=await checkVerifiedSession(manual,version,{fetcher,Socket,ms:20});check(!r.ok,'confirmed manual slot rejects changed native identity');
 const panel=fs.readFileSync(new URL('./panel/panel.mjs',import.meta.url),'utf8');
-check(panel.includes('const auth = await verifiedLoginTestSession(session);')&&panel.includes('const auth = await verifiedLoginTestSession(old);'),'both panel reuse entries validate current auth');
+check(panel.includes('const auth = await verifiedLoginTestSession(session);')&&panel.includes('let auth = await verifiedLoginTestSession(renewed);'),'both panel reuse entries validate current auth');
 check(panel.includes('sessionResultReady(parsed, getCurrentSessionVersion())'),'unsigned login success cannot enter session map');
 console.log('PASS '+n+' assertions: HTTP200 login redirect, stale records, reuse auth gate, no secret output; mocks only');

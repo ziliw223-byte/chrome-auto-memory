@@ -390,33 +390,59 @@ async function apiSubmitFlow(ctx) {
   await sleep(2500);
   return payload;
 }
-// API 回查：link/list 按书过滤、同名优先、created_at 最新排序（自建排序=不赌页面表序）
-// FG=channel_id（10位真值口径，对照 DOM 表列推广链接ID=1007355779；行主键 id 是另一个字段不许用）
-async function apiFindLinkHttp(bookId) {
+// link/list may ignore book_id. Only a complete, scoped scan proves an ID was absent.
+async function exactLinkRows(bookId) {
   const { agentId, uid, APPU } = await apiLoginResolve();
-  const r0 = await gfetch('/gaia/v1/open_api/price/book/link/list', { method: 'POST', body: JSON.stringify({ reseller_id: [agentId], application_uniq_id: [APPU], users: [uid], total: 0, page: 1, size: 50, limit: 50, book_id: [+bookId] }) });
-  // 2026-10-30 根治（零写入探针 gaia-linklist-probe 实证）：link/list 的服务端 book_id 过滤**不生效**
-  //   （带过滤与不带过滤 total 同为 798），而原实现只取 page1 50 行 → 账号链接数过 50 后建后回查必假阴性 exit 2
-  //   （《灰烬里的勋章》FG=1007355779 已在库却落在 page2）。改分页扫全（同 path-fetch 掌阅段口径，total 封顶+页数上限防失控）。
-  const all = [];
-  let total = 0;
-  for (let page = 1; page <= 40; page++) {
-    const r = page === 1 ? r0 : await gfetch('/gaia/v1/open_api/price/book/link/list', { method: 'POST', body: JSON.stringify({ reseller_id: [agentId], application_uniq_id: [APPU], users: [uid], total: 0, page, size: 50, limit: 50, book_id: [+bookId] }) });
-    const l = (r && r.body && r.body.list) || [];
-    all.push(...l);
-    total = (r && r.body && (r.body.total_count || r.body.total)) || 0;
-    if (!l.length || all.length >= total) break;
+  const seen = new Set(), matches = [];
+  for (let page = 1; page <= 200; page++) {
+    const r = await gfetch('/gaia/v1/open_api/price/book/link/list', { method: 'POST', body: JSON.stringify({ reseller_id: [agentId], application_uniq_id: [APPU], users: [uid], total: 0, page, size: 50, limit: 50, book_id: [+bookId] }) });
+    const rows = r?.body?.list;
+    if (r?.code !== 0 || !Array.isArray(rows)) die4('[API] 链接列表读取失败，请核对');
+    const total = r.body.total_count ?? r.body.total;
+    for (const row of rows) {
+      const key = String(row.id ?? row.channel_id ?? '');
+      if (!key || seen.has(key)) die4('[API] 链接分页发生变化，请重新回查');
+      seen.add(key);
+      if (String(row.book_id) === String(bookId) && row.name === NAME) {
+        if (!/^\d{8,}$/.test(String(row.channel_id))) die4('[API] 回查行缺有效推广ID');
+        matches.push(row);
+      }
+    }
+    if (total == null ? rows.length < 50 : seen.size === Number(total)) {
+      return matches.sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    }
+    if (!rows.length) break;
   }
-  let mine = all.filter(x => String(x.book_id) === String(bookId) && String(x.name || '') === NAME);
-  if (!mine.length) mine = all.filter(x => String(x.book_id) === String(bookId));
-  if (!mine.length) { console.error(`[API] 回查未命中 book_id=${bookId}（link/list 扫全 ${all.length} 行/total=${total}）→ 停下问`); process.exit(2); }
-  mine.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-  const m = mine[0];
-  // 2026-10-30 补 rowId=行主键 id（invert_config 的入参是它，不是 channel_id）
-  const hit = { id: String(m.channel_id), name: m.name, create: m.created_at, rowId: String(m.id) };
-  if (!/^\d{8,}$/.test(hit.id)) die4(`[API] 回查行 channel_id 异常「${hit.id}」（FG=channel_id 口径核验失败）`);
-  console.error(`[API] 回查命中: ${hit.id}｜${hit.name}｜创建=${hit.create}｜同书 ${mine.length} 条（取最新）`);
-  return hit;
+  die4('[API] 链接列表未完整读出，请核对');
+}
+function linkHit(row) {
+  return { id: String(row.channel_id), name: row.name, create: row.created_at, rowId: row.id };
+}
+async function apiFindLinkHttp(bookId) {
+  const [row] = await exactLinkRows(bookId);
+  if (!row) die4('[API] 未找到同书同名推广链');
+  return linkHit(row);
+}
+async function resolveApiLink(input) {
+  const before = await exactLinkRows(input.bookId);
+  if (process.env.GAIA_LOOKUP === '1') {
+    if (!before.length) die4('[API] 未找到同书同名推广链');
+    return linkHit(before[0]);
+  }
+  if (process.env.GAIA_API_DRY !== '1' && before.length && l1ShouldReuse(before[0].created_at)) {
+    console.error('[12h窗] 复用已有同名推广链 FG=' + before[0].channel_id);
+    return linkHit(before[0]);
+  }
+  const known = new Set(before.map(row => String(row.channel_id)));
+  await apiSubmitFlow(input);
+  console.error('[stage] verify');
+  for (let i = 0; i < 3; i++) {
+    if (i) await sleep(1500);
+    const added = (await exactLinkRows(input.bookId)).filter(row => !known.has(String(row.channel_id)));
+    if (added.length === 1) return linkHit(added[0]);
+    if (added.length > 1) die4('[API] 同书同名新增多条，无法确认本次推广ID，请人工核对');
+  }
+  die4('[API] 创建已受理，暂未查到新增推广ID，请只回查');
 }
 // 时间闸：建后回查命中行必须晚于本次启动（同名旧链静默错数防护）；LOOKUP（查历史）与 12h 窗复用（REUSED_WIN）在调用点跳过
 function assertFresh(hit, phase) {
@@ -425,27 +451,6 @@ function assertFresh(hit, phase) {
     console.error(`【时间闸】${phase}：命中行创建=${hit.create} 早于本次运行起点（同名旧链嫌疑）→ 停下问`);
     process.exit(4);
   }
-}
-// ── 12h 预检（2026-11-02 作者令·L1 12h 统一防重窗，真源 runner/l1dup.mjs）──────
-//   同 book_id+链接名（名含 E 段 → NB/常规分键互不相通）最新一条（created_at 倒序）；
-//   查无/接口异常 → null（放行建链，照旧）。与 apiFindLinkHttp 同分页扫全口径，但不 exit（预检≠回查）。
-async function apiPreCheckLink(bookId) {
-  try {
-    const { agentId, uid, APPU } = await apiLoginResolve();
-    const all = [];
-    let total = 0;
-    for (let page = 1; page <= 40; page++) {
-      const r = await gfetch('/gaia/v1/open_api/price/book/link/list', { method: 'POST', body: JSON.stringify({ reseller_id: [agentId], application_uniq_id: [APPU], users: [uid], total: 0, page, size: 50, limit: 50, book_id: [+bookId] }) });
-      const l = (r && r.body && r.body.list) || [];
-      all.push(...l);
-      total = (r && r.body && (r.body.total_count || r.body.total)) || 0;
-      if (!l.length || all.length >= total) break;
-    }
-    const mine = all.filter(x => String(x.book_id) === String(bookId) && String(x.name || '') === NAME);
-    if (!mine.length) return null;
-    mine.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-    return mine[0];
-  } catch (e) { console.error('[12h窗] 预检异常 → 放行建链: ' + String(e && e.message || e)); return null; }
 }
 // 2026-10-30 作者令「逆 gfetch token 把路径参数接口打通（根治：掌阅以后每本自动有 path）」：
 //   回查命中后用同一套 Bearer 通道（缓存 token 纯 HTTP 直跑 / 401 回落页内）调 invert_config
@@ -551,10 +556,7 @@ if (SKIP_DRAWER) {
   if (!CASHIER) CASHIER = cashOf(mark);
   console.error(`收集信息(API): 章节=${row.chapter_count} 默认付费章=${row.default_pay_section} 差值=${diff} → 标号${mark} → 收银台=${CASHIER} 开始付费章节=${PAYCH}`);
   console.error('[stage] create');
-  if (process.env.GAIA_LOOKUP !== '1') await apiSubmitFlow({ bookId: row.book_id, apiRow: row });
-  console.error('[stage] verify');
-  const hit = await apiFindLinkHttp(String(row.book_id));
-  if (process.env.GAIA_LOOKUP !== '1') assertFresh(hit, '建后回查');
+  const hit = await resolveApiLink({bookId: row.book_id, apiRow: row});
   await emitContract(hit, mark);
   // 2026-10-30 根治（batch-20261030-1447 同型竞态）：stdout=管道异步写，写完契约立即 exit(0) 会截断 → 等排空再退
   process.stdout.write('', () => process.exit(0));

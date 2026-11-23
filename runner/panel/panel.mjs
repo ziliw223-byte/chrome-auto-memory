@@ -6551,9 +6551,11 @@ const server = http.createServer((req, res) => {
     if (!L4_ACC().includes(input.acc)) return send(res, 400, JSON.stringify({ ok: false, error: 'account-not-served', accs: L4_ACC() }), MIME['.json']);
     if (CUSTOMER_PANEL && !input.set) {
       try {
-        const instances = Object.fromEntries(['std','nb'].flatMap(chain =>
-          bSetsList(input.acc, chain).map(entry => [entry.id, poolInstance(entry)])));
-        return send(res, 200, JSON.stringify({ ok:true, ...l4LedgerMetadata(input.acc), instances, combo:false,
+        const entries = ['std','nb'].flatMap(chain => bSetsList(input.acc, chain));
+        const instances = Object.fromEntries(entries.map(entry => [entry.id, poolInstance(entry)]));
+        const tierOperatorNames = Object.fromEntries(entries.filter(entry => entry.deliveryPreset?.operatorName)
+          .map(entry => [entry.chain + ':' + entry.id, entry.deliveryPreset.operatorName]));
+        return send(res, 200, JSON.stringify({ ok:true, ...l4LedgerMetadata(input.acc), instances, tierOperatorNames, combo:false,
           note:'从 L1 送入带账户档的记录后查看组合与账户池余量' }), MIME['.json']);
       } catch (error) {
         return send(res, 200, JSON.stringify(l4LedgerFailure(error)), MIME['.json']);

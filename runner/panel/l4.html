@@ -538,10 +538,10 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
   <div class="bar" style="margin-top:4px">
     <span class="acc-lab">账号</span>
     <span id="accWrap">
-      <label class="ck acc" id="accLabA"><input type="radio" name="acc" value="A" checked> A · 汪自立</label>
-      <label class="ck acc" id="accLabB"><input type="radio" name="acc" value="B"> B · 向子龙</label>
+      <label class="ck acc" id="accLabA"><input type="radio" name="acc" value="A" checked> A</label>
+      <label class="ck acc" id="accLabB"><input type="radio" name="acc" value="B"> B</label>
     </span>
-    <span class="hint" id="accHint">账号由本机 panel 决定（D=A／机器1=B／客户机ww=C），不可跨机；只显示本机服务的账号（2026-11-08）</span>
+    <span class="hint" id="accHint">仅显示本机服务的账号</span>
   </div>
   <!-- 2026-11-16 作者令③：平台默认单选删除——平台恒由 L1 行载荷给定 -->
   <div class="bar">
@@ -646,13 +646,28 @@ $('#l4Pool').addEventListener('change', async event => {
     refresh();
   }
 });
-const ACC_LABELS = { A: 'A · 汪自立', B: 'B · 向子龙', C: 'C · 王伟' };
+const ACC_LABELS = {};
+const customerAccountLabels = document.documentElement.hasAttribute('data-customer-panel');
+let tierOperatorNames = {};
+function syncCustomerAccountNames() {
+  if (!customerAccountLabels) return;
+  const activeTier = sessionStorage.getItem('delivery.active-tier.v1') || '';
+  for (const label of $('#accWrap').querySelectorAll('[data-account-name]')) {
+    const account = label.dataset.accountName;
+    const names = new Set(qrows.filter(row => (row.acc || 'A') === account)
+      .map(row => /^(?:NB)?【T(.+?)-B/u.exec(row.nc || '')?.[1]).filter(Boolean));
+    const name = names.size ? [...names].join(' / ') : tierOperatorNames[account]?.[activeTier];
+    label.textContent = name ? account + ' · ' + name : account;
+  }
+  $('#accHint').textContent = '主体名取自命名码 T 段或当前投放账户的投手名称';
+}
 let ACCS_KNOWN = false;   // 2026-11-08 客户机ww 转正令「页面只有C账号单选择」：拿到 accs 后只显示本机服务账号（C 机=C 单选）；拿不到回退 A+B 显示（旧行为）
 function syncAccRadios(){
   const set = ACCS_KNOWN && L4_ACCS.length ? L4_ACCS : ['A', 'B', 'C'];   // 2026-11-19 作者令：回退集含 C（C 不再被回退态隐藏）
   const cur = set.includes(acc()) ? acc() : set[0];
   $('#accWrap').innerHTML = set.map(a =>
-    `<label class="ck acc"><input type="radio" name="acc" value="${a}" ${a === cur ? 'checked' : ''}> ${ACC_LABELS[a] || a}</label>`).join('');
+    `<label class="ck acc"><input type="radio" name="acc" value="${a}" ${a === cur ? 'checked' : ''}> <span data-account-name="${a}">${esc(customerAccountLabels ? a : ACC_LABELS[a] || a)}</span></label>`).join('');
+  syncCustomerAccountNames();
   syncChainForAcc();
 }
 /* 2026-11-09 C·NB 解禁（design §5.1）：C·NB 走智擎 cl-run4（CL_VARIANT=NB），不经 CL_STD_NB →
@@ -681,6 +696,7 @@ let hardStop = false;  // 急停闸（2026-11-09）：true=已杀在途（/api/s
 const inflight = new Set();   // 急停兜底：在途请求 AbortController 集（急停统一 abort）
 let stopFlag = false;  // 收工闸（2026-11-09）：true=放弃剩余（剩行留表）
 function refresh(){
+  syncCustomerAccountNames();
   const has = qrows.some(r => String(r.book || '').trim());
   $('#l4Pool').disabled = !poolReady || running || poolSaving;
   $('#go').disabled = running || poolSaving || !has || !$('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除 → 恒须勾确认
@@ -706,6 +722,7 @@ async function loadStateMetadata(){
   try {
     const j = await (await fetch(`/api/l4/state?acc=${acc()}`)).json();
     STATE_CUSTOMER = String((j && j.customer) || '');
+    if (j.tierOperatorNames && j.acc) tierOperatorNames[j.acc] = j.tierOperatorNames;
     if (j.ok && j.instances) {
       instancesByAccount.set(j.acc, j.instances);
       renderStore();

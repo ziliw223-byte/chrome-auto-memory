@@ -2898,9 +2898,9 @@ l1SetupDialog.addEventListener('close', () => {
   authRefreshAll();
 });
 const sessionChecks = new Map();
-async function refreshCustomerSessions(tier, platforms) {
+async function refreshCustomerSessions(tier, selectedPlatform = '') {
   const account = AUTH_ACC(), entry = currentDeliveryTier();
-  const key = JSON.stringify([account,tier,entry.revision]);
+  const key = JSON.stringify([account,tier,entry.revision,selectedPlatform]);
   if (sessionChecks.has(key)) return sessionChecks.get(key);
   const current = () => account === AUTH_ACC() && tier === chainSelEl().value &&
     entry.revision === currentDeliveryTier()?.revision && !L1_INITIALIZING && !deliveryAction;
@@ -2916,12 +2916,9 @@ async function refreshCustomerSessions(tier, platforms) {
           status.reason === 'session-check-timeout' ? '检查超时，可登录' : '暂时无法检查';
     } else { AUTH[p]=status; authPaint(p); }
   }
-  const systems = ['ocean','cl'].filter(p=>(entry.loginSystems?.[p] || entry.sysCred?.[p])?.account);
-  const queue = [...platforms];
-  async function next() {
-    while (queue.length && current()) await check(queue.shift());
-  }
-  const task = Promise.all([...systems.map(check), next(), next()]);
+  const targets = selectedPlatform ? [selectedPlatform]
+    : ['ocean','cl'].filter(p=>(entry.loginSystems?.[p] || entry.sysCred?.[p])?.account);
+  const task = Promise.all(targets.map(check));
   sessionChecks.set(key,task);
   try {await task;} finally {sessionChecks.delete(key);}
 }
@@ -2931,7 +2928,7 @@ async function authRefreshAll() {
   const request = ++AUTH_REQUEST;
   const platforms = Object.keys(PLAT_NAMES).filter(p => platEnabledForTier(p, g));
   if (CUSTOMER_PANEL && currentDeliveryTier()) {
-    if (!deliveryAction && !running) await refreshCustomerSessions(tier,platforms);
+    if (!deliveryAction && !running) await refreshCustomerSessions(tier);
     return;
   }
   const statuses = await Promise.all(platforms.map(async p => [p, await authStatus(p, tier)]));
@@ -2943,8 +2940,9 @@ function applyTierGate() {
   const g = tierGateNow(), tier = g.picked && !accountWorkspace ? chainSelEl().value : '';
   const enabledTier = CUSTOMER_PANEL && !chosenCids(currentDeliveryTier()).length ? '' : tier;
   document.getElementById('platBar').dataset.tierOn = enabledTier ? '1' : '0';
-  if (enabledTier === AUTH_TIER) return;
-  AUTH_TIER = enabledTier;
+  const tierKey = CUSTOMER_PANEL && tier ? tier + ':' + enabledTier : enabledTier;
+  if (tierKey === AUTH_TIER) return;
+  AUTH_TIER = tierKey;
   AUTH_REQUEST++;
   AUTH = {};
   if (AUTH_TIMER) clearInterval(AUTH_TIMER);
@@ -2954,6 +2952,15 @@ function applyTierGate() {
   authRefreshAll();
   AUTH_TIMER = setInterval(() => { if (!document.hidden && !running) authRefreshAll(); }, CUSTOMER_PANEL && currentDeliveryTier() ? 120000 : 15000);
 }
+function verifySelectedBookPlatform(event) {
+  const input = event.target;
+  if (!CUSTOMER_PANEL || accountWorkspace || running || deliveryAction || L1_INITIALIZING ||
+      !input.matches('input[name=plat]:checked:not(:disabled)') || !currentDeliveryTier() ||
+      !platEnabledForTier(input.value, tierGateNow())) return;
+  refreshCustomerSessions(chainSelEl().value,input.value);
+}
+$('#platBar').addEventListener('click', verifySelectedBookPlatform);
+$('#platBar').addEventListener('change', verifySelectedBookPlatform);
 function authGateMsg(plats) {
   const pending = plats.filter(p => AUTH[p]?.can_run !== true);
   if (pending.length) $('#msg').textContent = '已备书。生成参数时将检查所选账户档的会话。';

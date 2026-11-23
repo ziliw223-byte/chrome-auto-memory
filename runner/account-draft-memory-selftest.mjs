@@ -133,6 +133,13 @@ try {
   reopened.w.document.getElementById('cidSave').click();
   await tick();
   await reopened.w.authRefreshAll();
+  checked('selecting the CID and polling still do not restore any book platform',()=>{
+    const d = reopened.w.document;
+    assert.equal(d.querySelector('.plat-cell[data-p=qm] .auth-lamp button').textContent,'登录');
+    assert(!reopened.requests.some(r=>String(r.url).includes('platform=qm')));
+  });
+  reopened.w.document.querySelector('input[name=plat][value=qm]').click();
+  await tick();
   checked('verified CID selected from subsequent delivery settings unlocks platform parameters',()=>{
     const d = reopened.w.document;
     const request = reopened.requests.find(r => r.body?.op === 'save-cid');
@@ -157,6 +164,7 @@ try {
   const selection = slow.w.document.querySelector('#cidChoices input');
   selection.checked = true;
   selection.dispatchEvent(new slow.w.Event('change',{bubbles:true}));
+  slow.w.document.querySelector('input[name=plat][value=qm]').click();
   checked('customer can click login even when a background session check is still pending',()=>{
     const button = slow.w.document.querySelector('.plat-cell[data-p=qm] .auth-lamp button');
     assert.equal(button.textContent,'登录');

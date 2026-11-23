@@ -244,6 +244,14 @@ try {
     assert.throws(() => sets.accSetsSave({ ...settings, libId:'invalid' }, {
       expectedRevision:configured.revision, credentialsOnly:true,
     }), /商品库 ID/);
+    const naming = { ...settings, namingEdan:'自定义-A' };
+    sets.accSetsSave(naming, { expectedRevision:configured.revision, credentialsOnly:true });
+    const custom = sets.bSetOf(draft.id,'A','std');
+    assert.equal(custom.namingEdan,'自定义-A');
+    assert.equal(custom.edan,configured.edan);
+    assert.throws(() => sets.accSetsSave({ ...naming, namingEdan:'错误-FG值' }, {
+      expectedRevision:custom.revision, credentialsOnly:true,
+    }), /命名码 E 段/);
   });
   check('last NB tier can be deleted, retires its ID and leaves other accounts intact', () => {
     sets.accSetsSave(null,{deleteId:'nbid-1',acc:'A'});

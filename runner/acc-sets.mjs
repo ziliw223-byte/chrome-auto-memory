@@ -603,11 +603,20 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     if (all.some(row => row.id !== e.id && (row.loginName || row.name) === loginName)) throw Error('档位显示名已使用');
     const preset = e.deliveryPreset === undefined ? previous?.deliveryPreset : normalizeDeliveryPreset(e.deliveryPreset);
     const saved = { ...(previous || shell), instanceId: previous ? poolInstance(previous) : randomUUID(), loginScope: previous ? previous.loginScope || previous.id : randomUUID(), ...(preset && { deliveryPreset: preset }), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
+    if (e.namingEdan !== undefined) {
+      const value = typeof e.namingEdan === 'string' ? e.namingEdan.trim() : '';
+      if (!value || value.length > 12 || /[【】\p{Cc}\p{Zl}\p{Zp}]|-FG/u.test(value)) {
+        throw Error('命名码 E 段须为 1~12 字，不能含括号、换行或 -FG');
+      }
+      saved.namingEdan = value;
+    }
     if (e.libId !== undefined) {
       const libraryId = String(e.libId).trim();
       if ((libraryId || saved.libId) && !LIB_ID_RE.test(libraryId)) throw Error('商品库 ID 须为 6~24 位数字');
-      saved.edan = shell.edan;
-      saved.name = shell.name;
+      if (e.namingEdan === undefined) {
+        saved.edan = shell.edan;
+        saved.name = shell.name;
+      }
       // The active library and its product table must switch together at delivery validation.
       if (libraryId === String(saved.libId || '')) delete saved.pendingLibId;
       else saved.pendingLibId = libraryId;
@@ -643,6 +652,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
       throw Error('商品库 ID 已变更，请重新打开后续投放设置');
     }
     delete e.pendingLibId;
+    delete e.namingEdan;
+    if (previous?.namingEdan !== undefined) e.namingEdan = previous.namingEdan;
     if (previous?.deliveryPreset) e = { ...e, deliveryPreset: previous.deliveryPreset };
     if (previous?.loginPlatforms) {
       e = { ...e, loginPlatforms: previous.loginPlatforms, loginSystems: previous.loginSystems, loginName: previous.loginName };

@@ -95,21 +95,28 @@ try {
 } finally { for (const k of Object.keys(process.env)) if (!(k in savedEnv)) delete process.env[k]; Object.assign(process.env, savedEnv); fs.rmSync(tmp, { recursive: true, force: true }); }
 // Real panel runL1Once and l4Validate -> early L4 gate, with transport and side effects stubbed.
 const panel = read('panel/panel.mjs'), sent = [];
-let selected = b;
+const { ncWithEdan } = await import('./nc.mjs');
+let selected = { ...b, namingEdan: '自定义-01' };
 const ctx = vm.createContext({ businessAllowed:()=>true, CUSTOMER_PANEL:true, windowsCustomer:true, productFeatures:{submitAds:false},
   accSetConfiguredPlatforms: plats => Object.keys(plats), platformLoginConfigured: () => true, systemLoginConfigured: () => true,
   matchesPlatformSessionAnchor: (anchor, record) => anchor === record.identity, ACCOUNT_WORK:{getStore:()=>null}, reserveL1Port:async (_, hold)=>hold(),
   console, process: { env: { L1_PROBE_ALLOW: '1' } }, fs: { existsSync: () => true }, path, PROJECT_ROOT: '/fixture',
   accSetsSupported: x => ['A','B','C'].includes(x), bSetOf: (id, acc, chain) => selected?.id === id && selected.acc === acc && (!chain || selected.chain === chain) ? selected : null,
   selectedSession: async () => ({ ok: true, port: 45001, session: 'fixture-session', record: { profile: 'credtest-fixture', identity: 'fixture' } }), holdWorkPort: () => ({}), poolInstance, makeRunContext, assertL4Context, assertExecutionContext, L1C: { plats: new Set() }, L1_PLATS: { zh: { name: '知乎', runner: 'zh-api.mjs', pkey: null, env: acc => ({ ACCOUNT: acc }), timeout: 100 } },
-  l1Ports: async () => null, runProgress: new Map(), pickContract: JSON.parse, injectSplit: x => x,
-  l1Spawn: async (file, argv, env) => { sent.push(cleanL1BusinessEnv({ ZH_APP: 'old', ZH_CALLBACK: 'old', ZH_TPL: 'old' }, env)); return { exitCode: 0, stdout: JSON.stringify({ 命名码: 'fixture-code', 推广链接: 'pages/read?a=1' }), stderr: '', timeout: false }; },
+  l1Ports: async () => null, runProgress: new Map(), pickContract: JSON.parse, injectSplit: x => x, ncWithEdan,
+  l1Spawn: async (file, argv, env) => { sent.push(cleanL1BusinessEnv({ ZH_APP: 'old', ZH_CALLBACK: 'old', ZH_TPL: 'old' }, env)); return { exitCode: 0, stdout: JSON.stringify({ 命名码: '【T样例-B样例书-P知乎-PF短-E抖小-FG123】', 推广链接: 'pages/read?a=1' }), stderr: '', timeout: false }; },
   customerMode: () => false, L4_ACC: () => ['B'], ncBook: s => s.slice(0, 8), l4PlatName: k => k === 'zh' ? '知乎' : k,
   L4_NC_RE: /^(NB)?【T(.+?)-B(.+?)-P(.+?)-PF(.+?)-E(.+?)-FG(.+)】$/,
 });
 vm.runInContext(slice(panel, 'async function runL1Once(', '// 2026-11-09 C·NB 入库段') + slice(panel, 'function l4Validate(', 'async function l4Run(') + slice(panel, 'async function l4Run(v, opt) {', "  const combo = await import('../combo.mjs');") + '\nreturn {ok:true,context:l4Context};\n}\nglobalThis.api = {runL1Once,l4Validate,l4Run};', ctx);
 const rr = await ctx.api.runL1Once('zh', 'B', [{ name: '样例书', id: '' }], true, 'std', 'bid-3');
-check('panel emits public execution context for actual selected set', () => { assert.equal(rr.results[0].accSetContext.digest, cb.public.digest); assert.equal(readRunContext(sent[0]).entry.plats.知乎.recharge.id, 'rcid-bid-3'); assert(!JSON.stringify(rr).includes('fixture-secret')); });
+check('panel emits public execution context for actual selected set', () => { assert.equal(rr.results[0].accSetContext.digest, linkDigest(selected, '知乎')); assert.equal(readRunContext(sent[0]).entry.plats.知乎.recharge.id, 'rcid-bid-3'); assert(!JSON.stringify(rr).includes('fixture-secret')); });
+check('customer L1 output uses the chosen text only in the naming-code E segment', () => {
+  assert.equal(rr.results[0].contract.命名码, '【T样例-B样例书-P知乎-PF短-E自定义-01-FG123】');
+  assert.equal(readRunContext(sent[0]).entry.edan, b.edan);
+  assert.equal(ncWithEdan('NB【T样例-B样例-P知乎-PF短-E抖小-FG123】', '自定义$1'), 'NB【T样例-B样例-P知乎-PF短-E自定义$1-FG123】');
+});
+selected = b;
 const validated = ctx.api.l4Validate({ book: '样例书', productId: 'fixture-product', page: 'pages/read', params: 'a=1', platform: 'zh', chain: 'std', nc: '【T样例-B样例书-P知乎-PF短-E测试-FG123】' });
 check('actual l4Validate produces Chinese platform scope', () => { assert(validated.ok); assert.equal(validated.v.platCN, '知乎'); });
 const accepted = await ctx.api.l4Run(validated.v, { acc: 'B', confirmReal: true, accSet: 'bid-3', accSetDigest: cb.public.digest, accSetContext: cb.public });

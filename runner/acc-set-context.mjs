@@ -16,7 +16,7 @@ export function poolStorageKey(entry) {
   return identity;
 }
 export function linkDigest(entry, platform) {
-  return setDigest({ instanceId: poolInstance(entry) === 'legacy:' + entry.id ? undefined : poolInstance(entry), operatorName: entry.deliveryPreset?.operatorName, id: entry.id, acc: entry.acc, chain: entry.chain, edan: entry.edan, chanSfx: entry.chanSfx, platform, node: entry.plats?.[platform] });
+  return setDigest({ instanceId: poolInstance(entry) === 'legacy:' + entry.id ? undefined : poolInstance(entry), operatorName: entry.deliveryPreset?.operatorName, id: entry.id, acc: entry.acc, chain: entry.chain, edan: entry.edan, namingEdan: entry.namingEdan, chanSfx: entry.chanSfx, platform, node: entry.plats?.[platform] });
 }
 function executionHash(entry, platform, deliveryPreset) {
   return setDigest({ deliveryPreset, link: linkDigest(entry, platform), libIn: entry.libIn !== false, libId: entry.libId, template: entry.clTpl?.[platform], templateBinding: entry.templateBindings?.[platform], pool: entry.pool, nbMode: entry.nbMode, sysCred: entry.sysCred });

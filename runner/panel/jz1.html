@@ -763,6 +763,13 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 const CUSTOMER_PANEL = document.documentElement.hasAttribute('data-customer-panel');
+if (CUSTOMER_PANEL) {
+  const edanInput = document.getElementById('afEdan');
+  edanInput.removeAttribute('list');
+  edanInput.placeholder = '自定义命名码 E 段';
+  edanInput.maxLength = 12;
+  edanInput.required = true;
+}
 const accountWorkspace = new URLSearchParams(location.search).get('view') === 'accounts';
 const activeAccountKey = 'delivery.active-tier.v1';
 const workspaceKey = 'l1.book-workspace.v1';
@@ -1020,7 +1027,7 @@ function renderAccSetList(){
     if (s.builtin) return `<tr><td>${esc(s.id)}（内置）</td><td>常规</td><td>—（原配置）</td><td>沿用本机</td><td>—</td><td>—</td><td>常规&lt;平台&gt;(现值)</td><td>模板预绑</td><td><button type="button" class="mini" data-del="${esc(s.id)}">删除</button></td></tr>`;
     const pc = typeof s.poolCount === 'number' ? s.poolCount : ((s.pool || []).length);
     const ct = s.clTpl ? Object.keys(s.clTpl).length : 0;
-    return `<tr><td>${esc(s.id)}</td><td>${s.chain === 'nb' ? 'NB' : '常规'}</td><td>${esc(s.loginName || s.name || '')}</td><td>${esc(s.edan || '')}</td><td>${esc(s.chanSfx || '')}</td><td>${esc(s.libId || '✗缺')}</td><td>${ct}/8</td><td>${pc}</td><td><button type="button" class="mini" data-edit="${esc(s.id)}">编辑</button> <button type="button" class="mini" data-del="${esc(s.id)}">删除</button> <button type="button" class="mini" data-copy="${esc(s.id)}" title="复制档位配置；新档需要单独填写广告账户 ID">复制</button></td></tr>`;
+    return `<tr><td>${esc(s.id)}</td><td>${s.chain === 'nb' ? 'NB' : '常规'}</td><td>${esc(s.loginName || s.name || '')}</td><td>${esc((CUSTOMER_PANEL ? s.namingEdan ?? s.edan : s.edan) || '')}</td><td>${esc(s.chanSfx || '')}</td><td>${esc(s.libId || '✗缺')}</td><td>${ct}/8</td><td>${pc}</td><td><button type="button" class="mini" data-edit="${esc(s.id)}">编辑</button> <button type="button" class="mini" data-del="${esc(s.id)}">删除</button> <button type="button" class="mini" data-copy="${esc(s.id)}" title="复制档位配置；新档需要单独填写广告账户 ID">复制</button></td></tr>`;
   }).join('') + '</table>';
 }
 function afCandOf(plat, slot){ const c = AF_CAND[plat]; if (!c) return null; return c.slots ? (c.slots[slot] || null) : c; }
@@ -1057,7 +1064,7 @@ const afConfiguredKeys = (plats, selectedChain = afChain()) => afPlatKeys(select
 const afEditorTplKeys = () => afConfiguredKeys(AF_DRAFT?.plats);
 function renderClTpls(){ // 九平台创量模板输入（常规/NB同口径；保存时探针验证已建）
   const box = document.getElementById('afClTpls'); if (!box || !AF_DRAFT) return;
-  const chain = AF_DRAFT.chain, edan = document.getElementById('afEdan').value.trim();
+  const chain = AF_DRAFT.chain, edan = CUSTOMER_PANEL ? AF_DRAFT.edan : document.getElementById('afEdan').value.trim();
   box.innerHTML = afEditorTplKeys().map(p => {
     const auto = afAutoTpl(chain, p, edan);
     const v = AF_DRAFT.clTpl && Object.hasOwn(AF_DRAFT.clTpl, p) ? AF_DRAFT.clTpl[p] : auto;
@@ -1456,7 +1463,7 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
   document.getElementById('afId').value = AF_DRAFT.id;
   document.getElementById('afId').disabled = editing || !accountWorkspace;
   document.getElementById('afId').title = editing ? '已保存档 ID 关联队列与台账。需要新 ID 时请复制为新档。' : '常规用 bid-N，NB 用 nbid-N';
-  document.getElementById('afEdan').value = AF_DRAFT.edan || '';
+  document.getElementById('afEdan').value = (CUSTOMER_PANEL ? AF_DRAFT.namingEdan ?? AF_DRAFT.edan : AF_DRAFT.edan) || '';
   document.getElementById('afName').value = AF_DRAFT.name || '';
   document.getElementById('afSfx').value = AF_DRAFT.chanSfx || '';
   document.getElementById('afLib').value = (CUSTOMER_PANEL ? AF_DRAFT.pendingLibId ?? AF_DRAFT.libId : AF_DRAFT.libId) || '';
@@ -1505,7 +1512,9 @@ function afCollectIntoDraft(){ // 表单 → AF_DRAFT（探针/重渲/保存前�
   if (accountWorkspace && !AF_EDITING) e.id = document.getElementById('afId').value.trim();
   applyDeliveryHeader(e);
   e.chain = afChain();
-  e.edan = document.getElementById('afEdan').value.trim();
+  const edan = document.getElementById('afEdan').value.trim();
+  if (CUSTOMER_PANEL) e.namingEdan = edan;
+  else e.edan = edan;
   e.name = `${AF_CHAIN_LAB[e.chain]}-${e.edan}`; // 档名=链-面板（作者裁决1；禁手改）
   // 2026-11-17 作者令⑥「标签删掉」：标签输入已删 → 不再收集（服务端 label 改可选，老档带 label 零影响）
   e.chanSfx = document.getElementById('afSfx').value.trim();
@@ -1630,7 +1639,7 @@ async function savePlatformCredentials() {
   form.inert = true;
   try {
     const response = await afFetch('/api/accsets', { method:'POST', headers:{ 'Content-Type':'application/json' },
-      body:JSON.stringify({ op:'save-credentials', entry:{ id, acc: account, chain, name, loginName, deliveryPreset: entry.deliveryPreset, edan, chanSfx, revision, loginPlatforms, loginSystems, ...(CUSTOMER_PANEL && { libId: entry.libId }) } }) });
+      body:JSON.stringify({ op:'save-credentials', entry:{ id, acc: account, chain, name, loginName, deliveryPreset: entry.deliveryPreset, edan, chanSfx, revision, loginPlatforms, loginSystems, ...(CUSTOMER_PANEL && { libId: entry.libId, namingEdan: entry.namingEdan }) } }) });
     const result = await response.json();
     if (!result.ok) { afMsg(result.note || result.error || '保存失败'); return; }
     B_SETS = result.sets; B_NB_SETS = result.nbSets || [];
@@ -2054,7 +2063,7 @@ document.querySelectorAll('input[name=afChain]').forEach(r => r.addEventListener
 }));
 // 面板(E段)输入 → 档名预览 + 创量模板自动名跟随（仅当输入仍是上次 auto 值才覆盖，防打掉手改）
 document.getElementById('afEdan').addEventListener('input', () => {
-  if (!AF_DRAFT) return;
+  if (!AF_DRAFT || CUSTOMER_PANEL) return;
   const edan = document.getElementById('afEdan').value.trim();
   document.getElementById('afName').value = `${AF_CHAIN_LAB[afChain()]}-${edan}`;
   document.querySelectorAll('#afClTpls input[data-cltpl]').forEach(inp => {

@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
 
+export function ncWithEdan(code, edan) {
+  return code.replace(/^((?:NB)?【T.+?-B.+?-P.+?-PF.+?-E).+?(-FG[^】]*】)$/u,
+    (_, start, end) => start + edan + end);
+}
+
 // 命名码 B 段截断规则（2026-10-15 作者令）
 //   书名含逗号（全角 ，或半角 ,；、 不算）→ 取首段；无逗号 → 取前段
 //   统一最多截 8 个字符；截出空串（书名以逗号开头）→ 退回原名前 8 字

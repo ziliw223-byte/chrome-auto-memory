@@ -53,7 +53,7 @@ import { setStrategyVariant } from '../acc-set-strategy.mjs';
 import { poolInstance, poolStorageKey, makeRunContext, cleanL1BusinessEnv, assertL4Context, assertExecutionContext } from '../acc-set-context.mjs';
 import * as chromeCtl from '../chrome-ctl.mjs';
 import { findOwnedSessionProcess } from '../login-session-process.mjs';
-import { ncBook, clStrategyName } from '../nc.mjs'; // 2026-11-04 L4 页：命名码 B 段校验 + 策略名回显（纯函数，无副作用）
+import { ncBook, ncWithEdan, clStrategyName } from '../nc.mjs'; // 2026-11-04 L4 页：命名码 B 段校验 + 策略名回显（纯函数，无副作用）
 import { parseFolder } from '../tt-fold.mjs'; // 2026-11-10 项7 文件夹即画像（P1b）：画像解析唯一真源（与跑手同一函数，禁前端复写词表）
 import { readQueue, writeQueue, enqueue, nextGroup, markStatus, settleRunning, gateOnFailure, gateReset, gateResume, summarize, HARD_PAUSE_CODES } from '../l5-queue.mjs'; // 2026-11-10 项8 队列化（P2，作者拍板四点）：追加入队/查重/自动接续/根因全停闸
 import { readFreeQueue, writeFreeQueue, enqueueFree, nextFreeGroup, nextFreeUnit, markFree, markSubmitted, freeHasWork, freeGateOn, freeGateClear, freeGateResume, freeFailReason, reconcileFreeQueue, summarizeFree, freeSig } from '../l5-free-queue.mjs'; // 2026-11-12 free 批量书单队列（spec docs/superpowers/specs/2026-11-12-L5-free批量书单队列-design.md）；两段式提速（spec 2026-11-12-L5-free两段式提交提速）
@@ -1705,7 +1705,14 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
         } else note = `qm-link exit ${l.exitCode}（推广链接缺，其余参数照出）`;
       }
     }
-    contract = Array.isArray(contract) ? contract.map(injectSplit) : injectSplit(contract);
+    const namingEdan = (windowsCustomer || CUSTOMER_PANEL) && selectedEntry && !selectedEntry.builtin
+      ? selectedEntry.namingEdan ?? selectedEntry.edan : '';
+    const completeContract = item => {
+      const row = injectSplit(item);
+      if (!namingEdan || typeof row?.命名码 !== 'string') return row;
+      return { ...row, 命名码: ncWithEdan(row.命名码, namingEdan) };
+    };
+    contract = Array.isArray(contract) ? contract.map(completeContract) : completeContract(contract);
     const _c1 = Array.isArray(contract) ? contract[0] : contract;
     results.push({
       // 2026-11-09 纯ID行档：书名空 → 用跑手反查回传的契约「书名」键回填（仓/送L4 拿到真名）

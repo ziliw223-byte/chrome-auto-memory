@@ -22,6 +22,7 @@
 // 退出码: 0 成功；2 页面/提交异常（停下问）；3 登录失败；4 字段/回查不符；5 书库无此书
 import fs from 'node:fs';
 import { readQmIdentity } from './qm-identity.mjs';
+import { qmVerifiedScope } from './qm-run-config.mjs';
 import { readQmBuildRuntime } from './qm-build-runtime.mjs';
 import { readRunContext } from './acc-set-context.mjs';
 import crypto from 'node:crypto'; // 2026-10-23 node 直跑通道：SHA256 签名复算
@@ -38,14 +39,10 @@ assertDNotRunning('qm-run1'); // D 未回填 → exit 4（禁用 A 的 POSTBACK/
 let BOOK = process.argv[2] || '';
 // 2026-10-21 只读枚举档（作者授权）：QM_LIST_TPL=1 时书名可省——本档只拉「充值配置/回传规则」候选表，不搜书不建链
 if (!BOOK && process.env.QM_LIST_TPL !== '1' && process.env.QM_WHOAMI !== '1' && !String(process.env.QM_BOOK_ID || '').trim()) { console.error('用法: node runner/qm-run1.mjs "书名"（或 QM_LIST_TPL=1 只读枚举充值/回传候选表；或 QM_WHOAMI=1 身份单读档〔2026-11-16 账号优先探针〕；或书名传空 + QM_BOOK_ID=<book_id> 按ID反查书名）'); process.exit(1); }
-const CFG = JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
-const PORT = process.env.QM_PORT || String(CFG.port || 9230);
 const QM_CONTEXT = readRunContext();
-if (QM_CONTEXT && QM_CONTEXT.platform !== '七猫') throw new Error('qm-context-platform-mismatch');
-const QM_SELECTED_ANCHOR = String(QM_CONTEXT?.entry?.plats?.七猫?.idAnchor || '').trim();
-const QM_EXPECTED_ANCHOR = String(process.env.QM_ID_ANCHOR || QM_SELECTED_ANCHOR).trim();
-const QM_VERIFIED = !!process.env.L1_PROBE_SESSION || !!QM_CONTEXT;
-if (QM_CONTEXT && (!process.env.L1_PROBE_SESSION || !QM_SELECTED_ANCHOR || (QM_EXPECTED_ANCHOR !== QM_SELECTED_ANCHOR))) throw new Error('qm-verified-identity-anchor-required');
+const { verified:QM_VERIFIED, port:QM_SESSION_PORT, anchor:QM_EXPECTED_ANCHOR, app:QM_SELECTED_APP } = qmVerifiedScope(process.env, QM_CONTEXT);
+const CFG = QM_VERIFIED ? {} : JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
+const PORT = QM_SESSION_PORT || String(CFG.port || 9230);
 
 const NO_SUBMIT = process.env.QM_NO_SUBMIT === '1';
 const TPL_FORCE = process.env.QM_TPL || '';   // 空=按 l1-params.json 分档（A=标号1抖大A-wzl/标号2抖大B-wzl〔1102 晚订正〕；B 中短小额X→真源抖小-xzl；C 恒小额）
@@ -782,12 +779,13 @@ async function pickSelect(by, want) {
 const ENV_TTL = +(process.env.QM_ENV_TTL ?? 600000);
 async function ensureEnv() {
   const f = new URL('./tmp/' + qmEnvFile(), import.meta.url); // 2026-10-19 分账号文件：防 A 池×B 逐任务并行互覆
-  const wantApp = process.env.QM_APP || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书 作废）
+  const wantApp = QM_SELECTED_APP || process.env.QM_APP || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书 作废）
+  const currentPort = entry => !QM_VERIFIED || Number(entry.port) === Number(PORT);
   if (ENV_TTL > 0 && fs.existsSync(f)) {
     try {
       const old = JSON.parse(fs.readFileSync(f, 'utf8'));
       const age = Date.now() - Date.parse(old.updatedAt);
-      if (old.projectId && old.appId && old.accountId && String(old.miniProgram) === String(wantApp) && age >= 0 && age < ENV_TTL) {
+      if (currentPort(old) && old.projectId && old.appId && old.accountId && String(old.miniProgram) === String(wantApp) && age >= 0 && age < ENV_TTL) {
         console.error(`[env] TTL 内复用 tmp/${qmEnvFile()}（${Math.round(age / 1000)}s < ${Math.round(ENV_TTL / 1000)}s，小程序=${old.miniProgram}）→ 跳过 qm-env`);
         return old;
       }
@@ -804,7 +802,7 @@ async function ensureEnv() {
       try {
         const old = JSON.parse(fs.readFileSync(f, 'utf8'));
         const age = Date.now() - Date.parse(old.updatedAt);
-        if (old.projectId && old.appId && old.accountId && String(old.miniProgram) === String(wantApp) && age >= 0 && age < ENV_TTL) {
+        if (currentPort(old) && old.projectId && old.appId && old.accountId && String(old.miniProgram) === String(wantApp) && age >= 0 && age < ENV_TTL) {
           console.error(`[env] 排队后双检命中 TTL 复用（${Math.round(age / 1000)}s）→ 跳过 qm-env`);
           return old;
         }
@@ -813,7 +811,7 @@ async function ensureEnv() {
     const r = spawnSync(process.execPath, [fileURLToPath(new URL('./qm-env.mjs', import.meta.url))], { stdio: 'inherit', env: process.env, timeout: 180000 });
     if (r.status !== 0) { console.error('qm-env 退出码', r.status, '停下问用户'); process.exit(r.status || 2); }
     const env = JSON.parse(fs.readFileSync(f));
-    if (!env.appId) { console.error('qm-env 无 appId'); process.exit(2); }
+    if (!env.appId || !currentPort(env)) { console.error('qm-env 小程序或会话端口无效'); process.exit(2); }
     return env;
   } finally { releasePageLock(`qm-${PORT}`); }
 }

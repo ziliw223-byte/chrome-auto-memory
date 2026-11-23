@@ -1721,15 +1721,20 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
       const lk = path.join(PROJECT_ROOT, 'runner', spec.link);
       if (fs.existsSync(lk)) {
         const lkName = String(contract['书名'] || book.name || '').trim() || book.name; // 2026-11-09 纯ID行档：书名跑手反查结果在契约「书名」键 → 补跑名用它
-        const l = await l1Spawn(lk, [lkName], { ...spec.env(acc), ...phoenixEnv, ...contextEnv }, 120000); // 2026-11-03 chain 透传 qm-link（读 nb handoff 分键）；2026-11-13 L1_ACC_SET 同步透传（漏=qm-link 读 cid-1 handoff 把旧推广链接塞进 cid-2 契约，spec §4.2 评审点）
-        if (l.exitCode === 0) {
-          try {
-            const lo = JSON.parse(String(l.stdout).trim());
-            const one = Array.isArray(lo) ? (lo.find(x => x && x.bookName === lkName) || lo[0]) : lo;
-            if (one && one.promoteUrl) contract['推广链接'] = String(one.promoteUrl);
-            else note = 'qm-link 未回 promoteUrl';
-          } catch { note = 'qm-link 输出不可解析'; }
-        } else note = `qm-link exit ${l.exitCode}（推广链接缺，其余参数照出）`;
+        const linkFg = String(contract['推广链接ID'] || '');
+        if (context && !/^\d+$/.test(linkFg)) note = '缺推广链接ID，未回查推广链接';
+        else {
+          const linkArgs = context ? ['--pairs', JSON.stringify([{ bookName:lkName, fg:linkFg }])] : [lkName];
+          const l = await l1Spawn(lk, linkArgs, { ...spec.env(acc), ...phoenixEnv, ...contextEnv }, 120000); // 2026-11-03 chain 透传 qm-link（读 nb handoff 分键）；2026-11-13 L1_ACC_SET 同步透传（漏=qm-link 读 cid-1 handoff 把旧推广链接塞进 cid-2 契约，spec §4.2 评审点）
+          if (l.exitCode === 0) {
+            try {
+              const lo = JSON.parse(String(l.stdout).trim());
+              const one = Array.isArray(lo) ? (lo.find(x => x && x.bookName === lkName) || lo[0]) : lo;
+              if (one && one.promoteUrl && (!context || String(one.fg) === linkFg)) contract['推广链接'] = String(one.promoteUrl);
+              else note = 'qm-link 未回 promoteUrl';
+            } catch { note = 'qm-link 输出不可解析'; }
+          } else note = `qm-link exit ${l.exitCode}（推广链接缺，其余参数照出）`;
+        }
       }
     }
     const namingEdan = (windowsCustomer || CUSTOMER_PANEL) && selectedEntry && !selectedEntry.builtin

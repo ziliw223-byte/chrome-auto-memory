@@ -5,6 +5,9 @@
 // 退出码: 0 成功；2 页面异常；3 连接失败；5 书库无此书
 // ENV: QM_PORT=9230  七猫实例端口
 import fs from 'node:fs';
+import { readQmIdentity } from './qm-identity.mjs';
+import { qmVerifiedScope } from './qm-run-config.mjs';
+import { readRunContext } from './acc-set-context.mjs';
 import { ncBook } from './nc.mjs';
 import { holder, edan, cfgName, portOf, qmEnvFile, chanSfx } from './account.mjs'; // A/B 双账号 2026-10-16；qmEnvFile=分账号环境文件 2026-10-19；chanSfx=2026-11-13 C·cid-2 分键（读端与 qm-run1 写端同键）
 
@@ -16,8 +19,12 @@ const ALL = args.includes('--all');
 //   （batch-20261019-2132 三条 L4 失败根因）。不带 --pairs 时行为与旧版逐字节一致。
 const PAIRS = (() => { const i = process.argv.indexOf('--pairs'); if (i < 0) return null; try { const v = JSON.parse(process.argv[i + 1] || '[]'); return Array.isArray(v) ? v : null; } catch { return null; } })();
 const BOOKS = ALL || PAIRS ? [] : args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--pairs');
-const CFG = JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
-const PORT = process.env.QM_PORT || String(CFG.port || 9230);
+const QM_CONTEXT = readRunContext();
+const { verified:QM_VERIFIED, port:QM_SESSION_PORT, anchor:QM_EXPECTED_ANCHOR, app:QM_SELECTED_APP } = qmVerifiedScope(process.env, QM_CONTEXT);
+if (QM_VERIFIED && (!QM_CONTEXT || ALL || !PAIRS?.length ||
+    PAIRS.some(pair => !/^\d+$/.test(String(pair?.fg || ''))))) throw Error('qm-verified-link-explicit-fg-required');
+const CFG = QM_VERIFIED ? {} : JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
+const PORT = QM_SESSION_PORT || String(CFG.port || 9230);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ── CDP 连接 ──
@@ -45,6 +52,9 @@ async function getTabs() {
 const envPath = new URL('./tmp/' + qmEnvFile(), import.meta.url);
 if (!fs.existsSync(envPath)) { console.error('缺 tmp/qm-env.json，先跑 qm-env.mjs'); process.exit(3); }
 const ENV = JSON.parse(fs.readFileSync(envPath, 'utf8'));
+const scopeKeys = ['projectId', 'appId', 'accountId'];
+if (QM_VERIFIED && (Number(ENV.port) !== Number(PORT) || ENV.miniProgram !== QM_SELECTED_APP ||
+    !scopeKeys.every(key => ENV[key]))) throw Error('qm-verified-link-scope-mismatch');
 
 // ── 导航到推广链接列表 ──
 async function gotoPromoList() {
@@ -52,17 +62,33 @@ async function gotoPromoList() {
   const tab = tabs.find(t => t.url.includes('qimao')) || tabs[tabs.length - 1];
   if (!tab) { console.error('无七猫 tab'); process.exit(3); }
   await connectTo(tab);
+  if (QM_VERIFIED) await readQmIdentity({ ws, send, ev:evalJS }, { expectedId:QM_EXPECTED_ANCHOR });
   await send('Page.enable', {});
 
   const url = `https://new-media-fx.qimao.com/backend/link-manage/promotion-link?projectId=${ENV.projectId}&appId=${ENV.appId}&accountId=${ENV.accountId}`;
-  await send('Page.navigate', { url });
+  const target = new URL(url);
+  if (QM_VERIFIED) target.search = new URLSearchParams(scopeKeys.map(key => [key, ENV[key]])).toString();
+  await send('Page.navigate', { url:target.href });
 
   // 轮询等待页面就绪（最多 10 秒）
   let ready = false;
   for (let i = 0; i < 20; i++) {
     await sleep(500);
     const v = await evalJS(`!!document.querySelector('.ant-table-tbody') || (document.body.innerText||'').includes('推广链接')`);
-    if (v) { ready = true; break; }
+    if (v) {
+      if (QM_VERIFIED) {
+        const scope = await evalJS(`(() => {
+          const app = document.querySelector('#app') || document.body;
+          const scope = app?.__vue_app__?.config?.globalProperties?.$pinia?.state?.value?.user?.userSelectorValue;
+          return { projectId:String(scope?.projectId ?? ''), appId:String(scope?.appId ?? ''), accountId:String(scope?.accountId ?? '') };
+        })()`);
+        const active = new URL(String(await evalJS('location.href')));
+        if (active.origin !== target.origin || active.pathname !== target.pathname ||
+            !scopeKeys.every(key => String(scope?.[key] ?? '') === String(ENV[key]))) continue;
+      }
+      ready = true;
+      break;
+    }
   }
   if (!ready) { console.error('推广链接列表页未就绪'); process.exit(2); }
 }
@@ -97,7 +123,11 @@ async function extractLink(keyword) {
   // 定位行并点「查看」
   const click = await evalJS(`(() => {
     const rows = [...document.querySelectorAll('.ant-table-tbody tr')];
-    const row = rows.find(tr => (tr.innerText||'').includes(${JSON.stringify(keyword.slice(0, 12))}));
+    const matches = ${QM_VERIFIED}
+      ? rows.filter(tr => [...tr.querySelectorAll('td')].some(td => td.innerText.trim() === ${JSON.stringify(keyword)}))
+      : rows.filter(tr => (tr.innerText || '').includes(${JSON.stringify(keyword.slice(0, 12))}));
+    const row = matches[0];
+    if (${QM_VERIFIED} && matches.length > 1) return 'ambiguous-fg';
     if (!row) return 'row-not-found';
     const btn = [...row.querySelectorAll('button, a')].find(b => (b.innerText||'').replace(/\\s/g,'') === '查看');
     if (!btn) return 'btn-not-found';
@@ -167,7 +197,7 @@ function getHandoff(bookName) {
     }
   } else if (PAIRS) {
     for (const p of PAIRS) {
-      const h = getHandoff(p.bookName);
+      const h = QM_VERIFIED ? null : getHandoff(p.bookName);
       targets.push({ bookName: p.bookName, fg: p.fg || h?.['推广链接ID'] || '', bookId: h?.['书籍ID'] || '' });
     }
   } else {
@@ -182,10 +212,13 @@ function getHandoff(bookName) {
     const keyword = t.fg || t.bookName;
     let r = await extractLink(keyword);
     // 2026-10-19 修：按 FG 精确搜未命中 → 回落按书名搜一次（防 FG 脏值/历史错档；命中即采纳）
-    if (r && r.error && t.fg) {
+    if (!QM_VERIFIED && r && r.error && t.fg) {
       console.error(`  FG=${t.fg} 未命中(${r.error}) → 回落书名搜「${t.bookName}」`);
       const r2 = await extractLink(t.bookName);
       if (r2 && !r2.error) r = r2;
+    }
+    if (QM_VERIFIED && (!r || r.error || !String(r.promoteUrl || '').startsWith('pages/'))) {
+      throw Error('qm-verified-link-unavailable');
     }
     const namingCode = t.fg
       ? `【T${holder()}-B${ncBook(t.bookName)}-P七猫-PF中短-E${edan()}-FG${t.fg}】`

@@ -4,27 +4,23 @@
 // 退出码: 0 成功；2 页面异常；3 登录失败（停下问）；4 选择器/候选失败
 import fs from 'node:fs';
 import { readQmIdentity } from './qm-identity.mjs';
+import { qmVerifiedScope } from './qm-run-config.mjs';
 import { readRunContext } from './acc-set-context.mjs';
 import { probeRenderer, probeRendererEx, hardRestartPort } from './cdp-heal.mjs'; // 2026-10-29 renderer 卡死自愈（batch-20261029-1525-c RCA 根治；见主流程注释）
 import { cfgName, portOf, isB, isC, isT1, miniappOf, qmEnvFile, MINIAPP_T1_B } from './account.mjs'; // A/B 双账号 2026-10-16；qmEnvFile=分账号环境文件 2026-10-19；TIER 档位 2026-10-21；**2026-11-02 补 isC/miniappOf（1102 换号改码加了 isC() 调用却漏 import → ReferenceError 双侧 L1 全灭，本次根治）**
 import { bSetLoginCred } from './acc-sets.mjs'; // 2026-11-15 P2 掉登自愈：档账号密码（两值齐）覆盖 config 登录凭据（作者裁定2/6；缺=回落 config 零变化）
 const formProbe = process.env.QM_LIST_FORM === '1';
 if (formProbe && (!process.env.L1_PROBE_SESSION || !process.env.QM_PORT || !process.env.QM_APP)) throw Error('请先登录七猫并选择小程序');
-const scopedProbe = process.env.L1_PROBE_SESSION && process.env.QM_PORT && (formProbe || process.env.QM_LIST_APP === '1');
-const CFG = scopedProbe ? {} : JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
-const PORT = process.env.QM_PORT || String(CFG.port || 9230);
 const QM_CONTEXT = readRunContext();
-if (QM_CONTEXT && QM_CONTEXT.platform !== '七猫') throw new Error('qm-context-platform-mismatch');
-const QM_SELECTED_ANCHOR = String(QM_CONTEXT?.entry?.plats?.七猫?.idAnchor || '').trim();
-const QM_EXPECTED_ANCHOR = String(process.env.QM_ID_ANCHOR || QM_SELECTED_ANCHOR).trim();
-const QM_VERIFIED = !!process.env.L1_PROBE_SESSION || !!QM_CONTEXT;
-if (QM_CONTEXT && (!process.env.L1_PROBE_SESSION || !QM_SELECTED_ANCHOR || (QM_EXPECTED_ANCHOR !== QM_SELECTED_ANCHOR))) throw new Error('qm-verified-identity-anchor-required');
+const { verified:QM_VERIFIED, port:QM_SESSION_PORT, anchor:QM_EXPECTED_ANCHOR, app:QM_SELECTED_APP } = qmVerifiedScope(process.env, QM_CONTEXT);
+const CFG = QM_VERIFIED ? {} : JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
+const PORT = QM_SESSION_PORT || String(CFG.port || 9230);
 
 // 平台缺省按账号分档（2026-10-16 作者明令「甲」；**2026-11-02 作者令七猫全换 Qimao07 → 小程序=豌豆阅读·抖音小程序档**）
 //   → A/B 现同号同小程序，恒走「抖音小程序」档（原 A=微信档、一类B=微信档 作废——豌豆阅读只在抖音档）
 //   → **2026-11-08 C 新表：C=书白小故事（AppID ttd922af9f4615f54901）=抖音小程序 → C 同步切抖音档**（原 风沐小说·微信档 作废）；QM_PLATFORM 仍可覆盖
 const WANT_PLATFORM = process.env.QM_PLATFORM || '抖音小程序';
-const WANT_APP = process.env.QM_LIST_APP === '1' ? '' : process.env.QM_APP || (isB() && isT1() ? MINIAPP_T1_B['七猫'] : '') || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书/江月故事会 作废）；取值源对齐 qm-run1.mjs 的 wantApp（miniappOf 优先，防 config 残留旧名→「≠期望」死循环）
+const WANT_APP = process.env.QM_LIST_APP === '1' ? '' : QM_SELECTED_APP || process.env.QM_APP || (isB() && isT1() ? MINIAPP_T1_B['七猫'] : '') || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书/江月故事会 作废）；取值源对齐 qm-run1.mjs 的 wantApp（miniappOf 优先，防 config 残留旧名→「≠期望」死循环）
 const QM_LIST_APP = process.env.QM_LIST_APP === '1'; // 2026-11-14 v3（小程序先行令）：零写入枚举档——只选平台+开小程序下拉收全候选，不选小程序不写 env
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 

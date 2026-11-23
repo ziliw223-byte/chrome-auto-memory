@@ -1,8 +1,62 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
+import { qmVerifiedScope } from './qm-run-config.mjs';
 const read=f=>fs.readFileSync('runner/'+f,'utf8');
 let checks=0; const ok=(x,m)=>{assert.ok(x,m);checks++;};
+const selected={platform:'七猫',entry:{plats:{七猫:{idAnchor:'native-123',miniapp:'fixture app'}}}};
+const session={L1_PROBE_SESSION:'fixture-session',QM_PORT:'36019',QM_ID_ANCHOR:'native-123'};
+for (const file of ['qm-run1.mjs','qm-env.mjs','qm-link.mjs']) {
+ const source=read(file), start=source.indexOf('const QM_CONTEXT = readRunContext();');
+ const end=source.indexOf('const PORT = QM_SESSION_PORT',start);
+ assert(start>=0&&end>start);
+ const run=(env,context,pairs=[{fg:'123'}])=>{
+   let reads=0;
+   const box={process:{env},readRunContext:()=>context,qmVerifiedScope,URL,PAIRS:pairs,ALL:false,
+     cfgName:x=>x,fs:{readFileSync:()=>{reads++;return '{"port":9230}'}}};
+   const js=source.slice(start,source.indexOf(';',end)+1)
+     .replace('import.meta.url',JSON.stringify('file:///fixture/'+file));
+   return { port:vm.runInNewContext(js+'; PORT',box), reads };
+ };
+ for (const [name, env, context, port, reads] of [
+   ['verified BID',session,selected,'36019',0],
+   ['legacy',{},null,'9230',1],
+   ...(file==='qm-link.mjs'?[]:[['verified probe',session,null,'36019',0]]),
+ ]) {
+   const result=run(env,context);
+   ok(result.port===port && result.reads===reads,file+' '+name+' reads expected config only');
+ }
+ for (const [name, env] of [['no port',{...session,QM_PORT:''}],['bad port',{...session,QM_PORT:'65536'}],
+   ['wrong anchor',{...session,QM_ID_ANCHOR:'other'}],['missing session',{...session,L1_PROBE_SESSION:''}]]) {
+   assert.throws(()=>run(env,selected),/qm-verified-(port|identity)-/);
+   checks++;
+ }
+ if (file==='qm-link.mjs') {
+   assert.throws(()=>run(session,selected,[]),/qm-verified-link-explicit-fg-required/);
+   checks++;
+ }
+}
+{
+ const source=read('qm-link.mjs'), start=source.indexOf('async function extractLink(');
+ const end=source.indexOf('  if (click !==',start);
+ assert(start>=0&&end>start);
+ const fg='1234567890123456', other=fg+'9';
+ const config={QM_VERIFIED:true,sleep:async()=>{},evalJS:null};
+ let clicks=0, rows=[];
+ const tableRow=(...cells)=>({innerText:cells.join(' '),
+   querySelectorAll:selector=>selector==='td' ? cells.map(innerText=>({innerText}))
+     : [{innerText:'查看',click:()=>{clicks++}}]});
+ const click=async data=>{
+   rows=data;
+   config.evalJS=async code=>code.includes('const matches =')
+     ? vm.runInNewContext(code,{document:{querySelectorAll:()=>rows}}) : 'ok';
+   const inspect=vm.runInNewContext(source.slice(start,end)+'return click;} extractLink',config);
+   return inspect(fg);
+ };
+ ok(await click([tableRow(other)])==='row-not-found' && clicks===0,'BID reject prefix match');
+ ok(await click([tableRow(fg),tableRow(fg)])==='ambiguous-fg' && clicks===0,'BID reject ambiguous FG');
+ ok(await click([tableRow(other),tableRow(fg)])==='clicked' && clicks===1,'BID opens exact FG only');
+}
 const heal=read('cdp-heal.mjs').replace(/^import .*;.*$/gm,'').replaceAll('export const ','const ');
 let mode='alive', pages=[], killed=0,started=0;const order=[];
 class WS { constructor(){queueMicrotask(()=>this.onopen?.());} send(){if(mode==='hang')return;queueMicrotask(()=>this.onmessage?.({data:JSON.stringify(mode==='error'?{id:1,error:{message:'fixture'}}:{id:1,result:{result:{value:1}}})}));}close(){} }

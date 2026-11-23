@@ -10,7 +10,7 @@ export function scheduleError(value, now = Date.now()) {
   return '';
 }
 const STATUSES = new Set(['not-requested', 'pending', 'dry', 'accepted', 'verified', 'failed', 'unknown']);
-const REASONS = new Set(['not-requested', 'awaiting-submit', 'dry-verified', 'accepted', 'verified', 'materials-required', 'dependency-missing', 'schedule-invalid', 'preview-rejected', 'unique-rejected', 'duplicate-blocked', 'config-invalid', 'submit-response-unknown', 'verification-failed', 'submit-failed', 'receipt-missing', 'receipt-invalid']);
+const REASONS = new Set(['not-requested', 'awaiting-submit', 'dry-verified', 'accepted', 'verified', 'materials-required', 'dependency-missing', 'schedule-invalid', 'preview-word-package-50000', 'preview-rejected', 'unique-rejected', 'duplicate-blocked', 'config-invalid', 'submit-response-unknown', 'verification-failed', 'submit-failed', 'receipt-missing', 'receipt-invalid']);
 export function submitState(status, { requested = true, taskId = '', reason = '', projectConflicts } = {}) {
   const id = /^[1-9][0-9]{0,31}$/.test(String(taskId)) ? String(taskId) : '';
   const valid = STATUSES.has(status) ? status : 'unknown';
@@ -35,6 +35,7 @@ export function submitFailure(error = {}) {
   else if (/12h 内同书同链|submit-duplicate-blocked/.test(raw)) reason = 'duplicate-blocked';
   else if (/项目名冲突/.test(raw)) reason = 'unique-rejected';
   else if (error.code === 'schedule-invalid') reason = 'schedule-invalid';
+  else if (error.code === 'preview-word-package-50000') reason = error.code;
   else if (/preview/.test(raw)) reason = 'preview-rejected';
   else if (/submit-config-invalid|fixture 缺失|真发缺/.test(raw)) reason = 'config-invalid';
   else if (error.exit === 7) reason = 'verification-failed';

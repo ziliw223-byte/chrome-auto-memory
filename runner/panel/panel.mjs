@@ -2420,6 +2420,7 @@ async function l4Run(v, opt) {
     const action = autoSubmit ? '提交' : '保存';
     note = submitState.reason === 'schedule-invalid' ? '预约时间已失效，请重新选择北京时间'
       : submitState.reason === 'duplicate-blocked' ? '本平台本 BID 同书同链已有提交，本行已拦截'
+      : submitState.reason === 'preview-word-package-50000' ? '创量预览失败：头条创意词包接口返回服务内部错误（50000），广告提交请求未发出'
       : submitState.reason === 'unique-rejected' ? '创量提交前查重未通过，本行未发送广告提交请求，请在详情查看冲突项目'
       : `跑手未发出${action}请求（exit ${r.exitCode}）${cb ? (rel?.rewound ? '；组合已退回' : '；组合保守占用') : ''}`;
   } else {

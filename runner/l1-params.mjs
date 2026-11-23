@@ -114,10 +114,14 @@ export function l1Miniapp(plat, acc, chain) {
   if (ch === 'nb' && a.nb_miniapp) return String(a.nb_miniapp);
   return a.miniapp ? String(a.miniapp) : null;
 }
-/** L4 模板预绑名与期望名可使用本机为该平台、账号确认的别名。 */
+/** L4 小程序名称前四个字符相同即匹配，也支持按平台、账号配置别名。 */
 export function l4MiniappMatches(platform, account, expected, actual) {
-  if (actual === expected) return true;
   if (!expected || !actual) return false;
+  if (actual === expected) return true;
+  const expectedPrefix = [...expected].slice(0, 4);
+  const actualPrefix = [...actual].slice(0, 4);
+  if (expectedPrefix.length === 4 && actualPrefix.length === 4
+    && expectedPrefix.join('') === actualPrefix.join('')) return true;
   const groups = l1Account(platform, account)?.l4MiniappAliases;
   return Array.isArray(groups) && groups.some(names =>
     Array.isArray(names) && names.includes(expected) && names.includes(actual));

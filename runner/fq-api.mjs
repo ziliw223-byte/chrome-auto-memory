@@ -38,14 +38,15 @@ const BOOK = process.argv[2] || '';
 // 2026-10-21 只读枚举档（作者授权）：FQ_LIST_TPL=1 → 只把「充值模板/回传配置」候选表原样打出后 exit 0
 //   不查书不建链零写入；书名可省。用法：FQ_LIST_TPL=1 FQ_APP_NAME=<目标小程序> node runner/fq-api.mjs
 const LIST_TPL = process.env.FQ_LIST_TPL === '1';
-if (!BOOK && !LIST_TPL) { console.error('用法: node runner/fq-api.mjs "书名"（或 FQ_LIST_TPL=1 只读枚举充值/回传候选表）'); process.exit(2); }
+const LIST_APP = process.env.FQ_LIST_APP === '1';
+if (!BOOK && !LIST_TPL && !LIST_APP) { console.error('用法: node runner/fq-api.mjs "书名"（或 FQ_LIST_TPL=1 只读枚举充值/回传候选表）'); process.exit(2); }
 
 const PORT = +(process.env.FQ_PORT || portOf(9234)); // 2026-10-16：ACCOUNT=B → 9274
 const BASE = 'https://www.changdupingtai.com';
 // 2026-10-15 作者令 A：自动开页/启动 start URL 一律用控制台路由（登录页出生会让「pathname 含 /login 即判失效」的旧判据误炸 exit 3——无头化后实测踩中）
 const OPEN_U = `${BASE}/sale/monitor/center`;
-const APP_NAME = process.env.FQ_APP_NAME || miniappOf('番茄') || '跃雾小说'; // 2026-11-02 作者令番茄 A/B 全换 yifen6149/跃雾小说（原 A=渐吾、B=椰辰读读 作废；miniappOf 已带 l1-params 覆盖）
-const OPERATOR = process.env.FQ_OPERATOR || holder(); // A=汪自立 / B=向子龙（推广链名称必含主体，2026-10-16 双账号）
+const APP_NAME = LIST_APP ? '' : process.env.FQ_APP_NAME || miniappOf('番茄') || '跃雾小说'; // 2026-11-02 作者令番茄 A/B 全换 yifen6149/跃雾小说（原 A=渐吾、B=椰辰读读 作废；miniappOf 已带 l1-params 覆盖）
+const OPERATOR = LIST_APP || LIST_TPL ? '' : process.env.FQ_OPERATOR || holder(); // A=汪自立 / B=向子龙（推广链名称必含主体，2026-10-16 双账号）
 const PROMO_ID_ARG = process.env.FQ_PROMOTION_ID || '';
 const GENDER = process.env.FQ_GENDER || '女频';
 const FIRST_PAID = String(process.env.FQ_FIRST_PAID || '1');
@@ -64,7 +65,7 @@ console.error(`审题: 书=《${BOOK || '(枚举档·不查书)'}》 端口=${PO
 // ── 0) 防重复：同书 12 小时内不能重复建链接（作者令 2026-10-16；判据经作者定点＝同书 handoff 已跑过）──
 // 本跑手零写入不建链 → 做成拦截护栏：handoff 存在且写入距今 <12h 即阻断，防同书 12h 内重复走链
 // （放最前：在开小号标签/导航之前拦，零副作用；12h 窗口外重跑放行）
-{
+if (!LIST_APP && !LIST_TPL) {
   const hfPrev = path.join(TMP, `fq-handoff-${acc()}-${BOOK}.json`); // 2026-10-16 按账号分键
   if (fs.existsSync(hfPrev)) {
     const ageMs = Date.now() - fs.statSync(hfPrev).mtimeMs;
@@ -174,7 +175,7 @@ if (pkj && (+pkj.code === 4001 || /User not login/i.test(String(pkj.message || '
 }
 console.error(`登录态 OK（应用清单实测通过，共 ${apps.length} 个应用）`);
 // 新账号发现小程序时只取已登录账号的应用清单，不要求命中旧默认应用。
-if (process.env.FQ_LIST_APP === '1') {
+if (LIST_APP) {
   console.log(JSON.stringify({ 应用清单: apps.map(a => ({ 名: String(a.app_name), id: String(a.app_id || ''), type: a.app_type })) }));
   process.stdout.write('', () => process.exit(0));
   await new Promise(() => {});

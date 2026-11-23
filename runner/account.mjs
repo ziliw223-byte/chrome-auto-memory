@@ -591,7 +591,7 @@ export const MINIAPP = apOr('MINIAPP', {
 export const MINIAPP_T1_B = apOr('MINIAPP_T1_B', { 宜阅: '阅乡书文', 点众: '翰墨书城', 七猫: '豌豆阅读', 掌阅: '云华书局', 知乎: '忍冬短篇', 番茄: '跃雾小说', 九州: '御览看书', 边锋: '紫藤故事会', 凤凰网: '碎片收容所' }); // 凤凰网 2026-11-12 接入（B 原配置默认值；自建池使用所选账号的实时小程序）
 export const miniappMap = () => (acc() === 'C' ? MINIAPP.C : (isB() && isT1() ? MINIAPP_T1_B : MINIAPP[acc()]));
 // 2026-11-02 三参数真源：l1-params.json 优先（仅 A/B 生效；C/D/冻结/缺文件 → null 回落原表）
-export const miniappOf = plat => l1Miniapp(plat, acc(), process.env.L1_CHAIN === 'nb' ? 'nb' : 'std') || miniappMap()[plat] || ''; // 2026-11-14 v3：补链参（B·nbid 档 env 下缺链参=l1Miniapp 链不匹配 throw 的隐患根治）
+export const miniappOf = plat => l1Miniapp(plat, acc(), process.env.L1_CHAIN === 'nb' ? 'nb' : 'std') || miniappMap()?.[plat] || ''; // 2026-11-14 v3：补链参（B·nbid 档 env 下缺链参=l1Miniapp 链不匹配 throw 的隐患根治）
 
 // 命名码拼装（B 段=已截断书名 ncBook() 的产物）
 export const nc = ({ book, plat, pf = '中短', fg }) =>

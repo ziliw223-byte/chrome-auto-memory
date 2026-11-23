@@ -8,7 +8,7 @@
 //
 // stdout=单行 JSON；进度日志全在 stderr。
 // 退出码：0 成功（含 found:false）／1 连接或用法／2 接口失败／3 未登录
-import { materialSearchBody } from './cl-material-query.mjs';
+import { materialSearchBody, isVideoMaterial, videoSearchPage } from './cl-material-query.mjs';
 import { carouselLookup } from './cl-carousel.mjs';
 import { buildMaterialEntry } from './cl-submit-api.mjs';
 
@@ -105,28 +105,29 @@ if (mode.startsWith('carousel-')) {
   const j = J(raw);
   if (!j || j.__err || badCode(j)) { console.error(guardWhy('检索', j, raw)); process.exit(j && j.code === -10002 ? 3 : 2); }
   const d = j.data || (j.body && j.body.data) || {};
-  const list = d.list || [];
-  out = { ok: true, mode, kw: kwArg, day: DAY, total: (d.page_info && d.page_info.total_count) ?? list.length, candidates: list.map(pickLite) };
+  const { videos, total } = videoSearchPage(d);
+  out = { ok: true, mode, kw: kwArg, day: DAY, total, candidates: videos.map(pickLite) };
 } else if (mode === 'check') {
   // 精确名核验：search 后精确名过滤；命中 → detail 取条目（存在性确认）
   const raw = await apiPost('/Material/Manage/lists', materialSearchBody(kwArg,DAY));
   const j = J(raw);
   if (!j || j.__err || badCode(j)) { console.error(guardWhy('检索', j, raw)); process.exit(j && j.code === -10002 ? 3 : 2); }
   const list = (j.data && j.data.list) || [];
-  const hit = list.find(r => (r.material_name || '') === kwArg);
+  const videos = list.filter(isVideoMaterial);
+  const hit = videos.find(r => (r.material_name || '') === kwArg);
   if (!hit) {
     const total = j.data?.page_info?.total_count;
     const exactLookupComplete = Array.isArray(j.data?.list) &&
       (total == null ? list.length < 100 : Number(total) <= list.length);
-    out = { ok: true, mode, name: kwArg, found: false, exactLookupComplete, near: list.slice(0, 5).map(pickLite) };
+    out = { ok: true, mode, name: kwArg, found: false, exactLookupComplete, near: videos.slice(0, 5).map(pickLite) };
   }
   else {
     const dRaw = await apiPost('/Material/Manage/detail', { material_id: hit.material_id });
     const dj = J(dRaw);
     const row = dj && dj.data && (dj.data.material_id ? dj.data : ((dj.data.list || [])[0] || null));
-    out = row
-      ? { ok: true, mode, name: kwArg, found: true, row: pickLite(row), entry: buildMaterialEntry(row) }
-      : { ok: false, mode, name: kwArg, found: false, error: 'detail 无行（检索命中但详情缺失）' };
+    if (!row) out = { ok: false, mode, name: kwArg, found: false, error: 'detail 无行（检索命中但详情缺失）' };
+    else if (!isVideoMaterial(row)) out = { ok: true, mode, name: kwArg, found: false };
+    else out = { ok: true, mode, name: kwArg, found: true, row: pickLite(row), entry: buildMaterialEntry(row) };
   }
 } else {
   const mid = Number(kwArg);
@@ -135,7 +136,7 @@ if (mode.startsWith('carousel-')) {
   const dj = J(dRaw);
   if (!dj || dj.__err || badCode(dj)) { console.error(guardWhy('detail', dj, dRaw)); process.exit(dj && dj.code === -10002 ? 3 : 2); }
   const row = dj.data && (dj.data.material_id ? dj.data : ((dj.data.list || [])[0] || null));
-  out = row
+  out = isVideoMaterial(row)
     ? { ok: true, mode, material_id: mid, found: true, row: pickLite(row), entry: buildMaterialEntry(row) }
     : { ok: true, mode, material_id: mid, found: false };
 }

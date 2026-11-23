@@ -7,7 +7,7 @@
 //   GAIA_API_SUBMIT=1    跳抽屉纯 API POST link/create；=0 走抽屉（DOM 提交按钮 / 对账截获）
 //   双开(缺省)=全API流不碰页面筛选与抽屉；GAIA_DUMP_POST=1 零写入截获 UI 提交 payload（配 GAIA_API=0 跑）
 //   GAIA_API_DRY=1       零写入构造打印（与 dump 契约键集/常量对账）；GAIA_LOOKUP=1 回查历史（时间闸自动跳过）
-//   回查时间闸：建后回查命中行创建时间必须晚于本次启动（防同名旧链静默错数）→ 违者 exit 4
+//   API 建后核验提交前后的推广链接 ID 差集；UI 回查继续使用时间闸防误取旧链。
 // 流程: 刷新页 → 应用筛选(搜索选择) → 书籍名称筛选(搜索选择) → 行内生成推广链接 → 抽屉填 5 项 → 全字段回读
 // 退出码: 0 全部通过；4 有字段不符；2 页面/行/抽屉异常（停下问）；5 书籍名多候选
 import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
@@ -426,6 +426,41 @@ function assertFresh(hit, phase) {
     process.exit(4);
   }
 }
+// API 新建以提交前后的完整同名 FG 集合核验，不依赖平台与本机时钟同步。
+async function apiExactLinkSnapshot(bookId) {
+  const { agentId, uid, APPU } = await apiLoginResolve();
+  const rows = new Map(), rowIds = new Set();
+  let total;
+  for (let page = 1; page <= 40; page++) {
+    const r = await gfetch('/gaia/v1/open_api/price/book/link/list', { method:'POST', body:JSON.stringify({
+      reseller_id:[agentId], application_uniq_id:[APPU], users:[uid], total:0, page, size:50, limit:50, book_id:[+bookId],
+    }) });
+    const list = r?.body?.list, rawTotal = r?.body?.total_count ?? r?.body?.total;
+    const count = /^\d+$/.test(String(rawTotal ?? '')) ? Number(rawTotal) : NaN;
+    if ((r?.code != null && Number(r.code) !== 0) || !Array.isArray(list) || !Number.isSafeInteger(count) ||
+        (total !== undefined && count !== total) || list.length > 50 ||
+        (!list.length && rowIds.size < count)) throw Error('掌阅推广链接列表返回不完整');
+    total = count;
+    for (const row of list) {
+      const rowId = String(row?.id ?? '');
+      if (!/^\d+$/.test(rowId) || rowIds.has(rowId)) throw Error('掌阅推广链接列表行异常或重复');
+      rowIds.add(rowId);
+      if (String(row.book_id) !== String(bookId) || String(row.name || '') !== NAME) continue;
+      const id = String(row.channel_id ?? '');
+      if (!/^\d{8,}$/.test(id) || rows.has(id)) throw Error('掌阅同书同名推广链接 ID 异常或重复');
+      rows.set(id, { id, name:row.name, create:row.created_at, rowId });
+    }
+    if (rowIds.size === total) return rows;
+    if (rowIds.size > total) throw Error('掌阅推广链接列表总数不一致');
+  }
+  throw Error('掌阅推广链接列表超过分页上限');
+}
+function gaiaNewLink(before, after) {
+  const added = [...after].filter(([id]) => !before.has(id));
+  if (added.length !== 1) throw Error(`掌阅建链已返回成功，回查新增同名链接 ${added.length} 条，无法唯一确认。请核对链接列表`);
+  return added[0][1];
+}
+
 // ── 12h 预检（2026-11-02 作者令·L1 12h 统一防重窗，真源 runner/l1dup.mjs）──────
 //   同 book_id+链接名（名含 E 段 → NB/常规分键互不相通）最新一条（created_at 倒序）；
 //   查无/接口异常 → null（放行建链，照旧）。与 apiFindLinkHttp 同分页扫全口径，但不 exit（预检≠回查）。
@@ -741,7 +776,22 @@ if (process.env.GAIA_DUMP_POST === '1') {
 // GAIA_LOOKUP=1（2026-10-13）：零写入回查——不提交、不等抽屉，直接进 Phase2 查真实 FG（防重复建行）
 // ── P2 写段分发（「一起做」重构：主体抽至 apiSubmitFlow，01 档与全API流共用；LOOKUP 恒跳过提交）──
 let REUSED_WIN = false; // 12h 窗复用标记（2026-11-02）：复用旧链时跳过建后回查时间闸
-if (API_SUBMIT && process.env.GAIA_LOOKUP !== '1') {
+let apiVerifiedHit;
+if (API_MODE && API_SUBMIT && process.env.GAIA_LOOKUP !== '1') {
+  try {
+    const bookId = String(target.id);
+    const before = await apiExactLinkSnapshot(bookId);
+    const latest = [...before.values()].sort((a,b) => String(b.create || '').localeCompare(String(a.create || '')))[0];
+    if (latest && l1ShouldReuse(latest.create)) {
+      apiVerifiedHit = latest;
+      console.error(`[12h窗] 已有同名推广链 FG=${latest.id}，复用不重建`);
+    } else {
+      await apiSubmitFlow({ bookId:target.id });
+      apiVerifiedHit = gaiaNewLink(before, await apiExactLinkSnapshot(bookId));
+      console.error(`[API] 核验唯一新增推广链 FG=${apiVerifiedHit.id}｜创建=${apiVerifiedHit.create}`);
+    }
+  } catch (error) { die4(error.message); }
+} else if (API_SUBMIT && process.env.GAIA_LOOKUP !== '1') {
   // ── 2026-11-02 作者令·L1 12h 统一防重窗：同名最新一条 <12h → 复用跳过建链；≥12h → 放行重建（旧链保留）──
   const pre = await apiPreCheckLink(String(target.id));
   if (pre && l1ShouldReuse(pre.created_at)) {
@@ -781,8 +831,8 @@ console.error('[stage] verify');
 // ── 7) 推广链接列表页：先把「应用」切到 APP（2026-11-09 去硬编码「夏叶书楼」→ 真源 APP=墨影故事会；本段仅 GAIA_API=0 UI 保底路）──
 // API 回查分发（GAIA_API=1 缺省：页内 link/list 直查，不导航不切应用；LOOKUP 跳时间闸）
 if (API_MODE) {
-  const hit = await apiFindLinkHttp(String(target.id));
-  if (process.env.GAIA_LOOKUP !== '1' && !REUSED_WIN) assertFresh(hit, '建后回查');
+  const hit = apiVerifiedHit || await apiFindLinkHttp(String(target.id));
+  if (!apiVerifiedHit && process.env.GAIA_LOOKUP !== '1' && !REUSED_WIN) assertFresh(hit, '建后回查');
   await emitContract(hit, mark);
   // 2026-10-30 根治（batch-20261030-1447 同型竞态）：stdout=管道异步写，写完契约立即 exit(0) 会截断 → 等排空再退
   process.stdout.write('', () => process.exit(0));

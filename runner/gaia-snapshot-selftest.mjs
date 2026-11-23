@@ -67,5 +67,30 @@ try {
  check(()=>assert.equal(loaded.identity,'fixture-agent'));check(()=>assert.equal(authenticated,0));check(()=>assert.equal(verified,1));
  check(()=>assert.equal(records.get(key).sessionVersion,'v2'));check(()=>assert.equal(readBrowserSnapshot(root,key).gaiaAuth.identity,'fixture-agent'));
  for(const release of scope.releases.reverse())await release();check(()=>assert.equal(locks.size,0));
+
+ const runner=fs.readFileSync(new URL('./gaia-run1.mjs',import.meta.url),'utf8');
+ const exact=runner.slice(runner.indexOf('async function apiExactLinkSnapshot('),runner.indexOf('async function apiPreCheckLink('));
+ const link=(fg,name='fixture',book_id=1,created_at='2000-01-01T00:00:00+08:00')=>({id:fg,channel_id:fg,name,book_id,created_at});
+ const old=link('1007377664'), fresh=link('1007377665'), other=link('1007377666','other');
+ let pages=[], expectedScope={agentId:12,uid:23,APPU:'fixture-app'};
+ const cx=vm.createContext({NAME:'fixture',apiLoginResolve:async()=>expectedScope,gfetch:async(_path,opt)=>{
+   const data=JSON.parse(opt.body);
+   assert.deepEqual([data.reseller_id,data.users,data.application_uniq_id,data.book_id],[[12],[23],['fixture-app'],[1]]);
+   return pages[data.page-1];
+ }});
+ const {snapshot:linkSnapshot,selectNew}=vm.runInContext(exact+';({snapshot:apiExactLinkSnapshot,selectNew:gaiaNewLink});',cx);
+ pages=[{code:0,body:{list:[old],total_count:1}}];
+ const before=await linkSnapshot('1');
+ pages=[{code:0,body:{list:[other,old],total_count:3}},{code:0,body:{list:[fresh],total_count:3}}];
+ const after=await linkSnapshot('1');
+ check(()=>assert.equal(selectNew(before,after).id,fresh.channel_id));
+ check(()=>assert.throws(()=>selectNew(after,after),/新增同名链接 0 条/));
+ check(()=>assert.throws(()=>selectNew(new Map(),after),/新增同名链接 2 条/));
+ pages=[{code:0,body:{list:[old],total_count:2}},{code:0,body:{list:[old],total_count:2}}];
+ await assert.rejects(()=>linkSnapshot('1'),/列表行异常或重复/);checks++;
+ pages=[{code:0,body:{list:[old],total_count:3}},{code:0,body:{list:[],total_count:3}}];
+ await assert.rejects(()=>linkSnapshot('1'),/列表返回不完整/);checks++;
+ pages=[{code:99,body:{list:[],total_count:0}}];
+ await assert.rejects(()=>linkSnapshot('1'),/列表返回不完整/);checks++;
  console.log('gaia-snapshot: '+checks+'/'+checks+' passed; production capture/disk/restore/native-auth helpers, synthetic transport, zero platform requests');
 } finally {fs.rmSync(root,{recursive:true,force:true})}

@@ -19,7 +19,7 @@ let checks = 0;
 const checked = (label, action) => { action(); checks++; console.log('ok ' + label); };
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
 const windows = [];
-async function page(saved = [], strictHandoff = false, bookView = false, initialSets = baseSets, customer = false) {
+async function page(saved = [], strictHandoff = false, bookView = false, initialSets = baseSets, customer = false, stalledRestore = '') {
   const errors = [], requests = [], consoleSink = new VirtualConsole();
   consoleSink.on('jsdomError', error => errors.push(error));
   const dom = new JSDOM(html, { url: 'http://fixture.invalid:19223/jz1.html' + (bookView ? '' : '?view=accounts'), runScripts: 'outside-only', virtualConsole: consoleSink });
@@ -30,6 +30,10 @@ async function page(saved = [], strictHandoff = false, bookView = false, initial
   w.HTMLDialogElement.prototype.showModal = function(){ this.open = true; };
   w.HTMLDialogElement.prototype.close = function(){ this.open = false; this.dispatchEvent(new w.Event('close')); };
   w.setInterval = () => 0;
+  if (stalledRestore) {
+    const timeout = w.setTimeout.bind(w);
+    w.setTimeout = (action, delay) => timeout(action, delay === 6000 ? 40 : delay);
+  }
   w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   saved.forEach(([key, value]) => w.localStorage.setItem(key, value));
   let saveOK = false; const issued = new Map();
@@ -53,6 +57,9 @@ async function page(saved = [], strictHandoff = false, bookView = false, initial
     if (String(url).startsWith('/api/l1/auth/restore?')) {
       assert.equal(options.method,'POST');
       assert.equal(options.headers['X-Workbench-Session'],'check');
+      if (new URL(url,'http://fixture.invalid').searchParams.get('platform') === stalledRestore) {
+        return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(Error('aborted')), {once:true}));
+      }
       value = {auth_status:'VALID',can_run:true};
     }
     if (String(url).startsWith('/api/l1/auth/status')) value = { auth_status:'EXPIRED', can_run:false };
@@ -134,6 +141,24 @@ try {
     assert.equal(d.querySelector('#cidChoices input:checked').value,'cid-1');
     assert.equal(d.getElementById('platBar').dataset.tierOn,'1');
     assert.equal(d.querySelector('.plat-cell[data-p=qm] .auth-lamp button').textContent,'平台参数');
+  });
+  const slowTier = {...tier,cids:[{id:'cid-1',pool:[{id:'123456'}],
+    clAccount:tier.loginSystems.cl.account,oceanAccount:tier.loginSystems.ocean.account}]};
+  const slow = await page([],false,true,[...baseSets,slowTier],true,'qm');
+  slow.change('#chainSel','std:'+tier.id);
+  const selection = slow.w.document.querySelector('#cidChoices input');
+  selection.checked = true;
+  selection.dispatchEvent(new slow.w.Event('change',{bubbles:true}));
+  checked('customer can click login even when a background session check is still pending',()=>{
+    const button = slow.w.document.querySelector('.plat-cell[data-p=qm] .auth-lamp button');
+    assert.equal(button.textContent,'登录');
+    assert(!button.disabled);
+  });
+  await new Promise(resolve => setTimeout(resolve,80));
+  checked('a stalled background check times out and keeps login available',()=>{
+    const lamp = slow.w.document.querySelector('.plat-cell[data-p=qm] .auth-lamp');
+    assert.match(lamp.textContent,/检查超时，可登录/);
+    assert(!lamp.querySelector('button').disabled);
   });
   const book = await page([], true, true, [...baseSets,tier]);
   checked('delivery fields are visible before selection and hidden for the built-in tier', () => {

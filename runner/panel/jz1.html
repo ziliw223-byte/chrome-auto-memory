@@ -2594,17 +2594,21 @@ function platEnabledForTier(code, g) {
 }
 function authCell(p){ return document.querySelector('.plat-cell[data-p="' + p + '"]'); }
 async function authStatus(p, tier, restore = false) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
   try {
     const query = new URLSearchParams({ platform: p, account_id: AUTH_ACC(), tier });
     const response = restore
-      ? await fetch('/api/l1/auth/restore?' + query, {method:'POST',headers:{'X-Workbench-Session':'check'}})
-      : await fetch('/api/l1/auth/status?' + query);
+      ? await fetch('/api/l1/auth/restore?' + query, {method:'POST',headers:{'X-Workbench-Session':'check'},signal:controller.signal})
+      : await fetch('/api/l1/auth/status?' + query, {signal:controller.signal});
     const status = await response.json();
     if (!status || typeof status !== 'object') throw new Error('invalid-session-status');
     if (response.status === 400 && !restore) return { auth_status: 'EXPIRED', reason: status.error, note: status.note };
     if (!status.auth_status) return {auth_status:'CHECK_ERROR',can_run:false,reason:'session-check-failed'};
     return status;
-  } catch { return { auth_status: 'CHECK_ERROR', reason: 'session-check-failed' }; }
+  } catch {
+    return { auth_status:'CHECK_ERROR', can_run:false, reason:controller.signal.aborted ? 'session-check-timeout' : 'session-check-failed' };
+  } finally { clearTimeout(timer); }
 }
 function authPaint(p) {
   const lamp = authCell(p)?.querySelector('.auth-lamp');
@@ -2616,14 +2620,17 @@ function authPaint(p) {
   const saved = status?.auth_status === 'SAVED', valid = status?.auth_status === 'VALID' && status.can_run;
   const error = ['CHECK_ERROR', 'REDIS_ERROR'].includes(status?.auth_status);
   dot.className = 'dot ' + (valid ? 'green' : saved || !status || error ? 'gray' : 'red');
-  const label = valid ? '已登录' : saved ? '会话已保存' : error ? '暂时无法检查' : status ? '待登录或初始化' : '检查中…';
+  const label = valid ? '已登录' : saved ? '会话已保存'
+    : status?.reason === 'session-check-timeout' ? '检查超时，可登录'
+    : error ? '暂时无法检查' : status ? '待登录或初始化'
+    : CUSTOMER_PANEL ? '可登录' : '检查中…';
   const hint = [authStatusNote(status, ''), status?.ports?.length ? '调试端口 ' + status.ports.join('/') : ''].filter(Boolean).join(' · ');
   dot.title = hint || label;
   const state = document.createElement('span');
   state.textContent = label;
   state.title = dot.title;
   lamp.replaceChildren(dot, state);
-  if (status && selected && !selected.builtin && platEnabledForTier(p, tier)) {
+  if ((status || CUSTOMER_PANEL) && selected && !selected.builtin && platEnabledForTier(p, tier)) {
     const button = document.createElement('button');
     button.className = 'mini';
     button.type = 'button';
@@ -2896,20 +2903,21 @@ async function refreshCustomerSessions(tier, platforms) {
   async function check(p) {
     const system = ({ocean:'巨量',cl:'创量'})[p];
     const label = system && $('#l1DeliverySystems [data-loginmsg="'+system+'"]');
-    if (label) label.textContent = '正在检查登录…';
+    if (label && !label.textContent) label.textContent = '可登录';
     const status = await authStatus(p,tier,true);
     if (!current()) return;
     if (label) {
       label.textContent = status.auth_status === 'VALID' ? '已登录' :
-        status.auth_status === 'EXPIRED' ? '需要登录' : '暂时无法检查';
+        status.auth_status === 'EXPIRED' ? '需要登录' :
+          status.reason === 'session-check-timeout' ? '检查超时，可登录' : '暂时无法检查';
     } else { AUTH[p]=status; authPaint(p); }
   }
   const systems = ['ocean','cl'].filter(p=>(entry.loginSystems?.[p] || entry.sysCred?.[p])?.account);
-  const queue = [...systems,...platforms];
+  const queue = [...platforms];
   async function next() {
     while (queue.length && current()) await check(queue.shift());
   }
-  const task = Promise.all([next(),next()]);
+  const task = Promise.all([...systems.map(check), next(), next()]);
   sessionChecks.set(key,task);
   try {await task;} finally {sessionChecks.delete(key);}
 }
@@ -2955,6 +2963,7 @@ function authStatusNote(status, fallback = '会话未就绪') {
     'platform-set-not-configured': '当前账户档未启用该平台',
     'jz-ticket-invalid': '九州会话已失效',
     'session-check-failed': '无法完成会话检查',
+    'session-check-timeout': '旧会话检查超时，可以直接登录',
     redis_error: '原配置认证服务不可用',
   }[status?.reason] || status?.reason || fallback);
 }

@@ -2655,6 +2655,12 @@ async function initializeL1Platform(code, entry, alreadyVerified, button, state)
   state.textContent = alreadyVerified ? '正在打开参数' : platform === '九州' ? '正在确认九州登录；窗口打开后请扫码并按提示选择小程序' : '正在登录…';
   button.disabled = true;
   try {
+    if (platform === '九州' && !alreadyVerified) {
+      const status = await authStatus(code,entry.chain + ':' + entry.id,true);
+      if (chainSelEl().value !== entry.chain + ':' + entry.id) throw Error('档位已切换，请对当前档重新操作');
+      if (status.auth_status === 'VALID' && status.can_run) alreadyVerified = true;
+      else if (status.auth_status !== 'EXPIRED') throw Error(authStatusNote(status,'九州票据暂时无法核验'));
+    }
     await openSetForm(entry.id, entry.chain, false, '', true);
     if (AF_DRAFT?.id !== entry.id) throw Error('无法打开当前档');
     const credentials = entry.loginPlatforms?.[platform];
@@ -2972,7 +2978,8 @@ function authStatusNote(status, fallback = '会话未就绪') {
     'session-stale': '会话已过期',
     'session-process-changed': '会话窗口已关闭或端口已被重新使用',
     'platform-set-not-configured': '当前账户档未启用该平台',
-    'jz-ticket-invalid': '九州会话已失效',
+    'jz-ticket-invalid': '九州票据已失效或主体不符，请重新扫码',
+    'jz-ticket-check-unavailable': '九州票据暂时无法核验，请稍后再试',
     'session-check-failed': '无法完成会话检查',
     'session-check-timeout': '旧会话检查超时，可以直接登录',
     redis_error: '原配置认证服务不可用',

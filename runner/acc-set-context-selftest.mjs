@@ -110,6 +110,29 @@ check('Zhihu BID and probes open only their verified browser port without legacy
   assert.equal(startup({},null,()=>'{ "port": 9232 }'),'9232');
 });
 const panel = read('panel/panel.mjs'), sent = [];
+const jzRecord = {servedAccount:'A',plat:'九州',port:45002};
+const jzScope = vm.createContext({
+  LOGIN_TEST_SESSIONS:new Map([['fixture',jzRecord]]), PROJECT_ROOT:'/fixture',
+  jzSessionFile:()=>'/fixture/ticket',
+  fetch:async()=>({status:200}),
+  verifyJzSessionTicket:async (_record,_root,{fetcher})=>{
+    const response = await fetcher('fixture');
+    if (response.status !== 200) throw Error('jz-ticket-invalid');
+    return {identity:{wechatAppId:'wx-fixture'}};
+  },
+});
+vm.runInContext(slice(panel,'async function selectedJzTicket(', '// Cache status is derived')+';globalThis.select=selectedJzTicket;',jzScope);
+const jzSelected = await jzScope.select('A','fixture','wx-fixture');
+check('JZ saved ticket verifies through HTTP without any browser or port helper',()=>assert.equal(jzSelected.file,'/fixture/ticket'));
+await assert.rejects(jzScope.select('B','fixture'),error=>error.message==='jz-login-test-required' && error.needHuman); checks++;
+await assert.rejects(jzScope.select('A','fixture','wx-other'),error=>error.message==='jz-ticket-invalid' && error.needHuman); checks++;
+jzScope.fetch=async()=>({status:401});
+await assert.rejects(jzScope.select('A','fixture'),error=>error.message==='jz-ticket-invalid' && error.needHuman); checks++;
+jzScope.fetch=async()=>({status:503});
+await assert.rejects(jzScope.select('A','fixture'),error=>error.message==='jz-ticket-check-unavailable' && !error.needHuman); checks++;
+jzScope.fetch=async()=>{throw Error('network down');};
+await assert.rejects(jzScope.select('A','fixture'),error=>error.message==='jz-ticket-check-unavailable' && !error.needHuman); checks++;
+
 const { ncWithEdan } = await import('./nc.mjs');
 let selected = { ...b, namingEdan: '自定义-01' };
 const ctx = vm.createContext({ businessAllowed:()=>true, CUSTOMER_PANEL:true, windowsCustomer:true, productFeatures:{submitAds:false},

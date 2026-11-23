@@ -151,71 +151,32 @@ async function connect() {
   await new Promise(r => { ws.onopen = r; });
   ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } };
   await send('Page.enable');
-  await send('Page.bringToFront');
   await sleep(600);
 }
 const send = (m, p = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method: m, params: p })); });
 const ev = async e => { const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error('EXC ' + JSON.stringify(r.result.exceptionDetails).slice(0, 240)); return r.result?.result?.value; };
 
 // 页面内 fetch：返回 {status, json}；JSON 解析失败给 raw
-// 2026-10-23 作者令「开工」改造：api 优先走 node 直跑（缓存 cookie 纯 HTTP 免浏览器；
-//   探针 cookie-probe 实证知乎 session cookie 离开页面 status=200 真数据，TTL≥49min）
-//   缓存缺失/401|302 → 回落页内 fetch（原逻辑零改动）= 零回归；页内通道成功后回写缓存
-const ZH_AUTH_FILE = new URL(`./tmp/zh-auth${process.env.L1_PROBE_SESSION ? '-probe-' + process.env.L1_PROBE_SESSION : (isB() ? '-b' : '')}.json`, import.meta.url);
-function zhLoadAuth() {
-  try {
-    const c = JSON.parse(fs.readFileSync(ZH_AUTH_FILE, 'utf8'));
-    const age = Date.now() - c.capturedAt;
-    if (c && c.cookie && age < 40 * 60000) return c.cookie;
-    console.error('[zh-node] 缓存存在但过期/无效 ageMin=' + (age / 60000).toFixed(1) + ' → 走页内通道并刷新缓存');
-  } catch (e) { if ((e && e.code) !== 'ENOENT') console.error('[zh-node] 缓存读取失败: ' + String(e && e.message || e)); }
-  return null;
+let sessionCookie = '';
+async function readSessionCookie() {
+  const response = await send('Network.getCookies', { urls: ['https://ecom.zhihu.com/api/km-agent/user_info'] });
+  return (response.result?.cookies || []).map(c => c.name + '=' + c.value).join('; ');
 }
-function zhSaveAuth(cookie) {
-  try { fs.mkdirSync(new URL('./tmp/', import.meta.url), { recursive: true }); fs.writeFileSync(ZH_AUTH_FILE, JSON.stringify({ cookie, capturedAt: Date.now() }), { mode: 0o600 }); } catch {}
-}
-let ZH_NODE_TRIED = false, ZH_NODE_LOGGED = false;
 async function api(path, opt = {}) {
-  const cached = ZH_NODE_TRIED ? null : zhLoadAuth();
-  if (cached) {
-    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000);
-    try {
-      const r = await fetch('https://ecom.zhihu.com' + path, { // ⚠️ 页内 fetch('/api/…') 是根相对路径 → origin=https://ecom.zhihu.com（2026-10-23 实测：拼 out-distribution 前缀会回落 SPA HTML）
-        method: opt.method || 'GET', signal: ctl.signal, redirect: 'manual',
-        headers: { Cookie: cached, 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'application/json', ...(opt.body ? { 'Content-Type': 'application/json' } : {}) },
-        body: opt.body ? JSON.stringify(opt.body) : undefined,
-      });
-      clearTimeout(to);
-      if (r.status === 401 || r.status === 302) { ZH_NODE_TRIED = true; console.error(`[zh-node] 缓存 cookie 失效（${r.status}）→ 回落页内通道`); }
-      else {
-        const t = await r.text();
-        if (!ZH_NODE_LOGGED) { ZH_NODE_LOGGED = true; console.error('[zh-node] 纯 HTTP 直跑命中缓存 cookie（免浏览器）: ' + path.slice(0, 60)); }
-        zhSaveAuth(cached); // 2026-11-09 验证续期制（对齐点众「200 即续期」）：fetch 位并行时防同刻按龄集体回落页内通道
-        let j = null; try { j = JSON.parse(t); } catch {}
-        return { status: r.status, json: j, raw: j ? null : t.slice(0, 300) };
-      }
-    } catch (e) { clearTimeout(to); ZH_NODE_TRIED = true; console.error('[zh-node] node 直跑异常 → 回落页内通道: ' + String(e && e.message || e)); }
-  }
-  // 2026-11-09 多路并行·回落锁：页内通道只准一个进程占用该口页面（防并发 evaluate/导航互踩；纯 HTTP 主路不受锁影响）
-  if (!(await acquirePageLock(`zh-${PORT}`))) { console.error('[zh] 页内通道互斥锁等待超时 → 停下问作者（禁硬闯共用页）'); process.exit(2); }
-  try {
-  // body 必须是 JSON 字符串：嵌对象字面量会被 Fetch ToString 成 "[object Object]"（2026-10-14 实测 400/400400）
-  const bodyStr = opt.body ? JSON.stringify(JSON.stringify(opt.body)) : '';
-  const expr = `fetch(${JSON.stringify(path)}, {credentials:'include'${opt.method ? `,method:${JSON.stringify(opt.method)}` : ''}${opt.body ? `,headers:{'content-type':'application/json'},body:${bodyStr}` : ''}}).then(async r => { const t = await r.text(); let j=null; try { j = JSON.parse(t); } catch(e) {} return JSON.stringify({status:r.status, json:j, raw: j?null:t.slice(0,300)}); })`;
-  const s = await ev(expr);
-  if (!s) { console.error('页面 fetch 无返回（页面可能在跳转）'); process.exit(2); }
-  // 页内通道成功后回写 cookie 缓存（供下次 node 直跑；值禁打印）
-  try {
-    const cks = await send('Network.getCookies', { urls: ['https://ecom.zhihu.com/'] });
-    const list = ((cks.result && cks.result.cookies) || []);
-    if (list.length) zhSaveAuth(list.map(x => `${x.name}=${x.value}`).join('; '));
-  } catch {}
-  return JSON.parse(s);
-  } finally { releasePageLock(`zh-${PORT}`); }
+  const r = await fetch('https://ecom.zhihu.com' + path, {
+    method: opt.method || 'GET', redirect: 'manual', signal: AbortSignal.timeout(20000),
+    headers: { Cookie: sessionCookie, Accept: 'application/json', ...(opt.body ? { 'Content-Type': 'application/json' } : {}) },
+    body: opt.body ? JSON.stringify(opt.body) : undefined,
+  });
+  const t = await r.text();
+  let json = null;
+  try { json = JSON.parse(t); } catch {}
+  return { status: r.status, json, raw: json ? null : t.slice(0, 300) };
 }
 
 console.error('[stage] start');
 await connect();
+sessionCookie = await readSessionCookie();
 console.error('[stage] login');
 // ── 1. 登录判定（2026-11-08 登录态自愈：失效→login-heal 自动填登（独立临时 tab）→本页归位重验；
 //    自愈失败/滑块验证码挡路 → 仍 exit 3 停问人工，不绕过登录校验、禁硬闯）──
@@ -236,6 +197,7 @@ const zhBad = r => r.status === 401 || r.status === 302 || (r.json && (r.json.co
       await send('Page.navigate', { url: BASE + '/home' });   // 自愈走独立临时 tab → 本页归位后重验
       await sleep(2500);
     } finally { releasePageLock(`zh-${PORT}`); }
+    sessionCookie = await readSessionCookie();
     r = await api('/api/km-agent/user_info');
     if (zhBad(r)) { console.error('[login-heal] 自愈后登录判定仍失败 → exit 3 停问人工'); process.exit(3); }
     console.error('[login-heal] 登录态自愈成功');

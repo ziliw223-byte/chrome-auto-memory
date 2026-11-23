@@ -70,6 +70,23 @@ try{
      check(followResultCopy({stage:'l1',status:'failed',reason},'fixture')==='七猫会话核验失败',stage+' L8 summary');
    } finally {await finish(localScope)}
  }
+ for (const hasReceipt of [true,false]) {
+   const localScope={...scope(),kind:'l1'};
+   const localRecords=new Map(hasReceipt ? [[keyA,base]] : []);
+   let logins=0;
+   const localManager=createAccountSessionManager({...dependencies,records:localRecords,workerRecords:new Map(),
+     read:()=>({...snapshot,key:keyA}),verify:async()=>({ok:false,detail:'qm-identity-response-timeout'}),
+     authenticate:async(...args)=>{logins++;return dependencies.authenticate(...args)}});
+   const localStub={...stub,LOGIN_TEST_SESSIONS:localRecords,ACCOUNT_WORK:{getStore:()=>localScope},
+     ACCOUNT_SESSIONS:localManager,verifiedLoginTestSession:()=>assert.fail('duplicate native identity check')};
+   try {
+     const source=panel.slice(a,b)+';selectedSession("七猫","A",{account:"native-A",password:"fixture-secret",idAnchor:"native-A"})';
+     const result=await vm.runInNewContext(source,localStub);
+     check(result.ok && logins===1 && result.record.identity==='native-A','anchored L8 login recovers with receipt='+hasReceipt);
+     const wrong=await vm.runInNewContext(source.replace('idAnchor:"native-A"','idAnchor:"native-B"'),localStub);
+     check(!wrong.ok && wrong.error==='account-mismatch' && logins===1,'mismatched receipt blocked');
+   } finally {await finish(localScope)}
+ }
  const start=panel.indexOf('async function l4RunGatedOnce('),end=panel.indexOf('// Recovery permissions',start)>=0?panel.indexOf('// Recovery permissions',start):panel.indexOf('// ── 总控端口 API',start);let gotVirtual=false,ran=0;
  const gated={l4Run:async(v,o)=>o.preflightOnly?{ok:true}:(ran++,{ok:true}),bSetOf:()=>({id:'bid-fixture',builtin:false}),l4TakePort:async(a,virtual)=>{gotVirtual=virtual;return 9225},l4Busy:new Set([9225]),l4PortLeases:new Map(),releaseLease:()=>{},l4ArmIdle:()=>{throw Error('custom session must not arm old port')},console:{log(){}}};
  const gatedResult=await vm.runInNewContext(panel.slice(start,end)+';l4RunGatedOnce({}, {acc:"A",accSet:"bid-fixture"})',gated);check(gatedResult.ok&&gotVirtual&&ran===1,'custom L4 uses logical lane without old production Chrome');

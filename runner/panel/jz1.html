@@ -550,7 +550,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 <div class="pane-heading"><div><h2>准备任务</h2><p>从书单开始，逐本生成参数</p></div><details class="guide">
     <summary>使用说明</summary>
     <div class="legend" id="helpBox">
-    ▸ <b>流程</b>：草稿框一行一本 → 点「备书」推进下方待发表格（<b>已推的行自动从草稿清掉</b>，草稿下方预览每行带 ✕ 可单行删）→ 每行可调整平台、链和账户档（<b>账号恒=本机服务账号</b>，2026-11-17 账号栏已删）→ 点「生成参数」<b>5 路并行执行</b>（2026-11-09 多路并行档·并发位 3→5；一本一请求，混平台混链一起发；番茄行走<b>并发闸</b>——2026-11-10 起同刻最多 3 本、超出排队，纯 fetch 档 fq-api3 零口并行；panel 若在 DOM 逃生档 FQ_RUNNER=fq-create1 则自动回 1 本独占）。<br>
+    ▸ <b>流程</b>：草稿框一行一本 → 点「备书」推进下方待发表格（<b>已推的行自动从草稿清掉</b>，草稿下方预览每行带 ✕ 可单行删）→ 每行可调整平台、链和账户档（<b>账号恒=本机服务账号</b>，2026-11-17 账号栏已删）→ 点「生成参数」<b>5 路并行执行</b>（2026-11-09 多路并行档·并发位 3→5；一本一请求，混平台混链一起发；番茄行走<b>并发闸</b>——2026-11-10 起同刻最多 3 本、超出排队，业务请求由 Node 直发）。<br>
     ▸ <b>清空</b>：待发表格每行 ✕ 整行清空、每格「清」单元格清空（书名清空=留空行再填；平台/链清空=跟随左侧当前默认）。<br>
     ▸ <b>书籍ID（2026-11-09 新增·可选）</b>：搜不到书/同名多本时可填平台书籍ID 走跑手 <b>ID 直选档</b>（点众=DZ_BOOK_ID／番茄=FQ_BOOK_ID／七猫=QM_BOOK_ID／知乎=work_id／九州=uuid／<b>凤凰网=FH_BOOK_ID</b>；<b>边锋/掌阅/宜阅不支持</b>，填了本行拒跑）；留空=按书名搜（原口径零变化）。ID 直查命中但书名与请求名不一致时 <b>以 ID 为准</b>并打对照警告；ID 直查未中自动回落按名搜。<br>
     ▸ <b>纯ID行（2026-11-09 作者令）</b>：草稿框整行<b>只写一串ID</b>（纯数字，可含字母/中划线兼容九州uuid；带汉字/书名号就是书名）→ 备书自动只填「书籍ID」列、书名留空 → 生成参数时跑手<b>按ID反查书名</b>（平台ID直查/详情接口）后再建链，命名码/渠道名全用反查到的书名；<b>反查不到=exit 5 停问</b>（禁拿ID当书名）。<br>
@@ -1191,14 +1191,14 @@ async function afLoginTest(btn){ // 独立 scratch 会话真登录测；2026-11-
   const mk = afLoginKey(p, slot);
   const q = () => document.querySelector(`[data-loginmsg="${CSS.escape(mk)}"]`);
   if (p === '九州') { // 九州无账户字段；仅拉有头登录窗口，用户自行完成登录。
-    let m = q(); if (m) m.textContent = ' 正在九州有头窗口确认登录，请扫码；成功后停留5s加载缓存…';
+    let m = q(); if (m) m.textContent = ' 正在核验九州会话；需要扫码时请按窗口提示操作…';
     btn.disabled = true;
     try {
       const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'testlogin', plat: '九州', sessionKey: AF_DRAFT?.plats?.九州?.sessionKey || '' }) }).then(x => x.json());
       m = q();
       if (!r.ok) { if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '未确认登录', p).slice(0, 160); return; }
       afCollectIntoDraft();AF_DRAFT.plats.九州.sessionKey=r.sessionKey;AF_LOGIN_STATE['九州']=true;
-      m = q(); if (m) m.textContent = ' ✓ 九州登录已确认 · ' + AF_DRAFT.id + ' 端口 ' + r.test?.port + '，可最小化；关闭后需重新测试登录';
+      m = q(); if (m) m.textContent = ' ✓ 九州登录已确认 · ' + (r.test?.detail || '') + ' · 端口 ' + r.test?.port;
     } catch (e) { m = q(); if (m) m.textContent = ' ✗ 测失败: ' + String(e).slice(0, 100); }
     finally { btn.disabled = false; }
     return;
@@ -2548,7 +2548,7 @@ async function initializeL1Platform(code, entry, alreadyVerified, button, state)
   if (L1_INITIALIZING || deliveryAction || running) return;
   const platform = PLAT_NAMES[code];
   L1_INITIALIZING = platform;
-  state.textContent = alreadyVerified ? '正在打开参数' : platform === '九州' ? '正在确认九州登录；窗口打开后请扫码并按提示选择小程序' : '正在登录…';
+  state.textContent = alreadyVerified ? '正在打开参数' : platform === '九州' ? '正在确认九州登录；需要扫码时请按窗口提示操作' : '正在登录…';
   button.disabled = true;
   try {
     await openSetForm(entry.id, entry.chain, false, '', true);
@@ -3077,16 +3077,17 @@ function storeRowHTML(rec){
   if (rec.status === 'running'){
     // 2026-11-09 仓库进度条：跑中行=进度条按跑手 [stage] 阶段走格 + 当前阶段名 + 最新日志行（轮询刷新）
     const STAGES = ['启动', '登录', '搜书', '备参', '建链', '回查'];
+    const waiting = rec.prog?.stage === 'waiting-port';
     const seq = Math.min(Math.max((rec.prog && rec.prog.stageSeq) || 1, 1), 6);
     const bars = STAGES.map((s, i) => `<span title="${s}" style="display:inline-block;width:26px;height:7px;border-radius:3px;background:${i < seq ? '#4a9e5c' : '#e2e2e2'}"></span>`).join(' ');
     const el = rec.startedAt ? ((Date.now() - rec.startedAt) / 1000).toFixed(0) + 's' : '';
     return `<tr class="res run" data-rid="${rec.rid}">
       <td>《${esc(rec.book)}》</td><td>${esc(meta)}</td><td>${miniappInner(rec.plat, rec.acc, rec.chain, rec)}</td>
       <td colspan="4">
-        <span style="color:#2f6fd0;font-weight:600">跑中</span>
+        <span style="color:#2f6fd0;font-weight:600">${waiting ? '等待知乎端口' : '跑中'}</span>
         <span class="tag">${el}</span>
-        ${bars}
-        <span class="dim"> ${STAGES[seq - 1]}${rec.prog && rec.prog.lastLog ? ' · ' + esc(rec.prog.lastLog) : ''}</span>
+        ${waiting ? '' : bars}
+        <span class="dim"> ${waiting ? '' : STAGES[seq - 1]}${!waiting && rec.prog && rec.prog.lastLog ? ' · ' + esc(rec.prog.lastLog) : ''}</span>
       </td>
       <td></td></tr>`;
   }
@@ -3155,15 +3156,15 @@ function startProgPoll(){
       const runs = (j && j.runs) || [];
       const used = new Set();
       for (const rec of runs0){
-        const sameBook = other => other.book === rec.book && other.chain === rec.chain && other.plat === rec.plat;
-        // 进度接口只返回书、平台和链。同书使用不同账户档时等待各自的请求回执。
-        if (runs0.some(other => sameBook(other) && other.accSet !== rec.accSet)) continue;
+
         const k = runs.findIndex((x, i) => !used.has(i) && x.book === rec.book
-          && x.chain === rec.chain && x.platform === rec.plat && x.acc === runAcc);
+          && x.chain === rec.chain && x.platform === rec.plat && x.acc === runAcc && (x.accSet || '') === (rec.accSet || ''));
         if (k >= 0){
           used.add(k);
           const x = runs[k];
-          rec.prog = { stageSeq: x.stageSeq, lastLog: x.lastLog };
+          rec.prog = { stage: x.stage, stageSeq: x.stageSeq, lastLog: x.lastLog };
+        } else if (rec.prog?.stage === 'waiting-port') {
+          rec.prog = {stageSeq:1,lastLog:''};
         }
       }
       renderStore();   // 有跑中行就重渲（进度走格 + 已跑秒数跟着跳）
@@ -3308,7 +3309,7 @@ $('#go').addEventListener('click', async () => {
     const rowErr = status === 400 && j && ['bad-book','no-books','too-many','bad-book-id','book-id-needs-single-book'].includes(j.error);
     if (!j.ok && !j.results && !rowErr){
       failN++;
-      Object.assign(runRec, { status: 'fail', exitCode: status, note: `被拒：${j.error || ''} ${j.note || ''}` }); renderStore();
+      Object.assign(runRec, { status: 'fail', exitCode: j.exitCode, note: `被拒：${j.error || ''} ${j.note || ''}` }); renderStore();
       failLine(label, P);
       // 全局闸（run-disabled/confirm-required）→ 整批止（继续跑只是同因刷失败）；其余拒因=行级失败继续（作者令 2026-11-09 全部继续跑完）
       if (['run-disabled','confirm-required'].includes(j.error)) { abort = '闸门拒绝，未继续执行'; return; }
@@ -3316,14 +3317,14 @@ $('#go').addEventListener('click', async () => {
     }
     if (rowErr){
       failN++;
-      Object.assign(runRec, { status: 'fail', exitCode: status, note: `参数被拒：${j.error}` }); renderStore();
+      Object.assign(runRec, { status: 'fail', note: `参数被拒：${j.error}` }); renderStore();
       failLine(label, P);
       continue;
     }
     const res = j.results && j.results[0];
     if (!res){
       failN++;
-      Object.assign(runRec, { status: 'fail', exitCode: status, note: '无结果段' }); renderStore();
+      Object.assign(runRec, { status: 'fail', note: '无结果段' }); renderStore();
       failLine(label, P);
       continue;
     }

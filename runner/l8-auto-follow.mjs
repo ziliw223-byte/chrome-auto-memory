@@ -1,3 +1,4 @@
+import {reportDayStart} from './l8-report-day.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -172,6 +173,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
   let state = null;
   let active = false;
   let collection = null;
+  let nextIdleCheck = 0;
   let lastReviewCheck = -Infinity;
   try { state = JSON.parse(fs.readFileSync(file,'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -299,7 +301,8 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
   function applyLatestSnapshot() {
     if (!readUpdate) return;
     let update;
-    try { update = readUpdate(state.snapshotAt, selectedTiers()); }
+    const after = state.snapshotAt + (state.refresh?.status === 'idle' ? 1 : 0);
+    try { update = readUpdate(after, selectedTiers()); }
     catch (error) {
       if (state.refresh?.note !== error.message) {
         state.refresh = {status:'failed',note:error.message};
@@ -307,7 +310,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       }
       return;
     }
-    if (!update || update.at < state.snapshotAt) return;
+    if (!update || update.at < after) return;
 
     if (state.pools && JSON.stringify(state.pools)!==JSON.stringify(update.plan.pools)) {
       state.status='paused';
@@ -316,8 +319,12 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       return;
     }
     const contexts = rememberContexts(state.contexts || {}, state.tasks);
+    const dayStart=reportDayStart(update.at);
+    const rollover=state.pools && state.snapshotAt>0 && state.snapshotAt<dayStart;
     const history = new Map(state.tasks.map(task => [taskKey(task), {
-      ...task, targets:task.targets.filter(target=>target.status !== 'queued' || target.retryOf),
+      ...task, targets:task.targets.filter(target=>rollover
+        ? target.status==='review' || target.status==='running' || (target.at ?? target.attemptedAt)>=dayStart
+        : target.status !== 'queued' || target.retryOf),
     }]));
     const failures = new Map();
     const pausedScopes = new Set();
@@ -421,21 +428,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       tiers:plan.tiers,pools:plan.pools,tasks,poolKeys:tasks.filter(inPool).map(taskKey),reviewHolds});
     return view();
   }
-  async function loadChoices(roundId,runId,lookup) {
-    const task=state?.tasks.find(item=>item.targets.some(t=>t.runId===runId && t.status==='failed'));
-    const target=task?.targets.find(t=>t.runId===runId);
-    if (!enabled() || state?.id!==roundId || !runId || !target || target.stage!=='materials' ||
-        target.reason!=='图文全名匹配多个 ID，请按 ID 选择') throw Error('素材失败记录已变化');
-    if (!target.materialChoices) {
-      const choices=await lookup(state.account,task,target);
-      if (!Array.isArray(choices)) throw Error(choices?.note || '暂时无法读取图文候选');
-      if (state.id!==roundId || !state.tasks.includes(task) || !task.targets.includes(target) || target.status!=='failed') throw Error('失败记录已变化');
-      target.materialChoices=choices;
-      save(state);
-    }
-    return view();
-  }
-  function retry(roundId, runId, selections={}) {
+  function retry(roundId, runId) {
     if (!enabled() || !state || state.id !== roundId || !runId ||
         !['running','paused','finished','stopped'].includes(state.status)) throw Error('本轮状态已变更，请刷新后重试');
     for (const task of state.tasks) {
@@ -447,21 +440,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       const names = task.targets[index].names.filter(name=>task.targets[index].advertiserIds || !blockedMaterials.has(materialKey(poolAccount(state.account,tier,task.targets[index].poolSince),task,tier,name)));
       if (!names.length) throw Error(NO_APPEND_PROJECT);
       const target=task.targets[index];
-      if (target.reason==='图文全名匹配多个 ID，请按 ID 选择' && !target.materialChoices) throw Error('请先查看图文候选');
-      const selectedIds={...target.selectedIds};
-      const choices=(target.materialChoices || []).filter(choice=>names.includes(choice.name));
-      if (!selections || typeof selections!=='object' || Array.isArray(selections) ||
-          Object.keys(selections).some(name=>!choices.some(choice=>choice.name===name))) throw Error('素材选择与本档失败记录不符');
-      for (const {name,candidates} of choices) {
-        const value=selections[name];
-        const ids=[...new Set(Array.isArray(value)?value:[value])];
-        if (!ids.length || ids.some(id=>!candidates.some(candidate=>candidate.id===id))) throw Error('请为每条冲突素材选择有效的候选 ID');
-        selectedIds[name]=ids;
-      }
-      if (names.reduce((count,name)=>count+(Array.isArray(selectedIds[name])?selectedIds[name].length:1),0)>20) {
-        throw Error('单档每次最多可投 20 个素材 ID，请减少勾选');
-      }
-      task.targets[index] = {tier,names,contextDigest,dadui,poolSince:target.poolSince,...(target.advertiserIds?{advertiserIds:target.advertiserIds,mediaMode:target.mediaMode}:{}),recordIds:target.recordIds,selectedIds,status:'queued',retryOf:runId};
+      task.targets[index] = {tier,names,contextDigest,dadui,poolSince:target.poolSince,...(target.advertiserIds?{advertiserIds:target.advertiserIds,mediaMode:target.mediaMode}:{}),recordIds:target.recordIds,status:'queued',retryOf:runId};
       if (!state.poolKeys.includes(taskKey(task))) {
         state.poolKeys = state.tasks.filter(inPool).map(taskKey);
       }
@@ -537,6 +516,16 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       if (state.status === 'stopped') { save(state); return; }
     }
     if (!enabled() || !['running','stopping'].includes(state.status)) return;
+    if (state.status==='running' && !state.manualReplay && state.pools && state.snapshotAt>0 && state.snapshotAt<reportDayStart(now())) {
+      applyLatestSnapshot();
+      if (state.status!=='running') return;
+      if (state.snapshotAt<reportDayStart(now())) {
+        if (state.refresh?.status==='failed') {state.status='paused';save(state);return;}
+        state.collectRequested=true;
+        startCollection();
+        return;
+      }
+    }
     // Keep the entire admitted batch until all its dispatches have settled.
     const unfinished = state.tasks.find(task => taskKey(task) === state.dispatchBook &&
       task.targets.some(target => target.status === 'queued'));
@@ -544,6 +533,7 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       if (!state.tasks.some(inPool) && !collection) {
         state.dispatchBook = null;
         if (state.manualReplay) { state.status='finished';save(state);return; }
+        if (state.refresh?.status === 'idle' && now() < nextIdleCheck) return;
         if (needsSnapshot?.()) {
           if (state.refresh?.status === 'failed') {
             state.status = 'paused';
@@ -560,7 +550,15 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     }
     const task = unfinished || state.tasks.find(item=>item.targets.some(target=>target.status==='queued'));
     if (!task) {
-      if (state.status === 'running' && !collection && !state.collectRequested) { state.status='finished';save(state); }
+      if (state.status === 'running' && !collection && !state.collectRequested) {
+        if (!readUpdate) { state.status='finished';save(state);return; }
+        if (state.refresh?.status === 'failed') { state.status='paused';save(state);return; }
+        nextIdleCheck = now() + 10000;
+        if (state.refresh?.status !== 'idle') {
+          state.refresh = {status:'idle',note:'等待新的合格素材，有数据后自动跟投'};
+          save(state);
+        }
+      }
       return;
     }
     if (now() < state.nextAt) return;
@@ -595,12 +593,13 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
     }
     active = true;
     try {
-      const stage = (value, matNames) => {
+      const stage = (value, matNames, linkReceipt) => {
         target.stage = value;
         if (matNames) target.checkedNames = matNames;
+        if (linkReceipt) target.linkReceipt = linkReceipt;
         save(state);
       };
-      Object.assign(target, { status: 'running', runId: randomUUID() });
+      Object.assign(target, { status: 'running', runId: randomUUID(), attemptedAt:now() });
       stage('materials');
       let result;
       try { result = await execute(state.account, task, target, stage); }
@@ -636,5 +635,5 @@ export function openAutoFollow(file, { execute, reconcile, readUpdate, collect, 
       save(state);
     } finally { active=false; }
   }
-  return { view,start,control,loadChoices,retry,tick,inFlight:()=>active };
+  return { view,start,control,retry,tick,inFlight:()=>active };
 }

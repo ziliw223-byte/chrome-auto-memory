@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import {openProjectApi} from './l8-project-api.mjs';
 import {appendPayload,findFollowProjects} from './l8-project-material.mjs';
 
@@ -18,6 +20,45 @@ function transport(handle) {
     return new Response(JSON.stringify(response).replaceAll('"9007199254740993"','9007199254740993'));
   };
 }
+
+test('L8 authenticates once before material reads and L4 can reuse the resulting snapshot',async()=>{
+  const panel=fs.readFileSync(new URL('./panel/panel.mjs',import.meta.url),'utf8');
+  const source=panel.slice(panel.indexOf('async function clSnapshotFor('),panel.indexOf('async function checkFollowMaterial('));
+  const entry={acc:'A',sysCred:{cl:{account:'fixture',password:'test'}}};
+  for(const initial of ['missing','expired','server-expired','network']){
+    const records=new Map();
+    const receipt={identity:'user',authFingerprint:'proof',plat:'创量',servedAccount:'A',sessionVersion:'current'};
+    if(initial!=='missing')records.set('key',{...receipt,sessionVersion:initial==='expired'?'old':'current'});
+    let stored={...snapshot,...receipt,platform:'创量'},logins=0,opens=0;
+    const worker={port:1234,profile:'fixture',chromePid:2};
+    async function open(value,login){
+      opens++;
+      const request=async(url,opts)=>{
+        if(initial==='network')throw Error('network unavailable');
+        if(initial==='server-expired' && !logins)return new Response(JSON.stringify({code:-10002}));
+        return transport(()=>({code:0,data:{list:[]}}))(url,opts);
+      };
+      return openProjectApi(value,login,request);
+    }
+    const api=vm.runInNewContext(source+';({l8ProjectApi,clSnapshotFor})',{
+      PROJECT_ROOT:'.',loginTestKey:()=>'key',LOGIN_TEST_SESSIONS:records,ACCOUNT_WORK:{getStore:()=>({})},
+      getCurrentSessionVersion:()=>'current',sessionReusable:r=>r?.sessionVersion==='current',
+      readBrowserSnapshot:()=>stored,writeBrowserSnapshot:(_r,_k,s)=>{stored=s;},refreshSessionReferences:()=>{},
+      verifiedLoginTestSession:async()=>({ok:true}),openProjectApi:open,openClHttp:open,
+      ACCOUNT_SESSIONS:{workerFor:async()=>worker,authenticate:async(_w,plat,cred)=>{
+        assert.equal(plat,'创量');assert.equal(cred,entry.sysCred.cl);logins++;return {ok:true,receipt};
+      },capture:async()=>snapshot}
+    });
+    if(initial==='network'){
+      await assert.rejects(api.l8ProjectApi(entry),/network unavailable/);
+      assert.equal(logins,0);continue;
+    }
+    const client=await api.l8ProjectApi(entry);
+    assert.equal((await client.material('fixture','carousel','follow')).found,false);
+    assert.equal((await api.clSnapshotFor(entry)).key,'key');
+    assert.equal(logins,1);assert.equal(opens,initial==='server-expired'?3:2);
+  }
+});
 
 test('bulk API append validates identity and forwards acceptance, rejection or lost reply once',async()=>{
   for (const outcome of ['accepted','rejected','unknown','disabled']) {
@@ -70,29 +111,23 @@ test('an older exact-name video reaches the project append even when a newer der
   assert.equal(result.task_id,'fixture-task');
 });
 
-test('follow checks exact carousel identity across pages and rechecks the manual choice',async()=>{
-  const name='图文 全名', recordId='7704169342544248873';
+test('follow selects every distinct valid full-name carousel across all pages',async()=>{
+  const name='图文 全名';
   const make=(id,file_name=name)=>({id,file_name,images:[{file_uri:'img'}],create_time:'2026-11-05'});
   const rows=[make(101),...Array.from({length:49},(_,i)=>make(i+201,name+'衍生')),make(102)];
   const api=await openProjectApi(snapshot,'fixture',transport((route,body)=>{
     assert.equal(route,'/Toutiao/Carousel/list');
     return {code:0,data:{list:rows.slice((body.page-1)*50,body.page*50),page_info:{total_count:rows.length}}};
   }));
-  const lookup=identity=>api.material(name,'carousel','follow',identity);
-  assert.equal((await lookup({recordId:'102'})).entry.material_id,102);
-  const conflict=await lookup({recordId});
-  assert.deepEqual(conflict.choice.candidates.map(c=>c.id),['101','102']);
-  assert.equal(conflict.choice.recordId,recordId);
-  assert.equal((await lookup({recordId,selectedId:'101'})).entry.material_id,101);
-  const selected=await lookup({recordId,selectedId:['102','101']});
-  assert.deepEqual(selected.entries.map(e=>e.material_id),[102,101]);
-  assert.deepEqual(selected.entries.map(e=>e.material_name),[name,name]);
-  assert.deepEqual(appendPayload([row],selected.entries,'91').groups[0].carousel_materials.map(c=>c.material_id),['102','101']);
-  rows[0].file_name+='已改名';
-  assert.equal((await lookup({recordId,selectedId:['102','101']})).found,undefined);
-  assert.deepEqual((await lookup({recordId,selectedId:'101'})).choice.candidates.map(c=>c.id),['102']);
-  assert.equal((await lookup({recordId})).entry.material_id,102);
-  assert.equal((await lookup({})).entry.material_id,102);
+  const lookup=()=>api.material(name,'carousel','follow');
+  rows.push(make(101),{...make(103),is_invalid:1});
+  const selected=await lookup();
+  assert.deepEqual(selected.entries.map(e=>e.material_id),[101,102]);
+  assert.deepEqual(appendPayload([row],selected.entries,'91').groups[0].carousel_materials.map(c=>c.material_id),['101','102']);
+  for(const item of rows) if(item.id===101)item.file_name+='已改名';
+  assert.deepEqual((await lookup()).entries.map(e=>e.material_id),[102]);
+  rows.find(item=>item.id===102).is_delete=1;
+  assert.equal((await lookup()).found,false);
 });
 
 test('disabled cleanup requires disabled identity, batch receipt and deleted status',async()=>{

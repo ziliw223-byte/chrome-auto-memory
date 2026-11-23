@@ -399,6 +399,7 @@ const runSubmitChain = async ({ strategyId, products, autoPath, autoParams, awem
       requestId: process.env.CL_RECOVERY_ID || '',
       platform: process.env.CL_SUBMIT_PLATFORM || '',
       bid: process.env.CL_SUBMIT_BID || '',
+      scheduledAt: process.env.CL_SCHEDULED_AT || undefined,
       strategyId,   // 业务策略 ID=from_create_id（P4 根因回归：模板 ID=空链接事故，业务策略才含本书启动两参/商品）
       products: products || null,
       autoPath: autoPath != null ? autoPath : null,

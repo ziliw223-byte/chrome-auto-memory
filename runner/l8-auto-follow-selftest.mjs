@@ -42,6 +42,37 @@ try {
   }
   const initialPlan=structuredClone(plan);
   {
+    const file=path.join(root,'idle-until-new-data.json');
+    const oneBook=index=>({...initialPlan,tasks:[initialPlan.tasks[index]]});
+    let time=1000, update={at:1,plan:oneBook(0)};
+    const calls=[];
+    const opts={now:()=>time,configured:()=>true,readUpdate:()=>update,
+      execute:async (_account,task)=>{calls.push(task.book);return {status:'accepted',at:time}}};
+    let queue=openAutoFollow(file,opts);
+    queue.start({...oneBook(0),snapshotAt:1});
+    for(let i=0;i<3;i++){time+=120001;await queue.tick()}
+    assert.equal(queue.view().refresh.status,'idle');
+    queue=openAutoFollow(file,opts);
+    time+=86400000;
+    await queue.tick();
+    assert.equal(queue.view().status,'running');
+    assert.equal(calls.length,2);
+    queue.control('pause');
+    update={at:time,plan:oneBook(1)};
+    time+=120001;
+    await queue.tick();
+    assert.equal(calls.length,2);
+    queue.control('continue');
+    await queue.tick();
+    assert.equal(calls[2],initialPlan.tasks[1].book);
+    time+=120001;
+    await queue.tick();
+    await queue.tick();
+    assert.equal(queue.view().refresh.status,'idle');
+    assert.equal(queue.control('stop').status,'stopped');
+  }
+
+  {
     const file=path.join(root,'retry.json');
     let nextSnapshot=null;
     const executed=[];
@@ -61,14 +92,9 @@ try {
     Object.assign(conflict,{stage:'materials',reason:'图文全名匹配多个 ID，请按 ID 选择',recordIds:{[name]:'external-id'}});
     fs.writeFileSync(conflictFile,JSON.stringify(conflictRound));
     const choiceQueue=openAutoFollow(conflictFile,opts);
-    const choose=ids=>choiceQueue.retry(round.id,conflict.runId,ids);
-    assert.throws(()=>choose({}),/先查看/);
-    await choiceQueue.loadChoices(round.id,conflict.runId,async()=>[{name,recordId:'external-id',candidates:[{id:'123'},{id:'124'}]}]);
-    assert.throws(()=>choose({[name]:'456'}),/选择/);
-    assert.throws(()=>choose({[name]:[]}),/选择/);
-    choose({[name]:['123','124']});
+    choiceQueue.retry(round.id,conflict.runId);
     const replay=openAutoFollow(conflictFile,opts).view().tasks[0].targets;
-    assert.deepEqual(replay[0].selectedIds[name],['123','124']);
+    assert.equal(replay[0].selectedIds,undefined);
     assert.equal(replay[0].recordIds[name],'external-id');
     assert.deepEqual(replay[1],accepted);
     const restored=openAutoFollow(file,opts);
@@ -130,6 +156,17 @@ try {
     for (const target of parsed.tasks[0].targets) assert.deepEqual(target.names,[name]);
     assert.equal(followQueueBookTitle(staleBook,parsed.tasks[0].targets),book);
     assert.equal(materialBookTitle('top-'+staleBook+'-261102'),staleBook);
+  }
+  {
+    const name = '02 00A婧-01-幼宁-X莎01-260812-解压AIGC';
+    const staleBook = '02 00A婧-01-幼宁';
+    const plan = planAutoFollow({hits:[{剧集:'幼宁-知乎-抖超小',素材名称:name,消耗:12}],
+      account:'A',tiers:['bid-4'],eligible:()=>({}),accepted:new Map()});
+    assert.deepEqual(plan.tasks.map(task=>task.book),['幼宁']);
+    assert.deepEqual(plan.tasks[0].targets[0].names,[name]);
+    assert.equal(followQueueBookTitle(staleBook,plan.tasks[0].targets),'幼宁');
+    assert.equal(followQueueBookTitle(staleBook,[]),staleBook);
+    assert.equal(materialBookTitle('top-'+staleBook+'-260812'),staleBook);
   }
   for (const [name,oldTitle,title] of [
     ['retop-宁愿她永远背对自己【改】-AIGC-261117','宁愿她永远背对自己【改】-AIGC','宁愿她永远背对自己'],
@@ -449,7 +486,9 @@ try {
     return submissions === 1 ? {status:'failed',at:customNow} : {status:'accepted',at:customNow};
   }};
   const intervalQueue = openAutoFollow(customFile,customOptions);
+  const bQueue = openAutoFollow(path.join(root,'b-queue.json'),customOptions);
   const intervalFixture = {
+    l8Accounts:['A','B'], l8Queues:{get:account=>account==='B' ? bQueue : intervalFixture.L8_AUTO},
     receiptBook, l8Appends:{rows:()=>[]}, L8_AUTO:intervalQueue, l8AutoEnabled:()=>true, DEFAULT_FOLLOW_INTERVAL_SECONDS:120,
     path, PROJECT_ROOT:root, fs:{existsSync:()=>false}, readL8Snapshot:()=>({ok:true,hits}), candidates:{fresh:()=>({ok:true,hits})},
     l8FollowContext:intervalOptions.eligible, planAutoFollow,
@@ -462,8 +501,9 @@ try {
     'globalThis.handle=(req,res,url)=>{'+handler+'}',intervalFixture);
   // Exercise the legacy plan fixtures separately from the media-account integration suite.
   intervalFixture.planForSelectedPool=intervalFixture.l8FollowPlan;
-  const intervalRequest = body => {
+  const intervalRequest = (body,account) => {
     const url = new URL('http://fixture/api/l8/auto-follow');
+    if (account) url.searchParams.set('acc',account);
     const res = {};
     if (!body) {
       intervalFixture.handle({method:'GET'},res,url);
@@ -476,6 +516,11 @@ try {
     return res.reply;
   };
   assert.equal(intervalRequest().data.intervalSeconds,120);
+  const bPreview=intervalRequest({action:'preview',intervalSeconds:45},'B').data.plan;
+  assert.equal(bPreview.account,'B');
+  assert.equal(intervalRequest({action:'start',intervalSeconds:45,token:bPreview.token,confirmReal:true},'B').data.state.account,'B');
+  assert.equal(intervalQueue.view(),null);
+  assert.equal(intervalRequest(null,'C').status,403);
   for (const intervalSeconds of [null,0,-1,1.5,'45',86401]) {
     assert.match(intervalRequest({action:'preview',intervalSeconds}).data.error,/1 到 86400 秒/);
   }
@@ -553,6 +598,7 @@ try {
   await holdQueue.tick();
   assert.equal(holdQueue.view().nextAt,customNow+45000);
   await holdQueue.tick();
+  holdQueue.control('stop');
   holdQueue.start(planAutoFollow({...intervalOptions,intervalSeconds:10}));
   customNow+=45000;
   settled=true;
@@ -606,7 +652,6 @@ try {
     section('const L4_NC_RE =', 'let l4Chain ='),
     section('const l4PlatName =', 'async function l4Run('),
     section('async function l4RunGatedOnce(', '// Recovery permissions'),
-    section('function followIdentity(', 'async function legacyFollowChoices('),
     section('function l8FollowContext(', 'function l8FollowPlan('),
     section('function l8FollowResult(', 'const candidateFile ='),
     'globalThis.validateL4 = l4Validate; globalThis.runL4 = l4RunGatedOnce; globalThis.runFollow = executeL8Follow; globalThis.checkTier = l8FollowContext; globalThis.readUpdate = readL8FollowUpdate;',
@@ -669,8 +714,8 @@ try {
     const originalCheck=fixture.checkFollowMaterial, originalPost=fixture.l8FollowPost;
     const ids=['42','43'];
     const entries=ids.map(id=>({material_type:'carousel',material_id:Number(id),material_name:name}));
-    fixture.checkFollowMaterial=async (_api,_scope,_book,_name,_kind,identity)=>{
-      assert.deepEqual(identity.selectedId,ids);
+    fixture.checkFollowMaterial=async (_api,_scope,_book,_name,_kind,follow)=>{
+      assert.equal(follow,true);
       return {ok:true,found:true,entry:entries[0],entries};
     };
     let sent=false;
@@ -683,7 +728,7 @@ try {
     };
     try {
       await fixture.runFollow('A',{book:'夹具书',platform:'qm',platformName:'七猫',kinds:{[name]:'carousel'}},
-        {tier:'bid-2',contextDigest:'fixture',names:[name],selectedIds:{[name]:ids},runId:'fixture'},()=>{});
+        {tier:'bid-2',contextDigest:'fixture',names:[name],recordIds:{[name]:'7705266450977669147'},runId:'fixture'},()=>{});
       assert(sent);
       routes.splice(0);
     } finally { fixture.checkFollowMaterial=originalCheck;fixture.l8FollowPost=originalPost; }
@@ -830,12 +875,12 @@ try {
   const phoenixFixture = {
     ACC:'A', HOLDER_NAME:'测试', BOOK:phoenixBook, verifiedBookName:phoenixBook, bookId:'1234567890123456789',
     CHAIN:'std', PLAT:'凤凰网', PF:'测试', E:'抖小', MARK:1, gender:'',
-    hit:{lid:42, page:'pages/fixture', param:'bookId=1234567890123456789'},
+    hit:{lid:42, page:'pages/fixture', param:'bookId=1234567890123456789', atMs:Date.parse('2026-11-21T04:00:00Z')},
   };
   vm.runInNewContext([
     section('const contractOf =', 'const found = pickLatest', phoenix),
     section('function injectSplit(', '// 2026-11-09 多路并行'),
-    'globalThis.receipt = () => injectSplit(JSON.parse(JSON.stringify(contractOf(hit))));',
+    'globalThis.receipt = (action) => injectSplit(JSON.parse(JSON.stringify(contractOf(hit, action))));',
   ].join('\n'), phoenixFixture);
   returnedContract = phoenixFixture.receipt();
   assert.equal(returnedContract.账号,'A');
@@ -851,6 +896,40 @@ try {
     assert.equal(attempts,1);
     assert.deepEqual(routes.splice(0),['/api/l4/mat-check','/api/jz1','/api/l4']);
   }
+  for (const [tier, status] of [['bid-2','reused'],['bid-3','created'],['bid-3','unknown']]) {
+    const filename = path.join(root,`phoenix-${status}.json`);
+    returnedContract = phoenixFixture.receipt(status);
+    const expected = status === 'unknown' ? {status} : {status,id:'42',createdAt:'2026-11-21T04:00:00.000Z'};
+    const originalPost = fixture.l8FollowPost;
+    fixture.l8FollowPost = async (route, body) => {
+      if (route === '/api/jz1' && status === 'unknown') return {results:[{ok:false,exitCode:6,linkCreateAttempted:true}]};
+      if (route === '/api/l4') {
+        assert.deepEqual(JSON.parse(fs.readFileSync(filename)).tasks[0].targets[0].linkReceipt,expected);
+        return {ok:false,note:'模拟 L4 失败'};
+      }
+      return originalPost(route, body);
+    };
+    const queueOptions = {configured:()=>true,execute:fixture.runFollow,reconcile:()=>null,now:()=>1000};
+    const queue = openAutoFollow(filename,queueOptions);
+    queue.start(planAutoFollow({
+      hits:[{剧集:'投放书-凤凰网-抖小',素材名称:`top-${phoenixBook}-261120`,消耗:8}],
+      account:'A',tiers:[tier],eligible:()=>({contextDigest:'fixture'}),accepted:new Map(),
+    }));
+    await queue.tick();
+    const savedTarget = openAutoFollow(filename,queueOptions).view().tasks[0].targets[0];
+    assert.deepEqual(savedTarget.linkReceipt,expected);
+    assert.equal(savedTarget.status,'failed');
+    assert.equal(savedTarget.stage,status === 'unknown' ? 'l1' : 'submit');
+    fixture.l8FollowPost = originalPost;
+  }
+  routes.length = 0;
+  const l8Html = fs.readFileSync(new URL('./panel/l8.html',import.meta.url),'utf8');
+  const render = vm.runInNewContext(
+    section('const beijingTime =', 'function renderAutoReport(', l8Html)+'\nrenderLinkReceipt',
+    {esc:String},
+  );
+  assert.match(render('fh',{linkReceipt:{status:'reused',id:'42',createdAt:'2026-11-21T04:00:00Z'}}),/推广链接 · 复用 · 推广 ID 42.*12:00:00/);
+  assert.match(render('fh',{stage:'l1',status:'failed'}),/推广链接 · 待核对/);
   phoenixFixture.verifiedBookName = '';
   assert.equal(phoenixFixture.receipt().书名,undefined);
   assert.equal(phoenixFixture.receipt().书籍ID,phoenixFixture.bookId);

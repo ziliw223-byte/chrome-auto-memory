@@ -59,7 +59,7 @@ try{
  const round={account:'A',tasks:[{book:'fixture',platform:'yy',kinds:{'source-name':'carousel'},targets:[
    {tier:'bid-2',runId:'fixture-run',contextDigest:'scope',checkedNames:['source-name']}
  ]}]};
- box.L8_AUTO={view:()=>round};
+ box.l8Queues=new Map([['A',{view:()=>round}]]);
  const dispatched=[];
  box.l4RunGated=async v=>{dispatched.push(v.matKind);return {ok:false,saveState:'not-sent'};};
  for(const matKind of ['carousel','ordinary']){

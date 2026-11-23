@@ -11,10 +11,7 @@ export async function carouselLookup(post, name, { search = false, id, follow } 
   const keyword = search ? name : name.split(/\p{Zs}+/u).reduce((a,b) => a.length >= b.length ? a : b);
   const seen = new Set();
   let matched;
-  const choices = new Map();
-  const selection = follow?.selectedId;
-  const desiredIds = new Set(Array.isArray(selection) ? selection : [selection || follow?.recordId].filter(Boolean));
-  const selectedRows = new Map();
+  const matches = new Map();
   for (let page = 1; ; page++) {
     const response = await post({ file_name: keyword, page, page_size: 50 });
     if (response?.code == null) throw new Error('图文检索响应缺少业务码');
@@ -34,8 +31,7 @@ export async function carouselLookup(post, name, { search = false, id, follow } 
       if (follow) {
         const key = String(row.id);
         if (!Number.isSafeInteger(Number(key)) || Number(key) <= 0) throw Error('图文候选 ID 无效');
-        choices.set(key, {id:key, createdAt:String(row.create_time || '')});
-        if (desiredIds.has(key)) selectedRows.set(key,row);
+        matches.set(key,row);
         matched ??= row;
         continue;
       }
@@ -48,13 +44,8 @@ export async function carouselLookup(post, name, { search = false, id, follow } 
       throw Error('图文列表分页不完整，核验未完成');
     }
     const complete = list.length < 50 || page * 50 >= Number(total ?? Infinity);
-    if (follow && complete && choices.size &&
-        (selection ? selectedRows.size !== desiredIds.size : choices.size > 1 && !selectedRows.size)) {
-      return {ok:false, note:'请选择与采集记录对应的创量图文 ID', choice:{name,recordId:follow.recordId || '',candidates:[...choices.values()]}};
-    }
-    if (follow?.selectedId && complete && !matched) throw Error('所选图文已不可用，本档未投放');
     if (matched && (id != null || complete)) {
-      const hits = selectedRows.size ? [...desiredIds].map(key=>selectedRows.get(key)) : [matched];
+      const hits = follow ? [...matches.values()] : [matched];
       const entries = hits.map(hit=>({
         material_type: 'carousel', material_id: hit.id, carousel_id: hit.id, carousel_source: 'LOCAL',
         material_name: hit.file_name, file_name: hit.file_name, image_url: hit.images[0].file_uri, poster_url: hit.images[0].file_uri,

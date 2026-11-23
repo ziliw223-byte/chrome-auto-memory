@@ -14,7 +14,7 @@ export async function openProjectApi(snapshot,login,request=fetch) {
 });
   async function material(name,kind,mode='check',id) {
     if (kind==='carousel') return carouselLookup(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name,
-      {search:mode==='search',id:mode==='entry'?id:undefined,follow:mode==='follow'?id:undefined});
+      {search:mode==='search',id:mode==='entry'?id:undefined,follow:mode==='follow'});
     let selected=id;
     if (mode!=='entry') {
       const data=await post('/Material/Manage/lists',materialSearchBody(name));

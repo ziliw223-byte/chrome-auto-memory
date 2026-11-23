@@ -1,4 +1,5 @@
 // Media IDs are strings: platform IDs may exceed JavaScript's safe integer range.
+import {reportDayStart} from './l8-report-day.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -39,9 +40,10 @@ export function rememberPool(history,entry,at) {
   const previous=last?.ids || [];
   versions.push({at,ids,digests,added:ids.filter(id=>!previous.includes(id)),removed:previous.filter(id=>!ids.includes(id))});
 }
-export function mediaHistory({records,appends=[],history,account,ignoreId}) {
+export function mediaHistory({records,appends=[],history,account,ignoreId,since}) {
   const indexed=new Map();
   function add(book,platform,fact) {
+    if (fact.accepted && fact.at < since) return;
     const key=JSON.stringify([platform,book]);
     if (!indexed.has(key)) indexed.set(key,[]);
     indexed.get(key).push(fact);
@@ -81,8 +83,9 @@ export function readMediaRecords(dir=path.join(runner,'tmp/l4-recovery')) {
 export function checkMediaSend(facts,ids,now=Date.now(),replayRound) {
   for(const fact of facts) {
     if(!ids.some(id=>covers(fact,id)))continue;
+    if(!replayRound && fact.accepted && fact.at < reportDayStart(now))continue;
     if(!fact.accepted || (!replayRound && fact.unknown))throw Error('媒体账户历史提交归属或结果待核对');
-    if((replayRound ? fact.replayRound===replayRound : !fact.append && now-fact.at<12*3600e3))throw Error('submit-duplicate-blocked：媒体账户同书同链已有提交');
+    if((replayRound ? fact.replayRound===replayRound : !fact.append))throw Error('submit-duplicate-blocked：媒体账户同书同链已有提交');
   }
 }
 
@@ -131,14 +134,14 @@ export function planMediaTargets({basePlan,params,pools,facts,previous,refresh,c
 }
 
 // Replay is a fixed, user-selected list built from actual L8 submission receipts.
-export function manualReplayTasks({records,facts,pools,eligible,checks=[],missingBooks=[]}) {
+export function manualReplayTasks({account='A',records,facts,pools,eligible,checks=[],missingBooks=[]}) {
   const groups=new Map(), assigned=new Set(), contexts=new Map();
   for(const record of [...records].sort((a,b)=>b.createdAt-a.createdAt)){
     const {row,opt}=record.input||{}, receipt=record.result?.submitState;
-    if(opt?.acc!=='A' || row?.chain!=='std' || !row.l8Follow?.book || !['accepted','verified'].includes(receipt?.status) || !receipt.taskId)continue;
+    if(opt?.acc!==account || row?.chain!=='std' || !row.l8Follow?.book || !['accepted','verified'].includes(receipt?.status) || !receipt.taskId)continue;
     const book=receiptBook(row),platform=row.platform,key=JSON.stringify([platform,book]);
     const platformName=Object.keys(followPlatforms).find(name=>followPlatforms[name]===platform);
-    if(!platformName || platform==='ga' || missingBooks.includes(JSON.stringify(['A',platform,book])))continue;
+    if(!platformName || platform==='ga' || missingBooks.includes(JSON.stringify([account,platform,book])))continue;
     const prior=facts(platform,book), source=prior.find(f=>f.requestId===record.id && f.accepted && !f.unknown);
     if(!source)continue;
     const kind=row.matKind || 'ordinary';
@@ -148,7 +151,7 @@ export function manualReplayTasks({records,facts,pools,eligible,checks=[],missin
       const context=contexts.get(scope);
       if(context.reason)continue;
       const names=[...new Set(row.matNames || [])].filter(n=>followMaterialBook(n,null,platformName)===book &&
-        !checks.some(c=>c.account==='A' && c.tier===tier && c.chain==='std' && c.book===book && [platform,platformName].includes(c.platform) && c.name===n && (c.matKind||'ordinary')===kind)).slice(0,20);
+        !checks.some(c=>c.account===account && c.tier===tier && c.chain==='std' && c.book===book && [platform,platformName].includes(c.platform) && c.name===n && (c.matKind||'ordinary')===kind)).slice(0,20);
       if(!names.length)continue;
       const ids=pool.filter(id=>source.ids.includes(id) && !assigned.has(JSON.stringify([key,id])) &&
         !prior.some(f=>!f.accepted && covers(f,id)));

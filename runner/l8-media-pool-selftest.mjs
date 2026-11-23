@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {planAutoFollow,openAutoFollow} from './l8-auto-follow.mjs';
 import {planMediaTargets,mediaHistory,selectedPool,readPoolHistory,rememberPool,assertMediaEcho,checkMediaSend} from './l8-media-pool.mjs';
+import {reportDayStart} from './l8-report-day.mjs';
+import {poolBadges} from './l8-pool-badges.mjs';
 import {mediaSubmitJournal} from './l4-submit-journal.mjs';
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'media-follow-'));
 try{
@@ -58,5 +60,35 @@ try{
   const release=journal.begin('fixture');assert.throws(()=>journal.begin('concurrent'));
   journal.write({status:'accepted',taskId:'42',requestId:'fixture'});release();
   assert.equal(mediaSubmitJournal('A',book,'std',platform,[...target.advertiserIds].reverse()).read().taskId,'42');
+  const midnight=Date.parse('2026-11-23T00:00:00+08:00'),before=midnight-1;
+  const yesterday={...record,createdAt:before,updatedAt:before};
+  const daily=(rows,now)=>mediaHistory({account:'A',records:rows,history,since:reportDayStart(now)});
+  assert.equal(poolBadges([hit],'A',[entry(ids)],daily([yesterday],before))[0].members.length,50);
+  assert.deepEqual(poolBadges([hit],'A',[entry(ids)],daily([yesterday],midnight)),[]);
+  const nextPlan=plan(ids,'bid-3',daily([yesterday],midnight));
+  assert.equal(nextPlan.tasks[0].targets[0].mediaMode,'launch');
+  assert.deepEqual(plan(ids,'bid-3',daily([{...yesterday,updatedAt:midnight}],midnight)).tasks,[]);
+  assert.deepEqual(plan(ids,'bid-3',daily([{...waiting,updatedAt:before}],midnight)).heldBooks,[book]);
+  checkMediaSend(facts([yesterday])(platform,book),ids,midnight);
+  assert.throws(()=>checkMediaSend(facts([{...record,updatedAt:midnight}])(platform,book),ids,midnight+23*3600e3));
+  const originalNow=Date.now;
+  try {
+    Date.now=()=>before;
+    const j=mediaSubmitJournal('A',book,'std',platform,ids);
+    const unlock=j.begin('yesterday');j.write({status:'accepted',taskId:'1'});unlock();
+    assert.throws(()=>j.begin('same-day'));
+    Date.now=()=>midnight;
+    j.begin('new-day')();
+    Date.now=()=>midnight+86400e3;
+    assert.throws(()=>j.begin('still-unknown'));
+  } finally { Date.now=originalNow; }
+  const calls=[];
+  const midnightQueue=openAutoFollow(path.join(root,'overnight.json'),{now:()=>midnight,configured:()=>true,
+    readUpdate:()=>({at:midnight,plan:nextPlan}),execute:async(_a,t)=>{calls.push(t.book);return {status:'accepted'};}});
+  const stale={...nextPlan,tasks:structuredClone(nextPlan.tasks)};
+  stale.tasks[0].book='昨日旧书';
+  midnightQueue.start({...stale,snapshotAt:before});
+  await midnightQueue.tick();
+  assert.deepEqual(calls,[book]);
   console.log('媒体账户轮换验收通过：整换、部分换、换回、换档、乱序、追加、未决、并发及队列恢复。零平台写入。');
 }finally{fs.rmSync(root,{recursive:true,force:true});}

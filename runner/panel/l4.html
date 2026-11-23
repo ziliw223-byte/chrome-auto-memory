@@ -548,6 +548,12 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <label class="ck acc" title="旧版=标准版策略面（cl-std-nb）；仅 B 账号可用"><input type="radio" name="route" value="legacy"> 旧版</label>
     <label class="ck"><input type="checkbox" id="confirm"> 我确认执行（写操作）</label>
     <label class="ck" data-ad-submit title="使用本批各行选定的素材直接提交广告"><input type="checkbox" id="autoSubmit"> 直接提交广告</label>
+    <label data-ad-submit id="submitModeField" hidden>提交方式
+      <select id="submitMode"><option value="now">立即提交</option><option value="scheduled">定时提交</option></select>
+    </label>
+    <label data-ad-submit id="scheduleField" hidden>预约时间（北京时间）
+      <input id="scheduleTime" type="datetime-local" step="60">
+    </label>
     <button id="go" class="primary" disabled>生成策略</button>
     <button id="btnPause" class="primary" hidden>暂停</button>
     <button id="btnStop" class="mini" hidden>收工</button>
@@ -674,7 +680,24 @@ let paused = false;    // 暂停闸（2026-11-09）：true=在途跑完后停派
 let hardStop = false;  // 急停闸（2026-11-09）：true=已杀在途（/api/stop），在途行按「急停掐断」落仓
 const inflight = new Set();   // 急停兜底：在途请求 AbortController 集（急停统一 abort）
 let stopFlag = false;  // 收工闸（2026-11-09）：true=放弃剩余（剩行留表）
+function updateScheduleFields(){
+  const enabled = $('#autoSubmit').checked && !document.documentElement.hasAttribute('data-customer-panel');
+  const scheduled = enabled && $('#submitMode').value === 'scheduled';
+  $('#submitModeField').hidden = !enabled;
+  $('#scheduleField').hidden = !scheduled;
+  for (const id of ['autoSubmit','submitMode','scheduleTime']) $('#'+id).disabled = running;
+  const input = $('#scheduleTime');
+  const shanghai = time => new Date(time + 8 * 3600000).toISOString().slice(0,16);
+  const now = Date.now();
+  input.min = shanghai(Math.ceil(now / 60000) * 60000 + 15 * 60000);
+  input.max = shanghai(now + 13 * 86400000).slice(0,10) + 'T23:59';
+  input.required = scheduled;
+  const count = qrows.filter(r => (!r._queueState || r._queueState === 'pending') && String(r.book || '').trim()).length;
+  $('#go').textContent = scheduled ? '预约 ' + (input.value.replace('T',' ') || '选择时间') + ' 提交（' + count + ' 本）'
+    : enabled ? '立即提交广告' : '生成策略';
+}
 function refresh(){
+  updateScheduleFields();
   const has = qrows.some(r => String(r.book || '').trim());
   $('#l4Pool').disabled = !poolReady || running || poolSaving;
   $('#go').disabled = running || poolSaving || !has || !$('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除 → 恒须勾确认
@@ -892,6 +915,14 @@ $('#qrows').addEventListener('click', async e => {
 async function recoverL4Row(row){
   if (!row || running || row._recovering) return;
   if (!$('#confirm').checked) { $('#msg').textContent = '恢复前请勾选「我确认执行」'; return; }
+  let scheduledAt;
+  if (row._receipt?.error === 'schedule-invalid' || row._receipt?.submitState?.reason === 'schedule-invalid') {
+    updateScheduleFields();
+    if (!$('#autoSubmit').checked || $('#submitMode').value !== 'scheduled' || !$('#scheduleTime').reportValidity()) {
+      $('#msg').textContent = '请开启定时提交并重新选择北京时间，再重试此行'; return;
+    }
+    scheduledAt = $('#scheduleTime').value + ':00';
+  }
   let claim;
   try { claim = await L4Queue.claimRecovery(row); }
   catch (error) { $('#msg').textContent = '恢复未派发：' + String(error); return; }
@@ -900,7 +931,7 @@ async function recoverL4Row(row){
   let receipt;
   try {
     const response = await fetch('/api/l4/recover', { method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ recoveryId:claim.recoveryId, clientRunId:claim.clientRunId, action:claim.action, confirmReal:true,
+      body:JSON.stringify({ recoveryId:claim.recoveryId, clientRunId:claim.clientRunId, action:claim.action, confirmReal:true, scheduledAt,
         ...(!claim.recoveryId && claim.action === 'reconcile' ? { legacy:{
           row:{book:row.book,page:row.page,params:row.params,platform:row.plat,chain:row.chain,nc:row.nc,slot:row.slot,
             productId:row.productId,ingest:row.ingest,matIds:row.matIds}, acc:row.acc || acc(),route:row._receipt?.route || route(),
@@ -1191,7 +1222,12 @@ const cp = (v, label) => v ? `<span class="val" title="${esc(v)}">${esc(v)}</spa
 /* ── 仓库表格 ── */
 let storeRecs = [], ridSeq = 0;
 function storeRowHTML(rec){
-  const submitLabel = rec.submitState?.status === 'accepted' ? '策略已提交 · 任务 ' + rec.submitState.taskId : rec.submitState?.status === 'verified' ? '已提交并核实 · 任务 ' + rec.submitState.taskId : rec.autoSubmit ? (rec.submitState?.status === 'dry' ? '提交预检通过 · 未提交' : '提交未完成 · 请核对') : rec.autoSubmit === false ? '仅存策略' : '已存策略 · 提交状态未记录';
+  const appointment = typeof rec.scheduledAt === 'string' && rec.scheduledAt.replace('T',' ');
+  const submitLabel = appointment && ['accepted','verified'].includes(rec.submitState?.status)
+    ? '创量已受理预约 · ' + appointment + ' 北京时间 · 任务 ' + rec.submitState.taskId
+    : appointment && (rec.timeout || rec.recovery?.action === 'reconcile' || ['unknown','pending'].includes(rec.submitState?.status))
+    ? '预约结果待核对 · ' + appointment + ' 北京时间'
+    : rec.submitState?.status === 'accepted' ? '策略已提交 · 任务 ' + rec.submitState.taskId : rec.submitState?.status === 'verified' ? '已提交并核实 · 任务 ' + rec.submitState.taskId : rec.autoSubmit ? (rec.submitState?.status === 'dry' ? '提交预检通过 · 未提交' : '提交未完成 · 请核对') : rec.autoSubmit === false ? '仅存策略' : '已存策略 · 提交状态未记录';
   const del = `<button class="mini" data-rid-del="${rec.rid}" title="清空本行">✕</button>`;
   const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'} · ${PLAT_NAMES[rec.platform] || rec.platform} · ${CHAIN_NAMES[rec.chain] || rec.chain}${rec.saveState ? ' · ' + rec.saveState : ''}`;
   if (rec.status === 'fail'){
@@ -1347,6 +1383,10 @@ $('#go').addEventListener('click', async () => {
   if (!attempted){ $('#msg').textContent = qrows.length ? '没有待创建行；失败行请使用「重试保存 / 继续提交 / 核对结果」' : '待发表格无有效书名'; return; }
   const confirmReal = $('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除（恒真存单路）
   const autoSubmit = !document.documentElement.hasAttribute('data-customer-panel') && $('#autoSubmit').checked; // One explicit intention for the entire batch.
+  updateScheduleFields();
+  const scheduled = autoSubmit && $('#submitMode').value === 'scheduled';
+  if (scheduled && !$('#scheduleTime').reportValidity()) return;
+  const scheduledAt = scheduled ? $('#scheduleTime').value + ':00' : undefined;
   if (autoSubmit) {
     const missing = rows.filter(r => String(r.book || '').trim() && (!Array.isArray(r.matIds) || !r.matIds.length));
     if (missing.length) { $('#msg').textContent = '自动提交未开始：请先为这些书选择并保存素材：' + missing.map(r => '《' + r.book + '》').join('、'); return; }
@@ -1381,19 +1421,19 @@ $('#go').addEventListener('click', async () => {
     }
     r._queueState = 'running'; r._clientRunId = id; r._requestPending = true;
     renderQueue();
-    const appendRun = receipt => { const record = { acc: r.acc || acc(), accSet: r.accSet || '', accSetContext: r.accSetContext || null, route: route(), autoSubmit, materialCount: (r.matIds || []).length, runId: id, at: new Date().toISOString(), ...receipt }; appendStore(record); r._receipt = record; r._recovery = record.recovery; };
+    const appendRun = receipt => { const record = { acc: r.acc || acc(), accSet: r.accSet || '', accSetContext: r.accSetContext || null, route: route(), autoSubmit, scheduledAt, materialCount: (r.matIds || []).length, runId: id, at: new Date().toISOString(), ...receipt }; appendStore(record); r._receipt = record; r._recovery = record.recovery; };
     execN++;
     $('#msg').textContent = `执行 ${execN}/${attempted} · ${PLAT_NAMES[P]} · ${CHAIN_NAMES[C]} · 《${book}》（并行 ${CONC} 本 · 单本最长 10 分钟）`;
     try {
     let status = 0, j = null;
     const ctl = new AbortController(); inflight.add(ctl);   // 急停兜底：在途请求可被统一 abort
     try {
-      const resp = await fetch('/api/l4', { method:'POST', headers:{'Content-Type':'application/json'},
+      const resp = await fetch(scheduled ? '/api/l4/schedule' : '/api/l4', { method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ row:{ book, page:String(r.page||'').trim(), params:String(r.params||'').trim(), platform:P, chain:C, nc:String(r.nc||'').trim(), slot: r.slot || '',
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
-          l8Follow: r.l8Follow || undefined, matKind: r.matKind, matIds: Array.isArray(r.matIds) && r.matIds.length ? r.matIds : undefined, matNames: Array.isArray(r.matNames) && r.matNames.length ? r.matNames : undefined }, clientRunId:id, acc: r.acc || acc(), route: route(), accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit }), signal: ctl.signal });
+          l8Follow: r.l8Follow || undefined, matKind: r.matKind, matIds: Array.isArray(r.matIds) && r.matIds.length ? r.matIds : undefined, matNames: Array.isArray(r.matNames) && r.matNames.length ? r.matNames : undefined }, clientRunId:id, acc: r.acc || acc(), route: route(), accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, scheduledAt }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
     } catch (err){
       inflight.delete(ctl);
@@ -1468,6 +1508,9 @@ $('#go').addEventListener('click', async () => {
 });
 
 $('#confirm').addEventListener('change', refresh);
+$('#autoSubmit').addEventListener('change', refresh);
+$('#submitMode').addEventListener('change', refresh);
+$('#scheduleTime').addEventListener('input', updateScheduleFields);
 // 2026-11-16 作者令⑥：零写入预演 checkbox 及其监听整体删除
 document.addEventListener('change', e => {
   const r = e.target;

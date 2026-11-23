@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { verifyJzTicket, JZ_TICKET_ORIGIN, JZ_BUSINESS_HOST, JZ_BUSINESS_SCHEMA } from './jz-ticket.mjs';
 import { connectSessionPage } from './browser-session-state.mjs';
 const PORT = +(process.argv[2] || 9250);
+const sharedLogin=process.argv.includes('--shared-login');
 const OPEN_ONLY = process.argv.includes('--open-only');
 const tIdx = process.argv.indexOf('--timeout');
 const TIMEOUT_S = tIdx > 0 ? Math.max(10, +(process.argv[tIdx + 1] || 180)) : 180;
@@ -47,9 +48,14 @@ for (let attempt = 0; tabs?.length === 0 && attempt < 3; attempt++) {
 if(!tabs){out({ok:false,error:'port-down'});process.exit(4)}
 // Capture before any navigation, including --renew. Valid business windows are never reset.
 try { const ticket=await captureBusiness(tabs);if(ticket){if(!OPEN_ONLY){await new Promise(r=>setTimeout(r,5000));const final=await captureBusiness(await listTabs()||[]);if(!final||final.proof!==ticket.proof||final.token!==ticket.token)throw Error('jz-ticket-invalid');save(final)}out({ok:true,opened:true});process.exit(0)} }
-catch {out({ok:false,error:'jz-ticket-invalid',needHuman:true,port:PORT,retained:true,form:'headed'});process.exit(3)}
+catch {if(!sharedLogin){out({ok:false,error:'jz-ticket-invalid',needHuman:true,port:PORT,retained:true,form:'headed'});process.exit(3)}}
 // Preserve an existing business page without token for manual recovery.
-if(!businessPage(tabs) && !findLogin(tabs)) {
+if(sharedLogin && !findLogin(tabs)) {
+  try {
+    const r=await fetch('http://127.0.0.1:'+PORT+'/json/new?'+encodeURIComponent(LOGIN_URL),{method:'PUT',signal:AbortSignal.timeout(5000)});
+    if(!r.ok)throw Error('nav-fail');
+  } catch {out({ok:false,error:'nav-fail'});process.exit(4)}
+} else if(!businessPage(tabs) && !findLogin(tabs)) {
   const pg=tabs.find(t=>t.url&&!/^chrome/.test(t.url))||tabs.at(-1);
   if(!pg){out({ok:false,error:'no-tab'});process.exit(4)}
   let ws;
@@ -64,6 +70,6 @@ for(let waited=0;waited<=TIMEOUT_S;waited+=3){
   emptyPolls = tabs.length ? 0 : emptyPolls + 1;
   if (emptyPolls >= 3) { out({ok:false,error:'no-tab',needHuman:true,port:PORT}); process.exit(4); }
   try {const ticket=await captureBusiness(tabs);if(ticket){await new Promise(r=>setTimeout(r,5000));const final=await captureBusiness(await listTabs()||[]);if(!final||final.proof!==ticket.proof||final.token!==ticket.token)throw Error('jz-ticket-invalid');save(final)}}
-  catch {out({ok:false,error:'jz-ticket-invalid',needHuman:true,port:PORT,retained:true,form:'headed'});process.exit(3)}
+  catch {if(!sharedLogin){out({ok:false,error:'jz-ticket-invalid',needHuman:true,port:PORT,retained:true,form:'headed'});process.exit(3)}}
 }
 out({ok:false,error:'timeout',needHuman:true,port:PORT,retained:true,form:'headed',detail:'未等到原业务窗口有效认证，窗口已保留'});process.exit(3);

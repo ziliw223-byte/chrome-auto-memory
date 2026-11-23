@@ -15,6 +15,7 @@
 | 2026-11-21 | 书名污染 / 制作人前缀 / repot 前缀 / L8 跟投书名问题 | `runner/panel/l8-material-title.mjs`、`runner/l8-auto-follow-selftest.mjs` | 识别带序号的 repot 素材前缀，用完整书名查书，创意云仍按素材原名核验。 |
 | 2026-11-21 | L8 橙色标记 / 旧素材查重 / 同书的新素材 | `runner/l8-auto-follow.mjs`、`runner/panel/panel.mjs` | 自动跟投按历史提交记录过滤旧素材，同书有可派发的新素材才进入队列。 |
 | 2026-11-21 | 跟投结果颜色 / 每一种结果不同颜色 / 定位正在运行 | `runner/panel/l8.html` | 自动跟投结果按书的汇总状态着色，状态提示旁可滚动定位当前运行的书。 |
+| 2026-11-21 | 凤凰网是否复用链接 / 推广链接回执 | `runner/fh-api.mjs`、`runner/l8-auto-follow.mjs`、`runner/panel/l8.html` | L8 按档保存并显示凤凰网推广链接的复用、新建或待核对状态，已确认时附推广 ID 与创建时间。 |
 | 2026-11-21 | 凤凰网跟投生成参数失败 / L1 缺少可核验的书籍身份 | `runner/fh-api.mjs`、`runner/panel/l1-l4-contract.mjs` | 凤凰网成功回执提供账号代号和书籍 ID，按名查书时附上平台核验的完整书名，供 L8 交接校验。 |
 | 2026-11-21 | 宜阅跟投截断 / 书名截断 / 防贴错命名码 | `runner/panel/l1-l4-contract.mjs`、`runner/panel/panel.mjs` 的 `executeL8Follow` | L8 跟投以核验后的 L1 契约书名交给 L4 校验命名码，素材书名用于队列和去重。 |
 | 2026-11-21 | 创量已受理时间 / 北京时间 / 本轮跟投成功书目 / 本轮跟投统计 | `runner/panel/l8.html` | 查看各档创量受理时间，以及本轮受理书目和记录总数。 |

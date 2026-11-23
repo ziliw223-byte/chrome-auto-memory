@@ -40,14 +40,23 @@ test('候选直连只查询筛选报表，分页核验失败保留已发布快�
     if (parsed.pathname==='/admin/auth/login') return options.method==='POST' ? new Response(null,{status:302}) :
       new Response('<form method="post"><input type="password" name="password"><input name="_token" value="fixture"></form>');
     assert.equal(parsed.pathname,'/admin/DpAdvMaterialCostNewData');
-    assert(parsed.searchParams.has('convert_cost_max'));
+    assert.equal(parsed.searchParams.get('convert_cost_max'),'24');
     reports++;
-    const response=new Response(reportHtml({rows:1,total:1,team}));
+    const samples=[['抖小',2,7.2],['抖小',2,7.21],['抖大',2,24],['抖大',2,24.01],['抖小',1,6]];
+    const rows=samples.map(([tier,conv,cost],i)=>{
+      const cells=Array(headers.length).fill('1');
+      cells[headers.indexOf('剧集')]='测试-'+tier;
+      cells[headers.indexOf('素材id')]=String(i);
+      cells[headers.indexOf('转化数(计费时间)')]=conv;
+      cells[headers.indexOf('转化成本(计费时间)')]=cost;
+      return '<tr>'+cells.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
+    }).join('');
+    const response=new Response(reportHtml({rows:0,total:samples.length,team}).replace('<tbody>','<tbody>'+rows));
     Object.defineProperty(response,'url',{value:parsed.href});
     return response;
   });
   const collect=()=>runOnce({candidateOnly:true,direct:true,statePath,credentials:{username:'fixture',password:'fixture'}});
-  assert.equal((await collect()).ok,true);
+  assert.deepEqual((await collect()).hits.map(row=>row.素材id),['0','2']);
   const published=fs.readFileSync(statePath,'utf8');
   team=2;
   await assert.rejects(collect,/C 队/);

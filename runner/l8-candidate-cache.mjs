@@ -1,9 +1,9 @@
-// Each Panel instance has one C-team report source for account A.
+// Each Panel instance has one C-team report source shared by its follow queues.
 export function candidateCache({read, collect, now = Date.now}) {
   const day = time => new Date(time).toLocaleDateString('sv-SE', {timeZone:'Asia/Shanghai'});
   const ttl = 120000;
   const refreshAhead = 90000;
-  let pending, lastError, retryAt = 0;
+  let pending, lastError, change, retryAt = 0;
   function latest() {
     const time = now();
     let best = null;
@@ -23,9 +23,17 @@ export function candidateCache({read, collect, now = Date.now}) {
   function refresh() {
     if (pending) return pending;
     if (now() < retryAt) return Promise.reject(lastError);
+    const before = latest();
     pending = Promise.resolve().then(collect).then(()=>{
       const data = fresh();
       if (!data) throw Error('未取得当天有效的候选清单');
+      change = null;
+      if (before && before.date === data.date && before.ts !== data.ts) {
+        const key = row => JSON.stringify([row.剧集,row.素材id,row.素材名称]);
+        const old = new Set(before.hits.map(key));
+        const added = new Set(data.hits.map(key).filter(id=>!old.has(id)));
+        change = {ts:data.ts,added:added.size};
+      }
       lastError = null;
       return data;
     }).catch(error=>{
@@ -35,6 +43,6 @@ export function candidateCache({read, collect, now = Date.now}) {
     }).finally(()=>{pending = null;});
     return pending;
   }
-  return {latest, fresh, refresh, ensure:()=>fresh() || refresh(),
+  return {latest, fresh, refresh, status:()=>({collecting:!!pending,change}), ensure:()=>fresh() || refresh(),
     warm:()=>fresh(refreshAhead) || refresh(), error:()=>lastError?.message};
 }

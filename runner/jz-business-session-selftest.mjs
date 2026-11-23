@@ -39,6 +39,25 @@ const chrome={probePort:async()=>true,profilePath:p=>path.join(dir,p),launchChro
 const factory=new Function('fs','path','net','createHash','randomUUID','findOwnedSessionProcess','verifyJzTicket',source.replace(/^import .*;\r?$/gm,'').replace(/^export /gm,'')+'\nreturn {testJzSession,jzSessionReady,verifyJzSessionTicket};');const controller=factory(fs,path,{},createHash,randomUUID,async()=>owned?77:99,native);
 const accepted=await controller.testJzSession({root,account:'A',key,owner:'owner',records,chrome,version:'fixture-new',spawn:async(_f,args,env)=>{const r=run('jz-login-qr.mjs',{target:env.JZ_SESSION_FILE,env:{JZ_EXPECTED_BUSINESS_PROOF:env.JZ_EXPECTED_BUSINESS_PROOF}});return{exitCode:r.child.status,stdout:r.child.stdout}}});eq(accepted.ok,true);eq(launches,0);eq(records.get(key).authFingerprint.startsWith(JZ_BUSINESS_SCHEMA+':'),true);const restored=JSON.parse(JSON.stringify(records.get(key)));eq((await controller.verifyJzSessionTicket(restored,root)).proof,ticket.proof);
 const selected=panel.slice(panel.indexOf('async function selectedJzTicket('),panel.indexOf('async function accSetProbeLogin('));const select=new Function('ACCOUNT_WORK','LOGIN_TEST_SESSIONS','holdWorkPort','jzSessionReady','PROJECT_ROOT','chromeCtl','jzSessionFile',selected+';return selectedJzTicket;')({getStore:()=>({})},records,()=>{},controller.jzSessionReady,root,chrome,(r,k)=>path.join(r,'runner/tmp/account-session-v1',k+'.jz.json'));eq((await select('A',key)).record,records.get(key));identity={...data,id:'different'};await assert.rejects(select('A',key),{message:'jz-ticket-invalid'});checks++;identity=data;owned=false;await assert.rejects(select('A',key),{message:'jz-ticket-invalid'});checks++;
+// Shared Panel login and L1 ignore the tier-specific keys, including after a restart.
+const {sharedJzSession,verifySharedJz}=await import('./jz-shared-session.mjs');
+const shared=sharedJzSession(root,'A');
+eq(shared.port,9250);
+const legacy=records.get(key);
+legacy.savedReferences=['bid-2'];
+const helpers=panel.slice(panel.indexOf('async function sharedJzTicket('),panel.indexOf('async function selectedJzTicket('));
+const ports=[];
+const sharedPanel=new Function('PROJECT_ROOT','LOGIN_TEST_SESSIONS','ACCOUNT_WORK','CUSTOMER_PANEL','sharedJzSession','verifySharedJz','holdWorkPort',
+  helpers+';return {loginSharedJz,tierJzTicket,sharedJzStatus};')(root,records,{getStore:()=>({})},false,sharedJzSession,
+  (r,a,recs,session)=>verifySharedJz(r,a,recs,session,native),port=>ports.push(port));
+identity=data;
+eq((await sharedPanel.loginSharedJz('A',{})).sessionKey,shared.key);
+eq((await sharedPanel.tierJzTicket('A',key)).file,shared.file);
+records.clear();
+eq((await sharedPanel.tierJzTicket('A','different-old-tier-key')).file,shared.file);
+eq((await sharedPanel.sharedJzStatus('A',data.wechat_app_id)).alive,true);
+eq((await sharedPanel.sharedJzStatus('A','another-miniapp')).alive,false);
+eq(ports.every(port=>port===9250),true);
 // Run the real aggregate with NODE_OPTIONS inherited by its actual jz-api child.
 const aggregate=path.join(dir,'aggregate.mjs');fs.writeFileSync(aggregate,'import {probeMiniapp,probe} from '+JSON.stringify(new URL('./params-probe.mjs',import.meta.url).href)+';const result=process.env.JZ_AGG_TPL==="1"?await probe("九州",{JZ_APP_NAME:"夹具书城"}):await probeMiniapp("九州");console.log(JSON.stringify(result));');
 for(const templates of [false,true]){const audit=path.join(dir,'aggregate-'+templates+'.json');const child=spawnSync(process.execPath,[aggregate],{cwd:root,env:{...process.env,ACCOUNT:'A',JZ_SESSION_FILE:ready.target,JZ_AGG_TPL:templates?'1':'0',NODE_OPTIONS:'--import '+preload,JZ_BUSINESS_FIXTURE:JSON.stringify({audit})},encoding:'utf8',timeout:15000});eq(child.status,0);const out=JSON.parse(child.stdout);eq(out.whoami,'fixture-wx');eq(templates?out.recharge.length:out.cands.length,1);eq((child.stdout+child.stderr).includes(token),false);}

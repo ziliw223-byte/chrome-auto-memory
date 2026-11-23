@@ -466,7 +466,9 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 #l1PlatformSetup #afPlats .af-row:has([data-loginmsg]),
 #l1PlatformSetup :is(#btnSetDel,#btnSetCancel),
 .suite-account-view #accSetForm > :not(:first-child):not(#afLoginCredentials):not(:last-child),
-.suite-account-view #accSetForm .suite-account-field:has(:is(#afEdan,#afLib,[name=afLibIn])){display:none!important}
+.suite-account-view #accSetForm .suite-account-field:has([name=afLibIn]),
+html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-field:has(:is(#afEdan,#afLib)),
+[data-customer-panel] #l1DeliveryInputs :is(label[for=l1Edan],#l1Edan,label[for=l1LibId],#l1LibId){display:none!important}
 #afLoginCredentials>label:not(.ck){display:grid;gap:4px;margin:8px 0;max-width:28rem}
 #l1Delivery{margin:12px 0 18px}
 #l1Delivery[hidden],#l1Delivery [hidden]{display:none!important}
@@ -1457,7 +1459,7 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
   document.getElementById('afEdan').value = AF_DRAFT.edan || '';
   document.getElementById('afName').value = AF_DRAFT.name || '';
   document.getElementById('afSfx').value = AF_DRAFT.chanSfx || '';
-  document.getElementById('afLib').value = AF_DRAFT.libId || '';
+  document.getElementById('afLib').value = (CUSTOMER_PANEL ? AF_DRAFT.pendingLibId ?? AF_DRAFT.libId : AF_DRAFT.libId) || '';
   { // 2026-11-16 作者令「保存档前输入巨量和创量账户密码」：巨量/创量凭据位装载——编辑=档值优先；新建=档值→credDraft['巨量'/'创量'] 兜底（令①同款免重输）
     const sc = AF_DRAFT.sysCred || {};
     for (const [k, dk] of [['ocean', '巨量'], ['cl', '创量']]) {
@@ -1628,7 +1630,7 @@ async function savePlatformCredentials() {
   form.inert = true;
   try {
     const response = await afFetch('/api/accsets', { method:'POST', headers:{ 'Content-Type':'application/json' },
-      body:JSON.stringify({ op:'save-credentials', entry:{ id, acc: account, chain, name, loginName, deliveryPreset: entry.deliveryPreset, edan, chanSfx, revision, loginPlatforms, loginSystems } }) });
+      body:JSON.stringify({ op:'save-credentials', entry:{ id, acc: account, chain, name, loginName, deliveryPreset: entry.deliveryPreset, edan, chanSfx, revision, loginPlatforms, loginSystems, ...(CUSTOMER_PANEL && { libId: entry.libId }) } }) });
     const result = await response.json();
     if (!result.ok) { afMsg(result.note || result.error || '保存失败'); return; }
     B_SETS = result.sets; B_NB_SETS = result.nbSets || [];
@@ -2693,15 +2695,19 @@ function syncDeliveryHeader() {
     $('#l1Edan').value = tier?.edan || '';
     $('#l1LibIn').value = tier?.libIn === false ? '0' : '1';
     $('#l1LibId').value = tier?.libId || '';
-    $('#l1DeliveryStatus').textContent = builtin ? '沿用本机原配置。' : tier ? '' : '选自建档后可设置入库及商品库。';
+    $('#l1DeliveryStatus').textContent = builtin ? '沿用本机原配置。'
+      : CUSTOMER_PANEL && tier?.pendingLibId !== undefined ? '商品库 ID 已在投放账户保存，请在后续投放设置中验证。'
+      : tier ? '' : '请选择自建档。';
     for (const status of panel.querySelectorAll('[data-loginmsg]')) status.textContent = '';
   }
   updateDeliveryControls(tier);
 }
 function applyDeliveryHeader(draft) {
   if (accountWorkspace || currentDeliveryTier()?.id !== draft.id) return;
-  $('#afEdan').value = $('#l1Edan').value;
-  $('#afLib').value = $('#l1LibId').value;
+  if (!CUSTOMER_PANEL) {
+    $('#afEdan').value = $('#l1Edan').value;
+    $('#afLib').value = $('#l1LibId').value;
+  }
   for (const input of document.querySelectorAll('[name=afLibIn]')) input.checked = input.value === $('#l1LibIn').value;
   for (const input of document.querySelectorAll('[data-syscred]')) {
     const pair = draft.loginSystems?.[input.dataset.syscred];
@@ -2864,9 +2870,9 @@ function authStatusNote(status, fallback = '会话未就绪') {
 async function authGate(rows) {
   const selected = currentDeliveryTier();
   if (selected && rows.some(row => rowLive(row) && row.accSet === selected.id) &&
-      ($('#l1Edan').value.trim() !== (selected.edan || '') ||
-       $('#l1LibIn').value !== (selected.libIn === false ? '0' : '1') ||
-         $('#l1LibId').value.trim() !== String(selected.libId || ''))) {
+      ($('#l1LibIn').value !== (selected.libIn === false ? '0' : '1') ||
+       (!CUSTOMER_PANEL && ($('#l1Edan').value.trim() !== (selected.edan || '') ||
+         $('#l1LibId').value.trim() !== String(selected.libId || ''))))) {
     return { ok:false, why:'顶部投放参数有未保存的修改，请先保存投放设置' };
   }
   const scopes = new Map();

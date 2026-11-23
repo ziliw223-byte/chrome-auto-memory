@@ -603,6 +603,15 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     if (all.some(row => row.id !== e.id && (row.loginName || row.name) === loginName)) throw Error('档位显示名已使用');
     const preset = e.deliveryPreset === undefined ? previous?.deliveryPreset : normalizeDeliveryPreset(e.deliveryPreset);
     const saved = { ...(previous || shell), instanceId: previous ? poolInstance(previous) : randomUUID(), loginScope: previous ? previous.loginScope || previous.id : randomUUID(), ...(preset && { deliveryPreset: preset }), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
+    if (e.libId !== undefined) {
+      const libraryId = String(e.libId).trim();
+      if ((libraryId || saved.libId) && !LIB_ID_RE.test(libraryId)) throw Error('商品库 ID 须为 6~24 位数字');
+      saved.edan = shell.edan;
+      saved.name = shell.name;
+      // The active library and its product table must switch together at delivery validation.
+      if (libraryId === String(saved.libId || '')) delete saved.pendingLibId;
+      else saved.pendingLibId = libraryId;
+    }
     delete saved.l1Only;
     if (previous?.loginSystems?.cl?.account !== loginSystems.cl?.account) delete saved.awemeBindings;
     if (previous) d.sets[d.sets.indexOf(previous)] = saved;
@@ -630,6 +639,10 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const vp = validatePlats(e.plats, acc, e.chain, true); if (vp) throw new Error(vp);
     e = { ...e };
     delete e.deliveryPreset;
+    if (previous?.pendingLibId !== undefined && e.libId !== previous.pendingLibId) {
+      throw Error('商品库 ID 已变更，请重新打开后续投放设置');
+    }
+    delete e.pendingLibId;
     if (previous?.deliveryPreset) e = { ...e, deliveryPreset: previous.deliveryPreset };
     if (previous?.loginPlatforms) {
       e = { ...e, loginPlatforms: previous.loginPlatforms, loginSystems: previous.loginSystems, loginName: previous.loginName };

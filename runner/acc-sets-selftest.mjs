@@ -234,6 +234,16 @@ try {
     assert.equal(updated.chanSfx,'-renamed90');
     assert.equal(updated.loginName,'七猫新名称');
     assert.equal(sets.platformLoginConfigured(updated,'七猫'),false);
+    const settings = { ...updated, name:'常规-微小', edan:'微小', libId:'000000000456' };
+    sets.accSetsSave(settings, { expectedRevision:updated.revision, credentialsOnly:true });
+    const configured = sets.bSetOf(draft.id,'A','std');
+    assert.equal(configured.edan,'微小');
+    assert.equal(configured.libId,'');
+    assert.equal(configured.pendingLibId,'000000000456');
+    assert.deepEqual(configured.plats,updated.plats);
+    assert.throws(() => sets.accSetsSave({ ...settings, libId:'invalid' }, {
+      expectedRevision:configured.revision, credentialsOnly:true,
+    }), /商品库 ID/);
   });
   check('last NB tier can be deleted, retires its ID and leaves other accounts intact', () => {
     sets.accSetsSave(null,{deleteId:'nbid-1',acc:'A'});

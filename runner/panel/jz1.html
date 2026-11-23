@@ -809,7 +809,6 @@ let CRED_DRAFT = {};  // 凭据草稿（2026-11-16 作者令①：GET credDraft�
 let AF_OWNER = '';
 let L1_INITIALIZING = '';
 let AF_DRAFT = null;  // 档管理编辑中草稿（深拷，保存时才落）
-let AF_RESERVED_IDS = [], AF_RESERVED_SUFFIXES = [];
 let AF_EDIT_VERSION = 0, AF_SAVING = false;
 const AF_REQUESTS = new Map();
 let AF_MEMORY = null, AF_MEMORY_HYDRATING = false, AF_MEMORY_BOOTED = false;
@@ -934,7 +933,7 @@ async function loadAccSets(){
   const manager = accountWorkspace ? $('#accMgr') : null;
   try {
     const r = await fetch('/api/accsets'); const j = await r.json();
-    if (j.ok) { ACC_SET_ACCOUNT = j.acc || ''; AF_RESERVED_IDS = j.reservedIds || []; AF_RESERVED_SUFFIXES = j.reservedSuffixes || []; if (Array.isArray(j.plats)) AF_PLATS.splice(0, AF_PLATS.length, ...j.plats); if (Array.isArray(j.templatePlats)) AF_TPL_PLATS.splice(0, AF_TPL_PLATS.length, ...j.templatePlats); B_SETS = j.sets; B_NB_SETS = j.nbSets || []; if (j.reservedIds) AF_RESERVED_IDS = j.reservedIds; if (j.reservedSuffixes) AF_RESERVED_SUFFIXES = j.reservedSuffixes; CRED_DRAFT = j.credDraft || {}; cidBarKey = ''; cidBarNbKey = ''; renderCidBar(); renderCidBarNb(); renderAccSetList(); afMemoryRender();
+    if (j.ok) { ACC_SET_ACCOUNT = j.acc || ''; if (Array.isArray(j.plats)) AF_PLATS.splice(0, AF_PLATS.length, ...j.plats); if (Array.isArray(j.templatePlats)) AF_TPL_PLATS.splice(0, AF_TPL_PLATS.length, ...j.templatePlats); B_SETS = j.sets; B_NB_SETS = j.nbSets || []; CRED_DRAFT = j.credDraft || {}; cidBarKey = ''; cidBarNbKey = ''; renderCidBar(); renderCidBarNb(); renderAccSetList(); afMemoryRender();
       if (manager) manager.dataset.accountLoad = ACC_SET_ACCOUNT;
       if (!accountWorkspace) importL8FollowRows(j.acc);
       if (!AF_MEMORY_BOOTED && accountWorkspace) {
@@ -1376,8 +1375,11 @@ function afNextId(chain){ // 下一个自建档号：std=bid-N（N≥2，bid-1 �
   const pfx = chain === 'nb' ? 'nbid' : 'bid';
   const start = chain === 'nb' ? 1 : 2;
   const list = chain === 'nb' ? (B_NB_SETS || []) : (B_SETS || []).filter(x => !x.builtin);
-  const nums = [...list.map(x => x.id), ...AF_RESERVED_IDS.filter(id => id.startsWith(pfx + '-')), ...afMemoryRows().map(record => record.entry.id).filter(id => id.startsWith(pfx + '-'))].map(id => Number(String(id).slice(String(id).indexOf('-') + 1)) || 0);
-  return `${pfx}-${nums.length ? Math.max(...nums) + 1 : start}`;
+  const occupied = [...list, ...afMemoryRows().map(record => record.entry)];
+  const suffix = chain === 'nb' ? '-n' : '-b';
+  let n = start;
+  while (occupied.some(row => row.id === pfx + '-' + n || row.chanSfx === suffix + n)) n++;
+  return pfx + '-' + n;
 }
 function updateAccountSaveLabel(){
   document.getElementById('btnSetSave').textContent = accountWorkspace ? '保存投放账户' : L1_INITIALIZING ? '保存平台参数' : '保存档（先双探针）';
@@ -1420,12 +1422,12 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
       let n = Number(afNextId(chain).split('-')[1]);
       const prefix = chain === 'nb' ? 'nbid' : 'bid';
       const suffix = chain === 'nb' ? '-n' : '-b';
-      while (AF_RESERVED_IDS.includes(`${prefix}-${n}`) || AF_RESERVED_SUFFIXES.includes(`${suffix}${n}`) || rows.some(x => x.id === `${prefix}-${n}` || x.chanSfx === `${suffix}${n}`)) n++;
+      while (rows.some(x => x.id === `${prefix}-${n}` || x.chanSfx === `${suffix}${n}`)) n++;
       AF_DRAFT.id = `${prefix}-${n}`;
       AF_DRAFT.chanSfx = `${suffix}${n}`;
       AF_DRAFT.pool = []; AF_DRAFT.revision = 'new';
       delete AF_DRAFT.loginName;
-      for (const key of ['poolCount', 'createdAt', 'updatedAt']) delete AF_DRAFT[key];
+      for (const key of ['loginScope', 'instanceId', 'poolCount', 'createdAt', 'updatedAt']) delete AF_DRAFT[key];
     }
     document.querySelectorAll('input[name=afChain]').forEach(r => { r.checked = r.value === chain; r.disabled = true; }); // 编辑锁档类型（同锁 id）
   } else {
@@ -1782,10 +1784,17 @@ async function saveSet(){
   btn.disabled = true;
   afMsg(platformOnly ? '正在保存平台参数…' : '保存中…（登录核验 → 账户、模板和商品库校验 → 保存 → 回收本次空闲测试会话）');
   try {
-    const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(platformOnly
+    const submit = restoreInstanceId => afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(platformOnly
       ? { ownerDraft:AF_OWNER, op:'save-platform', plat:platformOnly, entry:{ id:e.id, acc:e.acc, chain:e.chain, edan:e.edan, revision:e.revision, plats:{ [platformOnly]:e.plats[platformOnly] } } }
-      : { ownerDraft:AF_OWNER, op:'save', entry:e }) });
-    const j = await r.json();
+      : { ownerDraft:AF_OWNER, op:'save', entry:e, restoreInstanceId }) }).then(response => response.json());
+    let j = await submit();
+    if (j.poolChoices?.length) {
+      const labels = j.poolChoices.map((row, i) => (i + 1) + '. ' + row.id + ' ' + row.loginName + ' · ' + new Date(row.deletedAt).toLocaleString());
+      const choice = prompt('同一账户池有多个历史档。输入要恢复的序号，取消可继续编辑。\n' + labels.join('\n'));
+      const selected = j.poolChoices[Number(choice) - 1];
+      if (!selected) { afMsg('尚未恢复或保存，请核对历史档。'); return; }
+      j = await submit(selected.instanceId);
+    }
     if (!j.ok) {
       const details = String(j.note || j.error || '保存被拒');
       if (AF_EDITING && [details, j.error].some(value => String(value).includes('revision-conflict'))) {
@@ -1794,7 +1803,7 @@ async function saveSet(){
       } else afMsg('✗ ' + details.slice(0, 420));
       return;
     }
-    B_SETS = j.sets; B_NB_SETS = j.nbSets || []; if (j.reservedIds) AF_RESERVED_IDS = j.reservedIds; if (j.reservedSuffixes) AF_RESERVED_SUFFIXES = j.reservedSuffixes;
+    B_SETS = j.sets; B_NB_SETS = j.nbSets || [];
     cidBarKey = ''; cidBarNbKey = '';
     renderAccSetList(); renderCidBar(); renderCidBarNb();
     document.getElementById('accSetForm').hidden = true;
@@ -1841,9 +1850,6 @@ async function delSet(id) {
       body:JSON.stringify({ op:'delete', acc:tier.acc, id, revision:tier.revision }) });
     const result = await response.json();
     if (!result.ok) { status.textContent = '删除失败：' + (result.note || result.error || '请求未通过'); return; }
-    AF_RESERVED_IDS = result.reservedIds || [...new Set([...AF_RESERVED_IDS, id])];
-    if (tier.chanSfx) AF_RESERVED_SUFFIXES = [...new Set([...AF_RESERVED_SUFFIXES, tier.chanSfx])];
-    if (result.reservedSuffixes) AF_RESERVED_SUFFIXES = result.reservedSuffixes;
     B_SETS = result.sets; B_NB_SETS = result.nbSets || [];
     cidBarKey = ''; cidBarNbKey = '';
     if (AF_DRAFT?.id === id) {
@@ -2156,7 +2162,7 @@ function stageBooks(platforms, selectedChain, selectedSet, multi = false) {
     return;
   }
   for (const p of push) {
-    for (const code of platforms) qrows.push({ book: p.book || '', bid: p.bid || '', plat: code, chain: selectedChain, accSet: selectedSet });
+    for (const code of platforms) qrows.push({ book: p.book || '', bid: p.bid || '', plat: code, chain: selectedChain, accSet: selectedSet, instanceId: selectedInstance(selectedSet) });
   }
   $('#books').value = keep.join('\n');
   renderDraftPrev(); renderQueue(); refresh();
@@ -2231,11 +2237,20 @@ function chainOpts(cur){
   return Object.entries(CHAIN_NAMES)
     .map(([v, n]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${n}</option>`).join('');
 }
+function selectedInstance(id) {
+  return [...(B_SETS || []), ...(B_NB_SETS || [])].find(set => set.id === id)?.instanceId;
+}
+function rowMatchesSet(row, set) {
+  return row.accSet === set.id && (row.instanceId || 'legacy:' + row.accSet) === (set.instanceId || 'legacy:' + set.id);
+}
 function rowAccSetOptions(row){
   const sets = (row.chain === 'nb' ? B_NB_SETS : B_SETS) || [];
   const emptyLabel = CUSTOMER_PANEL || (row.chain === 'std' && acc() === 'B') ? '请选择账户档' : '原配置';
   const options = [['', emptyLabel], ...sets.map(set => [set.id, set.builtin ? `${set.id}（原配置）` : set.id])];
-  if (row.accSet && !sets.some(set => set.id === row.accSet)) options.push([row.accSet, `${row.accSet}（不可用）`]);
+  if (row.accSet && !sets.some(set => rowMatchesSet(row, set))) {
+    return '<option selected disabled>原档位已删除，请重新选档</option>' +
+      options.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('');
+  }
   return options.map(([id, label]) => `<option value="${esc(id)}"${id === row.accSet ? ' selected' : ''}>${esc(label)}</option>`).join('');
 }
 function renderQueue(){
@@ -2271,6 +2286,7 @@ $('#qrows').addEventListener('change', e => {
   const row = qrows[+el.dataset.i], field = el.dataset.f;
   row[field] = el.value;
   if (field === 'chain') row.accSet = CHAIN_SEL[row.chain];
+  if (field === 'chain' || field === 'accSet') row.instanceId = selectedInstance(row.accSet);
   if (field === 'chain' || (CUSTOMER_PANEL && field === 'accSet')) renderQueue();
   refresh();   // 2026-11-14 行级链/平台改动后重估「常规·账户池」显隐（change 只写数据不重渲，钩子收不到 → 漏更新）
 });
@@ -3143,7 +3159,10 @@ async function sendToL4Inner(rows){
 }
 function storeRowHTML(rec){
   const del = `<button class="mini" data-rid-del="${rec.rid}" title="清空本行">✕</button>`;
-  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'} · ${PLAT_NAMES[rec.plat] || rec.plat} · ${CHAIN_NAMES[rec.chain] || rec.chain}`;
+  const sets = rec.chain === 'nb' ? B_NB_SETS : B_SETS;
+  const removed = sets && rec.accSetContext && rec.acc === ACC_SET_ACCOUNT &&
+    !sets.some(set => rowMatchesSet({accSet:rec.accSet, instanceId:rec.accSetContext.instanceId}, set));
+  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'}${removed ? '（原档位已删除）' : ''} · ${PLAT_NAMES[rec.plat] || rec.plat} · ${CHAIN_NAMES[rec.chain] || rec.chain}`;
   if (rec.status === 'running'){
     // 2026-11-09 仓库进度条：跑中行=进度条按跑手 [stage] 阶段走格 + 当前阶段名 + 最新日志行（轮询刷新）
     const STAGES = ['启动', '登录', '搜书', '备参', '建链', '回查'];
@@ -3285,7 +3304,7 @@ $('#go').addEventListener('click', async () => {
   const invalid = rows.flatMap((r, index) => {
     if (!rowLive(r)) return [];
     const sets = r.chain === 'nb' ? B_NB_SETS : B_SETS;
-    const valid = r.accSet ? sets?.some(set => set.id === r.accSet) : (!CUSTOMER_PANEL && (r.chain === 'nb' || acc() !== 'B'));
+    const valid = r.accSet ? sets?.some(set => rowMatchesSet(r, set)) : (!CUSTOMER_PANEL && (r.chain === 'nb' || acc() !== 'B'));
     return valid ? [] : [index + 1];
   });
   if (invalid.length) {
@@ -3361,7 +3380,7 @@ $('#go').addEventListener('click', async () => {
     appendStore(runRec);   // 2026-11-09 仓库进度条：派发即入仓占行，结果到达后原地替换
     let status = 0, j = null;
     try {
-      const rr = await postTO('/api/jz1', { books: [{ book, id: bid }], platform: P, acc: A, chain: C, accSet, confirmReal: true }, L1_FETCH_TIMEOUT);
+      const rr = await postTO('/api/jz1', { books: [{ book, id: bid }], platform: P, acc: A, chain: C, accSet, instanceId:r.instanceId, confirmReal: true }, L1_FETCH_TIMEOUT);
       status = rr.status; j = rr.json;
       timeoutStreak = 0;   // 任一非超时响应到达清零（含失败响应）
     } catch (err){
@@ -3447,7 +3466,7 @@ document.addEventListener('change', e => {   // 2026-11-17：账号单选栏删�
 });   // 2026-11-08：改事件委托（账号单选按服务集动态重渲后原 forEach 绑定失效）
 
 function saveL1Workspace(queue = qrows) {
-  const rows = queue.filter(rowLive).map(({ book, bid, plat, chain, accSet, l8Follow }) => ({ book, bid, plat, chain, accSet, l8Follow }));
+  const rows = queue.filter(rowLive).map(({ book, bid, plat, chain, accSet, instanceId, l8Follow }) => ({ book, bid, plat, chain, accSet, instanceId, l8Follow }));
   sessionStorage.setItem(workspaceKey, JSON.stringify({ books: $('#books').value, rows, chains: CHAIN_SEL, tier: chainSelEl().value, platform: plat() }));
 }
 
@@ -3460,20 +3479,20 @@ function importL8FollowRows(account) {
     if (!account || inbox.account !== account || !Array.isArray(inbox.rows) || !inbox.rows.length ||
         inbox.rows.some(row => !row || typeof row.book !== 'string' || !row.book.trim() ||
           !Object.hasOwn(PLAT_NAMES, row.plat) || !Object.hasOwn(CHAIN_NAMES, row.chain) ||
-          !(row.chain === 'nb' ? B_NB_SETS : B_SETS)?.some(set => set.id === row.accSet) ||
+          !(row.chain === 'nb' ? B_NB_SETS : B_SETS)?.some(set => rowMatchesSet(row, set)) ||
           !platformEnabled(row.plat, row.chain, row.accSet))) {
       $('#msg').textContent = 'L8 跟投未加入：账户档或平台配置已变更，请回 L8 重新选择。';
       return;
     }
     const queue = qrows.slice();
-    for (const { book, plat: platform, chain, accSet, l8Follow } of inbox.rows) {
+    for (const { book, plat: platform, chain, accSet, instanceId, l8Follow } of inbox.rows) {
       const title = book.trim();
-      const index = queue.findIndex(row => String(row.book || '').trim() === title && (row.plat || plat()) === platform && row.chain === chain && row.accSet === accSet);
+      const index = queue.findIndex(row => String(row.book || '').trim() === title && (row.plat || plat()) === platform && row.chain === chain && row.accSet === accSet && row.instanceId === instanceId);
       if (index >= 0) {
         if (l8Follow) queue[index] = { ...queue[index], l8Follow };
         continue;
       }
-      queue.push({ book: title, bid: '', plat: platform, chain, accSet, l8Follow });
+      queue.push({ book: title, bid: '', plat: platform, chain, accSet, instanceId, l8Follow });
     }
     if (!tierPicked()) {
       const first = inbox.rows[0];

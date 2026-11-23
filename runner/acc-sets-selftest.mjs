@@ -196,8 +196,9 @@ try {
   delete process.env.CL_ACC_POOL;
   delete process.env.CL_ACC_LEDGER;
   for (const acc of ['A', 'B']) {
-    check(acc + ' selected NB pool path', () => assert.match(rotate.resolvePaths(acc, 'nbid-1', { dir: temp }).pool, new RegExp('acc-set-pool-' + acc.toLowerCase() + '-nbid-1-[a-f0-9]{64}\\.json$')));
-    check(acc + ' selected NB ledger path', () => assert.match(rotate.resolvePaths(acc, 'nbid-1', { dir: temp }).ledger, new RegExp('cl-acc-ledger-' + acc.toLowerCase() + '-nbid-1\\.json$')));
+    const identity = sets.bSetOf('nbid-1',acc).instanceId;
+    check(acc + ' selected NB pool path', () => assert.match(rotate.resolvePaths(acc, 'nbid-1', { dir: temp }).pool, new RegExp('acc-set-pool-' + acc.toLowerCase() + '-' + identity + '-[a-f0-9]{64}\\.json$')));
+    check(acc + ' selected NB ledger path', () => assert.match(rotate.resolvePaths(acc, 'nbid-1', { dir: temp }).ledger, new RegExp('cl-acc-ledger-' + acc.toLowerCase() + '-' + identity + '\\.json$')));
   }
   process.env.CL_ACC_POOL = path.join(temp, 'pool.json');
   process.env.CL_ACC_LEDGER = path.join(temp, 'ledger.json');

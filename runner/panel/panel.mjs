@@ -50,7 +50,7 @@ import { openRecoveryStore, recoveryAction } from '../l4-recovery-store.mjs';
 import { resolveL4LedgerScope } from '../l4-ledger-scope.mjs';
 import { computePublicSourceBuild } from '../public-source-build.mjs';
 import { setStrategyVariant } from '../acc-set-strategy.mjs';
-import { makeRunContext, cleanL1BusinessEnv, assertL4Context, assertExecutionContext } from '../acc-set-context.mjs';
+import { poolInstance, poolStorageKey, makeRunContext, cleanL1BusinessEnv, assertL4Context, assertExecutionContext } from '../acc-set-context.mjs';
 import * as chromeCtl from '../chrome-ctl.mjs';
 import { findOwnedSessionProcess } from '../login-session-process.mjs';
 import { ncBook, clStrategyName } from '../nc.mjs'; // 2026-11-04 L4 页：命名码 B 段校验 + 策略名回显（纯函数，无副作用）
@@ -61,7 +61,7 @@ import { loadMachine, resolveAccounts, resolveAsset, resolveL4Ports, resolveRole
 import { checkLocalAccountArchives } from '../account-compat.mjs';
 import { customerMode, apNode, AP_FILE, AP_KEYS, apReload } from '../account-params.mjs'; // 2026-11-09 客户机 L4 接线（作者拍板「走推荐」）：客户 NB 走智擎 cl-run4、模板名走 clTplOf（禁用作者写死值）；apNode=账号名称/小程序名客户化（2026-11-09）；AP_FILE/AP_KEYS/apReload=2026-11-13 客户机配置自服务写路径
 import { l1DeployValidate, l1DeployEffective, l1Reload } from '../l1-params.mjs'; // 2026-11-13 L1 配置自服务：deploy 段校验（与 --selftest 同源 DEPLOY_SCHEMA）+ effective（页面 placeholder 真源）；l1Reload=panel 直写文件后弃缓存防 stale
-import { bSetsList, bSetOf, accSetsSave, platformLoginConfigured, systemLoginConfigured, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, credDraftRead, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision, accSetReservations } from '../acc-sets.mjs'; // 账户档与退休身份元数据
+import { bSetsList, bSetOf, accSetsSave, platformLoginConfigured, systemLoginConfigured, B_BUILTIN, ACC_SET_PLATS, setName, validateBSet, validatePlats, validateClTpl, validatePool, validatePoolDraft, validateUnique, credDraftRead, validateSysCred, accSetsSupported, accSetPlatforms, accSetConfiguredPlatforms, accSetTemplatePlatforms, whoamiGate, assertAccSetRevision } from '../acc-sets.mjs'; // 账户档与退休身份元数据
 import { probe as paramsProbe, probeMiniapp as paramsProbeMiniapp, probeAcct as paramsProbeAcct } from '../params-probe.mjs'; // 2026-11-14 v2 探针层（作者令1）：8 平台 *_LIST_TPL 零写入枚举档聚合（供选择而非填写 + 单平台刷新）；v3 加小程序枚举 probeMiniapp；v4 加点众账号枚举 probeAcct（账号捆绑带出小程序）
 import { readState, writeState, readEvents, deriveStatus, lockInfo, DEFAULT_DIR, STATE_PATH, PAUSE_FLAG, SHELF_PATH, readShelf, writeShelf, mergeShelf, bookTitle, upsertShelfFails, estimateDisk, DL_ROOT } from '../l5-status.mjs'; // 2026-11-09 L5 素材上传流水线接入（源自桌面副本 11111 快照）；2026-11-10 项2/5 同步补 PAUSE_FLAG/bookTitle/upsertShelfFails
 import { FREE_PLATFORMS, FREE_MUSIC_PRESETS, FREE_IMAGE_PRESETS, isMusicPreset, isImagePreset } from '../tt-free-lib.mjs'; // 2026-11-11 L5 平台免费内容（词表真源，禁前端复写）
@@ -295,7 +295,7 @@ const loginTestKey = (plat, slot, user, pass, account = '', legacyBid = '') => {
 function loginTestKeys(plat, slot, user, pass, account, bid, entries) {
   const keys = [loginTestKey(plat, slot, user, pass, account)];
   if (CUSTOMER_PANEL && !automaticSession(plat)) {
-    const historicalBids = new Set([...entries.map(entry => entry.id), bid].filter(Boolean));
+    const historicalBids = new Set([...entries.map(entry => entry.loginScope || entry.id), bid].filter(Boolean));
     for (const id of historicalBids) keys.push(loginTestKey(plat, slot, user, pass, account, id));
   }
   return keys;
@@ -303,7 +303,9 @@ function loginTestKeys(plat, slot, user, pass, account, bid, entries) {
 async function resolveLoginTestKey(plat, slot, user, pass, account, bid) {
   const entries = CUSTOMER_PANEL && !automaticSession(plat) ? [...bSetsList(account, 'std'), ...bSetsList(account, 'nb')] : [];
   if (CUSTOMER_PANEL && !automaticSession(plat) && /^(?:bid|nbid)-[1-9]\d*$/.test(bid)) {
-    const scoped = loginTestKey(plat,slot,user,pass,account,bid);
+    const owner = entries.find(entry => entry.id === bid);
+    const scoped = loginTestKey(plat,slot,user,pass,account,owner?.loginScope || bid);
+    if (owner?.loginScope && owner.loginScope !== bid) return scoped;
     if (LOGIN_TEST_SESSIONS.has(scoped)) return scoped;
     const legacy = loginTestKey(plat,slot,user,pass,account);
     if (LOGIN_TEST_SESSIONS.has(legacy)) {
@@ -381,7 +383,7 @@ function refreshSessionReferences(account) {
       if (keys.has(key)) return true;
       if (!CUSTOMER_PANEL || automaticSession(record.plat)) return false;
       return sessionReferences([entry], (plat, slot, user, pass, acc) =>
-        loginTestKey(plat, slot, user, pass, acc, entry.id)).has(key);
+        loginTestKey(plat, slot, user, pass, acc, entry.loginScope || entry.id)).has(key);
     }).map(entry => entry.id);
   }
   LOGIN_TEST_SESSIONS.flush();
@@ -1280,7 +1282,7 @@ async function accSetPreLogin(e, leases = new Map()) {
 //   入库=是 && libId && std 链 → 保存时按档库重导商品表快照；L4 组合账按档分表+分账本（l4Run/state/reset 同源）。
 //   台账/快照=各机各账（禁互推防串账）；换库=旧表旧账本 .bak-<ts> 后重导、账本重置。
 const accSetLibFile = (acc, id) => path.join(PROJECT_ROOT, 'runner', 'assets', `accset-lib-${String(acc).toLowerCase()}-${id}.tsv`);
-const accSetLedgerFile = (acc, id) => path.join(PROJECT_ROOT, 'runner', `cl-combo-accset-${String(acc).toLowerCase()}-${id}.json`);
+
 // L4 ledger scope helpers: shared state/reset contract, tested with injected ledger boundaries.
 function l4LedgerScope(input, combo, advertiserIds) {
   return resolveL4LedgerScope({ acc: input.acc || L4_ACC()[0] || '', chain: input.chain || 'std', set: input.set || '', advertiserIds }, {
@@ -1389,8 +1391,7 @@ async function accSetSaveProbes(e, leases = new Map(), tested = null) { // 保�
     const pr = await run('products', { libId }, 'products');
     if (!pr.ok) return { ...pr, note: `商品库探针失败(${pr.stage} exit=${pr.exitCode})：${pr.note || ''}` };
     if (!pr.j.rows || !pr.j.rows.length) return { ok: false, error: 'probe-lib-empty', note: `商品库ID ${libId} 不存在或商品 0 行——请核对创量商品库ID后重试（保存前必探，2026-11-17 作者令⑦）` };
-    lib = { libId, total: pr.j.rows.length };
-    lib = { libId, total: pr.j.rows.length, rows: pr.j.rows, file: path.basename(accSetLibFile(e.acc, e.id)) };
+    lib = { libId, total: pr.j.rows.length, rows: pr.j.rows };
   }
   const bindings = {};
   const ids = e.pool.map(row => row.id);
@@ -1493,7 +1494,7 @@ function ensureExclusive(fn) {
 const l1PlatformTails = new Map();
 let l1StopGeneration = 0;
 let fhL1Busy = false;
-function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected = () => false) {
+function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected = () => false, instanceId) {
   const generation = l1StopGeneration;
   const cancelled = () => disconnected() || generation !== l1StopGeneration;
   const run = async () => {
@@ -1504,7 +1505,7 @@ function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected = 
     if (!readLease) return { ok: false, error: 'l1-lease-failed' };
     try { return await withAccountWork(acc, 'l1', () => {
       ACCOUNT_WORK.getStore().cancelled = cancelled;
-      return runL1Once(platform, acc, books, confirmReal, chain, accSet);
+      return runL1Once(platform, acc, books, confirmReal, chain, accSet, instanceId);
     }); } finally { releaseLease(readLease); }
   };
   const dispatch = async () => {
@@ -1526,7 +1527,7 @@ function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected = 
     if (l1PlatformTails.get(key) === tail) l1PlatformTails.delete(key);
   });
 }
-async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
+async function runL1Once(platform, acc, books, confirmReal, chain, accSet, instanceId) {
   if (!businessAllowed()) return lockedResult();
   const ch = chain === 'nb' ? 'nb' : 'std'; // 2026-11-03 作者令 NB 并入本页：nb → env 注入 L1_CHAIN=nb（跑手据此 E段/充值/回传走 NB 档；缺省 std 零变化）
   // 2026-11-14 作者令清理：C·常规 cid-1/cid-2 选池闸与注入整体移除（C 回退 cid-1 原配置缺省）；
@@ -1563,6 +1564,9 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
   if (L1C.plats.has(platform)) return { ok: false, error: 'login-refresh-running', note: `平台「${L1_PLATS[platform] ? L1_PLATS[platform].name : platform}」正在登录缓存刷新，等它完成再跑 L1` };
   if (!confirmReal) return { ok: false, error: 'confirm-required', note: '真建链是写操作，需勾选「我确认真建链」后重发' };
   const selectedEntry = l1Set ? bSetOf(l1Set, acc, ch) : null;
+  if (selectedEntry && !selectedEntry.builtin && poolInstance(selectedEntry) !== (instanceId || 'legacy:' + l1Set)) {
+    return { ok:false, error:'acc-set-deleted', note:'原档位已删除，请重新选择账户档' };
+  }
   if (windowsCustomer && !selectedEntry?.deliveryPreset) return { ok: false, error: 'delivery-preset-required', note: '请在投放账户中填写投手名称' };
   if (selectedEntry && !selectedEntry.builtin && L1_PLATS[platform] &&
       (!accSetConfiguredPlatforms(selectedEntry?.plats, acc, ch).includes(L1_PLATS[platform].name) ||
@@ -1599,7 +1603,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet) {
         Object.assign(phoenixEnv, { ['DZ_PORT_' + slot]: String(session.port), ['DZ_VERIFIED_SESSION_' + slot]: session.session, ['DZ_ID_ANCHOR_' + slot]: expected });
       }
     } else if (platform === 'jz') {
-      if (CUSTOMER_PANEL && node.sessionKey !== jzSessionKey(acc, l1Set)) return { ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录并保存' };
+      if (CUSTOMER_PANEL && node.sessionKey !== jzSessionKey(acc, selectedEntry.loginScope || l1Set)) return { ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录并保存' };
       if (!node.idAnchor) return { ok: false, error: 'identity-anchor-required', note: '九州账户档缺已核验的身份锚，未启动建链' };
       let selected;try{selected=await selectedJzTicket(acc,node.sessionKey);}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}
       phoenixEnv={JZ_SESSION_FILE:selected.file,JZ_APP_NAME:node.miniapp||''};
@@ -2199,12 +2203,12 @@ async function l4Run(v, opt) {
   //   std 缺/非法/链不符 → acc-set-required 早拒（不碰端口/组合账/台账）；bid-1 合法=不注入账户（模板预绑现行为）
   //   nb 未选=现 NB 行为（旧版 cl-std-nb）；选了须为注册 nbid-N → 智擎 cl-run4 档池轮换（作者裁决）
   if (accSetsSupported(acc) && v.chain === 'std' && (acc === 'B' || accSet) && !bSetOf(accSet, acc, 'std')) {
-    return { ok: false, error: 'acc-set-required', note: 'B·常规生成必须带本行 L1 所选账户池 accSet（bid-1 原配置 / bid-N 自建档，无缺省）——回 jz1 重新「生成参数」后送L4' };
+    return { ok: false, error: 'acc-set-required', note: opt.accSetContext && accSet ? '原档位已删除，请重新选择账户档' : 'B·常规生成必须带本行 L1 所选账户池 accSet（bid-1 原配置 / bid-N 自建档，无缺省）——回 jz1 重新「生成参数」后送L4' };
   }
   const bsetStd = (accSetsSupported(acc) && v.chain === 'std' && accSet) ? bSetOf(accSet, acc, 'std') : null;
   const bsetNb = (accSetsSupported(acc) && v.chain === 'nb' && accSet) ? bSetOf(accSet, acc, 'nb') : null;
   if (accSetsSupported(acc) && v.chain === 'nb' && accSet && !bsetNb) {
-    return { ok: false, error: 'acc-set-required', note: 'B·NB 账户档须为注册的 nbid-N（或不选=现 NB 行为）——回 jz1 重新「生成参数」后送L4' };
+    return { ok: false, error: 'acc-set-required', note: opt.accSetContext ? '原档位已删除，请重新选择账户档' : 'B·NB 账户档须为注册的 nbid-N（或不选=现 NB 行为）——回 jz1 重新「生成参数」后送L4' };
   }
   if (windowsCustomer && !(bsetStd || bsetNb)?.deliveryPreset) return { ok: false, error: 'delivery-preset-required', note: '请从已填写投手名称的账户生成书单并送 L4' };
   let l4Context;
@@ -2952,7 +2956,7 @@ async function executeL8Follow(account,task,target,stage) {
   if (append) return append.status ? append : {status:'failed',reason:append.note || append.error || '无法取得本档工作会话'};
   stage('l1',matNames);
   // Carry the actual selected names into the durable interruption record.
-  const l1=await l8FollowPost('/api/jz1',{...scope,books:[book],confirmReal:true,clientRunId:'l8-l1-'+target.runId});
+  const l1=await l8FollowPost('/api/jz1',{...scope,instanceId:context.instanceId,books:[book],confirmReal:true,clientRunId:'l8-l1-'+target.runId});
   const {book:contractBook,fields,context: runContext,reason: handoffReason}=followContract(l1,{book,platform,account,contextDigest});
   if (!fields) return {status:'failed',reason:handoffReason,
     ...(['account-mismatch','identity-anchor-required','login-test-required','session-stale','jz-login-test-required','jz-ticket-invalid'].includes(l1.error) ||
@@ -3011,7 +3015,7 @@ const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-fo
 
 function recoveryOptions(body,acc) {
   const c=body.accSetContext;
-  const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','digest','executionDigest','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
+  const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','instanceId','digest','executionDigest','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
   return {acc,confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
 }
 async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGroups=null}={}) {
@@ -5507,9 +5511,8 @@ const server = http.createServer((req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         return send(res, 200, JSON.stringify({ ok:true, choices }), MIME['.json']);
       }
-      const reserved = accSetReservations(account);
       res.setHeader('Cache-Control', 'no-store');
-      return send(res, 200, JSON.stringify({ ok: true, acc: account, plats: accSetPlatforms(account), templatePlats: accSetTemplatePlatforms(), builtin: B_BUILTIN, setNameHint: { std: '常规-<面板>', nb: 'NB-<面板>' }, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: credDraftRead(account), reservedIds: reserved.retiredIds, reservedSuffixes: reserved.retiredSuffixes }), MIME['.json']);
+      return send(res, 200, JSON.stringify({ ok: true, acc: account, plats: accSetPlatforms(account), templatePlats: accSetTemplatePlatforms(), builtin: B_BUILTIN, setNameHint: { std: '常规-<面板>', nb: 'NB-<面板>' }, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: credDraftRead(account), reservedIds: [], reservedSuffixes: [] }), MIME['.json']);
     } catch (error) { console.error('[accsets] read refused: ' + String(error?.code || 'registry-invalid')); return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-registry-invalid', note: '本机账户档损坏或不可读，未回落为空表' }), MIME['.json']); }
   }
   if (req.method === 'POST' && url.pathname === '/api/accsets') {
@@ -5572,7 +5575,7 @@ const server = http.createServer((req, res) => {
           if (!e || e.acc !== account || !accSetPlatforms(account, e.chain).includes(platform)) {
             return send(res, 400, JSON.stringify({ ok:false, error:'bad-entry' }), MIME['.json']);
           }
-          if (CUSTOMER_PANEL && platform === '九州' && e.plats?.九州?.sessionKey !== jzSessionKey(account, e.id)) {
+          if (CUSTOMER_PANEL && platform === '九州' && e.plats?.九州?.sessionKey !== jzSessionKey(account, bSetOf(e.id, account)?.loginScope || e.id)) {
             return send(res, 400, JSON.stringify({ ok:false, error:'jz-login-test-required' }), MIME['.json']);
           }
           accSetsSave(e, { expectedRevision:e.revision, platformOnly:platform });
@@ -5592,7 +5595,7 @@ const server = http.createServer((req, res) => {
           if (ve) return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-rejected', note: ve }), MIME['.json']);
           // ①.5 2026-11-16 作者令「在保存档前输入巨量和创量账户密码」：所给凭据先登录（创量 9265 / 巨量 9287）——没填=零动作
           diagnostic.stage('auth');
-          if (CUSTOMER_PANEL && e.plats?.九州?.sessionKey && e.plats.九州.sessionKey !== jzSessionKey(account, e.id)) {
+          if (CUSTOMER_PANEL && e.plats?.九州?.sessionKey && e.plats.九州.sessionKey !== jzSessionKey(account, bSetOf(e.id, account)?.loginScope || e.id)) {
             return send(res, 400, JSON.stringify({ ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录' }), MIME['.json']);
           }
           const saved = bSetOf(e.id, account, e.chain);
@@ -5615,7 +5618,7 @@ const server = http.createServer((req, res) => {
           }
           if (pr.tpls) e.templateBindings = Object.fromEntries(accSetStrategyPlatforms(e).map(p => [p, (pr.tpls.bindings || []).find(b => b.requestedName === e.clTpl[p])]));
           diagnostic.stage('save');
-          const commitResult = accSetsSave(e, { expectedRevision: e.revision, products: pr.lib?.rows, libFile: accSetLibFile(e.acc, e.id), ledgerFile: accSetLedgerFile(e.acc, e.id) });
+          const commitResult = accSetsSave(e, { expectedRevision: e.revision, products: pr.lib?.rows, restoreInstanceId: body.restoreInstanceId });
           refreshSessionReferences(account);
           let cleanup;
           try { cleanup = await cleanupOwnedSessions({ owner: body.ownerDraft, candidates: cleanupCandidates, sessions: LOGIN_TEST_SESSIONS, active: LOGIN_TEST_ACTIVE, busyPlatforms: ACC_PROBE_BUSY, inUse: LOGIN_TEST_USES, verify: ownsLoginTestProcess, close: port => chromeCtl.killPort(port), alive: loginTestAlive, remove: removeLoginTestProfile }); }
@@ -5645,8 +5648,8 @@ const server = http.createServer((req, res) => {
           let j2 = null; try { j2 = JSON.parse(String(r2.stdout || '').trim()); } catch { /* 下方兜底报 */ }
           if (r2.exitCode !== 0 || !j2 || !Array.isArray(j2.rows)) return send(res, 200, JSON.stringify({ ok: false, error: 'renew-lib-failed', exitCode: r2.exitCode, note: String(r2.stderr || r2.stdout || '').slice(-400) }), MIME['.json']);
           if (!j2.rows.length) return send(res, 200, JSON.stringify({ ok: false, error: 'probe-lib-empty', note: `档库 ${s2.libId} 商品 0 行——拒写（fail-loud），请核商品库ID/入库是否完成` }), MIME['.json']);
-          accSetsSave(s2, { expectedRevision: body.revision, products: j2.rows, libFile: accSetLibFile(account, id2), ledgerFile: accSetLedgerFile(account, id2) });
-          const w2 = { total: j2.rows.length, file: accSetLibFile(account, id2) };
+          accSetsSave(s2, { expectedRevision: body.revision, products: j2.rows });
+          const w2 = { total: j2.rows.length, file: accSetLibFile(account, poolStorageKey(s2)) };
           console.log(`[accsets] renew-lib ${id2} → ${w2.total} 行 ${path.basename(w2.file)}`);
           return send(res, 200, JSON.stringify({ ok: true, revision: bSetOf(id2, account).revision, lib: { libId: String(s2.libId).trim(), total: w2.total, file: path.basename(w2.file) } }), MIME['.json']);
         } else if (op === 'testlogin') {
@@ -5670,7 +5673,7 @@ const server = http.createServer((req, res) => {
           if (plat === '九州') {
             const owner = String(body.ownerDraft || '');
             const scope = /^(?:bid|nbid)-[1-9]\d*$/.test(bid) ? bid : owner;
-            const key = CUSTOMER_PANEL ? jzSessionKey(account, bid) : String(body.sessionKey || '') || jzSessionKey(account, scope);
+            const key = CUSTOMER_PANEL ? jzSessionKey(account, bSetOf(bid, account)?.loginScope || bid) : String(body.sessionKey || '') || jzSessionKey(account, scope);
             if(!body.ownerDraft || !/^[a-f0-9]{64}$/.test(key))return send(res,200,JSON.stringify({ok:false,error:'session-owner-required'}),MIME['.json']);
             const old=LOGIN_TEST_SESSIONS.get(key);if(old&&old.servedAccount!==account)return send(res,400,JSON.stringify({ok:false,error:'account-mismatch'}),MIME['.json']);
             if(old) {
@@ -5817,6 +5820,7 @@ const server = http.createServer((req, res) => {
         }
         return send(res, 200, JSON.stringify({ ok: true, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: credDraftRead(account) }), MIME['.json']);
       } catch (e) {
+        if (e.poolChoices) return send(res, 200, JSON.stringify({ok:false, note:e.message, poolChoices:e.poolChoices}), MIME['.json']);
         console.error('[accsets] operation-failed requestId=' + diagnostic.requestId + ' reason=' + diagnosticReason({ error: e?.message }));
         return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-rejected', note: String((e && e.message) || e) }), MIME['.json']);
       } finally {
@@ -6002,7 +6006,7 @@ const server = http.createServer((req, res) => {
     if (platform === 'jz') {
       const key = saved?.sessionKey;
       const record = key && LOGIN_TEST_SESSIONS.get(key);
-      if (!saved?.idAnchor || (CUSTOMER_PANEL && key !== jzSessionKey(entry.acc, entry.id)) ||
+      if (!saved?.idAnchor || (CUSTOMER_PANEL && key !== jzSessionKey(entry.acc, entry.loginScope || entry.id)) ||
           !record || record.closing || record.servedAccount !== entry.acc) return invalid('jz-login-test-required');
       const lease = acquireLease('port:' + record.port, { purpose: 'l1-session-status' });
       if (!lease) return ready('SAVED');
@@ -6324,7 +6328,7 @@ const server = http.createServer((req, res) => {
       }).filter(Boolean).join('|');
       const _t0 = Date.now();
       console.log(`[l1] req plat=${platform} acc=${acc} chain=${chain} books=${_bk}×${books.length} confirmReal=${body.confirmReal === true}`);
-      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim(), () => res.destroyed).then(r => { // 2026-11-13 C·cid-2：accSet 由 jz1 选池后随请求体传入（缺=acc-set-required 拦）
+      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim(), () => res.destroyed, body.instanceId).then(r => { // 2026-11-13 C·cid-2：accSet 由 jz1 选池后随请求体传入（缺=acc-set-required 拦）
         const rs = Array.isArray(r && r.results) ? r.results : [];
         const _res = rs.length
           ? rs.map(x => `${String(x.book || '').slice(0, 20)}:exit=${x.exitCode}/ms=${x.ms}/timeout=${x.timeout ? 1 : 0}/ok=${x.ok ? 1 : 0}`).join(' | ')
@@ -6478,7 +6482,16 @@ const server = http.createServer((req, res) => {
     const input = { acc: String(url.searchParams.get('acc') || L4_ACC()[0] || '').toUpperCase(),
       chain: String(url.searchParams.get('chain') || 'std'), set: String(url.searchParams.get('set') || '').trim() };
     if (!L4_ACC().includes(input.acc)) return send(res, 400, JSON.stringify({ ok: false, error: 'account-not-served', accs: L4_ACC() }), MIME['.json']);
-    if (CUSTOMER_PANEL && !input.set) return send(res, 200, JSON.stringify({ ok: true, ...l4LedgerMetadata(input.acc), combo: false, note: '从 L1 送入带账户档的记录后查看组合与账户池余量' }), MIME['.json']);
+    if (CUSTOMER_PANEL && !input.set) {
+      try {
+        const instances = Object.fromEntries(['std','nb'].flatMap(chain =>
+          bSetsList(input.acc, chain).map(entry => [entry.id, poolInstance(entry)])));
+        return send(res, 200, JSON.stringify({ ok:true, ...l4LedgerMetadata(input.acc), instances, combo:false,
+          note:'从 L1 送入带账户档的记录后查看组合与账户池余量' }), MIME['.json']);
+      } catch (error) {
+        return send(res, 200, JSON.stringify(l4LedgerFailure(error)), MIME['.json']);
+      }
+    }
     Promise.all([import('../combo.mjs'), import('../cl-acc-rotate.mjs')]).then(([combo, rotate]) => {
       try { return send(res, 200, JSON.stringify(l4LedgerState(input, combo, rotate)), MIME['.json']); }
       catch (error) {

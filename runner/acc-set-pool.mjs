@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { poolStorageKey } from './acc-set-context.mjs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,7 @@ export function setPoolPaths(entry, { dir = DEFAULT_DIR, allowLegacy = false } =
     ids.add(id); return { id, name };
   });
   const bytes = JSON.stringify(pool), digest = createHash('sha256').update(bytes).digest('hex');
-  const domain = `${entry.acc.toLowerCase()}-${entry.id}`;
+  const domain = `${entry.acc.toLowerCase()}-${poolStorageKey(entry)}`;
   const ledger = path.join(dir, `cl-acc-ledger-${domain}.json`);
   const oldLedger = path.join(dir, `cl-acc-ledger-${entry.id}.json`);
   if (!allowLegacy && fs.existsSync(oldLedger)) throw new Error('legacy-pool-ledger-migration-required: ' + path.basename(oldLedger));

@@ -5,8 +5,18 @@ const stable = value => Array.isArray(value) ? value.map(stable) : value && type
   ? Object.fromEntries(Object.keys(value).sort().map(k => [k, stable(value[k])])) : value;
 export const setDigest = entry => createHash('sha256').update(JSON.stringify(stable(entry))).digest('hex');
 // Editing revision is an optimistic lock, not a link compatibility version.
+// Older entries retain their historical ledger names and compatible task digests.
+export function poolInstance(entry) {
+  return entry.instanceId || 'legacy:' + entry.id;
+}
+export function poolStorageKey(entry) {
+  const identity = poolInstance(entry);
+  if (/^legacy:(?:bid|nbid)-[0-9]+$/.test(identity)) return identity.slice(7);
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(identity)) throw Error('invalid-pool-instance');
+  return identity;
+}
 export function linkDigest(entry, platform) {
-  return setDigest({ operatorName: entry.deliveryPreset?.operatorName, id: entry.id, acc: entry.acc, chain: entry.chain, edan: entry.edan, chanSfx: entry.chanSfx, platform, node: entry.plats?.[platform] });
+  return setDigest({ instanceId: poolInstance(entry) === 'legacy:' + entry.id ? undefined : poolInstance(entry), operatorName: entry.deliveryPreset?.operatorName, id: entry.id, acc: entry.acc, chain: entry.chain, edan: entry.edan, chanSfx: entry.chanSfx, platform, node: entry.plats?.[platform] });
 }
 function executionHash(entry, platform, deliveryPreset) {
   return setDigest({ deliveryPreset, link: linkDigest(entry, platform), libIn: entry.libIn !== false, libId: entry.libId, template: entry.clTpl?.[platform], templateBinding: entry.templateBindings?.[platform], pool: entry.pool, nbMode: entry.nbMode, sysCred: entry.sysCred });
@@ -60,7 +70,7 @@ export function makeRunContext(entry, { acc, id, chain, platform } = {}) {
   delete copy.awemeBindings; // L4 passes the allocated ID; keep the full roster out of child environments.
   const digest = setDigest(copy);
   return { entry: freeze(copy), digest, encoded: Buffer.from(JSON.stringify({ entry: copy, digest, platform })).toString('base64'),
-    public: { id, acc, chain, platform, digest: linkDigest(copy, platform), executionDigest: executionDigest(copy, platform), libIn: copy.libIn !== false, libId: String(copy.libId || ''), miniapp: String(node.miniapp || '') } };
+    public: { id, acc, chain, platform, instanceId: poolInstance(copy), digest: linkDigest(copy, platform), executionDigest: executionDigest(copy, platform), libIn: copy.libIn !== false, libId: String(copy.libId || ''), miniapp: String(node.miniapp || '') } };
 }
 let lastEncoded = '', lastSnapshot = null;
 export function readRunContext(env = process.env) {
@@ -102,7 +112,7 @@ export function assertL4Context(entry, digest, meta) {
 }
 export function assertExecutionContext(entry, context, meta, { requireIngest = true } = {}) {
   if (!entry) {
-    if (context) throw new Error('执行上下文带有未知账户档，拒绝回落默认配置');
+    if (context) throw new Error('原档位已删除，请重新选择账户档');
     return null;
   }
   if (entry.builtin) {
@@ -112,6 +122,7 @@ export function assertExecutionContext(entry, context, meta, { requireIngest = t
   if (!context || context.id !== meta.id || context.acc !== meta.acc || context.chain !== meta.chain || context.platform !== meta.platform) {
     throw new Error('执行上下文与本机账号/档/链/平台不匹配');
   }
+  if ((context.instanceId || 'legacy:' + context.id) !== poolInstance(entry)) throw new Error('原档位已删除，请重新选择账户档');
   const run = assertL4Context(entry, context.digest, meta);
   if (!context.executionDigest || !matchesExecutionDigest(entry, meta.platform, context.executionDigest)) throw new Error('本行商品库/账户池/模板配置已变更，请在L1核对后重新送出，禁止先入库');
   if (entry.libId === '' && !Object.keys(entry.clTpl || {}).length) throw new Error('请先在后续投放设置中保存商品库ID和策略模板');

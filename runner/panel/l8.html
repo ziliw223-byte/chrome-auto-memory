@@ -1126,7 +1126,7 @@ $('#followMaterial').addEventListener('click', async () => {
     selection.account = data.acc;
     selection.tiers = [['std', data.sets], ['nb', data.nbSets]].flatMap(([chain, sets]) =>
       (sets || []).filter(set => set.builtin || Object.hasOwn(set.plats || {}, selection.platform))
-        .map(({ id, name }) => ({ id, name, chain })));
+        .map(({ id, name, instanceId }) => ({ id, name, chain, instanceId })));
     if (!selection.tiers.length) throw new Error(`没有配置${selection.platform}的 L1 档位`);
     $('#followMaterialTiers').innerHTML = '<legend>选择账户档（可多选）</legend>' + selection.tiers.map((tier, i) =>
       `<label><input type="checkbox" name="followTier" value="${i}"> ${tier.chain === 'nb' ? 'NB' : '常规'} · ${esc(tier.name || tier.id)}${tier.name ? '（' + esc(tier.id) + '）' : ''}</label>`).join('');
@@ -1154,7 +1154,7 @@ $('#followMaterialForm').addEventListener('submit', event => {
     const fresh = new Set(pool?.members.flatMap(member => member.fresh));
     const names = pool && pool.members.length === pool.total && fresh.size
       ? selection.names.filter(name => fresh.has(name)) : selection.names;
-    return [{ book: selection.title, bid: '', plat: platform, chain: tier.chain, accSet: tier.id,
+    return [{ book: selection.title, bid: '', plat: platform, chain: tier.chain, accSet: tier.id, instanceId:tier.instanceId,
       l8Follow: { book: selection.title, platform, names: [...new Set(names)].slice(0, 20) } }];
   });
   if (!rows.length) return;

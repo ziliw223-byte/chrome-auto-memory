@@ -31,7 +31,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { acquireLease, releaseLease } from './operation-lease.mjs';
 import { commitFiles, recoverTransaction } from './file-transaction.mjs';
-import { normalizeDeliveryPreset, readRunContext } from './acc-set-context.mjs';
+import { normalizeDeliveryPreset, readRunContext, poolInstance, poolStorageKey } from './acc-set-context.mjs';
 import { yyRuleFromId } from './yy-pool-params.mjs';
 import { fhScopeError } from './fh-session.mjs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -81,6 +81,7 @@ export function assertRegistryShape(value) {
   const seen = new Set();
   for (const row of value.sets) {
     if (!row || typeof row !== 'object' || Array.isArray(row) || !accSetsSupported(row.acc) || !B_ID_RE.test(String(row.id || '')) || !['std', 'nb'].includes(row.chain)) throw new Error('registry-entry-shape-invalid');
+    poolStorageKey(row);
     const key = row.acc + ':' + row.id;
     if (seen.has(key)) throw new Error('registry-duplicate-account-id');
     seen.add(key);
@@ -405,6 +406,10 @@ export function whoamiGate(plat, loginAccount, whoami, idAnchor) {
   return { ok: true, anchor: cur };
 }
 /** 池校验：[{name,id}] ≥1（作者令「不硬性要求50/有几个上几个」）、id 全局唯一且数字 6~20 位 */
+function poolKey(pool) {
+  if (!pool?.length) return '';
+  return JSON.stringify(pool.map(row => String(row.id).trim()).sort());
+}
 export function validatePool(pool) {
   if (!Array.isArray(pool)) return 'pool 须为数组 [{name,id}]';
   if (!pool.length) return '池账户至少 1 个（std=整池注入 L4 / nb=一策略一账户轮换，禁空池）';
@@ -547,7 +552,7 @@ function normalizeLoginPlatforms(input, acc, chain) {
   }));
 }
 /** 写盘（写前重读磁盘最新→校验→增量合并→原子写） */
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, credentialsOnly = false, platformOnly = '' } = {}) {
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '' } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -566,7 +571,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const node = e.plats?.[platformOnly];
     const error = validatePlats({ [platformOnly]: node }, acc, e.chain, true);
     if (error) throw Error(error);
-    const saved = { ...previous, plats: { ...previous.plats, [platformOnly]: node }, revision: randomUUID() };
+    const saved = { ...previous, instanceId: poolInstance(previous), plats: { ...previous.plats, [platformOnly]: node }, revision: randomUUID() };
     if (!platformLoginConfigured(saved, platformOnly)) throw Error('平台账密已经变更，请重新登录并初始化');
     if (!previous.libId && e.edan !== undefined) {
       saved.edan = e.edan;
@@ -583,7 +588,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
       chanSfx: e.chanSfx, libIn: false, libId: '', plats: {}, clTpl: {}, pool: [] };
     if (previous && previous.chain !== e.chain) throw Error('编辑已保存的档不能更换链类型');
     if (!previous && !/^(?:bid|nbid)-[1-9]\d*$/.test(e.id)) throw Error('档 ID 须为 bid-N 或 nbid-N，数字不能带前导零');
-    if ((d.retiredSets?.[acc] || []).some(row => (!previous && row.id === e.id) || row.chanSfx === e.chanSfx)) throw Error('档 ID 或尾标已退役');
+
     const others = all.filter(x => x.id !== e.id);
     const error = validateBSet(shell, others.map(x => x.id), { credentialsOnly:true }) || validateUnique(shell, all);
     if (error) throw Error(error);
@@ -597,7 +602,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     if (!loginName || loginName.length > 30) throw Error('档位显示名须为 1~30 字');
     if (all.some(row => row.id !== e.id && (row.loginName || row.name) === loginName)) throw Error('档位显示名已使用');
     const preset = e.deliveryPreset === undefined ? previous?.deliveryPreset : normalizeDeliveryPreset(e.deliveryPreset);
-    const saved = { ...(previous || shell), ...(preset && { deliveryPreset: preset }), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
+    const saved = { ...(previous || shell), instanceId: previous ? poolInstance(previous) : randomUUID(), loginScope: previous ? previous.loginScope || previous.id : randomUUID(), ...(preset && { deliveryPreset: preset }), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
     delete saved.l1Only;
     if (previous?.loginSystems?.cl?.account !== loginSystems.cl?.account) delete saved.awemeBindings;
     if (previous) d.sets[d.sets.indexOf(previous)] = saved;
@@ -607,12 +612,17 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const original = deleteId === B_BUILTIN && !d.disabledBuiltins?.[acc];
     if (idx < 0 && !original) throw new Error(`档不存在：${deleteId}`);
     const deleted = idx >= 0 ? d.sets[idx] : { id: deleteId, chain: 'std', chanSfx: '' };
-    d.retiredSets = { ...(d.retiredSets || {}), [acc]: [...(d.retiredSets?.[acc] || []), { id: deleted.id, chain: deleted.chain, chanSfx: String(deleted.chanSfx || ''), deletedAt: new Date().toISOString() }] };
+    const retired = {
+      id: deleted.id, chain: deleted.chain, chanSfx: String(deleted.chanSfx || ''),
+      instanceId: poolInstance(deleted), poolKey: poolKey(deleted.pool), libId: deleted.libId || '',
+      loginName: deleted.loginName || deleted.name || '', deletedAt: new Date().toISOString(),
+    };
+    d.retiredSets = { ...d.retiredSets, [acc]: [...(d.retiredSets?.[acc] || []), retired] };
     if (idx >= 0) d.sets.splice(idx, 1);
     if (deleteId === B_BUILTIN) d.disabledBuiltins = { ...(d.disabledBuiltins || {}), [acc]: true };
   } else {
     const previous = all.find(x => x.id === e?.id);
-    if (!previous && (d.retiredSets?.[acc] || []).some(row => row.id === e?.id || (row.chanSfx && row.chanSfx === e?.chanSfx))) throw new Error('retired-set-identity-reserved：已删除档ID或链尾标不可重用');
+
     if (previous && previous.chain !== e.chain) throw new Error('编辑配置不可更换链类型');
     const others = all.filter(x => x.id !== e.id).map(x => x.id);
     const ve = validateBSet(e, others); if (ve) throw new Error(ve);
@@ -647,6 +657,26 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     }
     const idx = d.sets.findIndex(x => x && x.id === e.id && x.acc === acc);
     const saved = { ...e };
+    saved.loginScope = previous?.loginScope || e.id;
+    saved.instanceId = previous ? poolInstance(previous) : randomUUID();
+    if (!previous?.pool?.length) {
+      const history = d.retiredSets?.[acc] || [];
+      const key = poolKey(saved.pool);
+      const candidates = history.filter(row => row.chain === saved.chain && row.poolKey === key &&
+        row.instanceId && !all.some(active => poolInstance(active) === row.instanceId));
+      const selected = restoreInstanceId ? candidates.find(row => row.instanceId === restoreInstanceId) :
+        candidates.length === 1 ? candidates[0] : null;
+      if (restoreInstanceId && !selected) throw Error('历史池已变更，请重新选择');
+      if (candidates.length > 1 && !selected) {
+        const error = new Error('有多个已删除的档使用相同账户池，请选择要恢复的档');
+        error.poolChoices = candidates.map(({ instanceId, id, loginName, deletedAt }) => ({ instanceId, id, loginName, deletedAt }));
+        throw error;
+      }
+      if (selected) {
+        saved.instanceId = selected.instanceId;
+        d.retiredSets[acc] = history.filter(row => row !== selected);
+      }
+    }
     saved.revision = randomUUID(); delete saved.poolCount;
     delete saved.builtin; // 客户端不得伪造内置标记绕开档执行链
     if (idx >= 0) d.sets[idx] = saved; else d.sets.push(saved);
@@ -674,9 +704,18 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
   }
   const changes = [];
   if (products !== undefined) {
-    if (!e || !['std', 'nb'].includes(e.chain) || !Array.isArray(products) || !products.length || !libFile || !ledgerFile) throw new Error('invalid-product-commit');
+    const saved = d.sets.find(row => row.acc === acc && row.id === e?.id);
+    if (saved) {
+      const key = acc.toLowerCase() + '-' + poolStorageKey(saved);
+      libFile ??= path.join(path.dirname(ACC_SET_PATH), 'assets', 'accset-lib-' + key + '.tsv');
+      ledgerFile ??= path.join(path.dirname(ACC_SET_PATH), 'cl-combo-accset-' + key + '.json');
+    }
+    if (!saved || !e || !['std', 'nb'].includes(e.chain) || !Array.isArray(products) || !products.length || !libFile || !ledgerFile) throw new Error('invalid-product-commit');
     const previous = raw ? JSON.parse(raw).sets.find(x => x?.acc === acc && x.id === e.id) : null;
-    const changed = previous && String(previous.libId || '') !== String(e.libId || '');
+    const history = raw ? JSON.parse(raw).retiredSets?.[acc] || [] : [];
+    const restored = history.find(row => row.instanceId === saved.instanceId && row.poolKey);
+    const priorLibrary = previous?.pool?.length ? previous.libId : restored?.libId;
+    const changed = priorLibrary !== undefined && String(priorLibrary || '') !== String(e.libId || '');
     const priorText = !changed && fs.existsSync(libFile) ? fs.readFileSync(libFile, 'utf8') : '';
     const tableBytes = mergeProductTable(priorText, products);
     if (changed) {

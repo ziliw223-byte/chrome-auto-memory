@@ -2,6 +2,7 @@
 // this module never reads the registry, creates a pool file or changes process.env.
 import { eligibleAwemes } from './aweme-axis.mjs';
 import path from 'node:path';
+import { poolStorageKey } from './acc-set-context.mjs';
 
 function reject(code, note) {
   const error = new Error(`${code}: ${note}`);
@@ -37,7 +38,8 @@ export function resolveL4LedgerScope(input = {}, dependencies = {}) {
     if (!/^\d{6,24}$/.test(String(entry.libId || '').trim())) reject('acc-set-lib-missing', '自建档缺有效商品库，禁止回落默认账');
     if (entry.libIn !== undefined && typeof entry.libIn !== 'boolean') reject('acc-set-lib-mode-invalid', '账户档入库模式须为布尔值');
     const accountKey = acc.toLowerCase();
-    combo.ledger = path.join(root, 'runner', `cl-combo-accset-${accountKey}-${set}.json`);
+    const storage = poolStorageKey(entry);
+    combo.ledger = path.join(root, 'runner', `cl-combo-accset-${accountKey}-${storage}.json`);
     combo.noProductTable = entry.libIn !== false;
     if (entry.awemeBindings || dependencies.requireBindings) {
       const ids = input.advertiserIds || entry.pool.map(row => row.id);
@@ -45,7 +47,7 @@ export function resolveL4LedgerScope(input = {}, dependencies = {}) {
       combo.axis = combo.boundAxis.map(row => row.name);
       combo.exclude = [];
     }
-    combo.libFile = combo.noProductTable ? '' : path.join(root, 'runner', 'assets', `accset-lib-${accountKey}-${set}.tsv`);
+    combo.libFile = combo.noProductTable ? '' : path.join(root, 'runner', 'assets', `accset-lib-${accountKey}-${storage}.tsv`);
   }
   const applicable = chain === 'nb' && (custom || combo.noProductTable);
   const mode = applicable ? (custom ? String(entry.nbMode || 'rotate') : 'rotate') : null;

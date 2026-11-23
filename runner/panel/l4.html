@@ -700,11 +700,16 @@ function nbxNote(j){
   const eff = Math.max(0, (Number(j.抖音号数) || 0) - nbx.length);
   return ` · <b>NB轮换剔 ${nbx.length}</b> → 轮 <b>${eff}</b> <span class="dim" title="${esc(nbx.join('、'))}">〔${nbx.join('、')}〕</span>`;
 }
+const instancesByAccount = new Map();
 let STATE_CUSTOMER = '';   // 2026-11-10 三客户机接入：state 回执 customer（machine.json 客户名）→「重置账户」按钮放行判据
 async function loadStateMetadata(){
   try {
     const j = await (await fetch(`/api/l4/state?acc=${acc()}`)).json();
     STATE_CUSTOMER = String((j && j.customer) || '');
+    if (j.ok && j.instances) {
+      instancesByAccount.set(j.acc, j.instances);
+      renderStore();
+    }
     const legacy = document.querySelector('input[name=route][value="legacy"]');
     if (legacy && Array.isArray(j.l4Routes)) {
       legacy.disabled = !j.l4Routes.includes('legacy');
@@ -1263,7 +1268,9 @@ let storeRecs = [], ridSeq = 0;
 function storeRowHTML(rec){
   const submitLabel = rec.submitState?.status === 'accepted' ? '策略已提交 · 任务 ' + rec.submitState.taskId : rec.submitState?.status === 'verified' ? '已提交并核实 · 任务 ' + rec.submitState.taskId : rec.autoSubmit ? (rec.submitState?.status === 'dry' ? '提交预检通过 · 未提交' : '提交未完成 · 请核对') : rec.autoSubmit === false ? '仅存策略' : '已存策略 · 提交状态未记录';
   const del = `<button class="mini" data-rid-del="${rec.rid}" title="清空本行">✕</button>`;
-  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'} · ${PLAT_NAMES[rec.platform] || rec.platform} · ${CHAIN_NAMES[rec.chain] || rec.chain}${rec.saveState ? ' · ' + rec.saveState : ''}`;
+  const instances = instancesByAccount.get(rec.acc);
+  const removed = instances && rec.accSetContext && instances[rec.accSet] !== (rec.accSetContext.instanceId || 'legacy:' + rec.accSet);
+  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'}${removed ? '（原档位已删除）' : ''} · ${PLAT_NAMES[rec.platform] || rec.platform} · ${CHAIN_NAMES[rec.chain] || rec.chain}${rec.saveState ? ' · ' + rec.saveState : ''}`;
   if (rec.status === 'fail'){
     const det = rec.stderrTail ? ` <button class="mini" data-det="${rec.rid}">详情</button>` : '';
     const detRow = rec.stderrTail

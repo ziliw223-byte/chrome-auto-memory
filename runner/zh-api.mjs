@@ -19,13 +19,25 @@ import { spawnSync } from 'node:child_process';
 import { holder, edan, chanName, cfgName, isB, isC, isT1, acc, miniappOf, l1NbTplOf, assertDNotRunning, chanSfx } from './account.mjs'; // A/B 双账号 2026-10-16；isT1/miniappOf=档位轴 2026-10-21；isC=三账号 2026-10-23；D 守卫 2026-10-23；acc 2026-11-02 三参数真源；chanSfx=2026-11-13 C·cid-2 分键
 import { loginHeal } from './login-heal.mjs'; // 2026-11-08 登录态自愈·自动填登（四段式第 3 段；滑块/验证码挡路仍 exit 3 停问）
 import { bSetLoginCred, bSetActive, bSetPlatNode } from './acc-sets.mjs';
-import { resolveZhAsset, pickSetOption } from './acc-set-context.mjs'; // 2026-11-15 P2 掉登自愈：档账号密码（两值齐）覆盖 login-heal 的 config 凭据（作者裁定2/6；缺=回落 config 零变化）
+import { readRunContext, resolveZhAsset, pickSetOption } from './acc-set-context.mjs'; // 2026-11-15 P2 掉登自愈：档账号密码（两值齐）覆盖 login-heal 的 config 凭据（作者裁定2/6；缺=回落 config 零变化）
 import { l1Callback, l1Recharge, l1Miniapp, l1AppType } from './l1-params.mjs'; // 2026-11-02 三参数真源；l1AppType=资产类型链级分档（同日 A std 切抖音小程序）
 import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗
 import { acquirePageLock, releasePageLock } from './page-lock.mjs'; // 2026-11-09 多路并行·回落锁（页内通道互斥）
 assertDNotRunning('zh-api'); // D 未回填 → exit 4（禁用 A 的 WANT_CALLBACK/WANT_TPL 跑 D）
 import { ncBook } from './nc.mjs';
-const CFG = JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-zhihu.json'), import.meta.url))); // ACCOUNT=B → config-zhihu-b.json
+const ZH_CONTEXT = readRunContext();
+if (ZH_CONTEXT && ZH_CONTEXT.platform !== '知乎') throw Error('zh-context-platform-mismatch');
+const ZH_VERIFIED = !!process.env.L1_PROBE_SESSION;
+const zhSessionPort = String(process.env.ZH_PORT || '');
+const zhSetAnchor = String(ZH_CONTEXT?.entry.plats?.知乎?.idAnchor || '').trim();
+const zhExpectedAnchor = String(process.env.ZH_ID_ANCHOR || zhSetAnchor).trim();
+if (ZH_CONTEXT && (!ZH_VERIFIED || !zhSetAnchor || zhExpectedAnchor !== zhSetAnchor)) {
+  throw Error('zh-verified-identity-anchor-required');
+}
+if (ZH_VERIFIED && (!/^\d+$/.test(zhSessionPort) || Number(zhSessionPort) < 1 || Number(zhSessionPort) > 65535)) {
+  throw Error('zh-verified-port-required');
+}
+const CFG = ZH_VERIFIED ? {} : JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-zhihu.json'), import.meta.url))); // ACCOUNT=B → config-zhihu-b.json
 const PORT = process.env.ZH_PORT || String(CFG.port || 9232);
 const BASE = 'https://ecom.zhihu.com/vip-apps/out-distribution';
 // B 档默认=抖音小程序体系（2026-10-16 《三世选夫》B 链实测定型；产品名须带 (IAP) 接口实名——config miniProgram 无后缀不可靠）
@@ -176,7 +188,7 @@ function zhSaveAuth(cookie) {
 }
 let ZH_NODE_TRIED = false, ZH_NODE_LOGGED = false;
 async function api(path, opt = {}) {
-  const cached = ZH_NODE_TRIED ? null : zhLoadAuth();
+  const cached = ZH_VERIFIED || ZH_NODE_TRIED ? null : zhLoadAuth();
   if (cached) {
     const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000);
     try {
@@ -223,6 +235,7 @@ const zhBad = r => r.status === 401 || r.status === 302 || (r.json && (r.json.co
 {
   let r = await api('/api/km-agent/user_info');
   if (zhBad(r)) {
+    if (ZH_VERIFIED) { console.error('已核验知乎会话失效，请重新登录所选 BID'); process.exit(3); }
     console.error(`[login-heal] 登录态失效（status=${r.status}）→ 自动填登自愈`);
     // 2026-11-09 多路并行·回落锁：自愈=导航级动作（独立临时 tab+本页归位），只准一个进程占用该口页面
     if (!(await acquirePageLock(`zh-${PORT}`))) { console.error('[zh] 登录自愈互斥锁等待超时 → 停下问作者'); process.exit(2); }
@@ -243,7 +256,8 @@ const zhBad = r => r.status === 401 || r.status === 302 || (r.json && (r.json.co
   const name = r.json && (r.json.data?.member_name || r.json.data?.name || r.json.data?.staff_name || r.json.data?.member_id); // 2026-11-16 实测本平台 user_info 只回 member_id/merchant_id → 身份键=member_id（锚值）
   if (!name && process.env.ZH_WHO_DUMP === '1') console.error('[WHOAMI-DUMP] user_info=' + JSON.stringify(r.json, (k, v) => /^(phone|mobile|email|token|pwd|password|secret|cookie|authorization)$/i.test(k) ? '***' : v).slice(0, 900)); // 2026-11-16 探字段用（凭据键打码；缺省不打）
   ZH_WHO = String(name || ''); // 2026-11-16 账号优先探针：登录身份落模块变量（枚举档 out.登录身份 用）
-  if (ZH_SET_NODE?.idAnchor && String(ZH_SET_NODE.idAnchor) !== ZH_WHO) {
+  const anchor = zhExpectedAnchor || String(ZH_SET_NODE?.idAnchor || '');
+  if (anchor && anchor !== ZH_WHO) {
     console.error('所选档登录身份与当前知乎会话不一致，禁止沿用旧账号查书或建链；请先登录该档账号'); process.exit(4);
   }
   console.error(`登录态 OK${name ? '｜' + name : ''}`);

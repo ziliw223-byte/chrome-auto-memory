@@ -94,6 +94,21 @@ try {
   check('actual l1Miniapp missing selected value rejects', () => assert.throws(() => lmiss.getApp('知乎', 'B', 'std'), /禁止回落/));
 } finally { for (const k of Object.keys(process.env)) if (!(k in savedEnv)) delete process.env[k]; Object.assign(process.env, savedEnv); fs.rmSync(tmp, { recursive: true, force: true }); }
 // Real panel runL1Once and l4Validate -> early L4 gate, with transport and side effects stubbed.
+const zhStartup = slice(read('zh-api.mjs'), 'const ZH_CONTEXT', "const BASE = ").replace('import.meta.url', "'file:///fixture/zh-api.mjs'");
+check('Zhihu BID and probes open only their verified browser port without legacy config', () => {
+  const verified = {ZH_PORT:'45001',L1_PROBE_SESSION:'fixture'};
+  const startup = (env, snapshot, readFileSync) => vm.runInNewContext(zhStartup+';PORT;',{
+    process:{env}, readRunContext:()=>snapshot, fs:{readFileSync}, cfgName:x=>x, URL,
+  });
+  const context = {platform:'知乎',entry:{plats:{知乎:{idAnchor:'123456'}}}};
+  const noRead = () => assert.fail('legacy config must not be read');
+  assert.equal(startup(verified,context,noRead),'45001');
+  assert.equal(startup(verified,null,noRead),'45001');
+  assert.throws(() => startup({...verified,ZH_PORT:'0'},context,noRead), /zh-verified-port-required/);
+  assert.throws(() => startup({...verified,ZH_ID_ANCHOR:'wrong'},context,noRead), /zh-verified-identity-anchor-required/);
+  assert.throws(() => startup({},context,noRead), /zh-verified-identity-anchor-required/);
+  assert.equal(startup({},null,()=>'{ "port": 9232 }'),'9232');
+});
 const panel = read('panel/panel.mjs'), sent = [];
 const { ncWithEdan } = await import('./nc.mjs');
 let selected = { ...b, namingEdan: '自定义-01' };

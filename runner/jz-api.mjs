@@ -30,7 +30,7 @@
 //
 // 固定口径（2026-10-21 作者令）：
 //   广告名称 = **抖小-汪自立-书名（A，2026-11-02 渠道名前缀改版，六平台统一）**／ **抖小-向子龙-书名（B，同日改版，原一类 微小-向子龙 作废）**  ← 同 account.mjs chanName
-//   卡点 pay_episode 缺省 5（JZ_PAY_EPISODE 可覆盖）
+//   起始收费章节由九州在建链时提供，出参读取回查行的 pay_episode。
 //   金额 pay_amount  = A 400 / B 200（config-jz.json users[].pay_amount，JZ_PAY_AMOUNT 可覆盖）
 //   回传模板 = **走 l1-params.json**（2026-11-02 起）：A std 标1=抖大A-wzl(6623)／标2=抖大B-wzl(6624)（本跑手恒取标1）／ B 6425 xzl-微小-卡50%（按 id 命中 + 名称校验，不符 exit 4）；旧 A=6260 wzl-微大-卡50% 随悬镜账号作废
 //   ad_id = `${Unix秒}${4个随机字母}`（复刻前端 Jwe()；正则 ^[a-zA-Z0-9]{1,25}$）
@@ -326,13 +326,10 @@ const _payRaw = U.pay_amount;
 //   客户模式两者皆缺 → 停问（禁回落作者值），作者机缺值仍走下方「JZ_PAY_AMOUNT 非法」原闸。
 // 2026-11-13 deploy 接入：env > deploy.jz.payAmount.<acc>（插 env 之后、l1Chain 之前，设计 §3.1）> l1Chain > config-jz（缺段/客户机=原链零变化）
 const _payNode = l1Chain('九州', ACC, process.env.L1_CHAIN === 'nb' ? 'nb' : 'std') || {};
-// 显式 env > 账户档 > deploy > config/跑手缺省；未填档字段时旧优先级不变。
-const _epSrc = process.env.JZ_PAY_EPISODE || _payNode.payEpisode || l1Deploy('jz.payEpisode') || '5';
-const PAY_EPISODE = parseInt(_epSrc, 10);
+// 收费金额按 env → 账户档 → deploy → config 取值。
 const _payV = process.env.JZ_PAY_AMOUNT || _payNode.payAmount || l1Deploy('jz.payAmount.' + ACC) || String((_payRaw && typeof _payRaw === 'object') ? (_payRaw[MARK] ?? '') : (_payRaw ?? ''));
 if (customerMode() && !/^\d+$/.test(String(_payV))) die(2, `缺参数停问：account.json l1.platforms.九州.${ACC}.${process.env.L1_CHAIN === 'nb' ? 'nb' : 'std'} 缺 payAmount（客户金额禁回落作者值）`);
 const PAY_AMOUNT = parseInt(_payV, 10); // 两档：pay_amount={1:100,2:200} 按标号（作者机旧口径；客户机按链 payAmount）
-if (!Number.isInteger(PAY_EPISODE) || PAY_EPISODE < 1) die(2, `JZ_PAY_EPISODE 非法: ${_epSrc}`);
 if (!Number.isInteger(PAY_AMOUNT) || PAY_AMOUNT < 1) die(2, `JZ_PAY_AMOUNT 非法: ${_payV}`);
 const AD_NAME = chanName(BOOK, '九州');                 // A=抖小-汪自立-书名（1102）／ B=抖小-向子龙-书名（1102 渠道名前缀改版，原一类微小作废）
 const AD_ID = `${Math.floor(Date.now() / 1000)}${Array.from({ length: 4 }, () => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(Math.random() * 52)]).join('')}`;
@@ -344,8 +341,8 @@ const APP_ID = realWxApp || U.miniapp_app_id;
 //   提交 $ 只 delete cache_wechat_book_id/cache_bytedance_book_id/template_info/visible/options（新建再 delete link_id、补 app_id）
 //   → Q(e)=/admin/put/link/create 收到的 body 含 book_name；跑手 8 字段缺它 → 行落库 book_name 空。
 //   值口径照 UI=选书行的 book_name → 跑手侧即查书命中行 B.book_name（无则回落命令行书名 BOOK）。
-const payload = { ad_name: AD_NAME, ad_id: AD_ID, template_id: wantTpl, book_uid: uuid, book_name: B.book_name || BOOK, pay_episode: PAY_EPISODE, pay_amount: PAY_AMOUNT, baidu_url: '', app_id: APP_ID };
-log(`[4/6] payload: 广告名称=${AD_NAME} 广告ID=${AD_ID} 书籍名称=${payload.book_name} 卡点=${PAY_EPISODE} 金额=${PAY_AMOUNT}`);
+const payload = { ad_name: AD_NAME, ad_id: AD_ID, template_id: wantTpl, book_uid: uuid, book_name: B.book_name || BOOK, pay_amount: PAY_AMOUNT, baidu_url: '', app_id: APP_ID };
+log(`[4/6] payload: 广告名称=${AD_NAME} 广告ID=${AD_ID} 书籍名称=${payload.book_name} 金额=${PAY_AMOUNT}`);
 
 // ── 投放路径 + 契约输出（复用与新建两条路共用；必须先于幂等闸定义）────────
 //   fullPath（configure-hLJwUKss.js 逆向）：query = linkType=<put_channel>&linkId=<link_id>

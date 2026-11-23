@@ -49,7 +49,7 @@ const helpers=panel.slice(panel.indexOf('async function sharedJzTicket('),panel.
 const ports=[];
 const sharedPanel=new Function('PROJECT_ROOT','LOGIN_TEST_SESSIONS','ACCOUNT_WORK','CUSTOMER_PANEL','sharedJzSession','verifySharedJz','holdWorkPort',
   helpers+';return {loginSharedJz,tierJzTicket,sharedJzStatus};')(root,records,{getStore:()=>({})},false,sharedJzSession,
-  (r,a,recs,session)=>verifySharedJz(r,a,recs,session,native),port=>ports.push(port));
+  (r,a,recs,session)=>verifySharedJz(r,a,recs,session,native,async()=>{throw Error('session-page-missing')}),port=>ports.push(port));
 identity=data;
 eq((await sharedPanel.loginSharedJz('A',{})).sessionKey,shared.key);
 eq((await sharedPanel.tierJzTicket('A',key)).file,shared.file);
@@ -58,6 +58,18 @@ eq((await sharedPanel.tierJzTicket('A','different-old-tier-key')).file,shared.fi
 eq((await sharedPanel.sharedJzStatus('A',data.wechat_app_id)).alive,true);
 eq((await sharedPanel.sharedJzStatus('A','another-miniapp')).alive,false);
 eq(ports.every(port=>port===9250),true);
+const expired={...ticket,token:'fixture-expired'};
+fs.writeFileSync(shared.file,JSON.stringify(expired));
+const verifyRenewed=(t,o)=>t.token===expired.token?Promise.reject(Error('jz-ticket-invalid')):native(t,o);
+const current=async record=>{eq(record.port,9250);return ticket};
+identity={...data,id:'another-principal'};
+await assert.rejects(verifySharedJz(root,'A',records,shared,verifyRenewed,current),{message:'jz-ticket-invalid'});
+eq(JSON.parse(fs.readFileSync(shared.file)),expired);
+identity=data;
+eq((await verifySharedJz(root,'A',records,shared,verifyRenewed,current)).proof,ticket.proof);
+eq(JSON.parse(fs.readFileSync(shared.file)).token,ticket.token);
+eq((await sharedPanel.tierJzTicket('A','bid-4')).file,shared.file);
+
 // Run the real aggregate with NODE_OPTIONS inherited by its actual jz-api child.
 const aggregate=path.join(dir,'aggregate.mjs');fs.writeFileSync(aggregate,'import {probeMiniapp,probe} from '+JSON.stringify(new URL('./params-probe.mjs',import.meta.url).href)+';const result=process.env.JZ_AGG_TPL==="1"?await probe("九州",{JZ_APP_NAME:"夹具书城"}):await probeMiniapp("九州");console.log(JSON.stringify(result));');
 for(const templates of [false,true]){const audit=path.join(dir,'aggregate-'+templates+'.json');const child=spawnSync(process.execPath,[aggregate],{cwd:root,env:{...process.env,ACCOUNT:'A',JZ_SESSION_FILE:ready.target,JZ_AGG_TPL:templates?'1':'0',NODE_OPTIONS:'--import '+preload,JZ_BUSINESS_FIXTURE:JSON.stringify({audit})},encoding:'utf8',timeout:15000});eq(child.status,0);const out=JSON.parse(child.stdout);eq(out.whoami,'fixture-wx');eq(templates?out.recharge.length:out.cands.length,1);eq((child.stdout+child.stderr).includes(token),false);}

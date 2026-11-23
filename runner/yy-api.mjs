@@ -12,7 +12,8 @@ import { holder, edan, chanName, cfgName, isB, isT1, miniappOf, assertDNotRunnin
 import { ncBook } from './nc.mjs';
 import { bSetActive, bSetPlatNode, bSetLoginCred } from './acc-sets.mjs';
 import { yyRuleFromId, yyPoolCandidates, yyWhoami, yyReadSession, yyRechargeName } from './yy-pool-params.mjs';
-import { yyRuntimeConfig, yyValidatePoolCandidates } from './yy-runtime-config.mjs';
+import { readBrowserSnapshot } from './browser-session-state.mjs';
+import { yySnapshotAuth, yyRuntimeConfig, yyValidatePoolCandidates } from './yy-runtime-config.mjs';
 import { createHash } from 'node:crypto';
 import { yyDouyinLaunch } from './yy-launch.mjs';
 import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗（页内注入段用同款内联实现，见 2.4）
@@ -42,7 +43,8 @@ const YCREDS = POOL_PROBE ? null : bSetLoginCred('宜阅', process.env.ACCOUNT |
 const CFG = yyRuntimeConfig({ probe: POOL_PROBE, node: YNODE, credentials: YCREDS,
   legacyReader: () => JSON.parse(fs.readFileSync(new URL('./' + cfgName('config.json'), import.meta.url))) });
 const VERIFIED_SESSION = !!YSET && process.env.YY_VERIFIED_SESSION === '1';
-if ((POOL_PROBE || YSET) && (!/^\d+$/.test(String(process.env.YY_PORT || '')) || !process.env.L1_PROBE_SESSION)) throw new Error('宜阅探针/账户档必须使用本次已验证会话端口，禁止回落共享端口');
+const ticketKey = VERIFIED_SESSION && !POOL_PROBE && process.env.YY_TICKET_KEY;
+if ((POOL_PROBE || YSET) && !ticketKey && (!/^\d+$/.test(String(process.env.YY_PORT || '')) || !process.env.L1_PROBE_SESSION)) throw new Error('宜阅探针/账户档必须使用本次已验证会话端口，禁止回落共享端口');
 if (YSET && (!VERIFIED_SESSION || String(process.env.YY_ID_ANCHOR || '') !== String(YNODE.idAnchor))) throw new Error('宜阅账户档缺本次已验证会话身份锚，未启动业务');
 if (VALIDATE_ONLY && !VERIFIED_SESSION) throw new Error('宜阅前写校验必须使用所选账户档的已验证会话');
 const PORT = process.env.YY_PORT ? +process.env.YY_PORT : 9223;
@@ -713,6 +715,18 @@ if (process.env.YY_APPS_PROBE === '1') {
   console.log(JSON.stringify(probe));
   await new Promise(r => process.stdout.write('', r));
   process.exit(probe.ok ? 0 : 3);
+} else if (ticketKey) {
+  const start = Date.now();
+  const auth = yySnapshotAuth(readBrowserSnapshot(PROJ,ticketKey),ACC_IN,YNODE.idAnchor);
+  if (VALIDATE_ONLY) {
+    const candidates = await yyPoolCandidates({baseUrl:auth.origin,token:auth.token,appId:auth.appId,miniapp:YNODE.miniapp,includeCallback:false});
+    yyValidatePoolCandidates(candidates,YNODE);
+    console.log(JSON.stringify({ok:true,validation:'yy-before-business-write',businessWrites:0}));
+  } else {
+    const result = await nodeMain(start,auth);
+    if (result?.__fallback) throw Error('宜阅票据执行失败，未重试建链');
+    await handleRun(result,async () => {},start);
+  }
 } else {
   const t0 = Date.now();
   const nrun = await nodeMain(t0).catch(e => ({ __fallback: 'node通道异常:' + String(e && e.message || e) }));

@@ -7,8 +7,25 @@ import vm from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { yyRuleFromId, yyRuleCandidate, yyNativeRuleCandidate, yyPoolCandidates } from './yy-pool-params.mjs';
-import { yyRuntimeConfig, yyPoolRuntime, yyValidatePoolCandidates } from './yy-runtime-config.mjs';
+import { verifyYyTicket, yySnapshotAuth, yyRuntimeConfig, yyPoolRuntime, yyValidatePoolCandidates } from './yy-runtime-config.mjs';
 let checks=0;const check=(name,fn)=>{fn();checks++;};
+const sample = {platform:'宜阅',servedAccount:'A',identity:'fixture',url:'https://yft.onefun.net/data',origin:'https://yft.onefun.net',local:{token:'x'.repeat(32),app_id:'1'}};
+const ticket = yySnapshotAuth(sample,'A','fixture');
+assert.throws(()=>yySnapshotAuth(sample,'B','fixture'),/mismatch/);
+const panel = fs.readFileSync(new URL('./panel/panel.mjs',import.meta.url),'utf8');
+const selection = panel.slice(panel.indexOf('async function selectedYyTicket('),panel.indexOf('async function selectedJzTicket('));
+for (const [status,body,expectedLogins] of [[200,{code:200,data:{id:'fixture'}},0],[200,{code:1104},1],[200,{code:200,data:{id:'other'}},1],[503,{},0]]) {
+  let logins=0;
+  const sandbox=vm.createContext({PROJECT_ROOT:'fixture',resolveLoginTestKey:async()=>'fixture-key',
+    LOGIN_TEST_SESSIONS:new Map([['fixture-key',{plat:'宜阅',servedAccount:'A',identity:'fixture'}]]),
+    readBrowserSnapshot:()=>sample,yySnapshotAuth,ACCOUNT_WORK:{getStore:()=>({})},
+    verifyYyTicket:(a,id)=>verifyYyTicket(a,id,async()=>Response.json(logins?{code:200,data:{id:'fixture'}}:body,{status})),
+    ACCOUNT_SESSIONS:{load:async(k,n,s,opt)=>{assert.equal(opt.force,true);logins++;}}});
+  const select=vm.runInContext(selection+';selectedYyTicket',sandbox);
+  const run=select({id:'bid-3',acc:'A'},{idAnchor:'fixture'},true);
+  if(status===503)await assert.rejects(run,/yy-service-unavailable/);else assert.equal(await run,'fixture-key');
+  assert.equal(logins,expectedLogins);checks++;
+}
 const native={hour:'24',type:2,rules:[{min:0,max:999900,proportion:'1:1'}]};
 const candidate=yyNativeRuleCandidate(native,'fixture source');
 check('native cap is preserved without author defaults',()=>assert.deepEqual(yyRuleFromId(candidate.id),native));
@@ -57,7 +74,7 @@ for(const [name,c]of [['identity',{...scoped.result,whoami:'other'}],['recharge'
 check('custom rule with no callback candidates',()=>assert.equal(yyValidatePoolCandidates({...scoped.result,callback:[]},{...node,callback:{id:'link:[\"48\",4,\"12.34\",\"1:2\"]'}}),true));
 // Execute the real aggregation transport with deliberately split UTF-8 candidate names/errors.
 const aggregator=fs.readFileSync(new URL('./params-probe.mjs',import.meta.url),'utf8');
-const transportStart=aggregator.indexOf('function runSpec('),transportEnd=aggregator.indexOf('export function probe(',transportStart);
+const transportStart=aggregator.indexOf('function runSpec('),transportEnd=aggregator.indexOf('export async function probe(',transportStart);
 assert(transportStart>=0&&transportEnd>transportStart);
 for (const bad of [false,true]) {
   const channel=vm.createContext({Promise,String,path,ROOT:'/synthetic',process:{execPath:'synthetic-node',env:{}},spawn:()=>{

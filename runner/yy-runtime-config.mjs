@@ -1,7 +1,33 @@
 // Portable Yiyue runtime inputs. Credentials and customer choices never default to author values.
-import { yyRuleFromId } from './yy-pool-params.mjs';
+import { yyRuleFromId, yyWhoami } from './yy-pool-params.mjs';
 
 export const YY_BASE_URL = 'https://yft.onefun.net';
+
+export function yySnapshotAuth(snapshot, account, identity) {
+  if (!identity || snapshot?.platform !== '宜阅' || snapshot.servedAccount !== account ||
+      String(snapshot.identity) !== String(identity) || snapshot.origin !== YY_BASE_URL ||
+      new URL(snapshot.url).origin !== YY_BASE_URL) throw Error('yy-snapshot-mismatch');
+  let token = '';
+  for (const [key,value] of Object.entries(snapshot.local || {})) {
+    if (/token/i.test(key) && typeof value === 'string' && value.length > 20) token = value;
+  }
+  if (!token) {
+    try { token = JSON.parse(snapshot.local.userInfo).token; } catch {}
+  }
+  if (!token || typeof token !== 'string') throw Error('yy-ticket-missing');
+  return {origin:YY_BASE_URL,token,appId:String(snapshot.local.app_id || '')};
+}
+
+export async function verifyYyTicket(auth, identity, fetcher = fetch) {
+  const r = await fetcher(YY_BASE_URL + '/api/tenant/biz/info', {redirect:'error',signal:AbortSignal.timeout(4500),
+    headers:{'applet-access-token':auth.token,'app-id':auth.appId}});
+  if (r.status === 401) throw Error('yy-ticket-expired');
+  if (!r.ok) throw Error('yy-service-unavailable');
+  const body = await r.json();
+  if (Number(body.code) === 1104) throw Error('yy-ticket-expired');
+  if (body.code !== 200 || !yyWhoami(body.data)) throw Error('yy-identity-unavailable');
+  if (yyWhoami(body.data) !== String(identity)) throw Error('yy-identity-mismatch');
+}
 
 export function yyPoolRuntime(node, credentials) {
   if (!node || !String(node.miniapp || '').trim() || !String(node.idAnchor || '').trim()) throw Error('宜阅账户档缺小程序或登录身份锚，请完成候选并保存');

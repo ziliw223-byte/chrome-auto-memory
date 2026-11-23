@@ -24,6 +24,7 @@ import { cleanupOwnedSessions } from '../owned-session-cleanup.mjs';
 import { openSessionStore } from '../verified-session-store.mjs';
 import { automaticSession, sessionReferences } from '../account-session-policy.mjs';
 import { createSessionRuntime } from '../account-session-runtime.mjs';
+import { yySnapshotAuth, verifyYyTicket } from '../yy-runtime-config.mjs';
 import { connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
 import {testJzSession,jzSessionKey,jzSessionFile,verifyJzSessionTicket} from '../jz-session.mjs';
 import { beginAccsetDiagnostic, diagnosticReason, diagnosticStage } from '../accset-diagnostics.mjs';
@@ -1077,6 +1078,24 @@ async function reserveL1Port(scope, reserve) {
     await new Promise(resolve => setTimeout(resolve, 250));
   }
 }
+async function selectedYyTicket(entry, node, recover) {
+  const key = await resolveLoginTestKey('宜阅','',node.account,node.password,entry.acc,entry.id);
+  const record = LOGIN_TEST_SESSIONS.get(key);
+  if (!node.idAnchor || !record || record.closing || record.plat !== '宜阅' ||
+      record.servedAccount !== entry.acc || String(record.identity) !== String(node.idAnchor)) throw Error('login-test-required');
+  const verify = async () => {
+    const auth = yySnapshotAuth(readBrowserSnapshot(PROJECT_ROOT,key),entry.acc,node.idAnchor);
+    await verifyYyTicket(auth,node.idAnchor);
+  };
+  try { await verify(); }
+  catch (e) {
+    if (!recover || !(e.code === 'ENOENT' || ['yy-snapshot-mismatch','yy-ticket-missing','yy-ticket-expired','yy-identity-mismatch'].includes(e.message))) throw e;
+    await ACCOUNT_SESSIONS.load(key,node,ACCOUNT_WORK.getStore(),{force:true});
+    await verify();
+  }
+  return key;
+}
+
 async function selectedJzTicket(account,key,expectedAnchor = '') {
   const record=LOGIN_TEST_SESSIONS.get(String(key||''));
   if(!record || record.closing || record.servedAccount!==account || record.plat!=='九州') {
@@ -1649,6 +1668,12 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
       if (!node.idAnchor) return { ok: false, error: 'identity-anchor-required', note: '九州账户档缺已核验的身份锚，未启动建链' };
       let selected;try{selected=await selectedJzTicket(acc,node.sessionKey,node.idAnchor);}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}
       phoenixEnv={JZ_SESSION_FILE:selected.file,JZ_APP_NAME:node.miniapp||''};
+    } else if (platform === 'yy' && CUSTOMER_PANEL) {
+      try {
+        const key = await selectedYyTicket(selectedEntry,node,true);
+        selectedPorts = [];
+        phoenixEnv = { YY_TICKET_KEY:key, YY_VERIFIED_SESSION:'1', YY_ID_ANCHOR:String(node.idAnchor), L1_PROBE_SESSION:key.slice(0,16) };
+      } catch (e) { return {ok:false,error:e.message,note:'宜阅登录身份未通过核验，未建链'}; }
     } else {
       const detachedFq = platform === 'fq' && !FQ_DOM;
       const select = () => selectedSession(spec.name, acc, node, '', null, l1Set);
@@ -6127,6 +6152,13 @@ const server = http.createServer((req, res) => {
       } catch (error) {
         if (error.needHuman) return invalid(error.message);
         return {auth_status:'CHECK_ERROR',can_run:false,reason:'jz-ticket-check-unavailable'};
+      }
+    }
+    if (platform === 'yy' && CUSTOMER_PANEL && saved?.idAnchor && matching) {
+      try { await selectedYyTicket(entry,saved,restore); return ready('VALID'); }
+      catch (e) {
+        if (e.code === 'ENOENT' || ['login-test-required','account-mismatch','yy-snapshot-mismatch','yy-ticket-missing','yy-ticket-expired','yy-identity-mismatch'].includes(e.message)) return invalid(e.message);
+        return {auth_status:'CHECK_ERROR',can_run:false,reason:'session-check-failed'};
       }
     }
     const ports = [];

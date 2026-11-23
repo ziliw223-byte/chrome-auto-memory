@@ -109,7 +109,7 @@ export function createAccountSessionManager({ records, version, acquire, release
     scope.sessionKeys ||= new Map();scope.sessionKeys.set(worker.profile,key);
     const fresh={...record,port:worker.port,profile:worker.profile,chromePid:worker.chromePid,loginAccount:credentials.account};
     let valid=false;
-    if(worker.loadedKey===key && scope.sessionKeys?.get(worker.profile)===key && record.sessionVersion===version()){const checked=await verify(fresh);if(checked.ok)return fresh;}
+    if(!force && worker.loadedKey===key && scope.sessionKeys?.get(worker.profile)===key && record.sessionVersion===version()){const checked=await verify(fresh);if(checked.ok)return fresh;}
     worker.loadedKey='';
     worker.loading=true;
     try {

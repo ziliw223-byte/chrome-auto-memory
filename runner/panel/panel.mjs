@@ -44,7 +44,7 @@ import { parseSaveState } from '../l4-save-state.mjs';
 import { checkAuth, issueToken, logoutSession, parseBearer, storeHealth, setPending, getPending, tierFingerprint, classifyLoginError, setLoginErr, getLoginErr, clearLoginErr, LOGIN_MODE, L1_LOGIN_SUPPORT } from '../l1-auth.mjs';
 import { RedisDown } from '../redis-client.mjs';
 import { l4Diagnostic } from '../l4-diagnostics.mjs';
-import { parseSubmitState, submitState as makeSubmitState } from '../l4-submit-state.mjs';
+import { scheduleError, parseSubmitState, submitState as makeSubmitState } from '../l4-submit-state.mjs';
 import { directSubmitJournal, legacyDirectSubmissions } from '../l4-submit-journal.mjs';
 import { openRecoveryStore, recoveryAction } from '../l4-recovery-store.mjs';
 import { resolveL4LedgerScope } from '../l4-ledger-scope.mjs';
@@ -2077,7 +2077,7 @@ if (weeklyLicense) {
 }
 const productFeatures = Object.freeze({
   desktopSetup: process.env.YIFEN_DESKTOP === '1',
-  submitAds: !windowsCustomer && !CUSTOMER_PANEL,
+  submitAds: true,
 });
 const accountArchiveReport = (inspectRegistry = true) => checkLocalAccountArchives({ machine: MACH, requireMachine: CUSTOMER_PANEL, inspectRegistry });
 const L4_ACCS = resolveAccounts({ machine: MACH.machine }); // 本机服务的 L4 账号集（A/B/C）
@@ -2225,6 +2225,10 @@ async function l4Run(v, opt) {
   if (!productFeatures.submitAds && (autoSubmit || opt.recoveryAction === 'submit-resume')) {
     return { ok: false, error: 'customer-strategy-only', note: '客户版 L4 仅支持生成和保存策略' };
   }
+  if (opt.scheduledAt !== undefined && opt.recoveryAction !== 'reconcile') {
+    const note = !autoSubmit ? '预约须开启直接提交广告' : scheduleError(opt.scheduledAt);
+    if (note) return {ok:false,error:'schedule-invalid',note};
+  }
   const materialCount = (Array.isArray(v.matIds) ? v.matIds.length : 0) + (Array.isArray(v.matGroupIds) ? v.matGroupIds.length : 0);   // 2026-11-20 P2：图文组计入素材闸
   const submitRefuse = (error, note) => { console.error('[l4submit] requested=true materialCount=' + materialCount + ' status=refused reason=' + error); return { ok: false, error, note, autoSubmit, materialCount }; };
   if (!opt.recoveryAction && autoSubmit && !materialCount) return submitRefuse('submit-materials-required', '已勾自动提交，但本行没有保存素材选择；未分配资源或保存策略');
@@ -2354,6 +2358,7 @@ async function l4Run(v, opt) {
   const LINK = v.params ? `${v.page}?${v.params}` : v.page;
   const isCNb = (acc === 'C' || acc === 'A' || cust) && v.chain === 'nb';   // 2026-11-09 客户机 NB 分库同 C 口径（machine assets nbLibId/nbLibName 供数）；2026-11-10 作者令 A·NB 接入库段 → A 并入分库口径（cfg.nbLibId=智擎版-汪自立-抖小）
   const base = {
+    CL_SCHEDULED_AT: opt.scheduledAt || '',
     CL_FOLLOW_ADVERTISERS:v.l8Follow?.advertiserIds ? JSON.stringify(v.l8Follow.advertiserIds) : '',
     CL_RECOVERY_ACTION:'',CL_RECOVERY_ID:'',CL_SUBMIT: '0', CL_SUBMIT_GO: '0', CL_MAT_KIND: v.matKind || 'ordinary', CL_MAT_GROUP_IDS:'', CL_MAT_GROUP_NAMES:'', CL_MAT_IDS: '', CL_MAT_NAMES: '', // Do not inherit a previous process-level submission intention.
     CL_HTTP_SESSION_KEY:directSession?.key || '', CL_HTTP_SESSION_VERSION:directSession?.snapshot.sessionVersion || '',
@@ -2520,7 +2525,8 @@ async function l4Run(v, opt) {
     ledgerState = cb ? 'released' : 'not-allocated';
     const rel = cb ? combo.release(cb.key, { ledger: cf.ledger, saveState: 'not-sent' }) : null;
     const action = autoSubmit ? '提交' : '保存';
-    note = submitState.reason === 'duplicate-blocked' ? '本平台本 BID 同书同链已有提交，本行已拦截'
+    note = submitState.reason === 'schedule-invalid' ? '预约时间已失效，请重新选择北京时间'
+      : submitState.reason === 'duplicate-blocked' ? '本平台本 BID 同书同链已有提交，本行已拦截'
       : submitState.reason === 'unique-rejected' ? '创量提交前查重未通过，本行未发送广告提交请求，请在详情查看冲突项目'
       : `跑手未发出${action}请求（exit ${r.exitCode}）${cb ? (rel?.rewound ? '；组合已退回' : '；组合保守占用') : ''}`;
   } else {
@@ -3057,7 +3063,7 @@ const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-fo
 function recoveryOptions(body,acc) {
   const c=body.accSetContext;
   const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','instanceId','cid','digest','executionDigest','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
-  return {acc,confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
+  return {acc,...(body.scheduledAt !== undefined ? {scheduledAt:body.scheduledAt} : {}),confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
 }
 async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGroups=null}={}) {
   let row=record;
@@ -3067,12 +3073,22 @@ async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGro
     if(!row)row=L4_RECOVERY.create({row:v,opt,clientRunId});
     const release=L4_RECOVERY.claim(row.id);L4_RECOVERY_ACTIVE.add(row.id);
     try {
+      if (record && opt.scheduledAt && row.input.opt.scheduledAt !== opt.scheduledAt) {
+        row=L4_RECOVERY.read(row.id);
+        if (recoveryAction(row.result)!=='create-retry' || row.status!=='settled' ||
+            !(row.result.error==='schedule-invalid' || row.result.submitState?.reason==='schedule-invalid')) {
+          return {...row.result,recovery:L4_RECOVERY.view(row)};
+        }
+        row.input.opt.scheduledAt = opt.scheduledAt;
+        L4_RECOVERY.write(row);
+      }
       L4_RECOVERY.start(row,retryGroups);
       let result;
       try { result=await l4RunGated(v,{...opt,recoveryId:row.id,clientRunId:row.clientRunId,...(action?{recoveryAction:action}:{})}); }
       catch(error) {const persisted=L4_RECOVERY.read(row.id);result={...persisted.result,ok:false,error:'l4-crash',note:'执行异常，保存事实待核对',saveState:persisted.result?.saveState||'unknown',strategyId:persisted.result?.strategyId||'',autoSubmit:opt.autoSubmit};}
       if(!result.saveState&&!action)result={...result,saveState:'not-sent',autoSubmit:opt.autoSubmit};
       if(action&&!result.saveState)result={...L4_RECOVERY.read(row.id).result,...result,ok:false,autoSubmit:opt.autoSubmit};
+      if (opt.scheduledAt) result.scheduledAt = opt.scheduledAt;
       row=L4_RECOVERY.read(row.id);L4_RECOVERY.settle(row,result);
       return {...result,recovery:L4_RECOVERY.view(row)};
     } finally {L4_RECOVERY_ACTIVE.delete(row.id);release();}
@@ -3082,7 +3098,7 @@ async function importLegacyL4(legacy) {
   const acc=String(legacy.acc||'');
   if(!L4_ACC().includes(acc)||legacy.route==='legacy'||!/^[0-9]+$/.test(String(legacy.strategyId||'')))return null;
   const checked=l4Validate(legacy.row||{});if(checked.error)return null;
-  const selected=legacy.accSet?bSetOf(String(legacy.accSet),acc,checked.v.chain):null;
+  const selected=legacy.accSet?deliveryCidEntry(bSetOf(String(legacy.accSet),acc,checked.v.chain),legacy.accSetContext?.cid):null;
   try{assertExecutionContext(selected,legacy.accSetContext||null,{id:String(legacy.accSet||''),acc,chain:checked.v.chain,platform:checked.v.platCN},{requireIngest:false});}catch{return null;}
   let entries;try{entries=JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT,'runner/cl-strategy-ledger.json'),'utf8')).strategies;}catch{return null;}
   const matches=(entries||[]).filter(x=>String(x.strategyId)===String(legacy.strategyId)&&x.account===acc&&x.platform===checked.v.platCN&&[checked.v.nc,checked.v.nc+'<日期><时分秒><当日标号>'].includes(String(x.namingCode||'')));
@@ -3157,7 +3173,17 @@ async function recoverL4(body) {
   if(record.status==='running'&&!record.result?.strategyId&&!record.prepared)return {ok:false,error:'recovery-unresolved',saveState:record.result?.saveState||'unknown',note:'执行曾中断且缺精确策略ID，保持待核对，不重建',recovery:L4_RECOVERY.view(record)};
   if(requested==='reconcile'&&expected==='create-retry')return {...record.result,ok:false,recovery:L4_RECOVERY.view(record)};
   if(requested!==expected && !(requested==='reconcile'&&record.prepared))return {ok:false,error:'recovery-action-changed',note:'恢复权限已变化，请按最新状态操作',recovery:L4_RECOVERY.view(record)};
-  const {row:original,opt}=record.input;
+  const {row:original}=record.input;
+  let opt=record.input.opt;
+  if (body.scheduledAt !== undefined) {
+    if (requested !== 'create-retry' || expected !== 'create-retry' || !opt.scheduledAt ||
+        !(record.result?.error === 'schedule-invalid' || record.result?.submitState?.reason === 'schedule-invalid')) {
+      return {ok:false,error:'schedule-change-denied',note:'仅未发出的过期预约可以重新选择时间',recovery:L4_RECOVERY.view(record)};
+    }
+    const note=scheduleError(body.scheduledAt);
+    if (note) return {ok:false,error:'schedule-invalid',note,recovery:L4_RECOVERY.view(record)};
+    opt={...opt,scheduledAt:body.scheduledAt};
+  }
   let retryRow = original;
   if (requested !== 'reconcile' && opt.autoSubmit && original.matIds?.length && original.matKind == null) {
     // Older receipts omitted the material library. Recover it only from the original dispatch.
@@ -5510,7 +5536,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/account-compat') {
     return send(res, 200, JSON.stringify(accountArchiveReport()), MIME['.json']);
   }
-  if ((req.method === 'POST' && ['/api/run', '/api/jz1', '/api/l1out', '/api/l4', '/api/l4/recover', '/api/l4/reset-axis', '/api/l1params', '/api/accsets'].includes(url.pathname)) ||
+  if ((req.method === 'POST' && ['/api/run', '/api/jz1', '/api/l1out', '/api/l4', '/api/l4/schedule', '/api/l4/recover', '/api/l4/reset-axis', '/api/l1params', '/api/accsets'].includes(url.pathname)) ||
       (req.method === 'GET' && url.pathname === '/api/l1params')) {
     const { issues } = accountArchiveReport(false);
     if (issues.length) return send(res, 409, JSON.stringify({ ok: false, error: 'account-archives-not-ready', issues }), MIME['.json']);
@@ -6662,11 +6688,15 @@ const server = http.createServer((req, res) => {
     req.on('end',()=>{let body;try{body=JSON.parse(raw);}catch{return send(res,400,JSON.stringify({ok:false,error:'bad-json'}),MIME['.json']);}
       l4Gate(()=>recoverL4(body)).then(result=>send(res,200,JSON.stringify(result),MIME['.json'])).catch(()=>send(res,200,JSON.stringify({ok:false,error:'recovery-failed',note:'恢复未通过，原记录保留'}),MIME['.json']));});return;
   }
-  if (req.method === 'POST' && url.pathname === '/api/l4') {
+  if (req.method === 'POST' && ['/api/l4','/api/l4/schedule'].includes(url.pathname)) {
     let raw = '';
     req.on('data', c => { raw += c; if (raw.length > 1e5) req.destroy(); });
     req.on('end', () => {
       let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ error: 'bad json' }), MIME['.json']); }
+      if (url.pathname === '/api/l4' && body?.scheduledAt !== undefined) return send(res,400,JSON.stringify({error:'schedule-route-required'}),MIME['.json']);
+      if (url.pathname === '/api/l4/schedule' && (typeof body?.scheduledAt !== 'string' || !body.scheduledAt || body.autoSubmit !== true)) {
+        return send(res,400,JSON.stringify({error:'schedule-invalid',note:'预约须提供北京时间并确认提交广告'}),MIME['.json']);
+      }
       if (!productFeatures.submitAds && body?.autoSubmit === true) return send(res, 403, JSON.stringify({ ok: false, error: 'customer-strategy-only' }), MIME['.json']);
       const acc = ['A', 'B', 'C'].includes(body.acc) ? body.acc : 'A'; // 2026-11-08 接 C（机器C L4_ACCS=C），坏值缺省 A
       if (!L4_ACC().includes(acc)) {

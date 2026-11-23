@@ -39,7 +39,7 @@ export function rememberPool(history,entry,at) {
   const previous=last?.ids || [];
   versions.push({at,ids,digests,added:ids.filter(id=>!previous.includes(id)),removed:previous.filter(id=>!ids.includes(id))});
 }
-export function mediaHistory({records,appends=[],history,account,ignoreId}) {
+export function mediaHistory({records,appends=[],history,account,ignoreId,chain='std',resolveAdvertisers}) {
   const indexed=new Map();
   function add(book,platform,fact) {
     const key=JSON.stringify([platform,book]);
@@ -56,18 +56,18 @@ export function mediaHistory({records,appends=[],history,account,ignoreId}) {
   }
   for(const r of records){
     const {opt,row}=r.input || {};
-    if ((ignoreId && r.id===ignoreId) || opt?.acc!==account || row?.chain!=='std' || !opt.autoSubmit) continue;
+    if ((ignoreId && r.id===ignoreId) || opt?.acc!==account || row?.chain!==chain || !opt.autoSubmit) continue;
     const result=r.result||{}, status=result.submitState?.status;
     const submitted=['accepted','verified'].includes(status);
     const accepted=submitted && /^[1-9]\d*$/.test(String(result.submitState?.taskId || result.taskId || ''));
     if (!submitted && !(r.status==='running' || ['pending','unknown'].includes(status) || result.saveState==='unknown')) continue;
     const fact={...scope(opt.accSet,r.createdAt,opt.accSetContext?.executionDigest,
-      r.prepared?.advertiserIds || row.l8Follow?.advertiserIds),accepted,replayRound:opt.replayRound,recordIds:(row.matNames||[]).map(n=>row.l8Follow?.recordIds?.[n]).filter(Boolean),names:row.matNames||[],at:r.updatedAt,nc:row.nc,requestId:r.id};
+      r.prepared?.advertiserIds || row.l8Follow?.advertiserIds || resolveAdvertisers?.(r)),accepted,replayRound:opt.replayRound,recordIds:(row.matNames||[]).map(n=>row.l8Follow?.recordIds?.[n]).filter(Boolean),names:row.matNames||[],at:r.updatedAt,nc:row.nc,requestId:r.id};
     add(receiptBook(row),row.platform,fact);
     if(row.book!==receiptBook(row))add(row.book,row.platform,fact);
   }
   for(const r of appends){
-    if(r.account!==account || !['review','accepted'].includes(r.status))continue;
+    if(chain!=='std' || r.account!==account || !['review','accepted'].includes(r.status))continue;
     const range=scope(r.tier,r.at,null,r.advertiserIds);
     add(r.book,r.platform,{...range,unverifiedSubset:!r.advertiserIds,accepted:r.status==='accepted',names:r.names||[],at:r.at,append:true});
   }

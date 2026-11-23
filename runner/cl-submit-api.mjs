@@ -36,6 +36,7 @@
 // ⛔ 红线: submit=真写，任何回放/试探禁止；失败只重试 API ≤2 次（限网络级瞬时错误），响应未知先回查定性；
 //    回查未过 exit 7 禁重试防重复提交。
 import fs from 'node:fs';
+import { scheduleError } from './l4-submit-state.mjs';
 import { runnerClHttp } from './cl-http.mjs';
 import zlib from 'node:zlib';
 import path from 'node:path';
@@ -45,7 +46,7 @@ import { acquireLease, releaseLease } from './operation-lease.mjs';
 import { buildRuntimeFixture, assertPreviewLaunch } from './cl-runtime-fixture.mjs';
 import { assertMediaEcho, covers, mediaHistory, readPoolHistory, readMediaRecords, checkMediaSend } from './l8-media-pool.mjs';
 import { accSetsRead } from './acc-sets.mjs';
-import { matchesExecutionDigest } from './acc-set-context.mjs';
+import { deliveryCidEntry, matchesExecutionDigest } from './acc-set-context.mjs';
 import { openRecoveryStore } from './l4-recovery-store.mjs';
 import { mediaSubmitJournal, directPoolSince, directSubmitJournal, submitJournal } from './l4-submit-journal.mjs';
 
@@ -189,12 +190,17 @@ export function buildDedupe(tpl, preResp) {
 }
 
 /** 组 submit body = 胖模板 71 键原样 + checked_projects + commit_ad_data + commit_rule + task_name */
-export function buildSubmitBody(fatTpl, preResp, { strategyId, taskName, direct = false }) {
+export function buildSubmitBody(fatTpl, preResp, { strategyId, taskName, direct = false, scheduledAt }) {
   return {
     ...fatTpl,
     checked_projects: buildCheckedProjects(fatTpl, preResp),
     commit_ad_data: productIdStr(preResp.commit_ad_data),
-    commit_rule: direct ? { rule_type: 1, from_create_type: 'MANUAL', from_create_id: 0 } : { rule_type: 1, from_create_type: 'STRATEGY', from_create_id: strategyId },
+    commit_rule: {
+      rule_type: scheduledAt ? 2 : 1,
+      ...(scheduledAt ? {start_commit_ad_time:{start_date:scheduledAt.slice(0,10), start_time:scheduledAt.slice(11)}} : {}),
+      from_create_type: direct ? 'MANUAL' : 'STRATEGY',
+      from_create_id: direct ? 0 : strategyId,
+    },
     task_name: taskName,
   };
 }
@@ -659,7 +665,7 @@ async function verifySubmittedTask({ ev, taskId, namingCode, products, awemes, b
   return { ok:true, taskId };
 }
 
-async function chainCore({ port, bookName, namingCode, materials, matIds, groupIds, groupNames, strategyId, go, chainKey, taskName, tplKey, products, autoPath, autoParams, awemes, config, acct = 'A', direct = false, requestId = '', platform = '', bid = '' }) {
+async function chainCore({ scheduledAt, port, bookName, namingCode, materials, matIds, groupIds, groupNames, strategyId, go, chainKey, taskName, tplKey, products, autoPath, autoParams, awemes, config, acct = 'A', direct = false, requestId = '', platform = '', bid = '' }) {
   const fail = (msg, exit) => Object.assign(new Error(msg), { exit });
   // 模板 fixture 路由（2026-11-17 P4）：CL_SUBMIT_TPL env 最高 > cl-submit-tpl-<tplKey>.json（如 常规番茄）> CLI 缺省（dry 取证档）。
   //   tplKey 由调用方按「链+平台+账号」拼（B/C 带 -B/-C 后缀——投放账户/抖音号随账号不同，共用 A fixture=错账户）。
@@ -685,8 +691,12 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, groupI
     if (autoPath == null || autoParams == null || !String(autoPath)) throw fail(`真发缺启动两参（autoPath/autoParams）——P4 空链接事故根因，禁发（autoPath=${autoPath} autoParams=${autoParams ? '有' : '空'}）`, 4);
   }
 
-  const source = direct && go && chainKey==='std' && requestId ? openRecoveryStore().read(requestId) : null;
+  const record = direct && go && requestId ? openRecoveryStore().read(requestId) : null;
+  const source = chainKey === 'std' || record?.input.opt.accSetContext?.cid ? record : null;
   const expectedIds = source?.prepared?.advertiserIds;
+  if (source?.input.opt.accSetContext?.cid && (!Array.isArray(expectedIds) || !expectedIds.length)) {
+    throw fail('CID 缺核验后的投放账户清单',4);
+  }
   const mediaBook = source?.input.row.l8Follow?.book || bookName;
   const journal = expectedIds ? mediaSubmitJournal(acct,mediaBook,chainKey,platform,expectedIds,source.input.opt.replayRound) : direct ? directSubmitJournal(acct, bookName, chainKey, platform, bid) : submitJournal(acct, sid);
   const transport = await connectSubmitTransport(port);
@@ -834,7 +844,7 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, groupI
     // 2026-11-17 真发正确性坑（P4 发现）：submit body 与 preview 同款四变量替换——
     //   fixture 里的值=取证样本（旧命名码/取证素材/'1'启动参数/取证商品），直接展开=错发。applyBookVars 复用同一替换规则。
     const fatPayload = applyBookVars(fatTpl, { ...bookVars, expandGroups: true }); // 胖档：三桶镜像（submit 展开段）
-    let body = buildSubmitBody(fatPayload, preResp, { strategyId: sid, taskName: taskName || fx.meta?.taskName || '<项目名称>', direct });
+    let body = buildSubmitBody(fatPayload, preResp, { strategyId: sid, taskName: taskName || fx.meta?.taskName || '<项目名称>', direct, scheduledAt });
     body = repairProductIdPrecision(body, products && products[0] && products[0].product_id); // 兜底：提交体全量再修一遍（防 fixture/派生残余截断变体）
     const submitEnvelope = envelope(body);
     let sbRaw, sb;
@@ -843,23 +853,37 @@ async function chainCore({ port, bookName, namingCode, materials, matIds, groupI
       fs.writeFileSync(SUBMIT_CLOCK, '', { mode: 0o600 });
       if(expectedIds){
         const opt=source.input.opt;
-        const live=accSetsRead().sets.find(entry=>entry.acc===acct && entry.id===bid && entry.chain===chainKey);
+        const savedSets=accSetsRead().sets;
+        const parent=savedSets.find(entry=>entry.acc===acct && entry.id===bid && entry.chain===chainKey);
+        const live=deliveryCidEntry(parent,opt.accSetContext?.cid);
         if(!live || !matchesExecutionDigest(live,opt.accSetContext?.platform,opt.accSetContext?.executionDigest) ||
           !expectedIds.every(id=>live.pool.some(row=>String(row.id)===id)))throw fail('账户档配置已变化，请重新预览',4);
         const records=readMediaRecords();
-        const facts=mediaHistory({account:acct,records,history:readPoolHistory(),ignoreId:requestId});
+        const facts=mediaHistory({account:acct,records,history:readPoolHistory(),ignoreId:requestId,chain:chainKey,
+          resolveAdvertisers(record) {
+            const options=record.input.opt, context=options.accSetContext;
+            if (!context?.cid) return;
+            const parent=savedSets.find(entry=>entry.acc===acct && entry.id===options.accSet && entry.chain===chainKey);
+            const group=deliveryCidEntry(parent,context.cid);
+            if (group && matchesExecutionDigest(group,context.platform,context.executionDigest)) return group.pool.map(row=>row.id);
+          },
+        });
         const legacy=directSubmitJournal(acct,bookName,chainKey,platform,bid).read();
         if(legacy && !records.some(r=>r.id===legacy.requestId))throw fail('历史提交缺少媒体账户归属，请核对',6);
         const oldLedgerHit=ledgerCheck(bookName,key,acct,0,row=>{
           const receipt=records.find(r=>String(r.result?.submitState?.taskId || r.result?.taskId || '')===String(row.taskId));
           if(!receipt)return true;
-          if(receipt.input.row.platform!==platform)return false;
+          if(receipt.input.row.platform!==platform || receipt.input.row.chain!==chainKey)return false;
           const fact=facts(platform,bookName).find(f=>f.requestId===receipt.id);
           if(opt.replayRound && fact?.accepted && fact.replayRound!==opt.replayRound)return false;
           return !fact || expectedIds.some(id=>covers(fact,id));
         });
         if(oldLedgerHit)throw fail('submit-duplicate-blocked：历史提交命中当前媒体账户或归属待核对',5);
         for(const title of new Set([bookName,mediaBook]))checkMediaSend(facts(platform,title),expectedIds,Date.now(),opt.replayRound);
+      }
+      if (scheduledAt !== undefined) {
+        const note = scheduleError(scheduledAt);
+        if (note) throw Object.assign(fail(note, 4), {code:'schedule-invalid'});
       }
       releaseJournal = direct ? journal.begin(requestId) : journal.begin(); // Durable unknown BEFORE the network write.
       console.log('[api] POST submit（真写）…');
@@ -929,11 +953,11 @@ export async function readRecoveryStrategy(port,strategyId,expected=null) {
  *  { port, bookName, namingCode, matIds, groupIds, groupNames, chainKey, strategyId, dry, tpl, products, autoPath, autoParams }
  *  strategyId=业务策略 ID（from_create_id，真发必传）；products=书的商品行 selectedProducts；
  *  autoPath/autoParams=启动两参（P4 空链接事故根治）；matIds=选素材人工闸产物；groupIds=图文组闸产物（P3，与 matIds 至少其一）。 */
-export async function submitChainApi({ port, bookName, namingCode, matIds, groupIds, groupNames, chainKey, strategyId, dry, tpl, products, autoPath, autoParams, awemes, config, acct, direct = false, requestId = '', platform = '', bid = '' }) {
+export async function submitChainApi({ scheduledAt, port, bookName, namingCode, matIds, groupIds, groupNames, chainKey, strategyId, dry, tpl, products, autoPath, autoParams, awemes, config, acct, direct = false, requestId = '', platform = '', bid = '' }) {
   if (!port || !bookName) throw Object.assign(new Error('submitChainApi 缺 port/bookName'), { exit: 2 });
   const hasMats = Array.isArray(matIds) && matIds.length, hasGroups = Array.isArray(groupIds) && groupIds.length;
   if (!hasMats && !hasGroups) throw Object.assign(new Error('缺素材：须经「选素材」人工闸给 matIds 或 groupIds（空素材禁提交，防模板原素材误上）'), { exit: 4 });
-  return chainCore({ port, bookName, namingCode, matIds: hasMats ? matIds : [], groupIds: hasGroups ? groupIds : [], groupNames: groupNames || [], strategyId: strategyId || 0, go: !dry, chainKey: chainKey || '', tplKey: tpl || '', products, autoPath, autoParams, awemes, config, acct: acct || 'A', direct, requestId, platform, bid });
+  return chainCore({ scheduledAt, port, bookName, namingCode, matIds: hasMats ? matIds : [], groupIds: hasGroups ? groupIds : [], groupNames: groupNames || [], strategyId: strategyId || 0, go: !dry, chainKey: chainKey || '', tplKey: tpl || '', products, autoPath, autoParams, awemes, config, acct: acct || 'A', direct, requestId, platform, bid });
 }
 
 // CLI 网络档包装（退出码=文档契约；逻辑全在 chainCore）

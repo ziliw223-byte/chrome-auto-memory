@@ -553,6 +553,12 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <label class="ck acc" title="旧版=标准版策略面（cl-std-nb）；仅 B 账号可用"><input type="radio" name="route" value="legacy"> 旧版</label>
     <label class="ck"><input type="checkbox" id="confirm"> 我确认执行（写操作）</label>
     <label class="ck" data-ad-submit title="使用本批各行选定的素材直接提交广告"><input type="checkbox" id="autoSubmit"> 直接提交广告</label>
+    <label data-ad-submit id="submitModeField" hidden>提交方式
+      <select id="submitMode"><option value="now">立即提交</option><option value="scheduled">定时提交</option></select>
+    </label>
+    <label data-ad-submit id="scheduleField" hidden>预约时间（北京时间）
+      <input id="scheduleTime" type="datetime-local" step="60">
+    </label>
     <button id="go" class="primary" disabled>生成策略</button>
     <button id="btnPause" class="primary" hidden>暂停</button>
     <button id="btnStop" class="mini" hidden>收工</button>
@@ -695,7 +701,24 @@ let paused = false;    // 暂停闸（2026-11-09）：true=在途跑完后停派
 let hardStop = false;  // 急停闸（2026-11-09）：true=已杀在途（/api/stop），在途行按「急停掐断」落仓
 const inflight = new Set();   // 急停兜底：在途请求 AbortController 集（急停统一 abort）
 let stopFlag = false;  // 收工闸（2026-11-09）：true=放弃剩余（剩行留表）
+function updateScheduleFields(){
+  const enabled = $('#autoSubmit').checked && !document.documentElement.hasAttribute('data-submit-disabled');
+  const scheduled = enabled && $('#submitMode').value === 'scheduled';
+  $('#submitModeField').hidden = !enabled;
+  $('#scheduleField').hidden = !scheduled;
+  for (const id of ['autoSubmit','submitMode','scheduleTime']) $('#'+id).disabled = running;
+  const input = $('#scheduleTime');
+  const shanghai = time => new Date(time + 8 * 3600000).toISOString().slice(0,16);
+  const now = Date.now();
+  input.min = shanghai(Math.ceil(now / 60000) * 60000 + 15 * 60000);
+  input.max = shanghai(now + 13 * 86400000).slice(0,10) + 'T23:59';
+  input.required = scheduled;
+  const count = qrows.filter(row => (!row._queueState || row._queueState === 'pending') && String(row.book || '').trim()).length;
+  $('#go').textContent = scheduled ? '预约 ' + (input.value.replace('T',' ') || '选择时间') + ' 提交（' + count + ' 本）'
+    : enabled ? '立即提交广告' : '生成策略';
+}
 function refresh(){
+  updateScheduleFields();
   syncCustomerAccountNames();
   const has = qrows.some(r => String(r.book || '').trim());
   $('#l4Pool').disabled = !poolReady || running || poolSaving;
@@ -872,7 +895,8 @@ function renderQueue(){
           ${recoveryControl(r, i)}
           <button type="button" class="mini q-details-toggle" data-i="${i}" aria-expanded="${expanded}" aria-controls="q-details-${i}">${expanded ? '收起详情参数' : '查看详情参数'}</button>
           ${r.l8Follow ? `<span class="tag">L8 跟投${r.l8MaterialNote ? " · " + esc(r.l8MaterialNote) : ""}</span>` : ""}
-          <button type="button" class="mini q-mat${matCount ? ' is-selected' : ''}" data-i="${i}" title="选素材（创意云按书名检索或输入素材名）"${running || (r._queueState && r._queueState !== 'pending') ? ' disabled' : ''}>${matCount ? `已选素材 ×${matCount}` : '选素材'}</button>
+          <button type="button" class="mini q-mat${matCount ? ' is-selected' : ''}" data-i="${i}" title="选素材（创意云按书名检索或输入素材名）"${r._requestPending || (r._queueState && r._queueState !== 'pending') ? ' disabled' : ''}>${matCount ? `已选素材 ×${matCount}` : '选素材'}</button>
+          ${matCount && (!r._queueState || r._queueState === 'pending') ? `<button type="button" class="mini q-dispatch" data-i="${i}"${dis()}>单个派发</button>` : ''}
           <button type="button" class="mini q-del" data-i="${i}" title="清空整行"${dis()}>✕</button>
       </div></td>
     </tr>
@@ -908,6 +932,8 @@ $('#qrows').addEventListener('click', async e => {
     if (row) { row.prog = null; renderQueue(); }
     return;
   }
+  const single = e.target.closest('.q-dispatch');
+  if (single) { const row = qrows[+single.dataset.i]; if (row) await dispatchRows([row]); return; }
   const mat = e.target.closest('.q-mat');    // 2026-11-17 选素材人工闸（设计 §9.1）
   if (mat) { openMatDlg(+mat.dataset.i); return; }
   const del = e.target.closest('.q-del'); if (!del) return;
@@ -922,6 +948,14 @@ $('#qrows').addEventListener('click', async e => {
 async function recoverL4Row(row){
   if (!row || running || row._recovering) return;
   if (!$('#confirm').checked) { $('#msg').textContent = '恢复前请勾选「我确认执行」'; return; }
+  let scheduledAt;
+  if (row._receipt?.error === 'schedule-invalid' || row._receipt?.submitState?.reason === 'schedule-invalid') {
+    updateScheduleFields();
+    if (!$('#autoSubmit').checked || $('#submitMode').value !== 'scheduled' || !$('#scheduleTime').reportValidity()) {
+      $('#msg').textContent = '请开启定时提交并重新选择北京时间，再重试此行'; return;
+    }
+    scheduledAt = $('#scheduleTime').value + ':00';
+  }
   let claim;
   try { claim = await L4Queue.claimRecovery(row); }
   catch (error) { $('#msg').textContent = '恢复未派发：' + String(error); return; }
@@ -930,7 +964,7 @@ async function recoverL4Row(row){
   let receipt;
   try {
     const response = await fetch('/api/l4/recover', { method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ recoveryId:claim.recoveryId, clientRunId:claim.clientRunId, action:claim.action, confirmReal:true,
+      body:JSON.stringify({ recoveryId:claim.recoveryId, clientRunId:claim.clientRunId, action:claim.action, confirmReal:true, scheduledAt,
         ...(claim.action === 'create-retry' && row.matGroupIds?.length ? { retryGroups:{ ids:row.matGroupIds, names:row.matGroupNames } } : {}),
         ...(!claim.recoveryId && claim.action === 'reconcile' ? { legacy:{
           row:{book:row.book,page:row.page,params:row.params,platform:row.plat,chain:row.chain,nc:row.nc,slot:row.slot,
@@ -989,6 +1023,13 @@ function bulkMaterialIds(picks){
   const visible = new Set(picks.map(pick => Number(pick.dataset.mid)));
   const hiddenCount = [...MAT.sel.keys()].filter(id => !visible.has(id)).length;
   return new Set([...visible].slice(0, Math.max(0, MAT_LIMIT - hiddenCount)));
+}
+function cidBookRows(row) {
+  if (!row.accSetContext?.cid || !row.accSet || !row.book?.trim()) return [];
+  return qrows.filter(candidate => candidate.accSetContext?.cid &&
+    candidate.accSetContext?.instanceId === row.accSetContext.instanceId &&
+    candidate.accSet === row.accSet && (candidate.acc || 'A') === (row.acc || 'A') &&
+    candidate.plat === row.plat && candidate.chain === row.chain && candidate.book?.trim() === row.book.trim());
 }
 function matchingMaterialRows(row){
   const book = String(row.book || '').trim();
@@ -1078,13 +1119,32 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     $mat('matKeywordInput').focus();
   });
   $mat('matKeywords').addEventListener('change', renderMatCandidates);
+  $mat('matDiscardBook').addEventListener('click', async () => {
+    const selection = MAT, button = $mat('matDiscardBook');
+    if (!selection?.emptySearch || selection.sel.size || selection.gsel.size || button.disabled) return;
+    const rows = cidBookRows(selection.row);
+    if (!rows.length || !confirm(`从待发表格删除《${selection.row.book}》的 ${rows.length} 个 CID 任务？`)) return;
+    button.disabled = true;
+    try {
+      const result = await L4Queue.discardMany(rows);
+      const removed = new Set(result.removed);
+      qrows = qrows.filter(row => !removed.has(L4Queue.keyOf(row)));
+      renderQueue(); refresh(); loadState();
+      if (MAT === selection) $mat('matDlg').close();
+      $('#msg').textContent = `已删除 ${removed.size} 个 CID 任务` + (result.busy.length ? `，保留 ${result.busy.length} 个在途任务` : '');
+    } catch (error) { if (MAT === selection) $mat('matMsg').textContent = '删除未完成：' + String(error); }
+    finally { button.disabled = false; }
+  });
   $mat('matSearchBtn').addEventListener('click', async () => {
     const selection = MAT;
+    if (!selection) return;
     const kw = String($mat('matKw').value || '').trim();
     if (!kw) { $mat('matMsg').textContent = '先填关键词（默认=书名）'; return; }
     const button = $mat('matSearchBtn');
     if (button.disabled) return;
     button.disabled = true;
+    selection.emptySearch = false;
+    $mat('matDiscardBook').hidden = true;
     $mat('matMsg').textContent = '检索中…';
     try {
       // 2026-11-20 P2：双源检索——普通素材（material）+ 图文组（group）；组 flag=localStorage['l4.matGroupFilter']（'0'=停用）
@@ -1102,6 +1162,8 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
       // 2026-11-21：组检索失败不再静默（原 .catch(() =>({ok:false})) 吞错 → 表现成「图文 0 条」误判检索空间错）
       const gErr = (groupOn && !gj.ok && !gj.disabled) ? ' · ⚠ 图文组检索失败：' + (gj.note || gj.error || '') : '';
       $mat('matMsg').textContent = `${selection.kind === 'carousel' ? '图文素材' : '普通素材'} ${c.length} 条（展示前 ${Math.min(c.length, 50)}）${gj.ok ? ' · 图文组 ' + g.length + ' 条' : ''}` + (j.note ? ' · ' + j.note : '') + gErr;
+      selection.emptySearch = !!selection.row.accSetContext?.cid && !(selection.sel.size || selection.gsel.size) && j.ok && (!groupOn || gj.ok) && !c.length && !g.length;
+      $mat('matDiscardBook').hidden = !selection.emptySearch;
       selection.candidates = c.slice(0, 50);
       selection.groups = g;   // 2026-11-20 P2：组候选回填，交由上游 renderMatCandidates() 与普通素材一并渲染
       renderMatCandidates();
@@ -1184,14 +1246,15 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     const current = MAT;
     if (!current) return;
     const { row, sel, gsel } = current;
-    const rows = sameBook ? matchingMaterialRows(row) : [];
+    const cidPeers = (sel.size || gsel.size) ? cidBookRows(row).filter(target => target !== row && (!target._queueState || target._queueState === 'pending')) : [];
+    const rows = [...new Set([...cidPeers, ...(sameBook ? matchingMaterialRows(row) : [])])];
     if (sameBook && (!sel.size && !gsel.size || !rows.length)) return;
     const buttons = [$mat('matOkBtn'), $mat('matBookBtn')];
     buttons.forEach(button => { button.disabled = true; });
     try {
       const ids = [...sel.keys()], names = [...sel.values()].map(m => m.name);
       const groups = gsel.size ? { ids: [...gsel.keys()], names: [...gsel.values()].map(m => m.name) } : null;   // 2026-11-20 P2：图文组与 matIds 分字段
-      const scopes = new Map(rows.map(target => [JSON.stringify(materialScope(target)), target]));
+      const scopes = new Map(rows.filter(target => !cidPeers.includes(target)).map(target => [JSON.stringify(materialScope(target)), target]));
       scopes.delete(JSON.stringify(current.scope));
       if (scopes.size) $mat('matMsg').textContent = '正在核验其他平台和账户档的素材可用性…';
       for (const target of scopes.values()) {
@@ -1207,7 +1270,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
       for (const target of [row, ...rows]) Object.assign(target, selection);
       renderQueue(); refresh();
       if (MAT === current) $mat('matDlg').close();
-      if (sameBook) $('#msg').textContent = `已为《${row.book}》${rows.length + 1} 个待发项保存相同素材`;
+      if (rows.length) $('#msg').textContent = `已为《${row.book}》${rows.length + 1} 个待发项保存相同素材`;
     } catch (error) { if (MAT === current) $mat('matMsg').textContent = '素材未保存，队列可能已变化，请刷新后检查：' + String(error); }
     finally {
       if (MAT === current) {
@@ -1226,6 +1289,7 @@ function openMatDlg(i){
   $mat('matKind').value = row.matKind || 'ordinary';
   MAT = { row, kind: $mat('matKind').value, sel: new Map(), gsel: new Map(), groups: [], scope: materialScope(row) };
   $mat('matOkBtn').disabled = false;
+  $mat('matDiscardBook').hidden = true;
   $mat('matMsg').textContent = '';
   (row.matIds || []).forEach((id, k) => MAT.sel.set(Number(id), { name: (row.matNames || [])[k] || String(id), entry: null }));
   (row.matGroupIds || []).forEach((id, k) => MAT.gsel.set(Number(id), { name: (row.matGroupNames || [])[k] || String(id) }));   // 2026-11-20 P2 图文组
@@ -1239,6 +1303,7 @@ function openMatDlg(i){
   $mat('matDlg').showModal();
 }
 function renderMatSel(){
+  $mat('matDiscardBook').hidden = !MAT?.emptySearch || !!(MAT.sel.size || MAT.gsel.size);
   updateMatBookButton();
   const picks = materialPicks();
   for (const pick of picks) pick.checked = MAT?.sel.has(Number(pick.dataset.mid)) === true;
@@ -1283,7 +1348,12 @@ const cp = (v, label) => v ? `<span class="val" title="${esc(v)}">${esc(v)}</spa
 /* ── 仓库表格 ── */
 let storeRecs = [], ridSeq = 0;
 function storeRowHTML(rec){
-  const submitLabel = rec.submitState?.status === 'accepted' ? '策略已提交 · 任务 ' + rec.submitState.taskId : rec.submitState?.status === 'verified' ? '已提交并核实 · 任务 ' + rec.submitState.taskId : rec.autoSubmit ? (rec.submitState?.status === 'dry' ? '提交预检通过 · 未提交' : '提交未完成 · 请核对') : rec.autoSubmit === false ? '仅存策略' : '已存策略 · 提交状态未记录';
+  const appointment = typeof rec.scheduledAt === 'string' && rec.scheduledAt.replace('T',' ');
+  const submitLabel = appointment && ['accepted','verified'].includes(rec.submitState?.status)
+    ? '创量已受理预约 · ' + appointment + ' 北京时间 · 任务 ' + rec.submitState.taskId
+    : appointment && (rec.timeout || rec.recovery?.action === 'reconcile' || ['unknown','pending'].includes(rec.submitState?.status))
+    ? '预约结果待核对 · ' + appointment + ' 北京时间'
+    : rec.submitState?.status === 'accepted' ? '策略已提交 · 任务 ' + rec.submitState.taskId : rec.submitState?.status === 'verified' ? '已提交并核实 · 任务 ' + rec.submitState.taskId : rec.autoSubmit ? (rec.submitState?.status === 'dry' ? '提交预检通过 · 未提交' : '提交未完成 · 请核对') : rec.autoSubmit === false ? '仅存策略' : '已存策略 · 提交状态未记录';
   const del = `<button class="mini" data-rid-del="${rec.rid}" title="清空本行">✕</button>`;
   const instances = instancesByAccount.get(rec.acc);
   const removed = instances && rec.accSetContext && instances[rec.accSet] !== (rec.accSetContext.instanceId || 'legacy:' + rec.accSet);
@@ -1435,12 +1505,18 @@ $('#btnHalt').addEventListener('click', async () => {   // 急停（2026-11-09�
 
 /* ── 生成策略：分片并行 POST /api/l4（2026-11-06 作者令 L1「开5个」→ 每批 5 本并发；
      成功行出表、失败行留表待裁决；判止只停「继续派发」，在途行结果照收入表）── */
-$('#go').addEventListener('click', async () => {
-  const rows = qrows.filter(r => !r._queueState || r._queueState === 'pending');
+async function dispatchRows(targets = qrows) {
+  if (running) return;
+  if (!$('#confirm').checked) { $('#msg').textContent = '请先勾选「我确认执行」'; return; }
+  const rows = targets.filter(r => !r._queueState || r._queueState === 'pending');
   const attempted = rows.filter(r => String(r.book || '').trim()).length;
   if (!attempted){ $('#msg').textContent = qrows.length ? '没有待创建行；失败行请使用「重试保存 / 继续提交 / 核对结果」' : '待发表格无有效书名'; return; }
   const confirmReal = $('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除（恒真存单路）
   const autoSubmit = !document.documentElement.hasAttribute('data-submit-disabled') && $('#autoSubmit').checked; // One explicit intention for the entire batch.
+  updateScheduleFields();
+  const scheduled = autoSubmit && $('#submitMode').value === 'scheduled';
+  if (scheduled && !$('#scheduleTime').reportValidity()) return;
+  const scheduledAt = scheduled ? $('#scheduleTime').value + ':00' : undefined;
   if (autoSubmit) {
     const missing = rows.filter(r => String(r.book || '').trim() && (!(Array.isArray(r.matIds) && r.matIds.length) && !(Array.isArray(r.matGroupIds) && r.matGroupIds.length)));   // 2026-11-20 P2：图文组也可作提交素材
     if (missing.length) { $('#msg').textContent = '自动提交未开始：请先为这些书选择并保存素材：' + missing.map(r => '《' + r.book + '》').join('、'); return; }
@@ -1475,19 +1551,19 @@ $('#go').addEventListener('click', async () => {
     }
     r._queueState = 'running'; r._clientRunId = id; r._requestPending = true;
     renderQueue();
-    const appendRun = receipt => { const record = { acc: r.acc || acc(), accSet: r.accSet || '', accSetContext: r.accSetContext || null, route: route(), autoSubmit, materialCount: (r.matIds || []).length + (r.matGroupIds || []).length, runId: id, at: new Date().toISOString(), ...receipt }; appendStore(record); r._receipt = record; r._recovery = record.recovery; };
+    const appendRun = receipt => { const record = { acc: r.acc || acc(), accSet: r.accSet || '', accSetContext: r.accSetContext || null, route: route(), autoSubmit, scheduledAt, materialCount: (r.matIds || []).length + (r.matGroupIds || []).length, runId: id, at: new Date().toISOString(), ...receipt }; appendStore(record); r._receipt = record; r._recovery = record.recovery; };
     execN++;
     $('#msg').textContent = `执行 ${execN}/${attempted} · ${PLAT_NAMES[P]} · ${CHAIN_NAMES[C]} · 《${book}》（并行 ${CONC} 本 · 单本最长 10 分钟）`;
     try {
     let status = 0, j = null;
     const ctl = new AbortController(); inflight.add(ctl);   // 急停兜底：在途请求可被统一 abort
     try {
-      const resp = await fetch('/api/l4', { method:'POST', headers:{'Content-Type':'application/json'},
+      const resp = await fetch(scheduled ? '/api/l4/schedule' : '/api/l4', { method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ row:{ book, page:String(r.page||'').trim(), params:String(r.params||'').trim(), platform:P, chain:C, nc:String(r.nc||'').trim(), slot: r.slot || '',
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
-          l8Follow: r.l8Follow || undefined, ...materialFields(r) }, clientRunId:id, acc: r.acc || acc(), route: route(), accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit }), signal: ctl.signal });
+          l8Follow: r.l8Follow || undefined, ...materialFields(r) }, clientRunId:id, acc: r.acc || acc(), route: route(), accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, scheduledAt }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
     } catch (err){
       inflight.delete(ctl);
@@ -1559,9 +1635,13 @@ $('#go').addEventListener('click', async () => {
   else if (failN) tail += ' · 失败行按保存事实选择恢复操作';
   $('#msg').textContent = tail;
   loadState();
-});
+}
+$('#go').addEventListener('click', () => dispatchRows());
 
 $('#confirm').addEventListener('change', refresh);
+$('#autoSubmit').addEventListener('change', refresh);
+$('#submitMode').addEventListener('change', refresh);
+$('#scheduleTime').addEventListener('input', updateScheduleFields);
 // 2026-11-16 作者令⑥：零写入预演 checkbox 及其监听整体删除
 document.addEventListener('change', e => {
   const r = e.target;
@@ -1688,6 +1768,7 @@ setInterval(pollL4Progress, 2000);
   <div id="matMsg" class="dim" style="min-height:18px;margin-bottom:8px"></div>
   <div style="margin-bottom:14px"><b>已选：</b> <span id="matSel"></span></div>
   <button type="button" class="mini" id="matOkBtn">确认入队</button>
+  <button type="button" class="mini" id="matDiscardBook" hidden>删除该书全部 CID 任务</button>
   <button type="button" class="mini" id="matBookBtn" title="将当前选择应用到同账号、同书名的待发项，支持跨平台和账户档" disabled>同书批量同素材</button>
 </div></dialog><dialog class="suite-dialog" aria-labelledby="suite-help-title"><div class="suite-dialog-head"><h2 id="suite-help-title">策略编排 · 操作指引</h2><button type="button" data-suite-close aria-label="关闭操作指引">关闭</button></div><div class="suite-dialog-body"><ol><li>从 L1 接收参数，或使用本机允许的输入方式。</li><li>核对链、账号与四键（平台随 L1 行载荷，2026-11-16 已删页面平台/草稿/预演输入）。</li><li>真存策略前勾选确认；运行期间通过原有控制暂停或收工。</li></ol><p>具体选项、执行权限和失败处理以本页现有业务提示为准。</p></div></dialog>
 <script data-suite-controller>

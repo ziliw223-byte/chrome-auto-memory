@@ -697,6 +697,14 @@ function refreshState(){ $('#state').textContent = `L4 · ${$('#deliveryAccountS
 }
 
 let running = false;
+const dispatchQueue = [];
+const queuedDispatchRows = new Set();
+const dispatchWaiters = new Set();
+let dispatchCount = 0;
+function wakeDispatchWorkers() {
+  for (const wake of dispatchWaiters) wake();
+  dispatchWaiters.clear();
+}
 let paused = false;    // 暂停闸（2026-11-09）：true=在途跑完后停派新书
 let hardStop = false;  // 急停闸（2026-11-09）：true=已杀在途（/api/stop），在途行按「急停掐断」落仓
 const inflight = new Set();   // 急停兜底：在途请求 AbortController 集（急停统一 abort）
@@ -706,7 +714,6 @@ function updateScheduleFields(){
   const scheduled = enabled && $('#submitMode').value === 'scheduled';
   $('#submitModeField').hidden = !enabled;
   $('#scheduleField').hidden = !scheduled;
-  for (const id of ['autoSubmit','submitMode','scheduleTime']) $('#'+id).disabled = running;
   const input = $('#scheduleTime');
   const shanghai = time => new Date(time + 8 * 3600000).toISOString().slice(0,16);
   const now = Date.now();
@@ -895,8 +902,9 @@ function renderQueue(){
           ${recoveryControl(r, i)}
           <button type="button" class="mini q-details-toggle" data-i="${i}" aria-expanded="${expanded}" aria-controls="q-details-${i}">${expanded ? '收起详情参数' : '查看详情参数'}</button>
           ${r.l8Follow ? `<span class="tag">L8 跟投${r.l8MaterialNote ? " · " + esc(r.l8MaterialNote) : ""}</span>` : ""}
-          <button type="button" class="mini q-mat${matCount ? ' is-selected' : ''}" data-i="${i}" title="选素材（创意云按书名检索或输入素材名）"${r._requestPending || (r._queueState && r._queueState !== 'pending') ? ' disabled' : ''}>${matCount ? `已选素材 ×${matCount}` : '选素材'}</button>
-          ${matCount && (!r._queueState || r._queueState === 'pending') ? `<button type="button" class="mini q-dispatch" data-i="${i}"${dis()}>单个派发</button>` : ''}
+          <button type="button" class="mini q-mat${matCount ? ' is-selected' : ''}" data-i="${i}" title="选素材（创意云按书名检索或输入素材名）"${queuedDispatchRows.has(r) || r._requestPending || (r._queueState && r._queueState !== 'pending') ? ' disabled' : ''}>${matCount ? `已选素材 ×${matCount}` : '选素材'}</button>
+          ${queuedDispatchRows.has(r) ? '<span class="tag">排队中</span>'
+            : matCount && (!r._queueState || r._queueState === 'pending') ? `<button type="button" class="mini q-dispatch" data-i="${i}"${stopFlag ? ' disabled' : ''}>单个派发</button>` : ''}
           <button type="button" class="mini q-del" data-i="${i}" title="清空整行"${dis()}>✕</button>
       </div></td>
     </tr>
@@ -933,7 +941,7 @@ $('#qrows').addEventListener('click', async e => {
     return;
   }
   const single = e.target.closest('.q-dispatch');
-  if (single) { const row = qrows[+single.dataset.i]; if (row) await dispatchRows([row]); return; }
+  if (single) { const row = qrows[+single.dataset.i]; if (row) await dispatchRows([row], {single:true}); return; }
   const mat = e.target.closest('.q-mat');    // 2026-11-17 选素材人工闸（设计 §9.1）
   if (mat) { openMatDlg(+mat.dataset.i); return; }
   const del = e.target.closest('.q-del'); if (!del) return;
@@ -1033,7 +1041,7 @@ function cidBookRows(row) {
 }
 function matchingMaterialRows(row){
   const book = String(row.book || '').trim();
-  return qrows.filter(candidate => candidate !== row && candidate._queueState === 'pending'
+  return qrows.filter(candidate => candidate !== row && !queuedDispatchRows.has(candidate) && candidate._queueState === 'pending'
     && materialScope(candidate).acc === materialScope(row).acc
     && book && String(candidate.book || '').trim() === book);
 }
@@ -1122,7 +1130,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
   $mat('matDiscardBook').addEventListener('click', async () => {
     const selection = MAT, button = $mat('matDiscardBook');
     if (!selection?.emptySearch || selection.sel.size || selection.gsel.size || button.disabled) return;
-    const rows = cidBookRows(selection.row);
+    const rows = cidBookRows(selection.row).filter(row => !queuedDispatchRows.has(row));
     if (!rows.length || !confirm(`从待发表格删除《${selection.row.book}》的 ${rows.length} 个 CID 任务？`)) return;
     button.disabled = true;
     try {
@@ -1244,9 +1252,9 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
   });
   const saveMaterials = async sameBook => {
     const current = MAT;
-    if (!current) return;
+    if (!current || queuedDispatchRows.has(current.row)) return;
     const { row, sel, gsel } = current;
-    const cidPeers = (sel.size || gsel.size) ? cidBookRows(row).filter(target => target !== row && (!target._queueState || target._queueState === 'pending')) : [];
+    const cidPeers = (sel.size || gsel.size) ? cidBookRows(row).filter(target => target !== row && !queuedDispatchRows.has(target) && (!target._queueState || target._queueState === 'pending')) : [];
     const rows = [...new Set([...cidPeers, ...(sameBook ? matchingMaterialRows(row) : [])])];
     if (sameBook && (!sel.size && !gsel.size || !rows.length)) return;
     const buttons = [$mat('matOkBtn'), $mat('matBookBtn')];
@@ -1483,12 +1491,14 @@ $('#btnResetAcc').addEventListener('click', () => resetL4('account', '重置账�
 $('#btnPause').addEventListener('click', () => {
   if (!running) return;
   paused = !paused;
+  wakeDispatchWorkers();
   refresh();
   $('#msg').textContent = paused ? '已暂停 · 在途本跑完后停派新书（结果照入仓）· 点「继续」恢复、点「收工」放弃剩余' : '已继续 · 恢复派发';
 });
 $('#btnStop').addEventListener('click', () => {
   if (!running) return;
   stopFlag = true; paused = false;
+  wakeDispatchWorkers();
   refresh();
   $('#msg').textContent = '收工中 · 在途本跑完即止，剩余行留在待发表格';
 });
@@ -1496,6 +1506,7 @@ $('#btnHalt').addEventListener('click', async () => {   // 急停（2026-11-09�
   if (!running) return;
   if (!confirm('急停会立即杀掉本机 panel 全部在途跑手（含其它页面的），在途本按「急停掐断」落仓、可能留半程写入（策略可能已存但回查没跑完）。\n确定急停吗？')) return;
   hardStop = true; stopFlag = true; paused = false;
+  wakeDispatchWorkers();
   refresh();
   $('#msg').textContent = '急停中 · 正在杀在途跑手…';
   for (const c of inflight) { try { c.abort(); } catch {} }
@@ -1505,12 +1516,12 @@ $('#btnHalt').addEventListener('click', async () => {   // 急停（2026-11-09�
 
 /* ── 生成策略：分片并行 POST /api/l4（2026-11-06 作者令 L1「开5个」→ 每批 5 本并发；
      成功行出表、失败行留表待裁决；判止只停「继续派发」，在途行结果照收入表）── */
-async function dispatchRows(targets = qrows) {
-  if (running) return;
+async function dispatchRows(targets = qrows, {single=false} = {}) {
+  if (running && (!single || stopFlag)) return;
   if (!$('#confirm').checked) { $('#msg').textContent = '请先勾选「我确认执行」'; return; }
-  const rows = targets.filter(r => !r._queueState || r._queueState === 'pending');
-  const attempted = rows.filter(r => String(r.book || '').trim()).length;
-  if (!attempted){ $('#msg').textContent = qrows.length ? '没有待创建行；失败行请使用「重试保存 / 继续提交 / 核对结果」' : '待发表格无有效书名'; return; }
+  const rows = targets.filter(r => !queuedDispatchRows.has(r) &&
+    (!r._queueState || r._queueState === 'pending') && String(r.book || '').trim());
+  if (!rows.length){ $('#msg').textContent = qrows.length ? '没有待创建行；失败行请使用「重试保存 / 继续提交 / 核对结果」' : '待发表格无有效书名'; return; }
   const confirmReal = $('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除（恒真存单路）
   const autoSubmit = !document.documentElement.hasAttribute('data-submit-disabled') && $('#autoSubmit').checked; // One explicit intention for the entire batch.
   updateScheduleFields();
@@ -1524,24 +1535,37 @@ async function dispatchRows(targets = qrows) {
   // 重跑防重复（2026-11-14 修，与 jz1 同病灶同批）：清仓键= 书名 + 平台 + 链，**同键才清**——
   //   同链重跑仍覆盖（原语义保留），异链互不删；原键只有书名不看链 → 同书先跑 NB 再跑常规会把 NB 结果行删掉
   // 每次运行追加历史，禁止按书名清除已发生事实。
+  const selectedRoute = route();
+  for (const row of rows) {
+    queuedDispatchRows.add(row);
+    dispatchQueue.push({row, confirmReal, autoSubmit, scheduledAt, selectedRoute,
+      platform:row.plat || plat(), chain:row.chain || chain(), account:row.acc || acc(), materials:materialFields(row)});
+  }
+  dispatchCount += rows.length;
+  if (running) {
+    wakeDispatchWorkers();
+    renderQueue();
+    $('#msg').textContent = `已加入队列 · 等待 ${dispatchQueue.length} 项`;
+    return;
+  }
   running = true; paused = false; stopFlag = false; hardStop = false; renderQueue(); refresh();
   let okN = 0, failN = 0, execN = 0, abort = null;
   try {
     await loadL4Pool();
   } catch (error) {
     running = false;
+    dispatchQueue.length = 0; queuedDispatchRows.clear(); dispatchCount = 0;
     renderQueue();
     refresh();
     $('#msg').textContent = '未派发策略，创量池档位读取失败：' + error.message;
     return;
   }
   const CONC = L4_CONC;
-  const runOne = async r => {
+  const runOne = async job => {
+    const {row:r, confirmReal, autoSubmit, scheduledAt, selectedRoute, platform:P, chain:C, account, materials} = job;
     const book = String(r.book || '').trim();
-    if (!book) return;
-    const P = r.plat || plat(), C = r.chain || chain();
     let id;
-    try { id = await L4Queue.claim({ ...r, acc: r.acc || acc() }); }
+    try { id = await L4Queue.claim({ ...r, acc:account }); }
     catch (error) { abort = '持久队列未提交，未派发：' + String(error); return; }
     if (!id) {
       failN++;
@@ -1551,19 +1575,19 @@ async function dispatchRows(targets = qrows) {
     }
     r._queueState = 'running'; r._clientRunId = id; r._requestPending = true;
     renderQueue();
-    const appendRun = receipt => { const record = { acc: r.acc || acc(), accSet: r.accSet || '', accSetContext: r.accSetContext || null, route: route(), autoSubmit, scheduledAt, materialCount: (r.matIds || []).length + (r.matGroupIds || []).length, runId: id, at: new Date().toISOString(), ...receipt }; appendStore(record); r._receipt = record; r._recovery = record.recovery; };
+    const appendRun = receipt => { const record = { acc:account, accSet: r.accSet || '', accSetContext: r.accSetContext || null, route:selectedRoute, autoSubmit, scheduledAt, materialCount: (r.matIds || []).length + (r.matGroupIds || []).length, runId: id, at: new Date().toISOString(), ...receipt }; appendStore(record); r._receipt = record; r._recovery = record.recovery; };
     execN++;
-    $('#msg').textContent = `执行 ${execN}/${attempted} · ${PLAT_NAMES[P]} · ${CHAIN_NAMES[C]} · 《${book}》（并行 ${CONC} 本 · 单本最长 10 分钟）`;
+    $('#msg').textContent = `执行 ${execN}/${dispatchCount} · ${PLAT_NAMES[P]} · ${CHAIN_NAMES[C]} · 《${book}》（并行 ${CONC} 本 · 单本最长 10 分钟）`;
     try {
     let status = 0, j = null;
     const ctl = new AbortController(); inflight.add(ctl);   // 急停兜底：在途请求可被统一 abort
     try {
-      const resp = await fetch(scheduled ? '/api/l4/schedule' : '/api/l4', { method:'POST', headers:{'Content-Type':'application/json'},
+      const resp = await fetch(scheduledAt ? '/api/l4/schedule' : '/api/l4', { method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ row:{ book, page:String(r.page||'').trim(), params:String(r.params||'').trim(), platform:P, chain:C, nc:String(r.nc||'').trim(), slot: r.slot || '',
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
-          l8Follow: r.l8Follow || undefined, ...materialFields(r) }, clientRunId:id, acc: r.acc || acc(), route: route(), accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, scheduledAt }), signal: ctl.signal });
+          l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, scheduledAt }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
     } catch (err){
       inflight.delete(ctl);
@@ -1608,21 +1632,33 @@ async function dispatchRows(targets = qrows) {
     } finally {
       r._requestPending = false; r._liveState = '';
       if (r.prog && !r.prog.failed) r.prog = null;
-      if (r._receipt) try { await L4Queue.complete({ ...r, acc: r.acc || acc() }, id, r._receipt); r._queueState = r._receipt.status === 'ok' ? 'done' : 'blocked'; renderQueue(); }
+      if (r._receipt) try { await L4Queue.complete({ ...r, acc:account }, id, r._receipt); r._queueState = r._receipt.status === 'ok' ? 'done' : 'blocked'; renderQueue(); }
       catch (error) { abort = '回执持久化失败，保留已领取状态，请人工核对：' + String(error); }
     }
     loadState();   // 组合账动过 → 刷余量条
   };
-  let cursor = 0;   // 判止后不再派新行（在途行跑完照记）
-  await Promise.all(Array.from({ length: Math.min(CONC, rows.length) }, async () => {
+  let active = 0;
+  await Promise.all(Array.from({ length: CONC }, async () => {
     for (;;) {
-      while (paused && !abort && !stopFlag) await new Promise(res => setTimeout(res, 300));   // 暂停闸：等「继续」或「收工」
       if (abort || stopFlag) return;
-      const i = cursor++;
-      if (i >= rows.length || abort) return;
-      await runOne(rows[i]);
+      if (paused || (!dispatchQueue.length && active)) {
+        await new Promise(resolve => dispatchWaiters.add(resolve));
+        continue;
+      }
+      const job = dispatchQueue.shift();
+      if (!job) return;
+      active++;
+      try { await runOne(job); }
+      catch (error) { abort = '派发队列异常：' + String(error); }
+      finally {
+        active--;
+        queuedDispatchRows.delete(job.row);
+        wakeDispatchWorkers();
+      }
     }
   }));
+  const attempted = dispatchCount;
+  dispatchQueue.length = 0; queuedDispatchRows.clear(); dispatchCount = 0;
   const stopped = stopFlag && !hardStop;
   const halted = hardStop;
   qrows = qrows.filter(r => r._ok !== true);

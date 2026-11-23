@@ -65,6 +65,19 @@ try{
       {submitState:{status:'unknown',reason:'submit-response-unknown'}}].map(change=>({...stopped,result:{...stopped.result,...change}}))]){
     assert.throws(()=>checkMediaSend(facts([prior])(platform,book),ids,200),/待核对/);
   }
+  const initLog='[save-state] {"saveState":"not-sent","strategyId":"","stage":"init"}\n[set-name] {}\n[vars] 书=测试';
+  const tlsError="Client network socket disconnected before secure TLS connection was established\ncode: 'ECONNRESET'\nhost: 'cli1.mobgi.com'";
+  const initFailure={...stopped,input:{...record.input,opt:{...record.input.opt,route:'zy'}},
+    result:{...stopped.result,exitCode:1,logTail:initLog,stderrTail:tlsError}};
+  const afterInitFailure=facts([initFailure]);
+  assert.deepEqual(plan(ids,'bid-3',afterInitFailure).tasks[0].targets[0].advertiserIds,ids);
+  checkMediaSend(afterInitFailure(platform,book),ids,200);
+  for(const prior of [{...initFailure,input:record.input},{...initFailure,prepared:record.prepared},
+    ...[{timeout:true},{saveStage:'direct-submit'},{stderrTail:'ECONNRESET'},{logTail:'[vars] 书=测试'},
+      {logTail:initLog+'\n[api] POST submit（真写）…'},{submitState:{status:'unknown',reason:'submit-response-unknown'}}]
+      .map(change=>({...initFailure,result:{...initFailure.result,...change}}))]){
+    assert.throws(()=>checkMediaSend(facts([prior])(platform,book),ids,200),/待核对/);
+  }
   const file=path.join(root,'queue.json'),executed=[];
   const options={configured:()=>true,execute:async(_a,_b,t)=>{executed.push(t.advertiserIds);return {status:'accepted'};}};
   openAutoFollow(file,options).start(p);

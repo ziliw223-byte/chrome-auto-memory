@@ -40,13 +40,22 @@ export function rememberPool(history,entry,at) {
   const previous=last?.ids || [];
   versions.push({at,ids,digests,added:ids.filter(id=>!previous.includes(id)),removed:previous.filter(id=>!ids.includes(id))});
 }
-// Older runners omitted submit-state when template validation stopped before preparation.
-function stoppedAtTemplateBidCheck(record, result) {
+// Recognize older pre-submit failures only when the terminal receipt identifies the stopping point.
+function stoppedBeforePreparation(record, result) {
   const state = result.submitState;
-  if (record.status !== 'settled' || record.prepared || result.timeout !== false || result.exitCode !== 2 ||
+  if (record.status !== 'settled' || record.prepared || result.timeout !== false ||
       result.saveState !== 'not-sent' || result.saveStage !== 'init' || result.strategyId || result.taskId ||
       !['released', 'not-allocated'].includes(result.ledger) || state?.status !== 'unknown' ||
       state.reason !== 'receipt-missing' || state.taskId) return false;
+  if (result.exitCode === 1 && record.input.opt.route === 'zy') {
+    const lines = String(result.logTail || '').trimEnd().split(/\r?\n/);
+    const error = String(result.stderrTail || '');
+    return lines.length === 3 && lines[0] === '[save-state] {"saveState":"not-sent","strategyId":"","stage":"init"}' &&
+      lines[1].startsWith('[set-name] ') && lines[2].startsWith('[vars] ') &&
+      error.includes('Client network socket disconnected before secure TLS connection was established') &&
+      error.includes("code: 'ECONNRESET'") && error.includes("host: 'cli1.mobgi.com'");
+  }
+  if (result.exitCode !== 2) return false;
   const lastLine = String(result.stderrTail || '').trimEnd().split('\n').at(-1);
   return /^STOP: 常规面板值不符（应=稳定成本\/固定出价\d+(?:\.\d+)?）: budget=\S+\(日预算客户自调不校验\) \{.*\}。模板被改过，阻断。$/.test(lastLine);
 }
@@ -71,7 +80,7 @@ export function mediaHistory({records,appends=[],history,account,ignoreId,since}
     const {opt,row}=r.input || {};
     if ((ignoreId && r.id===ignoreId) || opt?.acc!==account || row?.chain!=='std' || !opt.autoSubmit) continue;
     const result=r.result||{}, status=result.submitState?.status;
-    if (stoppedAtTemplateBidCheck(r, result)) continue;
+    if (stoppedBeforePreparation(r, result)) continue;
     const submitted=['accepted','verified'].includes(status);
     const accepted=submitted && /^[1-9]\d*$/.test(String(result.submitState?.taskId || result.taskId || ''));
     if (!submitted && !(r.status==='running' || ['pending','unknown'].includes(status) || result.saveState==='unknown')) continue;

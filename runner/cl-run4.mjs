@@ -369,7 +369,16 @@ async function browserConnection() {
   };
   return {ws,send,ev};
 }
-const http=await runnerClHttp();
+let http;
+try {
+  http = await runnerClHttp();
+} catch (error) {
+  // This initial connection precedes preparation and all advertisement requests.
+  if (process.env.CL_SUBMIT === '1' && !process.env.CL_RECOVERY_ACTION) {
+    console.log('[submit-state] ' + JSON.stringify(submitState('failed', { reason: 'submit-failed' })));
+  }
+  throw error;
+}
 const {ws,send,ev}=http ? {} : await browserConnection();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const J = v => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { return null; } };

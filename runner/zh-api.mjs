@@ -24,6 +24,7 @@ import { l1Callback, l1Recharge, l1Miniapp, l1AppType } from './l1-params.mjs'; 
 import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗
 import { acquirePageLock, releasePageLock } from './page-lock.mjs'; // 2026-11-09 多路并行·回落锁（页内通道互斥）
 assertDNotRunning('zh-api'); // D 未回填 → exit 4（禁用 A 的 WANT_CALLBACK/WANT_TPL 跑 D）
+import { loadZhTicket, zhTicketRequest } from './zh-ticket.mjs';
 import { ncBook } from './nc.mjs';
 const ZH_CONTEXT = readRunContext();
 if (ZH_CONTEXT && ZH_CONTEXT.platform !== '知乎') throw Error('zh-context-platform-mismatch');
@@ -34,7 +35,10 @@ const zhExpectedAnchor = String(process.env.ZH_ID_ANCHOR || zhSetAnchor).trim();
 if (ZH_CONTEXT && (!ZH_VERIFIED || !zhSetAnchor || zhExpectedAnchor !== zhSetAnchor)) {
   throw Error('zh-verified-identity-anchor-required');
 }
-if (ZH_VERIFIED && (!/^\d+$/.test(zhSessionPort) || Number(zhSessionPort) < 1 || Number(zhSessionPort) > 65535)) {
+const ticketKey = process.env.ZH_TICKET_KEY;
+if (ticketKey && (!ZH_CONTEXT || !ZH_VERIFIED || process.env.L1_PROBE_SESSION !== ticketKey.slice(0,16))) throw Error('zh-ticket-context-required');
+const scopedTicket = ticketKey ? loadZhTicket(process.cwd(),ticketKey,ZH_CONTEXT.entry.acc,zhExpectedAnchor) : null;
+if (ZH_VERIFIED && !scopedTicket && (!/^\d+$/.test(zhSessionPort) || Number(zhSessionPort) < 1 || Number(zhSessionPort) > 65535)) {
   throw Error('zh-verified-port-required');
 }
 const CFG = ZH_VERIFIED ? {} : JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-zhihu.json'), import.meta.url))); // ACCOUNT=B → config-zhihu-b.json
@@ -188,6 +192,7 @@ function zhSaveAuth(cookie) {
 }
 let ZH_NODE_TRIED = false, ZH_NODE_LOGGED = false;
 async function api(path, opt = {}) {
+  if (scopedTicket) return zhTicketRequest(scopedTicket,path,opt);
   const cached = ZH_VERIFIED || ZH_NODE_TRIED ? null : zhLoadAuth();
   if (cached) {
     const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000);
@@ -227,7 +232,7 @@ async function api(path, opt = {}) {
 }
 
 console.error('[stage] start');
-await connect();
+if (!scopedTicket) await connect();
 console.error('[stage] login');
 // ── 1. 登录判定（2026-11-08 登录态自愈：失效→login-heal 自动填登（独立临时 tab）→本页归位重验；
 //    自愈失败/滑块验证码挡路 → 仍 exit 3 停问人工，不绕过登录校验、禁硬闯）──

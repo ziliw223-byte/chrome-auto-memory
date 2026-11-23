@@ -24,6 +24,7 @@ import { cleanupOwnedSessions } from '../owned-session-cleanup.mjs';
 import { openSessionStore } from '../verified-session-store.mjs';
 import { automaticSession, sessionReferences } from '../account-session-policy.mjs';
 import { createSessionRuntime } from '../account-session-runtime.mjs';
+import { captureZhTicket, loadZhTicket, verifyZhTicket } from '../zh-ticket.mjs';
 import { yySnapshotAuth, verifyYyTicket } from '../yy-runtime-config.mjs';
 import { connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
 import {testJzSession,jzSessionKey,jzSessionFile,verifyJzSessionTicket} from '../jz-session.mjs';
@@ -484,6 +485,7 @@ function keepaliveLoginAccount(record) {
   return cands.size === 1 ? [...cands][0] : '';
 }
 async function keepaliveOne(key, record) {
+  if (CUSTOMER_PANEL && record.plat === '知乎') return;
   if (record.mode !== 'human' || record.closing || (CUSTOMER_PANEL && record.form === 'headless')) return;
   if ((LOGIN_TEST_USES.get(key) || 0) > 0 || LOGIN_TEST_ACTIVE.has(record.profile)) return; // 在用中绝不重拉
   if (await loginTestAlive(record.port)) { ka.seenAlive.add(key); ka.miss.delete(key); return; } // UP=零动作+清冷却
@@ -1078,6 +1080,22 @@ async function reserveL1Port(scope, reserve) {
     await new Promise(resolve => setTimeout(resolve, 250));
   }
 }
+async function selectedZhTicket(entry,node,migrate) {
+  const key = await resolveLoginTestKey('知乎','',node.account,node.password,entry.acc,entry.id);
+  const record = LOGIN_TEST_SESSIONS.get(key);
+  if (!record || record.closing || record.servedAccount !== entry.acc || record.plat !== '知乎' ||
+      !matchesPlatformSessionAnchor(node.idAnchor,record)) throw Error('zh-ticket-login-required');
+  try {
+    await verifyZhTicket(loadZhTicket(PROJECT_ROOT,key,entry.acc,node.idAnchor));
+  } catch (e) {
+    if (e.code !== 'ENOENT' || !migrate) throw e;
+    holdWorkPort(record.port);
+    if (!(await loginTestAlive(record.port)) || !(await ownsLoginTestProcess(record))) throw Error('zh-ticket-login-required');
+    await captureZhTicket(PROJECT_ROOT,key,record);
+  }
+  return key;
+}
+
 async function selectedYyTicket(entry, node, recover) {
   const key = await resolveLoginTestKey('宜阅','',node.account,node.password,entry.acc,entry.id);
   const record = LOGIN_TEST_SESSIONS.get(key);
@@ -1668,6 +1686,12 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
       if (!node.idAnchor) return { ok: false, error: 'identity-anchor-required', note: '九州账户档缺已核验的身份锚，未启动建链' };
       let selected;try{selected=await selectedJzTicket(acc,node.sessionKey,node.idAnchor);}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}
       phoenixEnv={JZ_SESSION_FILE:selected.file,JZ_APP_NAME:node.miniapp||''};
+    } else if (platform === 'zh' && CUSTOMER_PANEL) {
+      try {
+        const key = await selectedZhTicket(selectedEntry,node,true);
+        selectedPorts = [];
+        phoenixEnv = { ZH_TICKET_KEY:key, ZH_ID_ANCHOR:String(node.idAnchor), L1_PROBE_SESSION:key.slice(0,16) };
+      } catch (e) { return {ok:false,error:e.message,note:'知乎身份未核验通过，请检查当前档登录状态'}; }
     } else if (platform === 'yy' && CUSTOMER_PANEL) {
       try {
         const key = await selectedYyTicket(selectedEntry,node,true);
@@ -5873,7 +5897,7 @@ const server = http.createServer((req, res) => {
                   let parsed;for(const line of String(result.stdout||'').split(String.fromCharCode(10)).reverse()){try{parsed=JSON.parse(line);break}catch{}}
                   if(result.exitCode===0&&sessionResultReady(parsed,getCurrentSessionVersion())){if(old.identity&&String(parsed.whoami||'')!==String(old.identity))return send(res,200,JSON.stringify({ok:false,error:'account-mismatch',needHuman:true,port:old.port}),MIME['.json']);Object.assign(renewed,{authProof:parsed.authProof,authFingerprint:parsed.authFingerprint,verifiedHost:parsed.verifiedHost});auth=await verifiedLoginTestSession(renewed);}
                 }
-                if (auth.ok) { LOGIN_TEST_SESSIONS.set(sessionKey,renewed); return send(res, 200, JSON.stringify({ ok: true, plat, reused: true, test: { ok: true, reused: true, retained: true, port: old.port, form:'headed', detail: '原有头窗口登录身份已复核' } }), MIME['.json']); }
+                if (auth.ok) { if (CUSTOMER_PANEL && plat === '知乎') await captureZhTicket(PROJECT_ROOT,sessionKey,renewed); LOGIN_TEST_SESSIONS.set(sessionKey,renewed); return send(res, 200, JSON.stringify({ ok: true, plat, reused: true, test: { ok: true, reused: true, retained: true, port: old.port, form:'headed', detail: '原有头窗口登录身份已复核' } }), MIME['.json']); }
                 return send(res,200,JSON.stringify({ok:false,error:auth.reason,needHuman:true,port:old.port,note:'请在原有头窗口完成登录后再次点击测试；没有新增端口'}),MIME['.json']);
               }
             }
@@ -5921,6 +5945,7 @@ const server = http.createServer((req, res) => {
             if (!record.chromePid || !(await ownsLoginTestProcess(record))) { await reclaimAllocated('process-changed'); return send(res, 200, JSON.stringify({ ok: false, error: 'session-process-changed', note: '新测试会话进程归属未通过核验；未替换旧会话', exitCode: lt.exitCode }), MIME['.json']); }
             const auth = await verifiedLoginTestSession(record);
             if (!auth.ok) { await reclaimAllocated('auth-recheck-failed'); return send(res, 200, JSON.stringify({ ok: false, error: auth.reason, note: '新测试会话认证复核未通过；未替换旧会话', exitCode: lt.exitCode }), MIME['.json']); }
+            if (CUSTOMER_PANEL && plat === '知乎') await captureZhTicket(PROJECT_ROOT,sessionKey,record);
             // 先验证新会话再清理本草稿独占旧会话；共享/在用/归属不明的现场由原护栏保留。
             await closeLoginTestSessions(plat, ltSlot, '', body.ownerDraft);
             LOGIN_TEST_SESSIONS.set(sessionKey, record);
@@ -6152,6 +6177,13 @@ const server = http.createServer((req, res) => {
       } catch (error) {
         if (error.needHuman) return invalid(error.message);
         return {auth_status:'CHECK_ERROR',can_run:false,reason:'jz-ticket-check-unavailable'};
+      }
+    }
+    if (platform === 'zh' && CUSTOMER_PANEL && saved?.idAnchor && matching) {
+      try { await selectedZhTicket(entry,saved,restore); return ready('VALID'); }
+      catch (e) {
+        if (e.code === 'ENOENT' || ['zh-ticket-expired','zh-ticket-mismatch','zh-ticket-login-required'].includes(e.message)) return invalid('login-test-required');
+        return {auth_status:'CHECK_ERROR',can_run:false,reason:'session-check-failed'};
       }
     }
     if (platform === 'yy' && CUSTOMER_PANEL && saved?.idAnchor && matching) {

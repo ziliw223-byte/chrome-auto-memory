@@ -25,6 +25,7 @@ import { openSessionStore } from '../verified-session-store.mjs';
 import { automaticSession, sessionReferences } from '../account-session-policy.mjs';
 import { createSessionRuntime } from '../account-session-runtime.mjs';
 import { loadAutomaticTicket, verifyAutomaticTicket } from '../automatic-l1-ticket.mjs';
+import { captureFhTicket, checkSavedFhTicket } from '../fh-ticket.mjs';
 import { captureZhTicket, loadZhTicket, verifyZhTicket } from '../zh-ticket.mjs';
 import { yySnapshotAuth, verifyYyTicket } from '../yy-runtime-config.mjs';
 import { connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
@@ -223,6 +224,7 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
   const selectedScope = scopeOverride || ACCOUNT_WORK.getStore();
   const materialSession = platform === '创量' && selectedScope?.kind === 'l4-material';
   const useLiveMaterialSession = materialSession && record && await loginTestAlive(record.port);
+  let qimaoIdentityChecked = false;
   if (record && automaticSession(platform) && !useLiveMaterialSession) {
     const old = record;
     const lane = selectedScope?.kind === 'l4' ? String(selectedScope.l4Lane || 'main') : 'main';
@@ -230,6 +232,7 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
       record = await ACCOUNT_SESSIONS.load(key, {account:user,password}, selectedScope, {
         lane, restoreOnly:selectedScope?.kind==='l1'||materialSession, onAuthentication
       });
+      qimaoIdentityChecked = platform === '七猫' && selectedScope?.kind === 'l1' && record.plat === platform && record.mode === 'automatic';
       retireLegacyAutomatic(key, old, selectedScope);
     } catch (e) {
       console.error(`[accsets] selectedSession 拒绝 plat=${platform} acc=${account} lane=${lane} error=${e.message} stage=${e.stage||''} detail=${e.detail||''} exit=${Number.isInteger(e.exitCode)?e.exitCode:''} signal=${e.signal||''} timeout=${e.timeout===true}`);
@@ -260,8 +263,13 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
     } else {
       await reserveL1Port(scope, () => holdWorkPort(record.port, null, scope));
     }
+    if (platform === '凤凰网' && CUSTOMER_PANEL && scope?.kind === 'l1' && !(await loginTestAlive(record.port))) {
+      await checkSavedFhTicket(PROJECT_ROOT, key, account, credentials.idAnchor);
+      await reopenSavedBrowser(key, record, false);
+    }
     if (!(await ownsLoginTestProcess(record))) return { ok: false, error: 'session-process-changed', needHuman: !automaticSession(platform), note: '登录窗口已关闭或会话进程已更换，请重新测试登录' };
-    const verified = await verifiedLoginTestSession(record);
+    // The automatic loader just verified the native Qimao identity under this L1 worker lease.
+    const verified = qimaoIdentityChecked ? { ok: true } : await verifiedLoginTestSession(record);
     if (!verified.ok && platform === '七猫' && scope?.kind === 'l1') {
       return { ok:false, error:verified.reason, port:record.port, needHuman:false,
         note:`七猫核验会话身份失败（${verified.detail || verified.reason}）` };
@@ -486,7 +494,7 @@ function keepaliveLoginAccount(record) {
   return cands.size === 1 ? [...cands][0] : '';
 }
 async function keepaliveOne(key, record) {
-  if (CUSTOMER_PANEL && record.plat === '知乎') return;
+  if (CUSTOMER_PANEL && ['知乎', '凤凰网'].includes(record.plat)) return;
   if (record.mode !== 'human' || record.closing || (CUSTOMER_PANEL && record.form === 'headless')) return;
   if ((LOGIN_TEST_USES.get(key) || 0) > 0 || LOGIN_TEST_ACTIVE.has(record.profile)) return; // 在用中绝不重拉
   if (await loginTestAlive(record.port)) { ka.seenAlive.add(key); ka.miss.delete(key); return; } // UP=零动作+清冷却
@@ -5927,7 +5935,12 @@ const server = http.createServer((req, res) => {
                   let parsed;for(const line of String(result.stdout||'').split(String.fromCharCode(10)).reverse()){try{parsed=JSON.parse(line);break}catch{}}
                   if(result.exitCode===0&&sessionResultReady(parsed,getCurrentSessionVersion())){if(old.identity&&String(parsed.whoami||'')!==String(old.identity))return send(res,200,JSON.stringify({ok:false,error:'account-mismatch',needHuman:true,port:old.port}),MIME['.json']);Object.assign(renewed,{authProof:parsed.authProof,authFingerprint:parsed.authFingerprint,verifiedHost:parsed.verifiedHost});auth=await verifiedLoginTestSession(renewed);}
                 }
-                if (auth.ok) { if (CUSTOMER_PANEL && plat === '知乎') await captureZhTicket(PROJECT_ROOT,sessionKey,renewed); LOGIN_TEST_SESSIONS.set(sessionKey,renewed); return send(res, 200, JSON.stringify({ ok: true, plat, reused: true, test: { ok: true, reused: true, retained: true, port: old.port, form:'headed', detail: '原有头窗口登录身份已复核' } }), MIME['.json']); }
+                if (auth.ok) {
+                  if (CUSTOMER_PANEL && plat === '凤凰网') await captureFhTicket(PROJECT_ROOT,sessionKey,renewed);
+                  if (CUSTOMER_PANEL && plat === '知乎') await captureZhTicket(PROJECT_ROOT,sessionKey,renewed);
+                  LOGIN_TEST_SESSIONS.set(sessionKey,renewed);
+                  return send(res, 200, JSON.stringify({ ok: true, plat, reused: true, test: { ok: true, reused: true, retained: true, port: old.port, form:'headed', detail: '原有头窗口登录身份已复核' } }), MIME['.json']);
+                }
                 return send(res,200,JSON.stringify({ok:false,error:auth.reason,needHuman:true,port:old.port,note:'请在原有头窗口完成登录后再次点击测试；没有新增端口'}),MIME['.json']);
               }
             }
@@ -5975,6 +5988,7 @@ const server = http.createServer((req, res) => {
             if (!record.chromePid || !(await ownsLoginTestProcess(record))) { await reclaimAllocated('process-changed'); return send(res, 200, JSON.stringify({ ok: false, error: 'session-process-changed', note: '新测试会话进程归属未通过核验；未替换旧会话', exitCode: lt.exitCode }), MIME['.json']); }
             const auth = await verifiedLoginTestSession(record);
             if (!auth.ok) { await reclaimAllocated('auth-recheck-failed'); return send(res, 200, JSON.stringify({ ok: false, error: auth.reason, note: '新测试会话认证复核未通过；未替换旧会话', exitCode: lt.exitCode }), MIME['.json']); }
+            if (CUSTOMER_PANEL && plat === '凤凰网') await captureFhTicket(PROJECT_ROOT,sessionKey,record);
             if (CUSTOMER_PANEL && plat === '知乎') await captureZhTicket(PROJECT_ROOT,sessionKey,record);
             // 先验证新会话再清理本草稿独占旧会话；共享/在用/归属不明的现场由原护栏保留。
             await closeLoginTestSessions(plat, ltSlot, '', body.ownerDraft);
@@ -6218,6 +6232,30 @@ const server = http.createServer((req, res) => {
         return ready('VALID');
       } catch (e) {
         if (e.code === 'ENOENT' || ['login-test-required','ticket-owner-mismatch','ticket-expired','dz-owner-mismatch','account-mismatch'].includes(e.message)) return invalid('login-test-required');
+        return {auth_status:'CHECK_ERROR',can_run:false,reason:'session-check-failed'};
+      }
+    }
+    if (platform === 'fh' && CUSTOMER_PANEL && matching) {
+      const key = await resolveLoginTestKey(name, '', saved.account, saved.password, entry.acc, entry.id);
+      const record = LOGIN_TEST_SESSIONS.get(key);
+      if (!record || record.closing || record.mode !== 'human' || record.plat !== name ||
+          record.servedAccount !== entry.acc || !matchesPlatformSessionAnchor(saved.idAnchor, record)) return invalid('login-test-required');
+      try {
+        try {
+          await checkSavedFhTicket(PROJECT_ROOT, key, entry.acc, saved.idAnchor);
+        } catch (e) {
+          if (!restore || !(e.code === 'ENOENT' || ['fh-ticket-expired', 'fh-ticket-mismatch'].includes(e.message))) throw e;
+          holdWorkPort(record.port);
+          if (!(await loginTestAlive(record.port))) {
+            if (e.code !== 'ENOENT') throw e;
+            await reopenSavedBrowser(key, record, false);
+          }
+          if (!(await ownsLoginTestProcess(record))) return invalid('session-process-changed');
+          await captureFhTicket(PROJECT_ROOT, key, record);
+        }
+        return ready('VALID');
+      } catch (e) {
+        if (e.code === 'ENOENT' || ['fh-ticket-expired', 'fh-ticket-mismatch', 'session-profile-missing'].includes(e.message)) return invalid('login-test-required');
         return {auth_status:'CHECK_ERROR',can_run:false,reason:'session-check-failed'};
       }
     }

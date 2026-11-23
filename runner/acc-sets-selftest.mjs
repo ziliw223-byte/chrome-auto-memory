@@ -253,6 +253,25 @@ try {
       expectedRevision:custom.revision, credentialsOnly:true,
     }), /命名码 E 段/);
   });
+  check('CID identity uses only the sorted advertiser IDs inside the parent BID', () => {
+    const base = sets.bSetOf('bid-90','A');
+    sets.accSetsSave({...base,loginSystems:{...base.loginSystems,ocean:{account:'fixture-ocean',password:'fixture'}}},
+      {expectedRevision:base.revision,credentialsOnly:true});
+    const saveCid = pool => {
+      const bid = sets.bSetOf('bid-90','A');
+      sets.accSetsSave({...bid,pool},{expectedRevision:bid.revision,cidOnly:true});
+      return sets.bSetOf('bid-90','A');
+    };
+    const one = {id:'123456',name:'One'}, two = {id:'234567',name:'Two'};
+    const first = saveCid([one,two]);
+    const again = saveCid([two,{...one,name:'Renamed'}]);
+    assert.equal(again.cids.length,1);
+    assert.equal(again.cids[0].identity,first.cids[0].identity);
+    const second = saveCid([one]);
+    assert.deepEqual(second.cids.map(group=>group.id),['cid-1','cid-2']);
+    assert.deepEqual(second.pool,base.pool);
+    assert.throws(() => saveCid(Array.from({length:51},(_,i)=>({id:String(100000+i),name:'Advertiser '+i}))),/50/);
+  });
   check('last NB tier can be deleted, retires its ID and leaves other accounts intact', () => {
     sets.accSetsSave(null,{deleteId:'nbid-1',acc:'A'});
     assert.deepEqual(sets.bSetsList('A','nb'), []);

@@ -7,7 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { poolInstance, normalizeDeliveryPreset, makeRunContext, readRunContext, cleanL1BusinessEnv, assertL4Context, assertExecutionContext, resolveZhAsset, pickSetOption, setDigest, linkDigest, executionDigest, handoffIdentity, handoffIdentityMatches } from './acc-set-context.mjs';
+import { poolInstance, deliveryCidEntry, normalizeDeliveryPreset, makeRunContext, readRunContext, cleanL1BusinessEnv, assertL4Context, assertExecutionContext, resolveZhAsset, pickSetOption, setDigest, linkDigest, executionDigest, handoffIdentity, handoffIdentityMatches } from './acc-set-context.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const read = p => fs.readFileSync(path.join(root, p), 'utf8');
 const slice = (s, a, b) => { const i = s.indexOf(a), j = s.indexOf(b, i + a.length); assert(i >= 0 && j > i, a); return s.slice(i, j); };
@@ -103,7 +103,7 @@ const ctx = vm.createContext({ businessAllowed:()=>true, CUSTOMER_PANEL:true, wi
   console, process: { env: { L1_PROBE_ALLOW: '1' } }, fs: { existsSync: () => true }, path, PROJECT_ROOT: '/fixture',
   accSetsSupported: x => ['A','B','C'].includes(x), bSetOf: (id, acc, chain) => selected?.id === id && selected.acc === acc && (!chain || selected.chain === chain) ? selected : null,
   selectedSession: async () => ({ ok: true, port: 45001, session: 'fixture-session', record: { profile: 'credtest-fixture', identity: 'fixture' } }), holdWorkPort: () => ({}), poolInstance, makeRunContext, assertL4Context, assertExecutionContext, L1C: { plats: new Set() }, L1_PLATS: { zh: { name: '知乎', runner: 'zh-api.mjs', pkey: null, env: acc => ({ ACCOUNT: acc }), timeout: 100 } },
-  l1Ports: async () => null, runProgress: new Map(), pickContract: JSON.parse, injectSplit: x => x, ncWithEdan,
+  l1Ports: async () => null, runProgress: new Map(), pickContract: JSON.parse, injectSplit: x => x, ncWithEdan, deliveryCidEntry,
   l1Spawn: async (file, argv, env) => { sent.push(cleanL1BusinessEnv({ ZH_APP: 'old', ZH_CALLBACK: 'old', ZH_TPL: 'old' }, env)); return { exitCode: 0, stdout: JSON.stringify({ 命名码: '【T样例-B样例书-P知乎-PF短-E抖小-FG123】', 推广链接: 'pages/read?a=1' }), stderr: '', timeout: false }; },
   customerMode: () => false, L4_ACC: () => ['B'], ncBook: s => s.slice(0, 8), l4PlatName: k => k === 'zh' ? '知乎' : k,
   L4_NC_RE: /^(NB)?【T(.+?)-B(.+?)-P(.+?)-PF(.+?)-E(.+?)-FG(.+)】$/,
@@ -115,6 +115,38 @@ check('customer L1 output uses the chosen text only in the naming-code E segment
   assert.equal(rr.results[0].contract.命名码, '【T样例-B样例书-P知乎-PF短-E自定义-01-FG123】');
   assert.equal(readRunContext(sent[0]).entry.edan, b.edan);
   assert.equal(ncWithEdan('NB【T样例-B样例-P知乎-PF短-E抖小-FG123】', '自定义$1'), 'NB【T样例-B样例-P知乎-PF短-E自定义$1-FG123】');
+});
+const systems = { cl:{account:'fixture-cl'}, ocean:{account:'fixture-ocean'} };
+selected = { ...b, loginSystems:systems, cids:[
+  { id:'cid-1', identity:'group-one', pool:[{id:'123456',name:'One'}], clAccount:'fixture-cl', oceanAccount:'fixture-ocean' },
+  { id:'cid-2', identity:'group-two', pool:[{id:'234567',name:'Two'}], clAccount:'fixture-cl', oceanAccount:'fixture-ocean' },
+] };
+const beforeMulti = sent.length;
+const multi = await ctx.api.runL1Once('zh','B',[{name:'样例书',id:''}],true,'std','bid-3',poolInstance(selected),['cid-1','cid-2']);
+check('two verified CIDs share one L1 spawn and receive different L4 contexts', () => {
+  assert.equal(sent.length, beforeMulti + 1);
+  assert.equal(multi.results.length, 1);
+  const [first, second] = multi.results[0].cidContexts;
+  assert.deepEqual([first.cid,second.cid], ['cid-1','cid-2']);
+  assert.equal(first.digest, second.digest);
+  assert.notEqual(first.executionDigest, second.executionDigest);
+  assert.equal(assertExecutionContext(deliveryCidEntry(selected,first.cid),first,meta(selected),{requireIngest:false}).entry.pool[0].id,'123456');
+  assert.throws(() => assertExecutionContext(deliveryCidEntry(selected,second.cid),first,meta(selected),{requireIngest:false}));
+  assert.equal(deliveryCidEntry({...selected,loginSystems:{...systems,cl:{account:'changed'}}}, 'cid-1'),null);
+});
+const multiValidated = ctx.api.l4Validate({ book:'样例书', productId:'fixture-product',
+  page:'pages/read', params:'a=1', platform:'zh', chain:'std', nc:multi.results[0].contract.命名码 });
+assert(multiValidated.ok);
+const multiL4 = await Promise.all(multi.results[0].cidContexts.map(accSetContext =>
+  ctx.api.l4Run(multiValidated.v,{acc:'B',confirmReal:true,accSet:'bid-3',accSetContext})));
+check('actual L4 entry resolves different eligible account pools for the same link', () => {
+  assert.deepEqual(multiL4.map(row=>row.context.entry.pool[0].id),['123456','234567']);
+});
+const beforeInvalid = sent.length;
+const invalid = await ctx.api.runL1Once('zh','B',[{name:'样例书',id:''}],true,'std','bid-3',poolInstance(selected),['cid-404']);
+check('unknown CID stops before spawning L1', () => {
+  assert.equal(invalid.error, 'cid-stale');
+  assert.equal(sent.length, beforeInvalid);
 });
 selected = b;
 const validated = ctx.api.l4Validate({ book: '样例书', productId: 'fixture-product', page: 'pages/read', params: 'a=1', platform: 'zh', chain: 'std', nc: '【T样例-B样例书-P知乎-PF短-E测试-FG123】' });

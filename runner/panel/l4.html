@@ -733,7 +733,7 @@ let STATE_REQUEST = 0;
 function ledgerScopes(){
   const groups = new Map();
   for (const row of qrows) {
-    const scope = { acc: row.acc || acc(), chain: row.chain || chain(), set: String(row.accSet || '') };
+    const scope = { acc: row.acc || acc(), chain: row.chain || chain(), set: String(row.accSet || ''), ...(row.accSetContext?.cid && {cid:row.accSetContext.cid}) };
     groups.set(JSON.stringify(scope), scope);
   }
   return groups.size ? [...groups.values()] : [{ acc: acc(), chain: chain(), set: '' }];
@@ -751,7 +751,7 @@ async function loadState(){
     }));
     if (request !== STATE_REQUEST) return;
     $('#comboStat').innerHTML = responses.map(({ scope, data: j }) => {
-      const label = `${scope.acc} · ${scope.chain === 'nb' ? 'NB' : '常规'} · ${scope.set || '默认账'}`;
+      const label = `${scope.acc} · ${scope.chain === 'nb' ? 'NB' : '常规'} · ${scope.set || '默认账'}${scope.cid ? ' / ' + scope.cid : ''}`;
       if (!j.ok) return `<div>${esc(label)}：${esc(j.error || j.note || '读取失败')}</div>`;
       if (j.combo === false) return `<div>${esc(j.note || '暂无组合余量')}</div>`;
       const left = j.抖音号数 === 0 ? (j.accountPoolStatus?.remaining === 0 ? 'NB 广告账户池已用尽' : `${j.mode === 'axis-only' ? '入库书行' : '商品 ' + j.可用商品 + ' 个'} · 抖音号 0 个，请在后续投放设置重新保存档`) : j.mode === 'axis-only'
@@ -760,7 +760,7 @@ async function loadState(){
       const pool = j.accountPoolStatus;
       const poolText = pool ? ` · 账户池 ${pool.used || 0}/${pool.pool || 0} 已用${pool.mode === 'reuse' ? '（循环复用）' : ` · 可发 ${pool.remaining || 0}`}` : '';
       const encoded = encodeURIComponent(JSON.stringify(scope));
-      return `<div><b>${esc(label)}</b> · ${left} · 已分配 ${j.已分配 || 0} · next (${j.next?.p || 1},${j.next?.d || 1})${poolText} <button class="mini" data-scope-reset="${encoded}" data-target="axis">重置号轴</button>${scope.chain === 'nb' ? ` <button class="mini" data-scope-reset="${encoded}" data-target="account">重置账户池</button>` : ''}</div>`;
+      return `<div><b>${esc(label)}</b> · ${left} · 已分配 ${j.已分配 || 0} · next (${j.next?.p || 1},${j.next?.d || 1})${poolText} <button class="mini" data-scope-reset="${encoded}" data-target="axis">重置号轴</button>${scope.chain === 'nb' && !scope.cid ? ` <button class="mini" data-scope-reset="${encoded}" data-target="account">重置账户池</button>` : ''}</div>`;
     }).join('');
   } catch (error) { if (request === STATE_REQUEST) $('#comboStat').textContent = '余量读取失败：' + String(error); }
 }
@@ -848,7 +848,7 @@ function renderQueue(){
       const expanded = expandedQueueDetails.has(r);
       return `<tr>
       <td class="q-no">${i + 1}</td>
-      <td class="q-book-name">${esc(r.book)}</td>
+      <td class="q-book-name">${esc(r.book)}${r.accSetContext?.cid ? ` <span class="tag">${esc(r.accSet)} / ${esc(r.accSetContext.cid)}</span>` : ''}</td>
       <td><span class="tag">${esc(PLAT_NAMES[r.plat] || r.plat)}</span></td>
       <td><span class="tag">${esc(CHAIN_NAMES[r.chain || chain()] || r.chain)}</span></td>
       <td><div class="cellbox">${r.ingest ? `<span class="tag" title="C·NB 入库回执 · 鹏市新-王伟-超超小 3485980577367850 · 商品行 ${esc(String(r.ingest.productId || ''))}">入库${r.ingest.reused ? '·复用' : ''}</span>` : ''}
@@ -1372,7 +1372,7 @@ async function resetL4(target, label, selectedScope){
   const what = target === 'account'
     ? '清空账户已发集（A/C/客户机，w-1 重新起发，历史 .bak 备份）'
     : '组合轴 next 回起点 (1,2)，books 历史保留并先备份 .bak';
-  if (!confirm(`重置「${label}」（账号 ${a} · ${scope.chain} · ${scope.set || '默认账'}）？\n\n· ${what}\n· 仅作用于上述账号/链/档（先备份）\n· 有在途本时后端会拒绝`)) return;
+  if (!confirm(`重置「${label}」（账号 ${a} · ${scope.chain} · ${scope.set || '默认账'}${scope.cid ? ' / ' + scope.cid : ''}）？\n\n· ${what}\n· 仅作用于上述账号/链/档（先备份）\n· 有在途本时后端会拒绝`)) return;
   try {
     const r = await fetch('/api/l4/reset-axis', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...scope, target, confirm: true }) });
     const j = await r.json().catch(() => ({}));
@@ -1565,7 +1565,7 @@ function pullInbox(){
   let rows = [];
   try { rows = JSON.parse(raw); } catch (e){ return null; }
   if (!Array.isArray(rows) || !rows.length) return null;
-  const keyOf = r => JSON.stringify([r.deliveryId || '', r.acc || 'A', r.book, r.plat, r.chain, r.accSet || '', r.accSetContext?.digest || '', r.nc]);
+  const keyOf = r => JSON.stringify([r.deliveryId || '', r.acc || 'A', r.book, r.plat, r.chain, r.accSet || '', r.accSetContext?.digest || '', r.accSetContext?.cid || '', r.nc]);
   const seen = new Set(qrows.map(keyOf));
   let added = 0, skippedAcc = 0;
   for (const r of rows){

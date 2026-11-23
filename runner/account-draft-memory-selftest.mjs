@@ -56,6 +56,12 @@ async function page(saved = [], strictHandoff = false, bookView = false, initial
       value = {auth_status:'VALID',can_run:true};
     }
     if (String(url).startsWith('/api/l1/auth/status')) value = { auth_status:'EXPIRED', can_run:false };
+    if (body?.op === 'save-cid') {
+      const prior = initialSets.find(set => set.id === body.entry.id);
+      const cid = {id:'cid-1',pool:body.entry.pool,clAccount:prior.loginSystems.cl.account,oceanAccount:prior.loginSystems.ocean.account};
+      initialSets = initialSets.map(set => set === prior ? {...prior,cids:[cid],revision:'fixture-cid-save'} : set);
+      value = {ok:true, sets:initialSets, nbSets:[]};
+    }
     if (body?.op === 'save-platform' && saveOK) {
       const prior = initialSets.find(set => set.id === body.entry.id);
       value = { ok:true, sets: [...baseSets, { ...prior, edan:body.entry.edan, plats:body.entry.plats, revision:'fixture-platform-saved' }], nbSets:[] };
@@ -108,10 +114,26 @@ try {
   const reopened = await page([],false,true,[...baseSets,tier],true);
   reopened.change('#chainSel','std:'+tier.id);
   await reopened.w.authRefreshAll();
-  checked('reopening the customer workspace checks both systems and Qimao without a login click',()=>{
-    for (const name of ['巨量','创量']) assert.equal(reopened.w.document.querySelector('#l1DeliverySystems [data-loginmsg="'+name+'"]').textContent,'已登录');
-    assert.equal(reopened.w.document.querySelector('.plat-cell[data-p=qm] .auth-lamp button').textContent,'平台参数');
-    assert(!reopened.requests.some(r=>r.body?.op==='testlogin'));
+  checked('customer session checks start with both systems and gate book platform login on CID',()=>{
+    const d = reopened.w.document;
+    for (const name of ['巨量','创量']) assert.equal(d.querySelector('#l1DeliverySystems [data-loginmsg="'+name+'"]').textContent,'已登录');
+    assert.equal(d.getElementById('platBar').dataset.tierOn,'0');
+    assert(d.getElementById('cidControls').compareDocumentPosition(d.getElementById('platBar')) & reopened.w.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert(!reopened.requests.some(r=>r.body?.op==='testlogin' || String(r.url).includes('platform=qm')));
+  });
+  reopened.w.document.getElementById('btnCidSettings').click();
+  reopened.input('#cidAccounts','123456\n234567');
+  reopened.w.document.getElementById('cidSave').click();
+  await tick();
+  await reopened.w.authRefreshAll();
+  checked('verified CID selected from subsequent delivery settings unlocks platform parameters',()=>{
+    const d = reopened.w.document;
+    const request = reopened.requests.find(r => r.body?.op === 'save-cid');
+    assert.equal(request.body.entry.id,tier.id);
+    assert.deepEqual(request.body.entry.pool,[{id:'123456'},{id:'234567'}]);
+    assert.equal(d.querySelector('#cidChoices input:checked').value,'cid-1');
+    assert.equal(d.getElementById('platBar').dataset.tierOn,'1');
+    assert.equal(d.querySelector('.plat-cell[data-p=qm] .auth-lamp button').textContent,'平台参数');
   });
   const book = await page([], true, true, [...baseSets,tier]);
   checked('delivery fields are visible before selection and hidden for the built-in tier', () => {

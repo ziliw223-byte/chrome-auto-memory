@@ -56,6 +56,15 @@ check('custom std without ingest uses its set product table and ledger', () => {
   assert.equal(value.combo.libFile, path.join(root, 'runner', 'assets', 'accset-lib-a-bid-2.tsv'));
   assert.equal(value.combo.noProductTable, false); assert.equal(value.accountPool.applicable, false);
 });
+check('CIDs share the parent product table and each start with their own ledger', () => {
+  const lookup = id => (set, acc, chain) => ({...registry.find(row => row.id===set && row.acc===acc && row.chain===chain),cid:id,cidIdentity:'group-'+id});
+  const first = scope({acc:'A',chain:'nb',set:'nbid-2'}, {lookup:lookup('cid-1')});
+  const second = scope({acc:'A',chain:'nb',set:'nbid-2'}, {lookup:lookup('cid-2')});
+  assert.equal(first.cid,'cid-1');
+  assert.equal(first.combo.libFile,second.combo.libFile);
+  assert.notEqual(first.combo.ledger,second.combo.ledger);
+  assert.equal(first.accountPool.applicable,false);
+});
 check('custom std with ingest is axis-only without loading products', () => {
   const value = scope({ acc: 'A', chain: 'std', set: 'bid-3' });
   assert.equal(value.combo.noProductTable, true); assert.equal(value.combo.libFile, '');

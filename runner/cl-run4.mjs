@@ -161,8 +161,8 @@ const B_SET = B_SET_RAW ? (
 ) : null;
 const requestedAdvertisers = process.env.CL_FOLLOW_ADVERTISERS ? mediaIds(JSON.parse(process.env.CL_FOLLOW_ADVERTISERS)) : null;
 if(requestedAdvertisers && B_SET?.chain!=='std') throw Error('所选媒体账户只支持常规账户档');
-const STD_ROTATE_B = !!(B_SET && B_SET.chain === 'std');
-const NB_ROT_B = !!(B_SET && B_SET.chain === 'nb');
+const STD_ROTATE_B = !!(B_SET && (B_SET.chain === 'std' || B_SET.cid));
+const NB_ROT_B = !!(B_SET && B_SET.chain === 'nb' && !B_SET.cid);
 // 2026-11-14 作者令「NB链弄两个选项，一个轮换，一个复用（单账户可建多个策略）」：档 nbMode 随档定池用法——
 //   reuse=claimCycle 表序循环（用完绕回、永不池尽）；缺省/rotate=accClaim 现行为（一策略一账户、用尽停问）。C/A/客户机无档恒 rotate 零变化。
 const NB_REUSE = NB_ROT_B && String(B_SET.nbMode || 'rotate') === 'reuse';
@@ -173,7 +173,7 @@ if (NB_ROT_B && !process.env.CL_RECOVERY_ACTION) {
   process.env.CL_ACC_POOL = materialized.pool;
 }
 
-const ROTATE = ((acc() === 'C' || acc() === 'A' || customerMode() || NB_ROT_B) && VARIANT === 'NB' && process.env.CL_ACC_ROTATE !== '0' && process.env.CL_ACC_ID !== 'none'); // 2026-11-10 客户机接入（原仅 acc==='C'）；同日作者令「A侧账户也照样轮换」→ A·NB 并入（池 assets/a-nb-rotate-accounts.json）；2026-11-14 v2 追加 NB_ROT_B（B·NB 自建档=档池轮换，作者裁决「沿 NB 轮换：一策略一账户」）
+const ROTATE = !B_SET?.cid && ((acc() === 'C' || acc() === 'A' || customerMode() || NB_ROT_B) && VARIANT === 'NB' && process.env.CL_ACC_ROTATE !== '0' && process.env.CL_ACC_ID !== 'none'); // 2026-11-10 客户机接入（原仅 acc==='C'）；同日作者令「A侧账户也照样轮换」→ A·NB 并入（池 assets/a-nb-rotate-accounts.json）；2026-11-14 v2 追加 NB_ROT_B（B·NB 自建档=档池轮换，作者裁决「沿 NB 轮换：一策略一账户」）
 // ── 2026-11-13 C·常规 cid-2 换套（STD_ROTATE，spec §5.3）────────────────────────────
 //   作者裁决：「模版不变，常规50个账户可在 L4 换」+「只用前五十个」→ C + 常规 + CL_ACC_SET=cid-2 时，
 //   把模板预绑 50 账户换成池 `assets/c-std-accounts-2.json` **表序前 50**（ROI-1..ROI-51，跳过复制失败无 id 的 ROI-7）。

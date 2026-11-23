@@ -50,7 +50,7 @@ import { openRecoveryStore, recoveryAction } from '../l4-recovery-store.mjs';
 import { resolveL4LedgerScope } from '../l4-ledger-scope.mjs';
 import { computePublicSourceBuild } from '../public-source-build.mjs';
 import { setStrategyVariant } from '../acc-set-strategy.mjs';
-import { poolInstance, poolStorageKey, makeRunContext, cleanL1BusinessEnv, assertL4Context, assertExecutionContext } from '../acc-set-context.mjs';
+import { poolInstance, poolStorageKey, makeRunContext, deliveryCidEntry, cleanL1BusinessEnv, assertL4Context, assertExecutionContext } from '../acc-set-context.mjs';
 import * as chromeCtl from '../chrome-ctl.mjs';
 import { findOwnedSessionProcess } from '../login-session-process.mjs';
 import { ncBook, ncWithEdan, clStrategyName } from '../nc.mjs'; // 2026-11-04 L4 页：命名码 B 段校验 + 策略名回显（纯函数，无副作用）
@@ -1284,12 +1284,12 @@ async function accSetPreLogin(e, leases = new Map()) {
 const accSetLibFile = (acc, id) => path.join(PROJECT_ROOT, 'runner', 'assets', `accset-lib-${String(acc).toLowerCase()}-${id}.tsv`);
 
 // L4 ledger scope helpers: shared state/reset contract, tested with injected ledger boundaries.
-function l4LedgerScope(input, combo, advertiserIds) {
+function l4LedgerScope(input, combo, advertiserIds, selectedEntry) {
   return resolveL4LedgerScope({ acc: input.acc || L4_ACC()[0] || '', chain: input.chain || 'std', set: input.set || '', advertiserIds }, {
-    root: PROJECT_ROOT, servedAccounts: L4_ACC(), lookup: bSetOf, comboFiles: combo.comboFiles, requireBindings:CUSTOMER_PANEL,
+    root: PROJECT_ROOT, servedAccounts: L4_ACC(), lookup: selectedEntry ? () => selectedEntry : input.cid ? (id, acc, chain) => deliveryCidEntry(bSetOf(id, acc, chain), input.cid) : bSetOf, comboFiles: combo.comboFiles, requireBindings:CUSTOMER_PANEL,
   });
 }
-const publicLedgerScope = scope => ({ acc: scope.acc, chain: scope.chain, set: scope.set });
+const publicLedgerScope = scope => ({ acc: scope.acc, chain: scope.chain, set: scope.set, ...(scope.cid && {cid:scope.cid}) });
 function publicComboStats(stats) {
   const result = {};
   for (const key of ['mode', '商品表行', '剔除已用', '可用商品', '抖音号数', '抖音号轴', '容量', '模板占用', '已分配', '运行中', '成功', '失败作废', '历史pending', '历史used', '已退回', '剩余']) {
@@ -1350,7 +1350,7 @@ function l4LedgerFailure(error) {
 function accSetStrategyPlatforms(entry) {
   return accSetConfiguredPlatforms(entry.plats, entry.acc, entry.chain);
 }
-async function accSetSaveProbes(e, leases = new Map(), tested = null) { // 保存前门（2026-11-16 v3 三步：①预登录在调用方 ②双探针+池解析 ③档分商品表）——不过不落盘
+async function accSetSaveProbes(e, leases = new Map(), tested = null, cidOnly = false) { // 保存前门（2026-11-16 v3 三步：①预登录在调用方 ②双探针+池解析 ③档分商品表）——不过不落盘
   const selected = tested?.sessions?.cl || await selectedSession('创量', e.acc, e.sysCred?.cl, '', leases._scope);
   if (!selected.ok) return selected;
   const clp = String(selected.port);
@@ -1377,6 +1377,7 @@ async function accSetSaveProbes(e, leases = new Map(), tested = null) { // 保�
   e.pool = a.j.resolved;   // 完整两值落盘（下游 cl-acc-rotate name/id 硬校验天然满足）
   const vp = validatePool(e.pool);
   if (vp) return { ok: false, error: 'acc-set-rejected', note: `池解析后严校验未过：${vp}` };
+  if (cidOnly) return verifyBindings(true);
   // ②-b 创量九平台模板已建（常规/NB同口径）
   const names = accSetStrategyPlatforms(e).map(p => String((e.clTpl || {})[p] || ''));
   const t = await run('tpls', names, 'tpls');
@@ -1393,18 +1394,24 @@ async function accSetSaveProbes(e, leases = new Map(), tested = null) { // 保�
     if (!pr.j.rows || !pr.j.rows.length) return { ok: false, error: 'probe-lib-empty', note: `商品库ID ${libId} 不存在或商品 0 行——请核对创量商品库ID后重试（保存前必探，2026-11-17 作者令⑦）` };
     lib = { libId, total: pr.j.rows.length, rows: pr.j.rows };
   }
-  const bindings = {};
-  const ids = e.pool.map(row => row.id);
-  for (let i = 0; i < ids.length; i += 3) {
-    const result = await run('awemes', ids.slice(i, i+3), 'awemes');
-    if (!result.ok) return {...result, note:'抖音号绑定查询失败：' + result.note};
-    Object.assign(bindings, result.j.bindings);
+  const verified = await verifyBindings(e.chain === 'std');
+  if (!verified.ok) return verified;
+  return { ok:true, accounts:a.j, tpls:t.j, lib, counts:{accounts:e.pool.length,products:lib.total,awemes:verified.count} };
+
+  async function verifyBindings(requireCommon) {
+    const bindings = {};
+    const ids = e.pool.map(row => row.id);
+    for (let i = 0; i < ids.length; i += 3) {
+      const result = await run('awemes', ids.slice(i, i + 3), 'awemes');
+      if (!result.ok) return { ...result, note:'抖音号绑定查询失败：' + result.note };
+      Object.assign(bindings, result.j.bindings);
+    }
+    const count = requireCommon ? eligibleAwemes(bindings, ids).length :
+      new Set(Object.values(bindings).flat().map(row => row.id)).size;
+    if (!count) return { ok:false, error:'no-common-aweme', note:'所选广告账户没有共同绑定的抖音号，请核对投放账户池' };
+    e.awemeBindings = bindings;
+    return { ok:true, count };
   }
-  const count = e.chain === 'std' ? eligibleAwemes(bindings, ids).length :
-    new Set(Object.values(bindings).flat().map(row => row.id)).size;
-  if (!count) return {ok:false,error:'no-common-aweme',note:'所选广告账户没有共同绑定的抖音号，请核对投放账户池'};
-  e.awemeBindings = bindings;
-  return { ok: true, accounts: a.j, tpls: t.j, lib, counts:{accounts:ids.length,products:lib.total,awemes:count} };
 }
 function l1Spawn(file, argv, env, timeout, onChunk) {
   return new Promise(resolve => {
@@ -1494,7 +1501,7 @@ function ensureExclusive(fn) {
 const l1PlatformTails = new Map();
 let l1StopGeneration = 0;
 let fhL1Busy = false;
-function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected = () => false, instanceId) {
+function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected = () => false, instanceId, cidIds) {
   const generation = l1StopGeneration;
   const cancelled = () => disconnected() || generation !== l1StopGeneration;
   const run = async () => {
@@ -1505,7 +1512,7 @@ function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected = 
     if (!readLease) return { ok: false, error: 'l1-lease-failed' };
     try { return await withAccountWork(acc, 'l1', () => {
       ACCOUNT_WORK.getStore().cancelled = cancelled;
-      return runL1Once(platform, acc, books, confirmReal, chain, accSet, instanceId);
+      return runL1Once(platform, acc, books, confirmReal, chain, accSet, instanceId, cidIds);
     }); } finally { releaseLease(readLease); }
   };
   const dispatch = async () => {
@@ -1527,7 +1534,7 @@ function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected = 
     if (l1PlatformTails.get(key) === tail) l1PlatformTails.delete(key);
   });
 }
-async function runL1Once(platform, acc, books, confirmReal, chain, accSet, instanceId) {
+async function runL1Once(platform, acc, books, confirmReal, chain, accSet, instanceId, cidIds) {
   if (!businessAllowed()) return lockedResult();
   const ch = chain === 'nb' ? 'nb' : 'std'; // 2026-11-03 作者令 NB 并入本页：nb → env 注入 L1_CHAIN=nb（跑手据此 E段/充值/回传走 NB 档；缺省 std 零变化）
   // 2026-11-14 作者令清理：C·常规 cid-1/cid-2 选池闸与注入整体移除（C 回退 cid-1 原配置缺省）；
@@ -1587,6 +1594,17 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
   // 2026-11-09 书籍ID 直选预检：不支持 ID 的平台（边锋）带 ID → 拒收停问，禁静默忽略
   if (!spec.idEnv && books.some(b => String(b.id || '').trim())) return { ok: false, error: 'id-not-supported', platform, note: `${spec.name} 搜书仅支持书名（ID 直选未接线）——去掉书籍ID 或换平台后重发` };
   // 端口保活（ensure-port：探活+按需拉起；九州 pkey=null 跳过）——拉不起来=不带病跑跑手
+  const activeCids = [];
+  if ((windowsCustomer || CUSTOMER_PANEL) && (cidIds !== undefined || selectedEntry?.cids?.length)) {
+    if (!Array.isArray(cidIds) || !cidIds.length || cidIds.some(id => typeof id !== 'string') || new Set(cidIds).size !== cidIds.length) {
+      return { ok:false, error:'cid-required', note:'请至少选择一个已核验的 CID' };
+    }
+    for (const id of cidIds) {
+      const entry = deliveryCidEntry(selectedEntry, id);
+      if (!entry) return { ok:false, error:'cid-stale', note:'CID 不属于当前 BID 或登录账号已变更，请重新核验' };
+      activeCids.push(makeRunContext(entry, { id:l1Set, acc, chain:ch, platform:spec.name }).public);
+    }
+  }
   const selectedContext = l1Set ? makeRunContext(selectedEntry, { id: l1Set, acc, chain: ch, platform: spec.name }) : null;
   let phoenixEnv = {}, selectedPorts = null;
   if (selectedContext) {
@@ -1719,6 +1737,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
       book: book.name || String((_c1 && (_c1['书名'] || _c1.bookName)) || '').trim(), bookId: bid || undefined, ok: r.exitCode === 0 && !!contract, exitCode: r.exitCode, timeout: r.timeout,
       ms: Date.now() - t0, contract, stderrTail: r.stderr.slice(-1500), note,
       accSetContext: context ? context.public : null,
+      ...(activeCids.length && { cidContexts:activeCids }),
     });
     // 2026-11-09 作者令「全部继续跑完」（多路并行档）：失败不再中断后续本——逐本独立 exit 照旧呈报、禁自动重试不变；
     //   原「一本失败即停，后续本不跑」口径由本令取代（仅限 jz1 面板路；单本 CLI 跑手行为零变化）
@@ -1769,7 +1788,7 @@ async function nbIngestOnce(body, emit = () => {}) {
   // ── 2026-11-17 作者令⑦「按档开关」：行级档带 libId → 入库目标库=档库（OCEAN_LIB 覆盖、库名硬校验跳过=没名字可校）；
   //   组织号：NB 档→cfg.nbEbpId、常规档→cfg.ebpid（同 L4 CL_EBPID 口径）；无档/bid-1 → 走 machine.json NB 库=旧路径逐字节零变化 ──
   const accSet = String(body.accSet || '').trim();
-  const bset = accSet ? bSetOf(accSet, acc) : null;
+  const bset = accSet ? deliveryCidEntry(bSetOf(accSet, acc), body.accSetContext?.cid) : null;
   if (!L4_ACC().includes(acc)) return { ok: false, error: 'account-not-served', note: `本机不服务账号 ${acc}` };
   if (accSet && !bset) return { ok: false, error: 'acc-set-stale', note: `账户档 ${accSet} 不存在或不属于账号 ${acc}，拒绝回落默认商品库` };
   try { assertExecutionContext(bset, body.accSetContext || null, { id: accSet, acc, chain: String(body.chain || 'nb'), platform: platCN }); }
@@ -1934,7 +1953,7 @@ async function nbVerifyOnce(body, emit = () => {}) {
   const cfg = L4_CFG[acc] || L4_CFG['C'];   // 2026-11-10 同入库段：按请求账号取（A·NB 接入后统一 L4_CFG[acc]）
   // 2026-11-17 令⑦：行级档带 libId → 批查目标库=档库（与入库段同源同判据）；无档/bid-1 → machine.json NB 库=旧路径零变化
   const accSet = String(body.accSet || '').trim();
-  const bset = accSet ? bSetOf(accSet, acc) : null;
+  const bset = accSet ? deliveryCidEntry(bSetOf(accSet, acc), body.accSetContext?.cid) : null;
   if (!L4_ACC().includes(acc)) return { ok: false, error: 'account-not-served', note: `本机不服务账号 ${acc}` };
   if (accSet && !bset) return { ok: false, error: 'acc-set-stale', note: `账户档 ${accSet} 不存在或不属于账号 ${acc}，拒绝回落默认商品库` };
   const verifyPlatform = String(body.accSetContext?.platform || '');
@@ -2212,8 +2231,14 @@ async function l4Run(v, opt) {
   if (accSetsSupported(acc) && v.chain === 'std' && (acc === 'B' || accSet) && !bSetOf(accSet, acc, 'std')) {
     return { ok: false, error: 'acc-set-required', note: opt.accSetContext && accSet ? '原档位已删除，请重新选择账户档' : 'B·常规生成必须带本行 L1 所选账户池 accSet（bid-1 原配置 / bid-N 自建档，无缺省）——回 jz1 重新「生成参数」后送L4' };
   }
-  const bsetStd = (accSetsSupported(acc) && v.chain === 'std' && accSet) ? bSetOf(accSet, acc, 'std') : null;
-  const bsetNb = (accSetsSupported(acc) && v.chain === 'nb' && accSet) ? bSetOf(accSet, acc, 'nb') : null;
+  const parentStd = (accSetsSupported(acc) && v.chain === 'std' && accSet) ? bSetOf(accSet, acc, 'std') : null;
+  const parentNb = (accSetsSupported(acc) && v.chain === 'nb' && accSet) ? bSetOf(accSet, acc, 'nb') : null;
+  const cid = opt.accSetContext?.cid;
+  const bsetStd = cid ? deliveryCidEntry(parentStd, cid) : parentStd;
+  const bsetNb = cid ? deliveryCidEntry(parentNb, cid) : parentNb;
+  if ((cid || (parentStd || parentNb)?.cids?.length) && (!cid || !(bsetStd || bsetNb))) {
+    return { ok:false, error:'cid-stale', note:'请重新从 L1 选择已核验的 CID' };
+  }
   if (accSetsSupported(acc) && v.chain === 'nb' && accSet && !bsetNb) {
     return { ok: false, error: 'acc-set-required', note: opt.accSetContext ? '原档位已删除，请重新选择账户档' : 'B·NB 账户档须为注册的 nbid-N（或不选=现 NB 行为）——回 jz1 重新「生成参数」后送L4' };
   }
@@ -2277,14 +2302,14 @@ async function l4Run(v, opt) {
   const useSetLib = !!(_bsPre && !_bsPre.builtin && String(_bsPre.libId || '').trim());
   let plannedAdvertiser;
   const bindingsRequired = useSetLib && (CUSTOMER_PANEL || _bsPre.awemeBindings);
-  if (bindingsRequired && v.chain === 'nb' && !opt.recoveryAction) {
+  if (bindingsRequired && v.chain === 'nb' && !_bsPre.cid && !opt.recoveryAction) {
     const rotation = await import('../cl-acc-rotate.mjs');
     const state = rotation.status(acc, accSet, {poolRows:_bsPre.pool});
     plannedAdvertiser = _bsPre.nbMode === 'reuse' ? state.nextCycleId : state.nextRotateId;
     if (!plannedAdvertiser) return {ok:false,error:'account-pool-empty',note:'当前档的 NB 广告账户池已用尽'};
   }
   const cf = useSetLib ? l4LedgerScope({acc,chain:v.chain,set:accSet}, combo,
-    plannedAdvertiser ? [plannedAdvertiser] : v.l8Follow?.advertiserIds).combo : cfBase;
+    plannedAdvertiser ? [plannedAdvertiser] : v.l8Follow?.advertiserIds, cid ? _bsPre : undefined).combo : cfBase;
   const recoveryRecord=opt.recoveryAction ? openRecoveryStore().read(opt.recoveryId) : null;
   const recoveringSaved=!!recoveryRecord;
   if(recoveringSaved && (route!=='zy'||(!recoveryRecord.prepared?.legacy&&(!recoveryRecord.resource||recoveryRecord.resource.ledger!==cf.ledger)))) return {ok:false,error:'recovery-scope-changed',saveState:recoveryRecord.result?.saveState||'unknown',strategyId:recoveryRecord.result?.strategyId||'',note:'恢复账本/路线不符，未重新保存或提交'};
@@ -2324,7 +2349,7 @@ async function l4Run(v, opt) {
     CL_RECOVERY_ACTION:'',CL_RECOVERY_ID:'',CL_SUBMIT: '0', CL_SUBMIT_GO: '0', CL_MAT_KIND: v.matKind || 'ordinary', CL_MAT_GROUP_IDS:'', CL_MAT_GROUP_NAMES:'', CL_MAT_IDS: '', CL_MAT_NAMES: '', // Do not inherit a previous process-level submission intention.
     CL_HTTP_SESSION_KEY:directSession?.key || '', CL_HTTP_SESSION_VERSION:directSession?.snapshot.sessionVersion || '',
     ACCOUNT: acc, CL_LINK: LINK, CL_BOOK_FULL: v.book, CL_SAVE_NETRETRY: '0', // 网页版写请求未知态零运行内重发。
-    CL_NAME_SUFFIX: v.slot ? '-槽' + v.slot : '',
+    CL_NAME_SUFFIX: (v.slot ? '-槽' + v.slot : '') + (cid ? '-' + accSet + '-' + cid : ''),
     // 2026-11-09 C·NB 库分流（design §5.3）：NB 商品查找库=鹏市新-王伟-超超小（nbLibId 3485980577367850），
     //   与常规的 博建短剧/漫剧（1288498409686803）分库；A/B 无 nbLibId 键零变化
     CL_LIB_ID: isCNb ? (cfg.nbLibId || cfg.libId) : cfg.libId,
@@ -2361,7 +2386,7 @@ async function l4Run(v, opt) {
   base.CL_EBPID = isCNb ? (cfg.nbEbpId || cfg.ebpid) : cfg.ebpid; // C·NB 库属鹏市新组织（1869031332568073）→ 同步任务/组织号按库主走（炫洋茂号同步鹏市新库=错归属嫌疑，2026-11-09 dry 实证修正）；A/B 无键零变化
   // 2026-11-14 作者令清理：cid-2 CL_EBPID 覆盖随 cid 定制移除（组织恒走 cfg.ebpid 现值）
   // 2026-11-14 v2：原「B 档可选 ebpId 覆盖」撤销（作者裁决3 澄清字段=LIB_ID 商品库，ebpId 字段随 v1 废除；组织仍走 cfg.ebpid 现值）
-  if ((acc === 'C' || isCNb) && v.productId) base.CL_PRODUCT_ID = v.productId;  // 商品撞名停问的逃生口＋客户机 NB 入库回执直选（cl-run4 CL_PRODUCT_ID 命中即用、未命中报错禁猜）
+  if ((cid || acc === 'C' || isCNb) && v.productId) base.CL_PRODUCT_ID = v.productId;  // 商品撞名停问的逃生口＋客户机 NB 入库回执直选（cl-run4 CL_PRODUCT_ID 命中即用、未命中报错禁猜）
   // 直提使用本行已核验的素材。
   if (Array.isArray(v.matIds) && v.matIds.length) {
     base.CL_MAT_IDS = v.matIds.join(',');
@@ -3022,7 +3047,7 @@ const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-fo
 
 function recoveryOptions(body,acc) {
   const c=body.accSetContext;
-  const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','instanceId','digest','executionDigest','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
+  const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','instanceId','cid','digest','executionDigest','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
   return {acc,confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
 }
 async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGroups=null}={}) {
@@ -5557,9 +5582,9 @@ const server = http.createServer((req, res) => {
       portLeases._scope = requestWork;
       const cleanupCandidates = [...LOGIN_TEST_SESSIONS].filter(([, record]) => body.ownerDraft && record.ownerDraft === body.ownerDraft);
       try {
-        if (['save', 'save-credentials', 'save-platform', 'delete', 'renew-lib'].includes(op)) {
+        if (['save', 'save-credentials', 'save-platform', 'save-cid', 'delete', 'renew-lib'].includes(op)) {
           const entryId = String(body.entry?.id || body.id || '');
-          assertAccSetRevision(entryId, account, ['save', 'save-credentials', 'save-platform'].includes(op) ? body.entry?.revision : body.revision);
+          assertAccSetRevision(entryId, account, ['save', 'save-credentials', 'save-platform', 'save-cid'].includes(op) ? body.entry?.revision : body.revision);
           if (live.size || current || l4Busy.size || L1C.active) throw new Error('panel-running：存在在途任务，本次未登录、未探针、未保存');
           const ports = []; // save/probe must not reserve or mutate production browser ports
           const acquired = acquireLeases(['accset:' + account, ...ports.filter(Boolean).map(p => 'port:' + p)], { purpose: 'accset-' + op });
@@ -5570,11 +5595,31 @@ const server = http.createServer((req, res) => {
           for (const lease of acquired) if (lease.key.startsWith('port:')) { const p = Number(lease.key.slice(5)); portLeases.set(p, lease); l4CancelIdle(p); }
         }
 
+        if (op === 'save-cid') {
+          if (!(windowsCustomer || CUSTOMER_PANEL)) throw Error('此操作仅在客户版开放');
+          const request = body.entry;
+          const saved = bSetOf(request?.id, account);
+          if (!saved || saved.builtin || !saved.loginSystems?.cl?.account || !saved.loginSystems?.ocean?.account) {
+            throw Error('请先在投放账户保存巨量与创量账密');
+          }
+          if (!Array.isArray(request.pool) || request.pool.some(row => typeof row?.id !== 'string' || !/^\d{6,20}$/.test(row.id))) {
+            throw Error('请填写投放账户 ID，每行一个');
+          }
+          const error = validatePoolDraft(request.pool);
+          if (error || request.pool.length > 50) throw Error(error || '每个 CID 最多 50 个投放账户');
+          const candidate = { ...saved, libIn:true, pool:request.pool, sysCred:saved.loginSystems };
+          const login = await accSetPreLogin(candidate, portLeases);
+          if (!login.ok) return send(res, 200, JSON.stringify(login), MIME['.json']);
+          const probe = await accSetSaveProbes(candidate, portLeases, login, true);
+          if (!probe.ok) return send(res, 200, JSON.stringify(probe), MIME['.json']);
+          accSetsSave(candidate, { expectedRevision:request.revision, cidOnly:true });
+          return send(res, 200, JSON.stringify({ ok:true, sets:bSetsList(account,'std'), nbSets:bSetsList(account,'nb') }), MIME['.json']);
+        }
         if (op === 'save-credentials') {
           const e = body.entry;
           if (!e || e.acc !== account) return send(res, 400, JSON.stringify({ ok: false, error: 'bad-entry' }), MIME['.json']);
           if (windowsCustomer && !e.deliveryPreset) throw Error('请填写投手名称');
-          accSetsSave(e, { expectedRevision: e.revision, credentialsOnly: true });
+          accSetsSave(e, { expectedRevision: e.revision, credentialsOnly: true, customer:windowsCustomer || CUSTOMER_PANEL });
           return send(res, 200, JSON.stringify({ ok: true, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb') }), MIME['.json']);
         }
         if (op === 'save-platform') {
@@ -6335,7 +6380,7 @@ const server = http.createServer((req, res) => {
       }).filter(Boolean).join('|');
       const _t0 = Date.now();
       console.log(`[l1] req plat=${platform} acc=${acc} chain=${chain} books=${_bk}×${books.length} confirmReal=${body.confirmReal === true}`);
-      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim(), () => res.destroyed, body.instanceId).then(r => { // 2026-11-13 C·cid-2：accSet 由 jz1 选池后随请求体传入（缺=acc-set-required 拦）
+      runL1(platform, acc, books, body.confirmReal === true, chain, String(body.accSet || '').trim(), () => res.destroyed, body.instanceId, body.cidIds).then(r => { // 2026-11-13 C·cid-2：accSet 由 jz1 选池后随请求体传入（缺=acc-set-required 拦）
         const rs = Array.isArray(r && r.results) ? r.results : [];
         const _res = rs.length
           ? rs.map(x => `${String(x.book || '').slice(0, 20)}:exit=${x.exitCode}/ms=${x.ms}/timeout=${x.timeout ? 1 : 0}/ok=${x.ok ? 1 : 0}`).join(' | ')
@@ -6487,7 +6532,7 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/l4/state') {
     const input = { acc: String(url.searchParams.get('acc') || L4_ACC()[0] || '').toUpperCase(),
-      chain: String(url.searchParams.get('chain') || 'std'), set: String(url.searchParams.get('set') || '').trim() };
+      chain: String(url.searchParams.get('chain') || 'std'), set: String(url.searchParams.get('set') || '').trim(), cid:String(url.searchParams.get('cid') || '') };
     if (!L4_ACC().includes(input.acc)) return send(res, 400, JSON.stringify({ ok: false, error: 'account-not-served', accs: L4_ACC() }), MIME['.json']);
     if (CUSTOMER_PANEL && !input.set) {
       try {
@@ -6536,7 +6581,7 @@ const server = http.createServer((req, res) => {
           const accSet = String(body.accSet || '').trim();
           const chain = String(body.chain || '');
           const platform = L1_PLATS[body.platform]?.name || '';
-          const entry = accSet ? bSetOf(accSet, accM, chain || null) : null;
+          const entry = accSet ? deliveryCidEntry(bSetOf(accSet, accM, chain || null), body.accSetContext?.cid) : null;
           if (accSet && !entry) return fail('acc-set-stale', '待发行的账户档已失效，请回 L1 核对后重新送出');
           try {
             assertExecutionContext(entry, body.accSetContext || null, { id: accSet, acc: accM, chain, platform }, { requireIngest: false });

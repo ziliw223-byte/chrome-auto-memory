@@ -39,7 +39,7 @@ export function resolveL4LedgerScope(input = {}, dependencies = {}) {
     if (entry.libIn !== undefined && typeof entry.libIn !== 'boolean') reject('acc-set-lib-mode-invalid', '账户档入库模式须为布尔值');
     const accountKey = acc.toLowerCase();
     const storage = poolStorageKey(entry);
-    combo.ledger = path.join(root, 'runner', `cl-combo-accset-${accountKey}-${storage}.json`);
+    combo.ledger = path.join(root, 'runner', `cl-combo-accset-${accountKey}-${storage}${entry.cidIdentity ? '-' + entry.cidIdentity : ''}.json`);
     combo.noProductTable = entry.libIn !== false;
     if (entry.awemeBindings || dependencies.requireBindings) {
       const ids = input.advertiserIds || entry.pool.map(row => row.id);
@@ -49,12 +49,12 @@ export function resolveL4LedgerScope(input = {}, dependencies = {}) {
     }
     combo.libFile = combo.noProductTable ? '' : path.join(root, 'runner', 'assets', `accset-lib-${accountKey}-${storage}.tsv`);
   }
-  const applicable = chain === 'nb' && (custom || combo.noProductTable);
+  const applicable = !entry?.cid && chain === 'nb' && (custom || combo.noProductTable);
   const mode = applicable ? (custom ? String(entry.nbMode || 'rotate') : 'rotate') : null;
   if (applicable && !['rotate', 'reuse'].includes(mode)) reject('acc-set-pool-mode-invalid', 'NB 账户池模式只认 rotate 或 reuse');
   // `entry` is private server-side data. Serialize only selected public status fields in APIs.
   return {
-    acc, chain, set, entry, combo,
+    acc, chain, set, ...(entry?.cid && {cid:entry.cid}), entry, combo,
     accountPool: {
       applicable, acc, set: custom ? set : '', mode,
       reason: applicable ? '' : chain === 'std' ? 'std-whole-pool-no-rotation' : 'default-route-no-account-rotation',

@@ -552,7 +552,7 @@ function normalizeLoginPlatforms(input, acc, chain) {
   }));
 }
 /** 写盘（写前重读磁盘最新→校验→增量合并→原子写） */
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '' } = {}) {
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, customer = false } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -563,7 +563,21 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
   const raw = stat ? JSON.stringify(d) : '';
   if (!accSetsSupported(acc)) throw new Error('Unsupported account registry');
   const all = d.sets.filter(x => x && x.acc === acc);          // 唯一性/防撞按全量（跨链）
-  if (platformOnly) {
+  if (cidOnly) {
+    const previous = all.find(row => row.id === e?.id);
+    if (!previous || e.acc !== acc) throw Error('投放账户不存在');
+    const error = validatePool(e.pool);
+    if (error || e.pool.length > 50) throw Error(error || '每个 CID 最多 50 个投放账户');
+    const key = poolKey(e.pool);
+    const groups = previous.cids || [];
+    const existing = groups.find(group => poolKey(group.pool) === key);
+    const id = existing?.id || 'cid-' + (Math.max(0, ...groups.map(group => Number(group.id.slice(4)))) + 1);
+    const group = { id, identity: existing?.identity || randomUUID(), pool: e.pool, awemeBindings:e.awemeBindings,
+      clAccount:previous.loginSystems?.cl?.account, oceanAccount:previous.loginSystems?.ocean?.account };
+    if (!group.clAccount || !group.oceanAccount) throw Error('请先保存巨量与创量的登录账号');
+    d.sets[d.sets.indexOf(previous)] = { ...previous, revision:randomUUID(),
+      cids:existing ? groups.map(item => item === existing ? group : item) : [...groups, group] };
+  } else if (platformOnly) {
     const previous = all.find(row => row.id === e?.id);
     if (!previous || e.acc !== acc || e.chain !== previous.chain || !accSetPlatforms(acc, e.chain).includes(platformOnly)) {
       throw Error('未找到此档的可保存平台');
@@ -583,7 +597,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     d.sets[d.sets.indexOf(previous)] = saved;
   } else if (credentialsOnly) {
     const previous = all.find(x => x.id === e?.id);
-    if (!e || e.acc !== acc || e.id === B_BUILTIN && !previous) throw Error('请使用自建档保存平台账密');
+    if (!e || e.acc !== acc || e.id === B_BUILTIN && !previous && !customer) throw Error('请使用自建档保存平台账密');
     const shell = { id: e.id, acc, chain: e.chain, name: e.name, label: e.label, edan: e.edan,
       chanSfx: e.chanSfx, libIn: false, libId: '', plats: {}, clTpl: {}, pool: [] };
     if (previous && previous.chain !== e.chain) throw Error('编辑已保存的档不能更换链类型');
@@ -648,6 +662,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const vp = validatePlats(e.plats, acc, e.chain, true); if (vp) throw new Error(vp);
     e = { ...e };
     delete e.deliveryPreset;
+    delete e.cids;
+    if (previous?.cids) e.cids = previous.cids;
     if (previous?.pendingLibId !== undefined && e.libId !== previous.pendingLibId) {
       throw Error('商品库 ID 已变更，请重新打开后续投放设置');
     }
@@ -683,7 +699,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const saved = { ...e };
     saved.loginScope = previous?.loginScope || e.id;
     saved.instanceId = previous ? poolInstance(previous) : randomUUID();
-    if (!previous?.pool?.length) {
+    if (!previous?.pool?.length && !previous?.cids?.length) {
       const history = d.retiredSets?.[acc] || [];
       const key = poolKey(saved.pool);
       const candidates = history.filter(row => row.chain === saved.chain && row.poolKey === key &&
@@ -744,8 +760,14 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const tableBytes = mergeProductTable(priorText, products);
     if (changed) {
       const suffix = '.bak-' + Date.now() + '-' + randomUUID();
-      for (const file of [libFile, ledgerFile]) if (fs.existsSync(file)) changes.push({ target: file + suffix, bytes: fs.readFileSync(file) });
-      if (fs.existsSync(ledgerFile)) changes.push({ target: ledgerFile, bytes: null });
+      const cidLedgers = (saved.cids || []).map(group =>
+        ledgerFile.replace(/\.json$/, '-' + group.identity + '.json'));
+      for (const file of [libFile, ledgerFile, ...cidLedgers]) {
+        if (fs.existsSync(file)) changes.push({ target: file + suffix, bytes: fs.readFileSync(file) });
+      }
+      for (const file of [ledgerFile, ...cidLedgers]) {
+        if (fs.existsSync(file)) changes.push({ target: file, bytes: null });
+      }
     }
     changes.push({ target: libFile, bytes: tableBytes });
   }

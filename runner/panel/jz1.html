@@ -460,6 +460,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 #l1PlatformSetup[data-mode=platform] #accSetForm > :not(#afPlats):not(:last-child),
 #l1PlatformSetup[data-mode=delivery] #accSetForm > :first-child,
 #l1PlatformSetup[data-mode=delivery] :is(#afPlats,#afEnabledPlats),
+[data-customer-panel] #l1PlatformSetup[data-mode=delivery] #accSetForm > :has(#afPool),
 #l1PlatformSetup #accSetList,#l1PlatformSetup #afMemoryList,#l1PlatformSetup #afMemoryStatus,
 #l1PlatformSetup #accMgr>summary,#l1PlatformSetup #accMgr>.legend>.bar,
 #l1PlatformSetup #afPlats [data-plat-editor][hidden],
@@ -588,7 +589,22 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
       <button type="button" class="mini" data-systest="ocean">登录巨量</button><span class="hint" data-loginmsg="巨量" role="status"></span>
       <button type="button" class="mini" data-systest="cl">登录创量</button><span class="hint" data-loginmsg="创量" role="status"></span>
     </div>
+    <div id="cidControls" class="bar" hidden>
+      <button type="button" class="mini" id="btnCidSettings">后续投放设置</button>
+      <div id="cidChoices" class="bar" aria-label="选择投放账户组"></div>
+      <span id="cidStatus" class="hint" role="status"></span>
+    </div>
   </section>
+  <dialog id="cidDialog" aria-labelledby="cidTitle">
+    <h2 id="cidTitle">后续投放设置</h2>
+    <label class="field-label" for="cidAccounts">投放账户 ID（每行一个，最多 50 个）</label>
+    <textarea id="cidAccounts" rows="6" placeholder="请输入投放账户 ID"></textarea>
+    <div class="bar">
+      <button type="button" id="cidSave">核验并保存 CID</button>
+      <form method="dialog"><button type="submit">关闭</button></form>
+    </div>
+    <p class="hint" id="cidMessage" role="status"></p>
+  </dialog>
   <label class="field-label" for="books">书单草稿</label><textarea id="books" placeholder=""></textarea>
   <div id="draftPrev" class="draft-prev"></div>
 
@@ -1382,7 +1398,7 @@ function parsePool(text){ // 池三形态（2026-11-16）：`名称,ID`（容忍
 function updatePoolCnt(){ const el = document.getElementById('afPoolCnt'); const parsed = parsePool(document.getElementById('afPool').value); if (el) el.textContent = parsed.err ? '格式待完善' : String(parsed.rows.length); }
 function afNextId(chain){ // 下一个自建档号：std=bid-N（N≥2，bid-1 内置）、nb=nbid-N（N≥1）
   const pfx = chain === 'nb' ? 'nbid' : 'bid';
-  const start = chain === 'nb' ? 1 : 2;
+  const start = chain === 'nb' || CUSTOMER_PANEL ? 1 : 2;
   const list = chain === 'nb' ? (B_NB_SETS || []) : (B_SETS || []).filter(x => !x.builtin);
   const occupied = [...list, ...afMemoryRows().map(record => record.entry)];
   const suffix = chain === 'nb' ? '-n' : '-b';
@@ -1659,7 +1675,8 @@ function collectSet(){
   e.acc = ACC_SET_ACCOUNT || acc(); // 档保存归属当前本机账号，不写死 B
   const { inactivePlats, ...payload } = e;
   for (const p of afEditorTplKeys()) if (!e.clTpl[p]) e.clTpl[p] = afAutoTpl(e.chain, p, e.edan); // 空=按命名规则补（防手滑；保存前仍可改）
-  const pr = parsePool(document.getElementById('afPool').value);
+  const cid = CUSTOMER_PANEL ? chosenCids(currentDeliveryTier())[0] : null;
+  const pr = cid ? { rows:cid.pool } : parsePool(document.getElementById('afPool').value);
   if (pr.err) { afMsg('✗ ' + pr.err); return null; }
   e.pool = pr.rows;
   return { ...payload, pool: e.pool };
@@ -2118,9 +2135,10 @@ let checkingRunSession = false;
 function refresh(){
   refreshState();   // 2026-11-13 池按钮显隐挂在状态刷新上：行增删/切链/切账号都会走 refresh → 显隐不漏更新（作者令：NB 时藏常规 cid 选项）
   const has = qrows.some(rowLive);
-  $('#go').disabled = running || checkingRunSession || !has || !ACCS_KNOWN || !tierPicked();   // 2026-11-17：账号状态未到禁发；2026-11-19：未选档位禁发（档位前置闸）
-  $('#btnStage').disabled = running || !tierPicked() || !plat();   // 2026-11-19：未选档位不可备书（平台区整体灰禁）
-  $('#btnStageMulti').disabled = running || !tierPicked();
+  const ready = tierPicked() && (!CUSTOMER_PANEL || chosenCids(currentDeliveryTier()).length > 0);
+  $('#go').disabled = running || checkingRunSession || !has || !ACCS_KNOWN || !ready;   // 2026-11-17：账号状态未到禁发；2026-11-19：未选档位禁发（档位前置闸）
+  $('#btnStage').disabled = running || !ready || !plat();   // 2026-11-19：未选档位不可备书（平台区整体灰禁）
+  $('#btnStageMulti').disabled = running || !ready;
   $('#btnPause').hidden = !running;
   $('#btnPause').textContent = paused ? '继续' : '暂停';
   $('#btnStop').hidden = !running || !paused;
@@ -2570,6 +2588,7 @@ function platEnabledForTier(code, g) {
   const sets = g.chain === 'nb' ? B_NB_SETS : B_SETS;
   const set = Array.isArray(sets) ? sets.find(x => x.id === g.setId) : null;
   if (!set) return true;                                               // 注册表未载 / 该档无 plats 配置 → 不裁剪（禁静默禁用全部平台）
+  if (CUSTOMER_PANEL && !chosenCids(set).length) return false;
   if (set.builtin) return code !== 'yy' || g.chain === 'std';          // builtin 档=全平台，宜阅仅常规（与 reusePlatforms 同口径）
   return Object.hasOwn(set.loginPlatforms || {}, PLAT_NAMES[code]) || Object.hasOwn(set.plats || {}, PLAT_NAMES[code]);
 }
@@ -2668,6 +2687,67 @@ async function initializeL1Platform(code, entry, alreadyVerified, button, state)
     button.disabled = false;
   }
 }
+const cidSelections = new Map();
+function availableCids(tier) {
+  return (tier?.cids || []).filter(group => group.clAccount === tier.loginSystems?.cl?.account &&
+    group.oceanAccount === tier.loginSystems?.ocean?.account);
+}
+function chosenCids(tier) {
+  const selected = cidSelections.get(tier?.instanceId || tier?.id);
+  return availableCids(tier).filter(group => selected?.has(group.id));
+}
+function renderCidControls(tier) {
+  $('#cidControls').hidden = !CUSTOMER_PANEL || !tier;
+  if (!CUSTOMER_PANEL || !tier) return;
+  $('#btnCidSettings').disabled = !tier.loginSystems?.cl?.account || !tier.loginSystems?.ocean?.account;
+  const selected = new Set(chosenCids(tier).map(group => group.id));
+  $('#cidChoices').innerHTML = availableCids(tier).map(group =>
+    `<label class="ck"><input type="checkbox" value="${esc(group.id)}"${selected.has(group.id) ? ' checked' : ''}> ${esc(group.id)} · ${group.pool.length} 户</label>`).join('');
+  $('#cidStatus').textContent = availableCids(tier).length ? '选择投放账户组' : '请先登录巨量和创量，再核验投放账户组。';
+}
+$('#cidChoices').addEventListener('change', () => {
+  const tier = currentDeliveryTier();
+  if (!tier) return;
+  cidSelections.set(tier.instanceId || tier.id, new Set([...$('#cidChoices').querySelectorAll('input:checked')].map(input => input.value)));
+  refresh();
+  authRefreshAll();
+});
+let cidEditorTier;
+$('#btnCidSettings').addEventListener('click', () => {
+  cidEditorTier = currentDeliveryTier();
+  if (!cidEditorTier) return;
+  $('#cidMessage').textContent = '';
+  $('#cidAccounts').value = !cidEditorTier.cids?.length ? (cidEditorTier.pool || []).map(row => row.id).join('\n') : '';
+  $('#cidDialog').showModal();
+});
+$('#cidSave').addEventListener('click', async () => {
+  const tier = cidEditorTier, button = $('#cidSave'), message = $('#cidMessage');
+  if (!tier || button.disabled) return;
+  const ids = $('#cidAccounts').value.trim().split(/\s+/);
+  if (ids.length > 50 || ids.some(id => !/^\d{6,20}$/.test(id)) || new Set(ids).size !== ids.length) {
+    message.textContent = '请输入 1～50 个互不重复的投放账户 ID。';
+    return;
+  }
+  button.disabled = true;
+  message.textContent = '正在核验投放账户…';
+  try {
+    const result = await afFetch('/api/accsets', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({op:'save-cid', entry:{id:tier.id, revision:tier.revision, pool:ids.map(id => ({id}))}})}).then(response => response.json());
+    if (!result.ok) { message.textContent = result.note || result.error || '核验失败'; return; }
+    B_SETS = result.sets; B_NB_SETS = result.nbSets || [];
+    const saved = currentDeliveryTier();
+    if (saved?.id === tier.id) {
+      const group = availableCids(saved).find(item => item.pool.length === ids.length && item.pool.every(row => ids.includes(row.id)));
+      if (group) cidSelections.set(saved.instanceId || saved.id, new Set([...chosenCids(saved).map(item => item.id), group.id]));
+    }
+    cidBarKey = ''; cidBarNbKey = '';
+    renderCidBar(); renderCidBarNb(); renderAccSetList();
+    $('#cidDialog').close();
+    applyTierGate();
+    authRefreshAll();
+  } catch (error) { message.textContent = String(error.message || error); }
+  finally { button.disabled = false; }
+});
 function currentDeliveryTier() {
   const gate = tierGateNow();
   return (gate.chain === 'nb' ? B_NB_SETS : B_SETS)?.find(row => row.id === gate.setId && !row.builtin);
@@ -2678,13 +2758,13 @@ function updateDeliveryControls(tier) {
   $('#l1LibIn').disabled = !tier;
   $('#l1LibId').disabled = !tier;
   const needsPlatform = tier && !afConfiguredKeys(tier.plats, tier.chain).length;
-  $('#btnDeliverySettings').disabled = !tier || Boolean(needsPlatform);
+  $('#btnDeliverySettings').disabled = !tier || Boolean(needsPlatform) || (CUSTOMER_PANEL && !chosenCids(tier).length);
   if (needsPlatform) $('#l1DeliveryStatus').textContent = '请先登录至少一个平台并保存参数。';
   $('#l1DeliverySystems').hidden = !tier;
-  const showOcean = tier?.chain === 'std' || ingest;
+  const showOcean = CUSTOMER_PANEL || tier?.chain === 'std' || ingest;
   $('#l1DeliverySystems [data-systest=ocean]').hidden = !showOcean;
   $('#l1DeliverySystems [data-loginmsg="巨量"]').hidden = !showOcean;
-  $('#btnDeliverySettings').textContent = '后续投放设置';
+  $('#btnDeliverySettings').textContent = CUSTOMER_PANEL ? '策略模板与商品库校验' : '后续投放设置';
   for (const button of document.querySelectorAll('#l1DeliverySystems [data-systest]')) {
     const pair = tier?.loginSystems?.[button.dataset.systest] || tier?.sysCred?.[button.dataset.systest];
     if (!button.dataset.inFlight) button.disabled = !pair?.account || !pair?.password;
@@ -2710,6 +2790,7 @@ function syncDeliveryHeader() {
     for (const status of panel.querySelectorAll('[data-loginmsg]')) status.textContent = '';
   }
   updateDeliveryControls(tier);
+  renderCidControls(tier);
 }
 function applyDeliveryHeader(draft) {
   if (accountWorkspace || currentDeliveryTier()?.id !== draft.id) return;
@@ -2848,9 +2929,10 @@ async function authRefreshAll() {
 var AUTH_TIER = null;
 function applyTierGate() {
   const g = tierGateNow(), tier = g.picked && !accountWorkspace ? chainSelEl().value : '';
-  document.getElementById('platBar').dataset.tierOn = tier ? '1' : '0';
-  if (tier === AUTH_TIER) return;
-  AUTH_TIER = tier;
+  const enabledTier = CUSTOMER_PANEL && !chosenCids(currentDeliveryTier()).length ? '' : tier;
+  document.getElementById('platBar').dataset.tierOn = enabledTier ? '1' : '0';
+  if (enabledTier === AUTH_TIER) return;
+  AUTH_TIER = enabledTier;
   AUTH_REQUEST++;
   AUTH = {};
   if (AUTH_TIMER) clearInterval(AUTH_TIMER);
@@ -2878,6 +2960,9 @@ function authStatusNote(status, fallback = '会话未就绪') {
 }
 async function authGate(rows) {
   const selected = currentDeliveryTier();
+  if (CUSTOMER_PANEL && rows.some(row => rowLive(row) && !chosenCids(
+    [...(B_SETS || []), ...(B_NB_SETS || [])].find(tier => tier.id === row.accSet)
+  ).length)) return { ok:false, why:'请为每个 BID 选择至少一个已核验的 CID' };
   if (selected && rows.some(row => rowLive(row) && row.accSet === selected.id) &&
       ($('#l1LibIn').value !== (selected.libIn === false ? '0' : '1') ||
        (!CUSTOMER_PANEL && ($('#l1Edan').value.trim() !== (selected.edan || '') ||
@@ -3050,6 +3135,10 @@ function l4Finish(okRows, failedRows, ingFails, statStr){
     sendToL4(failedRows, true);
   });
 }
+function l4RowsForRecord(rec, contract) {
+  const row = l4Row(rec, contract);
+  return rec.cidContexts?.length ? rec.cidContexts.map(accSetContext => ({...row, accSetContext})) : [row];
+}
 async function sendToL4(rows, isRetry){
   if (window._sendingL4) { $('#msg').textContent = '送L4/入库进行中——等当前批次出结果再点（单飞，2026-11-09 防重复派发）'; return; }
   window._sendingL4 = true;
@@ -3078,7 +3167,10 @@ async function sendToL4Inner(rows){
     const _libIn = libInOf(r);
     const isCNb = _libIn === null ? ((rAcc === 'C' || rAcc === 'A') && r.chain === 'nb') : _libIn;
     if (!isCNb || (r.ingest && r.ingest.productId)) { finalRows.push(r); continue; } // 非通道行 / 已带行 ID 直送
-    const ingKey = JSON.stringify([rAcc, r.book, r.plat, r.chain, r.accSet || '', r.accSetContext?.executionDigest || '', r.startCh, r.mark]);
+    const libraryScope = r.accSetContext?.cid
+      ? [r.accSetContext.instanceId, r.accSetContext.digest, r.accSetContext.libId]
+      : r.accSetContext?.executionDigest || '';
+    const ingKey = JSON.stringify([rAcc, r.book, r.plat, r.chain, r.accSet || '', libraryScope, r.startCh, r.mark]);
     if (seenIng.has(ingKey)) { ingConsumers.push({ row: r, source: seenIng.get(ingKey) }); continue; }
     seenIng.set(ingKey, r);
     $('#msg').textContent = `${_libIn === null ? (rAcc === 'C' ? 'C·NB' : 'NB') : (r.chain === 'nb' ? 'NB' : '常规')} 巨量入库中（第一段·全量入库）：《${r.book}》…（实时进度见下方卡片）`;
@@ -3177,7 +3269,7 @@ function storeRowHTML(rec){
   const sets = rec.chain === 'nb' ? B_NB_SETS : B_SETS;
   const removed = sets && rec.accSetContext && rec.acc === ACC_SET_ACCOUNT &&
     !sets.some(set => rowMatchesSet({accSet:rec.accSet, instanceId:rec.accSetContext.instanceId}, set));
-  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'}${removed ? '（原档位已删除）' : ''} · ${PLAT_NAMES[rec.plat] || rec.plat} · ${CHAIN_NAMES[rec.chain] || rec.chain}`;
+  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'}${rec.cidContexts?.length ? ' / ' + rec.cidContexts.map(item => item.cid).join('、') : ''}${removed ? '（原档位已删除）' : ''} · ${PLAT_NAMES[rec.plat] || rec.plat} · ${CHAIN_NAMES[rec.chain] || rec.chain}`;
   if (rec.status === 'running'){
     // 2026-11-09 仓库进度条：跑中行=进度条按跑手 [stage] 阶段走格 + 当前阶段名 + 最新日志行（轮询刷新）
     const STAGES = ['启动', '登录', '搜书', '备参', '建链', '回查'];
@@ -3287,7 +3379,7 @@ $('#storeBody').addEventListener('click', e => {
   const toL4 = e.target.closest('[data-to-l4]');
   if (toL4){
     const rec = storeRecs.find(r => r.rid === +toL4.dataset.toL4);
-    if (rec){ const c = Array.isArray(rec.contract) ? rec.contract[+toL4.dataset.si || 0] : rec.contract; sendToL4([l4Row(rec, c)]); }
+    if (rec){ const c = Array.isArray(rec.contract) ? rec.contract[+toL4.dataset.si || 0] : rec.contract; sendToL4(l4RowsForRecord(rec, c)); }
     return;
   }
   const del = e.target.closest('[data-rid-del]');
@@ -3295,7 +3387,7 @@ $('#storeBody').addEventListener('click', e => {
 });
 // 整仓送 L4：所有成功行打包（点众双槽这类多段契约只取首段，避免同书同链在 L4 表里撞策略名）
 $('#btnToL4').addEventListener('click', () => {
-  sendToL4(storeRecs.filter(r => r.status === 'ok').map(r => l4Row(r, Array.isArray(r.contract) ? r.contract[0] : r.contract)));
+  sendToL4(storeRecs.filter(r => r.status === 'ok').flatMap(r => l4RowsForRecord(r, Array.isArray(r.contract) ? r.contract[0] : r.contract)));
 });
 $('#btnClear').addEventListener('click', () => {
   storeRecs = []; $('#strows').innerHTML = '';
@@ -3313,6 +3405,9 @@ $('#btnClear').addEventListener('click', () => {
 $('#go').addEventListener('click', async () => {
   if (running || checkingRunSession) return;
   const rows = qrows.slice();
+  const batchCids = new Map(CUSTOMER_PANEL ? [...(B_SETS || []), ...(B_NB_SETS || [])].map(
+    entry => [entry.id, chosenCids(entry).map(group => group.id)]
+  ) : []);
   const attempted = rows.filter(rowLive).length;
   if (!attempted){ $('#msg').textContent = '待发表格无有效书名/书籍ID'; return; }
   if (!ACCS_KNOWN || !acc()) { $('#msg').textContent = '本机服务账号未取到（/api/l4/state 无应答）——刷新页面重试（2026-11-17 账号栏已删，账号恒=本机服务账号，禁猜）'; return; }
@@ -3395,7 +3490,7 @@ $('#go').addEventListener('click', async () => {
     appendStore(runRec);   // 2026-11-09 仓库进度条：派发即入仓占行，结果到达后原地替换
     let status = 0, j = null;
     try {
-      const rr = await postTO('/api/jz1', { books: [{ book, id: bid }], platform: P, acc: A, chain: C, accSet, instanceId:r.instanceId, confirmReal: true }, L1_FETCH_TIMEOUT);
+      const rr = await postTO('/api/jz1', { books: [{ book, id: bid }], platform: P, acc: A, chain: C, accSet, instanceId:r.instanceId, ...(CUSTOMER_PANEL && {cidIds:batchCids.get(accSet) || []}), confirmReal: true }, L1_FETCH_TIMEOUT);
       status = rr.status; j = rr.json;
       timeoutStreak = 0;   // 任一非超时响应到达清零（含失败响应）
     } catch (err){
@@ -3441,6 +3536,7 @@ $('#go').addEventListener('click', async () => {
       continue;
     }
     runRec.accSetContext = res.accSetContext || null;
+    runRec.cidContexts = res.cidContexts || null;
     if (res.ok){
       okN++; r._ok = true;
       // 纯ID行：契约带书名（跑手 ID 反查结果）→ 仓/送L4 用真名；缺则用 ID 标签

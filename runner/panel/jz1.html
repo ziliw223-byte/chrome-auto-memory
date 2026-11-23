@@ -2121,7 +2121,7 @@ const parseLine = s => String(s ?? '').trim().replace(/^《|》$/g, '');
 // 2026-11-09 纯ID行档（作者令「单行只输入id → 默认走id搜索」）：整行只有字母/数字/下划线/中划线且含数字 → 判为书籍ID 行
 //   （带汉字/书名号照旧是书名）；备书只填「书籍ID」列、书名留空 → 生成参数时跑手按 ID 反查书名（禁拿ID当书名编造）
 const isIdLine = s => /^[A-Za-z0-9_-]+$/.test(s) && /\d/.test(s) && s.length <= 64;
-const draftLines = () => $('#books').value.split('\n');
+const draftLines = () => $('#books').value.split(/\r\n?|\n|<br[ \t]*\/?[ \t]*>/i);
 function renderDraftPrev(){
   const items = [];
   draftLines().forEach((ln, i) => { const b = parseLine(ln); if (b) items.push({ i, b, id: isIdLine(b) }); });

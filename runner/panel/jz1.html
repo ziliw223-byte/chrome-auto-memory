@@ -460,7 +460,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 #l1PlatformSetup[data-mode=platform] #accSetForm > :not(#afPlats):not(:last-child),
 #l1PlatformSetup[data-mode=delivery] #accSetForm > :first-child,
 #l1PlatformSetup[data-mode=delivery] :is(#afPlats,#afEnabledPlats),
-[data-customer-panel] #l1PlatformSetup[data-mode=delivery] #accSetForm > :has(#afPool),
+[data-customer-panel] #l1PlatformSetup[data-mode=delivery] :is(#afPoolHelp,#afPool,#afNbModeBar),
 #l1PlatformSetup #accSetList,#l1PlatformSetup #afMemoryList,#l1PlatformSetup #afMemoryStatus,
 #l1PlatformSetup #accMgr>summary,#l1PlatformSetup #accMgr>.legend>.bar,
 #l1PlatformSetup #afPlats [data-plat-editor][hidden],
@@ -685,7 +685,7 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
         <div id="afLoginCredentials" hidden></div>
         <div class="bar" id="afEnabledPlats" hidden></div>
         <div id="afPlats"></div>
-        <div class="bar">
+        <div class="bar" id="afPoolHelp">
           <span class="acc-lab">广告账户 ID</span>
           <span class="hint">三形态任写：<code>名称,广告ID</code>（写反自动换位）／<b>只写广告ID</b>（名称按平台昵称自动回填）／<b>只写名称</b>（按创量昵称精确解析，撞名停问列候选）；<b>≥1 即可</b>，保存时探针验证/正名</span>
           <span class="cnt" id="afPoolCnt">0</span>
@@ -1407,7 +1407,7 @@ function afNextId(chain){ // 下一个自建档号：std=bid-N（N≥2，bid-1 �
   return pfx + '-' + n;
 }
 function updateAccountSaveLabel(){
-  document.getElementById('btnSetSave').textContent = accountWorkspace ? '保存投放账户' : L1_INITIALIZING ? '保存平台参数' : '保存档（先双探针）';
+  document.getElementById('btnSetSave').textContent = accountWorkspace ? '保存投放账户' : L1_INITIALIZING ? '保存平台参数' : CUSTOMER_PANEL ? '核验并保存' : '保存档（先双探针）';
 }
 function afLibInSync(){ // 2026-11-17 作者令⑦「是否入库都必填商品库ID」：入库开关不再置灰/清空库ID（libIn 只切 L2 分支）
   const lib = document.getElementById('afLib');
@@ -1673,10 +1673,10 @@ function collectSet(){
   if (!e) return null;
   if (!afEditorTplKeys().length) { afMsg('请至少启用一个 L1 平台'); return null; }
   e.acc = ACC_SET_ACCOUNT || acc(); // 档保存归属当前本机账号，不写死 B
-  const { inactivePlats, ...payload } = e;
+  const { inactivePlats, pool, cids, awemeBindings, ...payload } = e;
   for (const p of afEditorTplKeys()) if (!e.clTpl[p]) e.clTpl[p] = afAutoTpl(e.chain, p, e.edan); // 空=按命名规则补（防手滑；保存前仍可改）
-  const cid = CUSTOMER_PANEL ? chosenCids(currentDeliveryTier())[0] : null;
-  const pr = cid ? { rows:cid.pool } : parsePool(document.getElementById('afPool').value);
+  if (CUSTOMER_PANEL) return payload;
+  const pr = parsePool(document.getElementById('afPool').value);
   if (pr.err) { afMsg('✗ ' + pr.err); return null; }
   e.pool = pr.rows;
   return { ...payload, pool: e.pool };
@@ -1810,11 +1810,11 @@ async function saveSet(){
   AF_SAVING = true;
   document.getElementById('accSetForm').inert = true;
   btn.disabled = true;
-  afMsg(platformOnly ? '正在保存平台参数…' : '保存中…（登录核验 → 账户、模板和商品库校验 → 保存 → 回收本次空闲测试会话）');
+  afMsg(platformOnly ? '正在保存平台参数…' : CUSTOMER_PANEL ? '正在核验策略模板和商品库…' : '保存中…（登录核验 → 账户、模板和商品库校验 → 保存 → 回收本次空闲测试会话）');
   try {
     const submit = restoreInstanceId => afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(platformOnly
       ? { ownerDraft:AF_OWNER, op:'save-platform', plat:platformOnly, entry:{ id:e.id, acc:e.acc, chain:e.chain, edan:e.edan, revision:e.revision, plats:{ [platformOnly]:e.plats[platformOnly] } } }
-      : { ownerDraft:AF_OWNER, op:'save', entry:e, restoreInstanceId }) }).then(response => response.json());
+      : { ownerDraft:AF_OWNER, op:'save', entry:e, restoreInstanceId, ...(CUSTOMER_PANEL && {cid:chosenCids(currentDeliveryTier())[0]?.id}) }) }).then(response => response.json());
     let j = await submit();
     if (j.poolChoices?.length) {
       const labels = j.poolChoices.map((row, i) => (i + 1) + '. ' + row.id + ' ' + row.loginName + ' · ' + new Date(row.deletedAt).toLocaleString());
@@ -1846,6 +1846,10 @@ async function saveSet(){
     if (document.getElementById('l1PlatformSetup').open) document.getElementById('l1PlatformSetup').close();
     if (platformOnly) {
       $('#l1DeliveryStatus').textContent = platformOnly + '参数已保存';
+      return;
+    }
+    if (CUSTOMER_PANEL) {
+      $('#l1DeliveryStatus').textContent = '策略模板和商品库已核验';
       return;
     }
     if (j.assetCounts) $('#l1DeliveryStatus').textContent = `已保存 ${e.id} · 广告账户 ${j.assetCounts.accounts} 个 · 商品 ${j.assetCounts.products} 个 · 抖音号 ${j.assetCounts.awemes} 个`;
@@ -2856,7 +2860,7 @@ $('#btnDeliverySettings').addEventListener('click', async () => {
       $('#l1DeliveryStatus').textContent = '请先登录一个书单平台并保存平台参数';
       return;
     }
-    showTierDialog('delivery', '后续投放设置');
+    showTierDialog('delivery', CUSTOMER_PANEL ? '策略模板与商品库校验' : '后续投放设置');
   } finally { deliveryAction = false; }
 });
 const l1SetupDialog = $('#l1PlatformSetup');

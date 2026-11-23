@@ -142,6 +142,26 @@ const multiL4 = await Promise.all(multi.results[0].cidContexts.map(accSetContext
 check('actual L4 entry resolves different eligible account pools for the same link', () => {
   assert.deepEqual(multiL4.map(row=>row.context.entry.pool[0].id),['123456','234567']);
 });
+const probeKinds = [];
+const probeContext = vm.createContext({
+  fs:{writeFileSync(){},unlinkSync(){}}, path, PROJECT_ROOT:'/fixture',
+  process:{pid:1}, eligibleAwemes:()=>[{id:'fixture-aweme'}],
+  accSetStrategyPlatforms:()=>['知乎'],
+  probeSpawn:async (_file,[kind]) => {
+    probeKinds.push(kind);
+    const result = kind === 'products' ? {rows:[{id:'fixture-product'}]} : {bindings:[]};
+    return {exitCode:0, stdout:JSON.stringify(result)};
+  },
+});
+vm.runInContext(slice(panel,'async function accSetSaveProbes(', 'function l1Spawn(') + '\nglobalThis.probe=accSetSaveProbes;',probeContext);
+const checkedCid = deliveryCidEntry(selected,'cid-1');
+const templateDraft = {...b, libId:'123456', pool:[{id:'untrusted'}], clTpl:{知乎:'fixture-template'}};
+const templates = await probeContext.probe(templateDraft,new Map(),{sessions:{cl:{ok:true,port:45001}}},false,checkedCid);
+check('saving templates and library reuses the verified CID without probing accounts again', () => {
+  assert(templates.ok);
+  assert.deepEqual(probeKinds,['tpls','products']);
+  assert.equal(templateDraft.pool[0].id,'123456');
+});
 const beforeInvalid = sent.length;
 const invalid = await ctx.api.runL1Once('zh','B',[{name:'样例书',id:''}],true,'std','bid-3',poolInstance(selected),['cid-404']);
 check('unknown CID stops before spawning L1', () => {

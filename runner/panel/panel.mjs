@@ -1350,7 +1350,7 @@ function l4LedgerFailure(error) {
 function accSetStrategyPlatforms(entry) {
   return accSetConfiguredPlatforms(entry.plats, entry.acc, entry.chain);
 }
-async function accSetSaveProbes(e, leases = new Map(), tested = null, cidOnly = false) { // 保存前门（2026-11-16 v3 三步：①预登录在调用方 ②双探针+池解析 ③档分商品表）——不过不落盘
+async function accSetSaveProbes(e, leases = new Map(), tested = null, cidOnly = false, verifiedCid = null) { // 保存前门（2026-11-16 v3 三步：①预登录在调用方 ②双探针+池解析 ③档分商品表）——不过不落盘
   const selected = tested?.sessions?.cl || await selectedSession('创量', e.acc, e.sysCred?.cl, '', leases._scope);
   if (!selected.ok) return selected;
   const clp = String(selected.port);
@@ -1367,16 +1367,23 @@ async function accSetSaveProbes(e, leases = new Map(), tested = null, cidOnly = 
     return { ok: true, j };
   };
   // ②-a 账户探针 + 池三形态解析（只ID/只名称/名称,ID → resolved 完整两值，名称=advertiser_nick 自动正名）
-  const a = await run('accounts', Array.isArray(e.pool) ? e.pool : [], 'accounts');
-  if (!a.ok) return { ...a, note: `巨量账户探针失败(${a.stage} exit=${a.exitCode})：${a.note || ''}` };
-  if (a.j.ambiguous && a.j.ambiguous.length) {
-    return { ok: false, error: 'probe-ambiguous-accounts', ambiguous: a.j.ambiguous, note: `池内名称撞名（同名 >1 个账户）：${a.j.ambiguous.map(x => `${x.name}×${x.candidates.length}`).join('、')}——写「名称,广告ID」或只写 ID 指定，禁猜禁任取` };
+  let accounts;
+  if (verifiedCid) {
+    e.pool = verifiedCid.pool;
+    e.awemeBindings = verifiedCid.awemeBindings;
+  } else {
+    const a = await run('accounts', Array.isArray(e.pool) ? e.pool : [], 'accounts');
+    if (!a.ok) return { ...a, note: `巨量账户探针失败(${a.stage} exit=${a.exitCode})：${a.note || ''}` };
+    if (a.j.ambiguous && a.j.ambiguous.length) {
+      return { ok: false, error: 'probe-ambiguous-accounts', ambiguous: a.j.ambiguous, note: `池内名称撞名（同名 >1 个账户）：${a.j.ambiguous.map(x => `${x.name}×${x.candidates.length}`).join('、')}——写「名称,广告ID」或只写 ID 指定，禁猜禁任取` };
+    }
+    if (a.j.missing && a.j.missing.length) return { ok: false, error: 'probe-missing-accounts', missing: a.j.missing, note: `池内 ${a.j.missing.length} 个账户在巨量不存在/不可见：${a.j.missing.slice(0, 10).join(',')}${a.j.missing.length > 10 ? '…' : ''}——停问作者修池，禁保存` };
+    if (a.j.renamed && a.j.renamed.length) console.error(`[accsets] 池名称正名（以 advertiser_nick 为准）：${a.j.renamed.slice(0, 5).map(x => `${x.from}→${x.to}`).join('、')}${a.j.renamed.length > 5 ? '…' : ''}`);
+    e.pool = a.j.resolved;   // 完整两值落盘（下游 cl-acc-rotate name/id 硬校验天然满足）
+    const vp = validatePool(e.pool);
+    if (vp) return { ok: false, error: 'acc-set-rejected', note: `池解析后严校验未过：${vp}` };
+    accounts = a.j;
   }
-  if (a.j.missing && a.j.missing.length) return { ok: false, error: 'probe-missing-accounts', missing: a.j.missing, note: `池内 ${a.j.missing.length} 个账户在巨量不存在/不可见：${a.j.missing.slice(0, 10).join(',')}${a.j.missing.length > 10 ? '…' : ''}——停问作者修池，禁保存` };
-  if (a.j.renamed && a.j.renamed.length) console.error(`[accsets] 池名称正名（以 advertiser_nick 为准）：${a.j.renamed.slice(0, 5).map(x => `${x.from}→${x.to}`).join('、')}${a.j.renamed.length > 5 ? '…' : ''}`);
-  e.pool = a.j.resolved;   // 完整两值落盘（下游 cl-acc-rotate name/id 硬校验天然满足）
-  const vp = validatePool(e.pool);
-  if (vp) return { ok: false, error: 'acc-set-rejected', note: `池解析后严校验未过：${vp}` };
   if (cidOnly) return verifyBindings(true);
   // ②-b 创量九平台模板已建（常规/NB同口径）
   const names = accSetStrategyPlatforms(e).map(p => String((e.clTpl || {})[p] || ''));
@@ -1394,9 +1401,11 @@ async function accSetSaveProbes(e, leases = new Map(), tested = null, cidOnly = 
     if (!pr.j.rows || !pr.j.rows.length) return { ok: false, error: 'probe-lib-empty', note: `商品库ID ${libId} 不存在或商品 0 行——请核对创量商品库ID后重试（保存前必探，2026-11-17 作者令⑦）` };
     lib = { libId, total: pr.j.rows.length, rows: pr.j.rows };
   }
-  const verified = await verifyBindings(e.chain === 'std');
+  const verified = verifiedCid
+    ? {ok:true, count:eligibleAwemes(e.awemeBindings, e.pool.map(row => row.id)).length}
+    : await verifyBindings(e.chain === 'std');
   if (!verified.ok) return verified;
-  return { ok:true, accounts:a.j, tpls:t.j, lib, counts:{accounts:e.pool.length,products:lib.total,awemes:verified.count} };
+  return { ok:true, accounts, tpls:t.j, lib, counts:{accounts:e.pool.length,products:lib.total,awemes:verified.count} };
 
   async function verifyBindings(requireCommon) {
     const bindings = {};
@@ -5638,6 +5647,13 @@ const server = http.createServer((req, res) => {
           diagnostic.stage('save');
           const e = body.entry;
           if (!e || typeof e !== 'object' || Array.isArray(e)) return send(res, 200, JSON.stringify({ ok: false, error: 'bad-entry', note: '缺 entry 对象' }), MIME['.json']);
+          const saved = bSetOf(e.id, account, e.chain);
+          const customerDelivery = windowsCustomer || CUSTOMER_PANEL;
+          const verifiedCid = customerDelivery && typeof body.cid === 'string' && body.cid ? deliveryCidEntry(saved, body.cid) : null;
+          if (customerDelivery && !verifiedCid) {
+            return send(res, 400, JSON.stringify({ok:false,error:'cid-required',note:'请先选择一个已核验的 CID'}), MIME['.json']);
+          }
+          if (verifiedCid) e.pool = verifiedCid.pool;
           // ① 域校验先行（纯函数秒级——坏形状不值得花分钟探针）
           const all = bSetsList(account, 'std').concat(bSetsList(account, 'nb')).filter(x => !x.builtin);
           const others = all.filter(x => x.id !== e.id).map(x => x.id);
@@ -5650,7 +5666,6 @@ const server = http.createServer((req, res) => {
           if (CUSTOMER_PANEL && e.plats?.九州?.sessionKey && e.plats.九州.sessionKey !== jzSessionKey(account, bSetOf(e.id, account)?.loginScope || e.id)) {
             return send(res, 400, JSON.stringify({ ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录' }), MIME['.json']);
           }
-          const saved = bSetOf(e.id, account, e.chain);
           const intended = { ...e, loginSystems: saved?.loginSystems };
           if (!systemLoginConfigured(intended, 'cl') ||
               (e.libIn !== false && !systemLoginConfigured(intended, 'ocean'))) {
@@ -5663,7 +5678,7 @@ const server = http.createServer((req, res) => {
           }
           // ② 2026-11-14 作者令8：保存前双探针（巨量池账户存在 + 创量九平台策略模板已建）——不过不落盘；失败原文呈报禁换路
           diagnostic.stage('candidate');
-          const pr = await accSetSaveProbes(e, portLeases, lg);
+          const pr = await accSetSaveProbes(e, portLeases, lg, false, verifiedCid);
           if (!pr.ok) {
             console.error('[accsets] probe 拒存 ' + JSON.stringify({ id: e.id, error: pr.error, prelogin: lg.skipped ? 'skip' : lg.note, missing: pr.missing || [], note: String(pr.note || '').slice(0, 400) }));
             return send(res, 200, JSON.stringify({ ok: false, probe: true, prelogin: lg.skipped ? null : lg.note, ...pr }), MIME['.json']);

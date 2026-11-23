@@ -142,6 +142,14 @@ try {
     assert.equal(d.getElementById('platBar').dataset.tierOn,'1');
     assert.equal(d.querySelector('.plat-cell[data-p=qm] .auth-lamp button').textContent,'平台参数');
   });
+  reopened.w.showTierDialog('delivery','策略模板与商品库校验');
+  checked('customer template dialog hides the legacy advertiser input and its help',()=>{
+    const doc = reopened.w.document;
+    for (const id of ['afPool','afPoolHelp','afNbModeBar']) {
+      assert.equal(reopened.w.getComputedStyle(doc.getElementById(id)).display,'none');
+    }
+  });
+  reopened.w.document.getElementById('l1PlatformSetup').close();
   const slowTier = {...tier,cids:[{id:'cid-1',pool:[{id:'123456'}],
     clAccount:tier.loginSystems.cl.account,oceanAccount:tier.loginSystems.ocean.account}]};
   const slow = await page([],false,true,[...baseSets,slowTier],true,'qm');

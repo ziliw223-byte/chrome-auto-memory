@@ -16,8 +16,9 @@ const ALL = args.includes('--all');
 //   （batch-20261019-2132 三条 L4 失败根因）。不带 --pairs 时行为与旧版逐字节一致。
 const PAIRS = (() => { const i = process.argv.indexOf('--pairs'); if (i < 0) return null; try { const v = JSON.parse(process.argv[i + 1] || '[]'); return Array.isArray(v) ? v : null; } catch { return null; } })();
 const BOOKS = ALL || PAIRS ? [] : args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--pairs');
-const CFG = JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
-const PORT = process.env.QM_PORT || String(CFG.port || 9230);
+const PORT = process.env.QM_PORT || String(
+  JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))).port || 9230
+);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ── CDP 连接 ──

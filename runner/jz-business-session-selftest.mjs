@@ -69,6 +69,11 @@ identity=data;
 eq((await verifySharedJz(root,'A',records,shared,verifyRenewed,current)).proof,ticket.proof);
 eq(JSON.parse(fs.readFileSync(shared.file)).token,ticket.token);
 eq((await sharedPanel.tierJzTicket('A','bid-4')).file,shared.file);
+fs.writeFileSync(shared.file,JSON.stringify(expired));
+records.set(key,legacy);
+eq((await verifySharedJz(root,'A',records,shared,verifyRenewed,async()=>{throw Error('session-page-missing')})).proof,ticket.proof);
+eq(JSON.parse(fs.readFileSync(shared.file)).token,ticket.token);
+
 
 // Run the real aggregate with NODE_OPTIONS inherited by its actual jz-api child.
 const aggregate=path.join(dir,'aggregate.mjs');fs.writeFileSync(aggregate,'import {probeMiniapp,probe} from '+JSON.stringify(new URL('./params-probe.mjs',import.meta.url).href)+';const result=process.env.JZ_AGG_TPL==="1"?await probe("九州",{JZ_APP_NAME:"夹具书城"}):await probeMiniapp("九州");console.log(JSON.stringify(result));');

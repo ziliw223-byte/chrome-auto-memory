@@ -56,7 +56,6 @@ const ONLY = (process.argv[3] || '').toUpperCase();
 //   ⚠️ 2026-10-24 当天曾按「NB 链走 B 侧账号 DZ_L1_NB」改过本段，**同日作者令换回原策略**（「先把A侧的NB空出来，
 //      A的常规照以前的一类不变」）→ 已全量回滚：阶段1 一律原账号原口径，NB 只在创量(L4)侧多传微信小程序。
 const listingOnSelectedPort = process.env.DZ_PORT && (process.env.DZ_LIST_TPL === '1' || process.env.DZ_LIST_ACCT === '1');
-const CFG = listingOnSelectedPort ? {} : JSON.parse(fs.readFileSync(new URL('./' + dzCfgName(), import.meta.url)));
 const VERIFIED_SLOTS = resolveDzSlotSessions(process.env);
 const DZ_CONTEXT = readRunContext();
 if (DZ_CONTEXT) {
@@ -68,6 +67,9 @@ if (DZ_CONTEXT) {
   }
 }
 
+// BID runs already carry verified slot sessions and cannot use legacy login configuration.
+const CFG = DZ_CONTEXT ? { accounts: {} }
+  : listingOnSelectedPort ? {} : JSON.parse(fs.readFileSync(new URL('./' + dzCfgName(), import.meta.url)));
 const slotPort = slot => VERIFIED_SLOTS?.[slot]?.port || Number(process.env.DZ_PORT) || CFG.accounts?.[slot]?.port;
 const slotOwner = slot => VERIFIED_SLOTS?.[slot]?.idAnchor || String(CFG.accounts?.[slot]?.adminId || ''); // ACCOUNT=B→config-dz-b.json；B+TIER=1→config-dz-t1b.json（一类 B 新账号 9290/9291）
 
@@ -491,7 +493,11 @@ async function ensureLogin(port, acct) {
 //    不符自动点开「切换账号」窗口点目标行「▶切换账号」再继续；A 侧双端口（9228/9229）不受影响。
 //    检测源=可见 a.auth_switch_bar 真身文本（顶栏在 iframe 体系里，顶层同名元素是隐藏副本——坑见 tmp/dz-switch-menu.mjs）
 //    作者令 2026-10-16「点众不用管槽位，账号下有书有参数就行」：order 双槽照跑，只保证每槽落在对的号上
-const SLOT_DIGITS = Object.fromEntries(Object.entries(CFG.accounts || {}).map(([k, a]) => [k, ((((a || {}).user) || '').match(/(\d{3,})$/) || [])[1] || '']));
+const slotAccounts = DZ_CONTEXT
+  ? Object.fromEntries(['A', 'B'].map(slot => [slot, DZ_CONTEXT.entry.plats.点众.slots?.[slot]?.account || '']))
+  : Object.fromEntries(Object.entries(CFG.accounts || {}).map(([slot, account]) => [slot, account?.user || '']));
+const SLOT_DIGITS = Object.fromEntries(Object.entries(slotAccounts).map(([slot, account]) =>
+  [slot, account.match(/(\d{3,})$/)?.[1] || '']));
 // 2026-10-16 作者令（改2）：切槽改按 config `nick`（后台昵称全称）精确匹配——9268 绑定列表里有多个带「1347」的号
 //   （旧 yfcmcd1347=烟火故事屋-抖小-超短1347 与新 yfcm1347=翰墨书城-抖小-巨量1347 并存），按号段点第一行会点错号。
 //   config 无 nick 时退回号段匹配（A 侧多端口路径零影响）。

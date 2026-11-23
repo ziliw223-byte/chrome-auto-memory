@@ -3084,7 +3084,7 @@ function storeRowHTML(rec){
     return `<tr class="res run" data-rid="${rec.rid}">
       <td>《${esc(rec.book)}》</td><td>${esc(meta)}</td><td>${miniappInner(rec.plat, rec.acc, rec.chain, rec)}</td>
       <td colspan="4">
-        <span style="color:#2f6fd0;font-weight:600">${waiting ? '等待知乎端口' : '跑中'}</span>
+        <span style="color:#2f6fd0;font-weight:600">${waiting ? '等待' + esc(PLAT_NAMES[rec.plat] || rec.plat) + '端口' : '跑中'}</span>
         <span class="tag">${el}</span>
         ${waiting ? '' : bars}
         <span class="dim"> ${waiting ? '' : STAGES[seq - 1]}${!waiting && rec.prog && rec.prog.lastLog ? ' · ' + esc(rec.prog.lastLog) : ''}</span>

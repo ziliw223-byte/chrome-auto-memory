@@ -259,7 +259,9 @@ async function gfetch(path, opts = {}) {
         if (!GAIA_NODE_LOGGED) { GAIA_NODE_LOGGED = true; console.error('[gaia-node] 纯 HTTP 直跑命中缓存 token（免浏览器）: ' + path.slice(0, 60)); }
         try { return JSON.parse(t); } catch { return { err: '非JSON响应: ' + t.slice(0, 160) }; }
       }
-    } catch (e) { clearTimeout(to); GAIA_NODE_TRIED = true; console.error('[gaia-node] node 直跑异常 → 回落页内通道: ' + String(e && e.message || e)); }
+    } catch (e) { clearTimeout(to);
+      if (path.endsWith('/link/create')) die4('[API] 创建响应未确认，请只回查');
+      GAIA_NODE_TRIED = true; console.error('[gaia-node] node 直跑异常 → 回落页内通道: ' + String(e && e.message || e)); }
   }
   return ev(`(async () => {
     const token = localStorage.getItem('token') || localStorage.getItem('zyToken');
@@ -558,8 +560,8 @@ if (SKIP_DRAWER) {
   console.error('[stage] create');
   const hit = await resolveApiLink({bookId: row.book_id, apiRow: row});
   await emitContract(hit, mark);
-  // 2026-10-30 根治（batch-20261030-1447 同型竞态）：stdout=管道异步写，写完契约立即 exit(0) 会截断 → 等排空再退
-  process.stdout.write('', () => process.exit(0));
+  await new Promise(resolve => process.stdout.write('', resolve));
+  process.exit(0);
 }
 
 console.error('[stage] login');
@@ -742,17 +744,11 @@ if (process.env.GAIA_DUMP_POST === '1') {
 // ── 6) 提交闸口（正文）
 // GAIA_LOOKUP=1（2026-10-13）：零写入回查——不提交、不等抽屉，直接进 Phase2 查真实 FG（防重复建行）
 // ── P2 写段分发（「一起做」重构：主体抽至 apiSubmitFlow，01 档与全API流共用；LOOKUP 恒跳过提交）──
-let REUSED_WIN = false; // 12h 窗复用标记（2026-11-02）：复用旧链时跳过建后回查时间闸
 if (API_SUBMIT && process.env.GAIA_LOOKUP !== '1') {
-  // ── 2026-11-02 作者令·L1 12h 统一防重窗：同名最新一条 <12h → 复用跳过建链；≥12h → 放行重建（旧链保留）──
-  const pre = await apiPreCheckLink(String(target.id));
-  if (pre && l1ShouldReuse(pre.created_at)) {
-    REUSED_WIN = true;
-    console.error(`[12h窗] 已有同名推广链 FG=${pre.channel_id}（创建=${pre.created_at}，<12h）→ 复用不重建，直接回查吐契约`);
-  } else {
-    if (pre) console.error(`[12h窗] 已有同名推广链 FG=${pre.channel_id}（创建=${pre.created_at}，≥12h）→ 按 2026-11-02 统一口径重建（旧链保留）`);
-    await apiSubmitFlow({ bookId: target.id });
-  }
+  const hit = await resolveApiLink({bookId: target.id});
+  await emitContract(hit, mark);
+  await new Promise(resolve => process.stdout.write('', resolve));
+  process.exit(0);
 } else if (process.env.GAIA_LOOKUP === '1') {
   console.error('【回查模式】跳过提交与抽屉等待，直接查推广链接列表（零写入）');
 } else {
@@ -784,7 +780,7 @@ console.error('[stage] verify');
 // API 回查分发（GAIA_API=1 缺省：页内 link/list 直查，不导航不切应用；LOOKUP 跳时间闸）
 if (API_MODE) {
   const hit = await apiFindLinkHttp(String(target.id));
-  if (process.env.GAIA_LOOKUP !== '1' && !REUSED_WIN) assertFresh(hit, '建后回查');
+  if (process.env.GAIA_LOOKUP !== '1') assertFresh(hit, '建后回查');
   await emitContract(hit, mark);
   // 2026-10-30 根治（batch-20261030-1447 同型竞态）：stdout=管道异步写，写完契约立即 exit(0) 会截断 → 等排空再退
   process.stdout.write('', () => process.exit(0));
@@ -835,7 +831,7 @@ console.log(JSON.stringify({阶段:'Phase2查新链',表:raw}, null, 2));
 const rows = JSON.parse(raw);
 const hit = rows.find(x => x.name === NAME && x.bookId === target.id) || rows.find(x => x.bookId === target.id);
 if (!hit || !hit.id) { console.error('未命中本书推广链接行（精确+书籍ID均未命中），现有行：' + rows.map(x => x.id + ' ' + x.bookTitle + ' ' + x.name).join(' / ') + '，停下问用户'); process.exit(2); }
-if (process.env.GAIA_LOOKUP !== '1' && !REUSED_WIN) assertFresh(hit, '建后回查');   // 时间闸（LOOKUP 查历史 / 12h 窗复用 跳过）
+if (process.env.GAIA_LOOKUP !== '1') assertFresh(hit, '建后回查');   // 时间闸（LOOKUP 查历史 / 12h 窗复用 跳过）
 await emitContract(hit, mark);
 // 2026-10-30 根治（batch-20261030-1447 同型竞态）：stdout=管道异步写，写完契约立即 exit(0) 会截断 → 等排空再退
 process.stdout.write('', () => process.exit(0));

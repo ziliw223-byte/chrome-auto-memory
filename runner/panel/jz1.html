@@ -817,6 +817,9 @@ async function afFetch(url, options) {
   const body = JSON.parse(options.body || '{}');
   const key = [body.op, body.plat || '', body.kind || '', body.slot || ''].join('|');
   const request = (AF_REQUESTS.get(key) || 0) + 1; AF_REQUESTS.set(key, request);
+  if (body.op === 'probe' && body.plat === '宜阅') {
+    options = { ...options, signal: AbortSignal.timeout(120000) };
+  }
   const response = await fetch(url, options);
   return { ok: response.ok, status: response.status, json: async () => {
     const value = await response.json();
@@ -1700,7 +1703,8 @@ async function afProbe(plat, btn){ // 单平台回传/充值候选探针（作�
   const mp = mpSel ? String(mpSel.selectedOptions[0]?.dataset.mpName || mpSel.value || '').trim() : '';
   const q = () => document.querySelector(`[data-probemsg="${CSS.escape(plat)}"]`); // ⚠️ 成功路会 renderPlatEditors 重建 DOM → 每次写文案前重查（游离节点写入=文案丢失实锤）
   let m = q();
-  if (m) m.textContent = ' 探针中…（零写入 10~60s）';
+  const pendingNode = m, request = Symbol();
+  if (m) { m.probeRequest = request; m.textContent = ' 探针中…'; }
   if (btn) btn.disabled = true;
   try {
     const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', plat, kind: 'tpl', miniapp: mp, fhScope: ndP.fhScope, sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || ''), ...(plat === '点众' ? { loginAccounts: { A: String((ndP.slots || {}).A?.account || '').trim(), B: String((ndP.slots || {}).B?.account || '').trim() }, loginPasswords: { A: String((ndP.slots || {}).A?.password || ''), B: String((ndP.slots || {}).B?.password || '') } } : {}) }) }).then(x => x.json());
@@ -1716,8 +1720,13 @@ async function afProbe(plat, btn){ // 单平台回传/充值候选探针（作�
       ? `槽A 回传${((c.slots.A || {}).callback || []).length}/充${((c.slots.A || {}).recharge || []).length} · 槽B 回传${((c.slots.B || {}).callback || []).length}/充${((c.slots.B || {}).recharge || []).length}`
       : `回传 ${(c.callback || []).length} 条 / 充值 ${(c.recharge || []).length} 条`;
     m = q(); if (m) m.textContent = ' ✓ ' + n + (r.anchor != null ? '（已锚定登录身份，保存档落盘）' : '') + (r.prelogin ? ' · ' + String(r.prelogin).slice(0, 60) : ''); // 2026-11-17 作者令：登录段证据回显=证明探针跑在测试登录的账号内
-  } catch (e) { if (e.code === 'stale-draft') return; m = q(); if (m) m.textContent = ' ✗ ' + e; }
-  finally { if (btn) btn.disabled = false; }
+  } catch (e) { if (e.code === 'stale-draft') return; m = q(); if (m) m.textContent = e.name === 'TimeoutError' ? ' 探针超时，请检查登录状态后重新获取' : ' ✗ ' + e; }
+  finally {
+    if (pendingNode?.probeRequest === request && pendingNode.textContent === ' 探针中…') {
+      pendingNode.textContent = ' 草稿已变化，请重新获取';
+    }
+    if (btn && pendingNode?.probeRequest === request) btn.disabled = false;
+  }
 }
 let qmMiniRequest = null;
 function invalidateQmMini() { qmMiniRequest = null; }
@@ -1754,7 +1763,8 @@ async function fetchMiniCandidates(plat, btn, current){ // v3 小程序候选探
   const idAnchor = ndP.idAnchor === undefined ? null : ndP.idAnchor;
   const q = () => document.querySelector(`[data-mpprobemsg="${CSS.escape(plat)}"]`);
   let m = q();
-  if (m) m.textContent = ' 探针中…（零写入 10~60s）';
+  const pendingNode = m, request = Symbol();
+  if (m) { m.probeRequest = request; m.textContent = ' 探针中…'; }
   if (btn) btn.disabled = true;
   try {
     const r = await (current ? fetch : afFetch)('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', plat, kind: 'miniapp', sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || '') }) }).then(x => x.json());
@@ -1765,8 +1775,13 @@ async function fetchMiniCandidates(plat, btn, current){ // v3 小程序候选探
     if (r.anchor != null && AF_DRAFT.plats && AF_DRAFT.plats[plat]) AF_DRAFT.plats[plat].idAnchor = r.anchor; // 首验锚回存草稿（随「保存」落档）
     renderPlatEditors();
     m = q(); if (m) m.textContent = (AF_MP_CAND[plat].length ? ` ✓ ${AF_MP_CAND[plat].length} 个候选` : '当前账户暂无可选项') + (r.anchor != null ? '（已锚定登录身份，保存档落盘）' : '');
-  } catch (e) { if (e.code === 'stale-draft' || (current && !current())) return; m = q(); if (m) m.textContent = ' ✗ ' + e; }
-  finally { if (btn) btn.disabled = false; }
+  } catch (e) { if (e.code === 'stale-draft' || (current && !current())) return; m = q(); if (m) m.textContent = e.name === 'TimeoutError' ? ' 探针超时，请检查登录状态后重新获取' : ' ✗ ' + e; }
+  finally {
+    if (pendingNode?.probeRequest === request && pendingNode.textContent === ' 探针中…') {
+      pendingNode.textContent = ' 草稿已变化，请重新获取';
+    }
+    if (btn && pendingNode?.probeRequest === request) btn.disabled = false;
+  }
 }
 async function saveSet(){
   if (!AF_DRAFT || AF_SAVING) return;

@@ -33,6 +33,11 @@ assertDNotRunning('yy-api'); // D 未回填 → exit 4（禁用 A 的 app_id/价
 
 // Probe, selected-account execution and legacy execution have separate inputs.
 const VALIDATE_ONLY = process.env.YY_VALIDATE_ONLY === '1';
+// Bound the entire read-only probe, including opening CDP and pending page evaluations.
+if (POOL_PROBE) setTimeout(() => {
+  console.error('宜阅探针超过 90 秒，当前浏览器会话或平台未响应，请核对登录状态后重新获取');
+  process.exit(2);
+}, 90000).unref();
 const YSET = POOL_PROBE ? null : bSetActive(process.env.ACCOUNT || 'A', 'std');
 if (!POOL_PROBE && process.env.L1_ACC_SET && process.env.L1_ACC_SET !== 'bid-1' && !YSET) throw new Error('宜阅账户池未注册，禁止回落原配置');
 if (YSET && !YSET.plats?.宜阅?.idAnchor) throw new Error('宜阅账户池缺登录身份锚，请先测试登录并获取候选后保存');

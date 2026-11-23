@@ -135,7 +135,14 @@ export async function yyReadSession(evaluate, { baseUrl, expectedIdentity = '', 
   const end = now() + timeoutMs;
   let auth;
   do {
-    try { auth = await evaluate(expression); } catch { auth = null; }
+    let timer;
+    try {
+      const deadline = new Promise(resolve => {
+        timer = setTimeout(() => resolve(null), Math.max(0, end - now()));
+      });
+      auth = await Promise.race([evaluate(expression), deadline]);
+    } catch { auth = null; }
+    finally { clearTimeout(timer); }
     if (auth?.token && auth.origin && (target.protocol !== 'https:' || new URL(auth.origin).protocol === 'https:')) break;
     auth = null;
     if (now() >= end) break;

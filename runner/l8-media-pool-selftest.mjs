@@ -51,6 +51,20 @@ try{
   assert.deepEqual(plan(partial,'bid-4',facts([oldKnown])).tasks[0].targets[0].advertiserIds,newIds.slice(0,10));
   const waiting={...record,result:{submitState:{status:'unknown'}}};
   assert.throws(()=>checkMediaSend(facts([waiting])(platform,book),[ids[0]],1e10));
+  const stopped={...record,prepared:null,result:{
+    timeout:false,exitCode:2,saveStage:'init',saveState:'not-sent',ledger:'released',
+    submitState:{status:'unknown',reason:'receipt-missing'},
+    stderrTail:'STOP: 常规面板值不符（应=稳定成本/固定出价10）: budget=9999999(日预算客户自调不校验) {"fixedValue":28}。模板被改过，阻断。',
+  }};
+  const beforeSubmit=facts([stopped]);
+  assert.deepEqual(plan(ids,'bid-3',beforeSubmit).tasks[0].targets[0].advertiserIds,ids);
+  checkMediaSend(beforeSubmit(platform,book),ids,200);
+  for(const prior of [{...stopped,status:'running'},{...stopped,prepared:record.prepared},
+    ...[{timeout:true},{exitCode:1},{saveStage:'direct-submit'},{saveState:'unknown'},{ledger:'quarantined'},
+      {strategyId:'42'},{taskId:'42'},{stderrTail:'ECONNRESET'},
+      {submitState:{status:'unknown',reason:'submit-response-unknown'}}].map(change=>({...stopped,result:{...stopped.result,...change}}))]){
+    assert.throws(()=>checkMediaSend(facts([prior])(platform,book),ids,200),/待核对/);
+  }
   const file=path.join(root,'queue.json'),executed=[];
   const options={configured:()=>true,execute:async(_a,_b,t)=>{executed.push(t.advertiserIds);return {status:'accepted'};}};
   openAutoFollow(file,options).start(p);

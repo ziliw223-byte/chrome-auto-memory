@@ -35,8 +35,8 @@ export async function openProjectApi(snapshot,login,request=fetch) {
   video_duration: r.video_duration, width: r.width, height: r.height,
   create_time: r.create_time, file_md5: r.file_md5, audit_status: r.audit_status,
 });
-  async function material(name,kind,mode='check',id,allPages=false) {
-    if (allPages && (mode==='search' || mode==='group')) return searchBookMaterials(post,kind,mode,name,id);
+  async function material(name,kind,mode='check',id,allPages=false,groupRound=0) {
+    if (allPages && (mode==='search' || mode==='group')) return searchBookMaterials(post,kind,mode,name,id,groupRound);
     if (mode==='group') return searchLocalGroups(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name,id);
     if (kind==='carousel') return carouselLookup(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name,
       {search:mode==='search',id:mode==='entry'?id:undefined,follow:mode==='follow'?id:undefined});

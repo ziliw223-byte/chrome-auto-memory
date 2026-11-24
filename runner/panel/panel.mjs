@@ -6962,6 +6962,10 @@ const server = http.createServer((req, res) => {
       const kw = String(isSearch ? body.keyword || '' : (mode === 'entry' ? body.material_id : body.name || '')).trim();
       const fail = (error, note) => ({ ok: false, error, note });
       const reply = (result, status = 200) => send(res, status, JSON.stringify(result), MIME['.json']);
+      const groupRound = body.groupRound ?? 0;
+      if (!Number.isSafeInteger(groupRound) || groupRound < 0 || (groupRound && (mode !== 'group' || body.allPages !== true))) {
+        return reply(fail('bad-group-round', '图文组批量复查轮次无效'), 400);
+      }
       if (!kw || (mode === 'entry' && !/^\d+$/.test(kw))) return reply(fail('bad-keyword', isSearch ? '缺 keyword' : '缺 name（精确名）或 material_id（数字）'), 400);
       if (!L4_ACC().includes(accM)) return reply(fail('account-not-served', '本机不服务此 L4 账号'), 400);
       const script = path.join(PROJECT_ROOT, 'runner', 'cl-matsearch.mjs');
@@ -6985,7 +6989,7 @@ const server = http.createServer((req, res) => {
             }
             const carousel=body.matKind==='carousel';
             const name=carousel && mode==='entry'?String(body.name || '').trim():kw;
-            const result=await api.material(name,body.matKind,mode,mode==='group' ? String(body.book || '') : kw,isSearch && body.allPages===true);
+            const result=await api.material(name,body.matKind,mode,mode==='group' ? String(body.book || '') : kw,isSearch && body.allPages===true,groupRound);
             return carousel?{...result,matKind:'carousel'}:result;
           }
           let port;
@@ -7013,7 +7017,7 @@ const server = http.createServer((req, res) => {
             ? [String(port), isSearch ? 'carousel-search' : 'carousel-check', isSearch ? kw : String(body.name || '').trim()]
             : mode === 'group' ? [String(port), mode, kw, String(body.book || '').trim()] : [String(port), mode, kw];
           if (carousel && mode === 'entry') args.push(kw);
-          const r = await portSpawn(script, args, { CL_MAT_ALL_PAGES: isSearch && body.allPages===true ? '1' : '0' }, 90000);
+          const r = await portSpawn(script, args, { CL_MAT_ALL_PAGES: isSearch && body.allPages===true ? '1' : '0', CL_MAT_GROUP_ROUND:String(groupRound) }, 90000);
           if (r.exitCode === 3) return fail('material-login-required', entry && !entry.builtin
             ? `创意云会话已失效，请在投放账户重新验证 ${entry.id} 的创量登录`
             : `创意云要求登录（端口 ${port}），本次未取得素材结果`);

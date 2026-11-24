@@ -14,7 +14,7 @@ export const materialSearchBody = (kw, day) => ({
 });
 
 // 批量检索用平台的原始行数判定末页，过滤单图、删除组和无效组在翻页后执行。
-export async function searchBookMaterials(post, kind, mode, keyword, book) {
+export async function searchBookMaterials(post, kind, mode, keyword, book, groupRound = 0) {
   async function pages(route, body, idField) {
     const rows = new Map();
     for (let page = 1; ; page++) {
@@ -35,7 +35,7 @@ export async function searchBookMaterials(post, kind, mode, keyword, book) {
     return {list:[...rows.values()], page_info:{total_count:rows.size}};
   }
   const carousel = async body => ({code:0, data:await pages('/Toutiao/Carousel/list', body, 'id')});
-  if (mode === 'group') return searchLocalGroups(carousel, keyword, book);
+  if (mode === 'group') return searchLocalGroups(carousel, keyword, book, groupRound);
   if (kind === 'carousel') return carouselLookup(carousel, keyword, {search:true});
   const {list} = await pages('/Material/Manage/lists', materialSearchBody(keyword), 'material_id');
   return {ok:true, candidates:list.map(({material_id, material_name, material_type, video_duration, create_time}) =>

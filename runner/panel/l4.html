@@ -922,7 +922,7 @@ function renderQueue(){
           <button type="button" class="mini q-details-toggle" data-i="${i}" aria-expanded="${expanded}" aria-controls="q-details-${i}">${expanded ? '收起详情参数' : '查看详情参数'}</button>
           ${r.l8Follow ? `<span class="tag">L8 跟投${r.l8MaterialNote ? " · " + esc(r.l8MaterialNote) : ""}</span>` : ""}
           <button type="button" class="mini q-mat${matCount ? ' is-selected' : ''}" data-i="${i}" title="选素材（创意云按书名检索或输入素材名）"${queuedDispatchRows.has(r) || r._requestPending || (r._queueState && r._queueState !== 'pending') ? ' disabled' : ''}>${matCount ? `已选素材 ×${matCount}` : '选素材'}</button>
-          ${batch && batch.kind === (r.matKind || 'ordinary') ? `<span class="tag">${esc(batch.label)}</span>` : ''}
+          ${batch && batch.kind === (r.matKind || 'ordinary') ? `<span class="tag" data-batch-material-row="${i}">${esc(batch.label)}</span>` : ''}
           ${queuedDispatchRows.has(r) ? '<span class="tag">排队中</span>'
             : matCount && (!r._queueState || r._queueState === 'pending') ? `<button type="button" class="mini q-dispatch" data-i="${i}"${stopFlag ? ' disabled' : ''}>单个派发</button>` : ''}
           <button type="button" class="mini q-del" data-i="${i}" title="清空整行"${dis()}>✕</button>
@@ -1142,39 +1142,70 @@ async function batchSearchMaterials() {
   if (!jobs.size) return;
   batchSearching = true;
   let finished = 0, failed = 0;
-  function progress() {
+  const retries = [];
+  function progress(job) {
     $('#batchMatStatus').textContent = `已完成 ${finished}/${jobs.size} 项` + (failed ? ` · ${failed} 项检索异常` : '');
-    renderQueue();
+    if (!job) { renderQueue(); return; }
+    for (const row of job.rows) {
+      const label = $('#qrows').querySelector(`[data-batch-material-row="${qrows.indexOf(row)}"]`);
+      if (label) label.textContent = job.label;
+    }
   }
   async function search(job, groups) {
+    job.retryDue = null;
     if (!job.rows.some(row => qrows.includes(row) && canSearchRow(row))) {
       job.complete = true;
       job.skipped = true;
       job.label = '已跳过';
     } else {
       try {
-        const body = {keyword:job.book, allPages:true, ...(groups ? {source:'group', book:job.book} : {matKind:job.kind})};
+        const started = performance.now();
+        if (groups) job.groupRound = (job.groupRound || 0) + 1;
+        const body = {keyword:job.book, allPages:true, ...(groups ? {source:'group', book:job.book, groupRound:job.groupRound} : {matKind:job.kind})};
         const result = await matApi('/api/l4/mat-search', body, job.scope);
         if (!result.ok) throw Error(result.note || result.error || '检索失败');
-        if (groups) job.groups = result.groups || [];
-        else job.candidates = (result.candidates || []).filter(x => !MAT_IMG_FILTER || x.material_type !== 'image');
+        if (groups) {
+          job.groups = result.groups || [];
+          const now = performance.now();
+          if (Number.isFinite(result.retryAfterMs)) {
+            job.firstEmptyAt ??= now;
+            job.retryDue = now + result.retryAfterMs;
+          } else if (Number.isFinite(result.finalCheckAfterMs)) {
+            const deadline = job.firstEmptyAt + result.finalCheckAfterMs;
+            if (started < deadline) job.retryDue = deadline;
+          }
+          if (job.retryDue !== null) {
+            retries.push(job);
+            retries.sort((a,b) => a.retryDue - b.retryDue);
+          }
+        } else job.candidates = (result.candidates || []).filter(x => !MAT_IMG_FILTER || x.material_type !== 'image');
       } catch (error) {
         job.errors.push((groups ? '图文组' : '素材') + '检索失败：' + error.message);
       }
-      job.complete = groups || !job.withGroups;
+      job.complete = !job.withGroups || (groups && job.retryDue === null);
       const count = job.candidates.length + job.groups.length;
-      job.label = '候选 ' + count + (job.errors.length ? ' · 检索异常' : '') + (job.complete ? '' : ' · 待查图文组');
-      job.groupStatus = job.complete ? (groups && job.errors.length ? job.errors.join(' · ') : '') : '等待检索图文组';
+      const pending = job.retryDue !== null ? '图文组待复查' : '待查图文组';
+      job.label = '候选 ' + count + (job.errors.length ? ' · 检索异常' : '') + (job.complete ? '' : ' · ' + pending);
+      job.groupStatus = job.complete ? (groups && job.errors.length ? job.errors.join(' · ') : '') : pending;
     }
     if (job.complete) { finished++; if (job.errors.length) failed++; }
     if (MAT && batchMaterialResults.get(MAT.row) === job) showBatchMaterials();
-    progress();
+    progress(job);
   }
   try {
     progress();
-    // 先让所有书拿到成片，再查可能需要等待索引的图文组。同一执行位串行。
-    for (const job of jobs.values()) await search(job, false);
-    for (const job of jobs.values()) if (!job.complete) await search(job, true);
+    // Each book gets both first lookups; due retries share the same serial slot.
+    for (const job of jobs.values()) {
+      await search(job, false);
+      if (!job.complete) await search(job, true);
+      if (retries.length && retries[0].retryDue <= performance.now()) await search(retries.shift(), true);
+    }
+    while (retries.length) {
+      const next = retries.shift();
+      const waitMs = next.retryDue - performance.now();
+      if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, Math.ceil(waitMs)));
+      await search(next, true);
+    }
   } finally {
     batchSearching = false;
     progress();

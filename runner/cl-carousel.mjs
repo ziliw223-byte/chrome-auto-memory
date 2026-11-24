@@ -74,7 +74,7 @@ export async function carouselLookup(post, name, { search = false, id, follow } 
 const subjOf = s => String(s || '').replace(/[《》〈〉「」【】（）()，。！？、；：""''…—\-\s]/g, '');
 const GROUP_RETRY = Math.max(1, Number(process.env.CL_GRP_RETRY || 3));
 const GROUP_RETRY_GAP = Math.max(0, Number(process.env.CL_GRP_RETRY_GAP || 2000));
-const groupList = async (term, post) => {
+const groupList = async (term, post, attempts) => {
   // 2026-11-21 作者令「在本地素材这里去检索」：请求体对齐创量「批量选素材→素材类型图文→素材分配方式全部相同→本地素材」
   //   弹层实捕黄金体（同端点 /Toutiao/Carousel/list；media_account_id 实测非作用域=0/缺省/任意值同结果 → 传 0；
   //   report_media_type='toutiao_oc' + search_field/search_type/search_keyword 照 UI）。原最小体 {page,page_size,file_name} 退役。
@@ -83,7 +83,7 @@ const groupList = async (term, post) => {
   const merged = new Map();   // id → row
   for (const vt of variants) {
     // 单词扫全（分页 ≤20 页 × 100）；空结果加重试（防索引延迟漏检——cl-unitprobe6 同款口径）
-    for (let attempt = 1; attempt <= GROUP_RETRY; attempt++) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
       const rows = [];
       let total = 0;
       for (let page = 1; page <= 20; page++) {
@@ -106,7 +106,7 @@ const groupList = async (term, post) => {
         for (const r of rows) { const id = Number(r.id) || 0; if (!merged.has(id)) merged.set(id, r); }
         break;
       }
-      if (attempt < GROUP_RETRY) {
+      if (attempt < attempts) {
         console.error(`  ↻ 组检索「${vt}」第${attempt}轮 0 行 → ${GROUP_RETRY_GAP}ms 后重试（防索引延迟漏检）`);
         if (GROUP_RETRY_GAP) await new Promise(r => setTimeout(r, GROUP_RETRY_GAP));
       }
@@ -117,7 +117,7 @@ const groupList = async (term, post) => {
 };
 
 
-export async function searchLocalGroups(post, kwArg, book = '') {
+export async function searchLocalGroups(post, kwArg, book = '', groupRound = 0) {
   const mode = 'group';
   // ── 2026-11-20 P2：图文组检索（Carousel/list；只读；feature flag CL_MAT_GROUP_FILTER=0 停用） ──
   if (process.env.CL_MAT_GROUP_FILTER === '0') {
@@ -126,7 +126,7 @@ export async function searchLocalGroups(post, kwArg, book = '') {
     const terms = [...new Set([kwArg, book].filter(Boolean))];
     const seen = new Map();   // id → row（多词去重）
     for (const term of terms) {
-      for (const r of await groupList(term, post)) {
+      for (const r of await groupList(term, post, groupRound ? 1 : GROUP_RETRY)) {
         const id = Number(r.id) || 0;
         if (!seen.has(id)) seen.set(id, r);
       }
@@ -149,6 +149,15 @@ export async function searchLocalGroups(post, kwArg, book = '') {
         create_time: String(r.create_time || ''), match,
       });
     }
-    return { ok: true, mode, kw: kwArg, book: book || null, total: groups.length, deletedFiltered: deleted, groups };
+    const result = { ok: true, mode, kw: kwArg, book: book || null, total: groups.length, deletedFiltered: deleted, groups };
+    // A deferred round tries both spellings immediately. Retry only raw empty pages,
+    // never errors, disabled lookups or rows already rejected by the group filters.
+    if (groupRound && !seen.size) {
+      if (groupRound < GROUP_RETRY) result.retryAfterMs = GROUP_RETRY_GAP;
+      else if (groupRound === GROUP_RETRY && GROUP_RETRY > 1 && terms.some(term => /[《》〈〉「」【】]/.test(term))) {
+        result.finalCheckAfterMs = 2 * (GROUP_RETRY - 1) * GROUP_RETRY_GAP;
+      }
+    }
+    return result;
   }
 }

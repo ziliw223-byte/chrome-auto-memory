@@ -1097,7 +1097,7 @@ function renderMatCandidates(){
       <input type="checkbox" class="mat-gpick" data-gid="${x.group_id}" data-name="${esc(x.file_name)}"${on}>
       <span style="flex:1">${esc(x.file_name)}</span>
       <span class="dim">图 ${x.images} · ${esc(x.create_time || '')} · ${esc(x.match || '')} · id ${x.group_id}</span></label>`;
-  }).join('') || '<div class="dim">无图文组（组名须含书名/KW/SUBJ 且已建组成功）</div>';
+  }).join('') || '<div class="dim">' + esc(MAT.groupStatus || '无图文组（组名须含书名/KW/SUBJ 且已建组成功）') + '</div>';
   $mat('matCands').innerHTML = (groupOn ? `<div class="dim" style="margin:2px 0 4px"><b>普通素材</b></div>` : '') + matHtml
     + (groupOn ? `<div class="dim" style="margin:8px 0 4px"><b>图文组</b>（L6 已建组；人工核对组名/图片数后勾选）</div>` + grpHtml : '');
   renderMatSel();
@@ -1105,7 +1105,8 @@ function renderMatCandidates(){
 }
 function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → 须 DOMContentLoaded 后注册（直接注册=null 炸全场）
   $mat('matKind').addEventListener('change', () => {
-    MAT = { ...MAT, kind: $mat('matKind').value, sel: new Map(), gsel: new Map(), groups: [], candidates: [] };
+    MAT = { ...MAT, kind: $mat('matKind').value, sel: new Map(), gsel: new Map(), groups: [], candidates: [], emptySearch: false, groupStatus: '' };
+    $mat('matSearchBtn').disabled = false;
     $mat('matMsg').textContent = '';
     renderMatCandidates();
   });
@@ -1162,29 +1163,42 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     selection.emptySearch = false;
     $mat('matDiscardBook').hidden = true;
     $mat('matMsg').textContent = '检索中…';
+    selection.candidates = [];
+    selection.groups = [];
+    selection.groupStatus = '等待检索';
+    renderMatCandidates();
     try {
       // 2026-11-20 P2：双源检索——普通素材（material）+ 图文组（group）；组 flag=localStorage['l4.matGroupFilter']（'0'=停用）
       const groupOn = selection.kind !== 'carousel' && localStorage.getItem('l4.matGroupFilter') !== '0';
-      const j = await matApi('/api/l4/mat-search', { keyword: kw, matKind: selection.kind }, selection.scope);
+      const j = await matApi('/api/l4/mat-search', { keyword: kw, matKind: selection.kind }, selection.scope)
+        .catch(e => ({ ok: false, note: String(e.message || e) }));
       if (MAT !== selection) return;
+      const c = j.ok ? (j.candidates || []).filter(x => !MAT_IMG_FILTER || x.material_type !== 'image') : [];
+      selection.candidates = c.slice(0, 50);
+      const kindLabel = selection.kind === 'carousel' ? '图文素材' : '普通素材';
+      const summary = j.ok ? `${kindLabel} ${c.length} 条（展示前 ${selection.candidates.length}）` : kindLabel + '检索失败';
+      const materialStatus = summary + (j.note || j.error ? ' · ' + (j.note || j.error) : '');
+      if (groupOn) {
+        selection.groupStatus = '正在检索图文组…';
+        $mat('matMsg').textContent = materialStatus + ' · ' + selection.groupStatus;
+        renderMatCandidates();
+      }
       // 两路检索共用当前投放账户的创量会话，上一请求释放会话后再查图文组。
       const gj = groupOn
         ? await matApi('/api/l4/mat-search', { keyword: kw, book: String(selection.row.book || ''), source: 'group' }, selection.scope).catch(e => ({ ok: false, note: String(e.message || e) }))
         : { ok: false, disabled: true };
       if (MAT !== selection) return;
-      const c = j.ok ? (j.candidates || []).filter(x => MAT_IMG_FILTER ? x.material_type !== 'image' : true) : [];   // 2026-11-20 P1 渲染层兜底过滤单图（服务端已滤，双保险）
       const g = gj.ok ? (gj.groups || []) : [];
-      if (!j.ok && !gj.ok) { $mat('matMsg').textContent = '检索失败：' + (j.note || j.error || gj.note || gj.error || ''); return; }
-      // 2026-11-21：组检索失败不再静默（原 .catch(() =>({ok:false})) 吞错 → 表现成「图文 0 条」误判检索空间错）
-      const gErr = (groupOn && !gj.ok && !gj.disabled) ? ' · ⚠ 图文组检索失败：' + (gj.note || gj.error || '') : '';
-      $mat('matMsg').textContent = `${selection.kind === 'carousel' ? '图文素材' : '普通素材'} ${c.length} 条（展示前 ${Math.min(c.length, 50)}）${gj.ok ? ' · 图文组 ' + g.length + ' 条' : ''}` + (j.note ? ' · ' + j.note : '') + gErr;
+      selection.groupStatus = groupOn && !gj.ok ? '图文组检索失败：' + (gj.note || gj.error || '') : '';
+      $mat('matMsg').textContent = materialStatus + (gj.ok ? ' · 图文组 ' + g.length + ' 条' : selection.groupStatus ? ' · ' + selection.groupStatus : '');
       selection.emptySearch = !!selection.row.accSetContext?.cid && !(selection.sel.size || selection.gsel.size) && j.ok && (!groupOn || gj.ok) && !c.length && !g.length;
       $mat('matDiscardBook').hidden = !selection.emptySearch;
-      selection.candidates = c.slice(0, 50);
       selection.groups = g;   // 2026-11-20 P2：组候选回填，交由上游 renderMatCandidates() 与普通素材一并渲染
+      const scrollTop = $mat('matCands').scrollTop;
       renderMatCandidates();
+      $mat('matCands').scrollTop = scrollTop;
     } catch (e) { if (MAT === selection) $mat('matMsg').textContent = '检索异常：' + String(e); }
-    finally { button.disabled = false; }
+    finally { if (MAT === selection) button.disabled = false; }
   });
   $mat('matAll').addEventListener('change', e => {
     const picks = materialPicks();
@@ -1304,6 +1318,7 @@ function openMatDlg(i){
   const row = qrows[i]; if (!row) return;
   $mat('matKind').value = row.matKind || 'ordinary';
   MAT = { row, kind: $mat('matKind').value, sel: new Map(), gsel: new Map(), groups: [], scope: materialScope(row) };
+  $mat('matSearchBtn').disabled = false;
   $mat('matOkBtn').disabled = false;
   $mat('matDiscardBook').hidden = true;
   $mat('matMsg').textContent = '';

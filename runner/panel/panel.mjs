@@ -1468,7 +1468,8 @@ function l4LedgerFailure(error) {
 function accSetStrategyPlatforms(entry) {
   return accSetConfiguredPlatforms(entry.plats, entry.acc, entry.chain);
 }
-async function accSetSaveProbes(e, leases = new Map(), tested = null, cidOnly = false, verifiedCid = null) { // 保存前门（2026-11-16 v3 三步：①预登录在调用方 ②双探针+池解析 ③档分商品表）——不过不落盘
+async function accSetSaveProbes(e, leases = new Map(), tested = null, cidOnly = false, verifiedCid = null, diagnostic) { // 保存前门——不过不落盘
+  diagnostic?.stage('delivery-session');
   const selected = tested?.sessions?.cl || await selectedSession('创量', e.acc, e.sysCred?.cl, '', leases._scope);
   if (!selected.ok) return selected;
   const clp = String(selected.port);
@@ -1476,11 +1477,15 @@ async function accSetSaveProbes(e, leases = new Map(), tested = null, cidOnly = 
   if (ep) return { ok: false, error: ep.error || 'ensure-port-failed', note: `创量口 ${clp} 拉起失败：${String(ep.note || ep.stderrTail || '').slice(-500)}——停问作者，禁换路` };
   const ts = `${Date.now()}-${process.pid}`;
   const run = async (kind, payload, label) => {
+    diagnostic?.stage({accounts:'delivery-accounts',tpls:'delivery-templates',products:'delivery-products',awemes:'delivery-awemes'}[kind]);
     const f = path.join(PROJECT_ROOT, 'runner', 'tmp', `acc-set-probe-${kind}-${ts}.json`);
     fs.writeFileSync(f, JSON.stringify(payload), { mode: 0o600 });
     const r = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'acc-set-probe.mjs'), [kind, f, clp], { ACCOUNT: e.acc }, 240000);
     try { fs.unlinkSync(f); } catch { /* 清理失败无害 */ }
-    if (r.exitCode !== 0) return { ok: false, error: 'probe-infra-failed', stage: label, exitCode: r.exitCode, note: String(r.stderr || '').slice(-800) };
+    const result = r.exitCode === 0 ? {ok:true} : {ok:false,error:r.timeout ? 'operation-timeout' : 'probe-infra-failed',
+      stage:label,exitCode:r.exitCode,note:String(r.stderr || '').slice(-800)};
+    diagnostic?.child(r,result);
+    if (!result.ok) return result;
     let j; try { j = JSON.parse(String(r.stdout || '').trim()); } catch { return { ok: false, error: 'probe-output-unparsable', stage: label, note: String(r.stdout || '').slice(-400) }; }
     return { ok: true, j };
   };
@@ -5850,10 +5855,12 @@ const server = http.createServer((req, res) => {
           const error = validatePoolDraft(request.pool);
           if (error || request.pool.length > 50) throw Error(error || '每个 CID 最多 50 个投放账户');
           const candidate = { ...saved, libIn:true, pool:request.pool, sysCred:saved.loginSystems };
+          diagnostic.stage('delivery-session');
           const login = await accSetPreLogin(candidate, portLeases);
           if (!login.ok) return send(res, 200, JSON.stringify(login), MIME['.json']);
-          const probe = await accSetSaveProbes(candidate, portLeases, login, true);
+          const probe = await accSetSaveProbes(candidate, portLeases, login, true, null, diagnostic);
           if (!probe.ok) return send(res, 200, JSON.stringify(probe), MIME['.json']);
+          diagnostic.stage('save');
           accSetsSave(candidate, { expectedRevision:request.revision, cidOnly:true });
           return send(res, 200, JSON.stringify({ ok:true, sets:bSetsList(account,'std'), nbSets:bSetsList(account,'nb') }), MIME['.json']);
         }
@@ -5908,6 +5915,7 @@ const server = http.createServer((req, res) => {
               (e.libIn !== false && !systemLoginConfigured(intended, 'ocean'))) {
             return send(res, 400, JSON.stringify({ ok:false, error:'delivery-login-required', note:'请使用档内账密登录巨量或创量后再保存投放设置' }), MIME['.json']);
           }
+          diagnostic.stage('delivery-session');
           const lg = await accSetPreLogin(e, portLeases);
           if (!lg.ok) {
             console.error('[accsets] prelogin 拒存 ' + JSON.stringify({ id: e.id, error: lg.error, stage: lg.stage || '', exitCode: lg.exitCode, note: String(lg.note || '').slice(0, 400) }));
@@ -5915,7 +5923,7 @@ const server = http.createServer((req, res) => {
           }
           // ② 2026-11-14 作者令8：保存前双探针（巨量池账户存在 + 创量九平台策略模板已建）——不过不落盘；失败原文呈报禁换路
           diagnostic.stage('candidate');
-          const pr = await accSetSaveProbes(e, portLeases, lg, false, verifiedCid);
+          const pr = await accSetSaveProbes(e, portLeases, lg, false, verifiedCid, diagnostic);
           if (!pr.ok) {
             console.error('[accsets] probe 拒存 ' + JSON.stringify({ id: e.id, error: pr.error, prelogin: lg.skipped ? 'skip' : lg.note, missing: pr.missing || [], note: String(pr.note || '').slice(0, 400) }));
             return send(res, 200, JSON.stringify({ ok: false, probe: true, prelogin: lg.skipped ? null : lg.note, ...pr }), MIME['.json']);

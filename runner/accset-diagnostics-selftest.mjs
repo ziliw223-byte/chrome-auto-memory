@@ -16,7 +16,15 @@ try {
   const file = path.join(root, 'runner/tmp/accset-diagnostics-v1.jsonl'), raw = fs.readFileSync(file, 'utf8'), rows = raw.trim().split('\n').map(JSON.parse);
   check(() => assert(!raw.includes(secret))); check(() => assert.equal(rows.length, 2));
   check(() => assert.equal(rows[0].reason, 'operation-timeout')); check(() => assert.equal(rows[0].signal, 'SIGTERM'));
-  check(() => assert.equal(rows[0].timeout, true)); check(() => assert.equal(fs.statSync(file).mode & 0o777, 0o600));
+  check(() => assert.equal(rows[0].timeout, true));
+  if (process.platform !== 'win32') check(() => assert.equal(fs.statSync(file).mode & 0o777, 0o600));
+  const deliveryRows = [];
+  const delivery = beginAccsetDiagnostic(root, {op:'save-cid',account:'A'}, {write:row=>deliveryRows.push(row)});
+  delivery.stage('delivery-accounts');
+  delivery.child({exitCode:1,timeout:true},{ok:false,note:secret});
+  delivery.finish({ok:false,error:'operation-timeout'});
+  check(() => assert(deliveryRows.every(row=>row.op==='save-cid' && row.stage==='delivery-accounts' && row.reason==='operation-timeout')));
+  check(() => assert(!JSON.stringify(deliveryRows).includes(secret)));
   check(() => assert.equal(rows[1].requestId, d.requestId));
   check(() => assert.equal(diagnosticReason({ detail: '自动登录需要人工验证' }), 'human-verification-required'));
   check(() => assert.equal(diagnosticReason({ detail: '密码错/验证码/风控？' }), 'unclassified-failure'));

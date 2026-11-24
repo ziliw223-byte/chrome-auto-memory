@@ -88,6 +88,18 @@ check(phoenixResult.ok&&calls.at(-1).env.FH_PORT==='41200','凤凰人工登录�
 check(calls.at(-1).env.FH_ID_ANCHOR==='fixture-identity','凤凰探针绑定已验证原生身份锚');
 phoenixResult=await api.accSetProbePlat('凤凰网','fixture-new-app','B',opts);
 check(phoenixResult.ok&&calls.at(-1).env.FH_PORT==='41200'&&calls.at(-1).env.FH_APP==='fixture-new-app','凤凰模板探针沿同一身份和小程序');
+const standardProbe = context.paramsProbeMiniapp;
+context.paramsProbeMiniapp = async (plat, env) => {
+  calls.push({plat,env});
+  return {cands:env.FH_APP_TYPE === '微信' ? [{名:'fixture-wechat'}] : [],
+    platformGroups:['微信小程序','抖音'], whoami:'fixture-identity'};
+};
+const phoenixWx = await api.accSetProbeMiniapp('凤凰网','B',{...opts,route:'wechat'});
+check(phoenixWx.ok && phoenixWx.appPlatform === '微信' && calls.at(-1).env.FH_APP_TYPE === '微信' && phoenixWx.miniapp[0].名 === 'fixture-wechat','凤凰微链路候选按微信分组刷新');
+context.paramsProbeMiniapp = async () => ({cands:[], platformGroups:['抖音'], whoami:'fixture-identity'});
+const noPhoenixWx = await api.accSetProbeMiniapp('凤凰网','B',{...opts,route:'wechat'});
+check(!noPhoenixWx.ok && noPhoenixWx.error === 'fh-wechat-apps-empty' && noPhoenixWx.note.includes('抖音'),'凤凰缺微信候选时明确显示已返回分组');
+context.paramsProbeMiniapp = standardProbe;
 phoenix.authenticated=false;const beforePhoenix=calls.length;
 check((await api.accSetProbeMiniapp('凤凰网','B',opts)).error==='account-mismatch'&&calls.length===beforePhoenix,'凤凰身份改变零候选spawn');
 // 加载真实适配器和解析器，但用假的 runSpec 记录 argv/env；不运行 Chrome。
@@ -97,6 +109,7 @@ vm.runInContext(block(pp, 'const ADAPTERS =', 'function runSpec(') + block(pp, '
 const seen = []; async function runSpec(ad, env) { seen.push({ ad, env }); return ad.parse(JSON.stringify({ 小程序: [{ 名: '全部' }, { 名: 'fixture-only-new-app' }], 登录身份: { 账号: 'fixture-identity' } })); }
 globalThis.result = { MINIAPP_ADAPTERS, ADAPTERS, seen, probeMiniapp };`, ppContext);
 const parsers = ppContext.result;
+check(parsers.MINIAPP_ADAPTERS.凤凰.env.FH_SCOPE_DISCOVER === '1', '凤凰候选只发现作用域，不进入模板探针');
 const qm = await parsers.probeMiniapp('七猫', { L1_PROBE_SESSION: 'fixture-session' });
 check(parsers.seen.length === 1 && parsers.seen[0].ad.file === 'qm-env.mjs' && !parsers.seen[0].env.QM_APP, '七猫枚举无需选择首个候选');
 check(qm.whoami === 'fixture-identity' && qm.cands.length === 1 && qm.cands[0].名 === 'fixture-only-new-app', '七猫身份与候选由同一跑手返回');

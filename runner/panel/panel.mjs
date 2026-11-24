@@ -1342,7 +1342,11 @@ async function accSetProbeMiniapp(plat, account = 'B', opts = {}) {
     if (!g.ok) return { ok: false, plat, kind: 'miniapp', ...g };
     const appType = extra.GAIA_APP_TYPE;
     const miniapp = appType ? cands.filter(item => String(item.组 || '').includes(appType)) : cands;
-    return { ok: true, plat, kind: 'miniapp', miniapp, ...(rr.appPlatform && { appPlatform: rr.appPlatform }), prelogin: lg1.note, ...(g.anchor != null ? { anchor: g.anchor } : {}) };
+    if (plat === '凤凰网' && extra.FH_APP_TYPE === '微信' && !miniapp.length) {
+      const groups = Array.isArray(rr.platformGroups) ? rr.platformGroups.filter(Boolean).join('、') : '';
+      return { ok:false, plat, kind:'miniapp', error:'fh-wechat-apps-empty', note:'当前凤凰网账号没有可选的微信小程序' + (groups ? '。平台返回的分组：' + groups : '。平台未返回分组') };
+    }
+    return { ok: true, plat, kind: 'miniapp', miniapp, ...((rr.appPlatform || extra.FH_APP_TYPE) && { appPlatform: rr.appPlatform || extra.FH_APP_TYPE }), prelogin: lg1.note, ...(g.anchor != null ? { anchor: g.anchor } : {}) };
   } catch (e) {
     return { ok: false, plat, kind: 'miniapp', error: 'probe-failed', note: String((e && e.message) || e) };
   }
@@ -6071,7 +6075,7 @@ const server = http.createServer((req, res) => {
           const plat = String(body.plat || '');
           if (!accSetPlatforms(account).includes(plat)) return send(res, 400, JSON.stringify({ error: 'bad-plat', plats: ACC_SET_PLATS }), MIME['.json']);
           const kind = body.kind === 'miniapp' ? 'miniapp' : body.kind === 'acct' ? 'acct' : 'tpl';
-          const storedRoute = plat === '七猫' ? bSetOf(String(body.bid || ''), account)?.route : undefined;
+          const storedRoute = ['七猫', '凤凰网'].includes(plat) ? bSetOf(String(body.bid || ''), account)?.route : undefined;
           const probeOpts = { bid: body.bid, route: storedRoute || body.route, sessionKey:body.sessionKey, fhScope: body.fhScope, slot: body.slot, loginAccount: body.loginAccount, idAnchor: body.idAnchor, loginAccounts: body.loginAccounts, loginPassword: body.loginPassword, loginPasswords: body.loginPasswords }; // 点众小程序 A/B 分开刷新；其它探针零变化
           for (const [key, record] of LOGIN_TEST_SESSIONS) if (record.plat === plat) {
             LOGIN_TEST_USES.set(key, (LOGIN_TEST_USES.get(key) || 0) + 1); sessionUses.push(key);

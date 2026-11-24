@@ -8,6 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-24 | 凤凰刷新微信小程序 / 凤凰微信候选 | `runner/fh-session.mjs` · `runner/params-probe.mjs` | 跟随账户档链路，只读当前分销主体的平台与小程序候选；微信候选为空时显示平台返回的分组。 |
 | 2026-11-24 | 已建档切换微链路 / 编辑投放链路 | `runner/panel/jz1.html?view=accounts` · `runner/acc-sets.mjs` | Windows 客户档可原档切换链路，保留账号与 CID，原平台参数归档，新链路重新配置及核验。 |
 | 2026-11-24 | 七猫刷新小程序 / 七猫微信小程序候选 | `runner/qm-env.mjs` · `runner/panel/panel.mjs` | 刷新从七猫原生 top-select API 读取候选，同次加载核验登录账号，并按微信／抖音分组返回。 |
 | 2026-11-24 | 广告名称 / 渠道名称 / 面板 E 段 | `runner/account.mjs` 的 `linkNameEdan` · `runner/panel/jz1.html?view=accounts` | 客户版建链名称前缀和出参命名码均使用账户档填写的 E 段；支付参数沿用各跑手原取值。 |

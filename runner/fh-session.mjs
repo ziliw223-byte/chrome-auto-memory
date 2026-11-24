@@ -77,11 +77,12 @@ export async function fhNativeSession({ idAnchor, scope, authOnly, appType = '�
       if (!r.ok || text.includes('login_login')) throw new Error('凤凰网只读候选接口返回未登录或异常');
       const data=JSON.parse(text);if(!Array.isArray(data))throw new Error('凤凰网只读候选接口未返回列表');return data;
     };
-    const miniapp=[];let cursor=0;
+    const miniapp=[], platformGroups=new Set();let cursor=0;
     const worker=async()=>{
       while(cursor<distributors.length){
         const distributor=distributors[cursor++];
         const platforms=subaccountPlatforms || await read('/cp/beiwo/rechargeData/platformList.do',{distributor_id:distributor.id});
+        for (const {cn_name} of platforms) if (cn_name) platformGroups.add(String(cn_name).trim());
         for(const platform of platforms.filter(p=>String(p.cn_name || '').includes(appType || '抖音'))){
           if (scope && String(platform.id)!==scope.session_platform_id) continue;
           const packages=await read('/cp/beiwo/rechargeData/packageList.do',{platformId:String(platform.id),distributor_id:distributor.id});
@@ -95,6 +96,6 @@ export async function fhNativeSession({ idAnchor, scope, authOnly, appType = '�
     };
     await Promise.all(Array.from({length:Math.min(4,distributors.length)},worker));
     miniapp.sort((a,b)=>a.名.localeCompare(b.名)||a.id.localeCompare(b.id));
-    return {whoami,identitySource:'getUname.USERNAME',miniapp};
+    return {whoami,identitySource:'getUname.USERNAME',miniapp,platformGroups:[...platformGroups.values()]};
   } catch(e) {return {error:'session-read-failed',detail:String(e.message||e).slice(0,250)};}
 }

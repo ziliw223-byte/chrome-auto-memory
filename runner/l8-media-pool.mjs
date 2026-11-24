@@ -6,6 +6,7 @@ import {executionDigest} from './acc-set-context.mjs';
 import {followMaterialBook,followPlatforms} from './panel/l8-material-title.mjs';
 import {receiptBook} from './l8-project-material.mjs';
 import {directSubmitJournal, mediaSubmitJournal} from './l4-submit-journal.mjs';
+import {isProvenPreSubmitFailure} from './l4-recovery-store.mjs';
 const runner = path.dirname(fileURLToPath(import.meta.url));
 export function mediaIds(values) {
   if (!Array.isArray(values) || !values.length || values.some(id=>
@@ -61,10 +62,7 @@ export function mediaHistory({records,appends=[],history,account,ignoreId,chain=
     const result=r.result||{}, status=result.submitState?.status;
     // Older runners can omit the submit receipt when they exit during preparation.
     // A settled init failure with a released (or unallocated) slot never reached submit.
-    if (r.status === 'settled' && result.saveState === 'not-sent' && result.saveStage === 'init' &&
-        result.timeout === false && ['released','not-allocated'].includes(result.ledger) &&
-        status === 'unknown' && result.submitState.reason === 'receipt-missing' &&
-        !result.taskId && !result.submitState.taskId && !result.strategyId && !result.error) continue;
+    if (r.status === 'settled' && isProvenPreSubmitFailure(result)) continue;
     const submitted=['accepted','verified'].includes(status);
     const accepted=submitted && /^[1-9]\d*$/.test(String(result.submitState?.taskId || result.taskId || ''));
     if (!submitted && !(r.status==='running' || ['pending','unknown'].includes(status) || result.saveState==='unknown')) continue;

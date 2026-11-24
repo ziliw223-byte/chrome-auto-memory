@@ -3370,11 +3370,14 @@ async function recoverL4(body) {
   if(L4_RECOVERY_ACTIVE.has(record.id))return {ok:false,error:'recovery-busy',note:'原请求仍在执行，未重复派发',recovery:L4_RECOVERY.view(record)};
   if(record.result?.ok)return {...record.result,recovery:L4_RECOVERY.view(record)};
   const requested=String(body.action||'reconcile');
+  const expected=recoveryAction(record.result);
+  if(requested==='reconcile' && expected==='create-retry' && record.status==='settled') {
+    return {...record.result,ok:false,recovery:L4_RECOVERY.view(record)};
+  }
   if (requested === 'reconcile' && record.status === 'settled') {
     const corrected = await reconcileLegacyDirectCollision(record);
     if (corrected) return corrected;
   }
-  const expected=recoveryAction(record.result);
   if(record.status==='running'&&!record.result?.strategyId&&!record.prepared)return {ok:false,error:'recovery-unresolved',saveState:record.result?.saveState||'unknown',note:'执行曾中断且缺精确策略ID，保持待核对，不重建',recovery:L4_RECOVERY.view(record)};
   if(requested==='reconcile'&&expected==='create-retry')return {...record.result,ok:false,recovery:L4_RECOVERY.view(record)};
   if(requested!==expected && !(requested==='reconcile'&&record.prepared))return {ok:false,error:'recovery-action-changed',note:'恢复权限已变化，请按最新状态操作',recovery:L4_RECOVERY.view(record)};

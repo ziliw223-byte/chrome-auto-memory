@@ -5,6 +5,7 @@ import path from 'node:path';
 import {planAutoFollow,openAutoFollow} from './l8-auto-follow.mjs';
 import {planMediaTargets,mediaHistory,selectedPool,readPoolHistory,rememberPool,assertMediaEcho,checkMediaSend,reconcileMediaHistory} from './l8-media-pool.mjs';
 import {mediaSubmitJournal} from './l4-submit-journal.mjs';
+import {recoveryAction} from './l4-recovery-store.mjs';
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'media-follow-'));
 try{
   const book='测试甲书',name='top-测试甲书-261120',platform='fh';
@@ -52,9 +53,11 @@ try{
   const beforeSubmit={...record,result:{saveState:'not-sent',saveStage:'init',timeout:false,ledger:'released',
     submitState:{status:'unknown',reason:'receipt-missing',taskId:''}}};
   assert.doesNotThrow(()=>checkMediaSend(facts([beforeSubmit])(platform,book),ids,1e10));
+  assert.equal(recoveryAction({...beforeSubmit.result,autoSubmit:true}),'create-retry');
   for (const change of [{saveStage:'direct-submit'},{timeout:true},{ledger:'quarantined'},{taskId:'42'}]) {
     const uncertain={...beforeSubmit,result:{...beforeSubmit.result,...change}};
     assert.throws(()=>checkMediaSend(facts([uncertain])(platform,book),ids,1e10));
+    assert.equal(recoveryAction({...uncertain.result,autoSubmit:true}),'reconcile');
   }
   const file=path.join(root,'queue.json'),executed=[];
   const options={configured:()=>true,execute:async(_a,_b,t)=>{executed.push(t.advertiserIds);return {status:'accepted'};}};

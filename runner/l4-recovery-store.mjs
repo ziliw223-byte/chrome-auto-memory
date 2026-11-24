@@ -5,8 +5,15 @@ import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const clone = x => JSON.parse(JSON.stringify(x));
+export function isProvenPreSubmitFailure(result = {}) {
+  const submission = result.submitState;
+  return result.saveState === 'not-sent' && result.saveStage === 'init' && result.timeout === false &&
+    ['released','not-allocated'].includes(result.ledger) && submission?.status === 'unknown' &&
+    submission.reason === 'receipt-missing' && !submission.taskId && !result.taskId && !result.strategyId && !result.error;
+}
 export function recoveryAction(result = {}) {
   if (result.ok === true || (result.autoSubmit === true && result.saveState === 'not-sent' && result.submitState?.reason === 'duplicate-blocked')) return 'none';
+  if (isProvenPreSubmitFailure(result)) return 'create-retry';
   if (result.autoSubmit === true && ['pending','accepted','unknown'].includes(result.submitState?.status)) return 'reconcile';
   if (result.saveState === 'not-sent') return 'create-retry';
   if (['saved','verified'].includes(result.saveState) && result.strategyId && result.autoSubmit === true && result.submitState?.status === 'failed' && result.submitState.reason !== 'duplicate-blocked') return 'submit-resume';

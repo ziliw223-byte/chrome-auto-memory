@@ -15,7 +15,7 @@ import { buildMaterialEntry } from './cl-submit-api.mjs';
 
 const [portArg, mode, kwArg, dayArg] = process.argv.slice(2);
 const PORT = +(portArg || process.env.CL_PORT || 9225);
-const DAY = String(dayArg ?? '7');
+const DAY = dayArg ?? null;
 if (!['search', 'check', 'entry', 'carousel-search', 'carousel-check', 'group'].includes(mode) || !kwArg) {
   console.error('用法: node runner/cl-matsearch.mjs <port> <search 关键词|check 素材名|entry material_id> [day_time]');
   process.exit(1);

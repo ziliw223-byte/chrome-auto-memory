@@ -21,7 +21,7 @@ export async function openProjectApi(snapshot,login,request=fetch) {
       const data=await post('/Material/Manage/lists',materialSearchBody(name));
       if (!Array.isArray(data?.list)) throw Error('创意云未返回素材列表');
       const total=data.page_info?.total_count;
-      if (mode==='search') return {ok:true,mode,kw:name,day:'7',total:total??data.list.length,candidates:data.list.map(pickLite)};
+      if (mode==='search') return {ok:true,mode,kw:name,day:null,total:total??data.list.length,candidates:data.list.map(pickLite)};
       const hit=data.list.find(row=>row.material_name===name);
       if (!hit) return {ok:true,mode,name,found:false,near:data.list.slice(0,5).map(pickLite),
         exactLookupComplete:total==null?data.list.length<100:Number(total)<=data.list.length};

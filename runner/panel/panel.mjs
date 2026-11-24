@@ -1976,7 +1976,7 @@ async function nbIngestOnce(body, emit = () => {}) {
   }
   if (oceanSession) nbPort = oceanSession.port;
   if (pageLibrary) {
-    try { ebpId = await openOceanLibraryForSession(oceanSession.port, setLib); }
+    try { ebpId = await openOceanLibraryForSession(oceanSession.port, setLib, { onRefresh: () => emit({ log:'巨量页面异常，刷新一次后重新核对组织和商品库' }) }); }
     catch (error) { return { ok:false, error:'library-auto-open-failed', note:error.message }; }
   }
   const portLease = holdWorkPort(nbPort);
@@ -2160,7 +2160,7 @@ async function nbVerifyOnce(body, emit = () => {}) {
   if (pageLibrary) {
     const expectedOrg = String(body.ebpid || '');
     if (!/^\d+$/.test(expectedOrg)) return { ok:false, error:'ingest-organization-required', note:'缺少入库时核验的巨量组织 ID' };
-    try { ebpId = await openOceanLibraryForSession(oceanSession.port, setLib, { expectedOrg }); }
+    try { ebpId = await openOceanLibraryForSession(oceanSession.port, setLib, { expectedOrg, onRefresh: () => emit({ log:'巨量页面异常，刷新一次后重新核对组织和商品库' }) }); }
     catch (error) { return { ok:false, error:'library-auto-open-failed', note:error.message }; }
   }
   holdWorkPort(nbPort);

@@ -74,8 +74,24 @@ export async function prepareOceanLibrary(ctx, libId, { expectedOrg = '', sleep 
 
 export async function openOceanLibraryForSession(port, libId, options) {
   const ctx = await connectSessionPage(port, {host:'business.oceanengine.com'});
-  try { return await prepareOceanLibrary(ctx, libId, options); }
+  try { return await prepareOceanLibraryWithRefresh(ctx, libId, options); }
   finally { ctx.close(); }
+}
+
+export async function prepareOceanLibraryWithRefresh(ctx, libId, { onRefresh, sleep = wait, ...options } = {}) {
+  try { return await prepareOceanLibrary(ctx, libId, { ...options, sleep }); }
+  catch (error) {
+    if (!/^session-command-(?:failed|timeout):Runtime\.evaluate$/.test(error?.message || '') &&
+        !/^巨量商品库(?:列表|详情页)打开失败$/.test(error?.message || '')) throw error;
+    onRefresh?.();
+    await ctx.send('Page.reload', { ignoreCache: true });
+    for (let attempt = 0; attempt < 12; attempt++) {
+      await sleep(500);
+      const ready = await ctx.ev("location.origin === 'https://business.oceanengine.com' && document.readyState !== 'loading'").catch(() => false);
+      if (ready) return prepareOceanLibrary(ctx, libId, { ...options, sleep });
+    }
+    throw Error('巨量页面刷新后仍未就绪');
+  }
 }
 
 export async function assertOceanDetailScope(ctx, { ebpid, libId }) {

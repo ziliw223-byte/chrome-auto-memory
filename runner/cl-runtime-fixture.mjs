@@ -3,7 +3,7 @@ import { buildThin } from './cfg2thin.mjs';
 const copy = value => JSON.parse(JSON.stringify(value));
 const invalid = code => { throw Object.assign(new Error('submit-config-invalid:' + code), { exit: 4 }); };
 const present = value => value !== undefined && value !== null && String(value).trim() !== '';
-export function buildRuntimeFixture(config, { strategyId = '', bookName = '' } = {}) {
+export function buildRuntimeFixture(config, { strategyId = '', bookName = '', wholePromotionLink = false } = {}) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) invalid('config-missing');
   const cfg = copy(config), accounts = cfg.selectAccountList;
   if (!Array.isArray(accounts) || !accounts.length || accounts.some(a => !present(a?.advertiser_id) || !present(a?.media_account_id))) invalid('account-map-missing');
@@ -11,24 +11,49 @@ export function buildRuntimeFixture(config, { strategyId = '', bookName = '' } =
   if (!present(cfg.selectedMicroApp?.instance_id) || !present(cfg.selectedMicroApp?.name)) invalid('miniapp-missing');
   if (!Array.isArray(cfg.selectedProducts) || !cfg.selectedProducts.length || cfg.selectedProducts.some(p => !present(p?.product_id))) invalid('products-missing');
   if (!Array.isArray(cfg.selectedAwemes) || !cfg.selectedAwemes.length || cfg.selectedAwemes.some(a => !present(a?.aweme_id))) invalid('awemes-missing');
-  if (!present(cfg.microLink?.autoPath) || cfg.microLink.autoParams == null) invalid('launch-missing');
+  let promotionLink;
+  if (wholePromotionLink) {
+    const anchor = cfg.nativeAnchor;
+    if (anchor?.microGamePathSource !== 'manual' || anchor.microGamePathMode !== 'by_product') invalid('wechat-launch-mode');
+    const links = accounts.map(a => anchor.microGamePathProductMap?.[`${a.advertiser_id}|0`]);
+    promotionLink = links[0];
+    if (typeof promotionLink !== 'string' || !promotionLink.trim() || links.some(link => link !== promotionLink)) invalid('wechat-launch-map');
+  } else if (!present(cfg.microLink?.autoPath) || cfg.microLink.autoParams == null) invalid('launch-missing');
   if (!Array.isArray(cfg.targetingConfig?.selectedPackages)) invalid('audience-source-missing');
   if (cfg.titleConfig?.titlePackage === undefined) invalid('title-source-missing');
   if (!Array.isArray(cfg.namingRuleConfig?.list) || !cfg.namingRuleConfig.list.length) {
     if (!present(cfg.namingRule?.projectName)) invalid('naming-missing');
     cfg.namingRuleConfig = { ...cfg.namingRuleConfig, list: [{ ...cfg.namingRule, projectName: cfg.namingRule.projectName }] };
   }
-  const thin = copy(buildThin(cfg)), fat = copy(thin);
+  const thin = copy(buildThin(cfg));
+  if (wholePromotionLink) {
+    Object.assign(thin.native_anchor_config, {
+      micro_game_path_mode: 'by_product',
+      micro_game_path_project_map: {},
+      micro_game_path_product_map: Object.fromEntries(accounts.map(a => [`${a.advertiser_id}|0`, promotionLink])),
+    });
+    delete thin.micro_link_config.auto_path;
+    delete thin.micro_link_config.auto_params;
+  }
+  const fat = copy(thin);
   fat.audience_config.selected_packages = copy(cfg.targetingConfig.selectedPackages);
   fat.title_config.titlePackage = copy(cfg.titleConfig.titlePackage);
-  return { source: 'final-strategy-config-v1', meta: { strategyId: String(strategyId), book: String(bookName) }, thin, fat };
+  return { source: 'final-strategy-config-v1', meta: { strategyId: String(strategyId), book: String(bookName) }, thin, fat, promotionLink };
 }
 const queryEntries = value => JSON.stringify([...new URLSearchParams(String(value)).entries()].sort((a,b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])));
-export function assertPreviewLaunch(preview, autoPath, autoParams) {
+export function assertPreviewLaunch(preview, autoPath, autoParams, promotionLink) {
+  if (promotionLink !== undefined) {
+    const separator = promotionLink.indexOf('?');
+    autoPath = separator === -1 ? promotionLink : promotionLink.slice(0, separator);
+    autoParams = separator === -1 ? '' : promotionLink.slice(separator + 1);
+  }
   if (!present(autoPath) || autoParams == null) invalid('launch-missing');
   const groups = preview?.preview_area?.projectsByAccount;
   const rows = Array.isArray(groups) ? groups.flatMap(a => Array.isArray(a.projects) ? a.projects : []) : [];
-  if (!rows.length || rows.some(r => String(r.microStartPath ?? '') !== String(autoPath) || r.microStartParams == null || queryEntries(r.microStartParams) !== queryEntries(autoParams)))
+  if (!rows.length || rows.some(r => {
+    if (promotionLink !== undefined && r.microStartPath === promotionLink && !r.microStartParams) return false;
+    return String(r.microStartPath ?? '') !== String(autoPath) || r.microStartParams == null || queryEntries(r.microStartParams) !== queryEntries(autoParams);
+  }))
     throw Object.assign(new Error('preview-launch-mismatch:启动页面或完整启动参数回显不一致，禁止提交'), { exit: 4 });
   return true;
 }

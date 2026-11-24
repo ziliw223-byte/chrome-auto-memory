@@ -665,14 +665,14 @@ async function verifySubmittedTask({ ev, taskId, namingCode, products, awemes, b
   return { ok:true, taskId };
 }
 
-async function chainCore({ scheduledAt, port, bookName, namingCode, materials, matIds, groupIds, groupNames, strategyId, go, chainKey, taskName, tplKey, products, autoPath, autoParams, awemes, config, acct = 'A', direct = false, requestId = '', platform = '', bid = '' }) {
+async function chainCore({ scheduledAt, port, bookName, namingCode, materials, matIds, groupIds, groupNames, strategyId, go, chainKey, taskName, tplKey, products, autoPath, autoParams, awemes, config, wholePromotionLink, acct = 'A', direct = false, requestId = '', platform = '', bid = '' }) {
   const fail = (msg, exit) => Object.assign(new Error(msg), { exit });
   // 模板 fixture 路由（2026-11-17 P4）：CL_SUBMIT_TPL env 最高 > cl-submit-tpl-<tplKey>.json（如 常规番茄）> CLI 缺省（dry 取证档）。
   //   tplKey 由调用方按「链+平台+账号」拼（B/C 带 -B/-C 后缀——投放账户/抖音号随账号不同，共用 A fixture=错账户）。
   // ⛔ 缺 fixture 一律报错禁发——禁回落默认（九州）fixture 真发（错商品/落地页=大事故）；新平台先 --extract-tpl 取证落 fixture。
   if (direct && (!config || !chainKey || (go && !requestId))) throw fail('submit-config-invalid:direct-context-missing', 4);
   let fx;
-  if (config != null) fx = buildRuntimeFixture(config, { strategyId, bookName });
+  if (config != null || wholePromotionLink) fx = buildRuntimeFixture(config, { strategyId, bookName, wholePromotionLink });
   else {
     const fxPath = process.env.CL_SUBMIT_TPL || (tplKey ? path.join(TMP, `cl-submit-tpl-${tplKey}.json`) : TPL_FILE);
     if (!fs.existsSync(fxPath)) throw fail('submit-template-missing:提交模板 fixture 缺失，当前档未取证；禁止借用其他档', 4);
@@ -688,7 +688,7 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
     if (!direct && !Number(strategyId)) throw fail(`真发必须显式传业务策略 ID（from_create_id）——fixture meta 兜底(${sid})仅供 dry 取证；错策略=空链接/错商品任务`, 2);
     if (!Array.isArray(products) || !products.length || !products[0].product_id) throw fail('真发缺 selectedProducts（书的商品行）——禁用 fixture 固化商品（取证样本）', 4);
     if (!Array.isArray(awemes) || !awemes.length || !awemes[0].aweme_id) throw fail('真发缺 awemes（书的抖音号行）——禁用 fixture 固化号（取证样本；B 逐本分号必错）', 4);
-    if (autoPath == null || autoParams == null || !String(autoPath)) throw fail(`真发缺启动两参（autoPath/autoParams）——P4 空链接事故根因，禁发（autoPath=${autoPath} autoParams=${autoParams ? '有' : '空'}）`, 4);
+    if (!wholePromotionLink && (autoPath == null || autoParams == null || !String(autoPath))) throw fail(`真发缺启动两参（autoPath/autoParams）——P4 空链接事故根因，禁发（autoPath=${autoPath} autoParams=${autoParams ? '有' : '空'}）`, 4);
   }
 
   const record = direct && go && requestId ? openRecoveryStore().read(requestId) : null;
@@ -747,7 +747,7 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
       console.log(`[api] 图文组条目 ${mats.filter(m => m.material_type === 'carousel').length} 条已构造并合并（14 键白名单）`);
     }
 
-    const bookVars = { namingCode, materials: mats, products, autoPath, autoParams, awemes }; // 五变量（P4 根治＋B 解禁补 awemes）
+    const bookVars = { namingCode, materials: mats, products, autoPath: wholePromotionLink ? null : autoPath, autoParams: wholePromotionLink ? null : autoParams, awemes }; // 五变量（P4 根治＋B 解禁补 awemes）
     const payload = applyBookVars(thinTpl, { ...bookVars, expandGroups: false }); // 薄档：groups 不带三桶（真身对齐）
     // ② preview（只读）
     console.log('[api] POST preview …');
@@ -787,7 +787,7 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
     }
 
     // Check every preview project against the complete launch contract for all platforms, including dry validation.
-    if (go || (autoPath != null && autoParams != null)) assertPreviewLaunch(preResp, autoPath, autoParams);
+    if (wholePromotionLink || go || (autoPath != null && autoParams != null)) assertPreviewLaunch(preResp, autoPath, autoParams, fx.promotionLink);
 
     // ③ checkUnique（只读）
     console.log('[api] POST checkUnique …');
@@ -953,11 +953,11 @@ export async function readRecoveryStrategy(port,strategyId,expected=null) {
  *  { port, bookName, namingCode, matIds, groupIds, groupNames, chainKey, strategyId, dry, tpl, products, autoPath, autoParams }
  *  strategyId=业务策略 ID（from_create_id，真发必传）；products=书的商品行 selectedProducts；
  *  autoPath/autoParams=启动两参（P4 空链接事故根治）；matIds=选素材人工闸产物；groupIds=图文组闸产物（P3，与 matIds 至少其一）。 */
-export async function submitChainApi({ scheduledAt, port, bookName, namingCode, matIds, groupIds, groupNames, chainKey, strategyId, dry, tpl, products, autoPath, autoParams, awemes, config, acct, direct = false, requestId = '', platform = '', bid = '' }) {
+export async function submitChainApi({ scheduledAt, port, bookName, namingCode, matIds, groupIds, groupNames, chainKey, strategyId, dry, tpl, products, autoPath, autoParams, awemes, config, wholePromotionLink, acct, direct = false, requestId = '', platform = '', bid = '' }) {
   if (!port || !bookName) throw Object.assign(new Error('submitChainApi 缺 port/bookName'), { exit: 2 });
   const hasMats = Array.isArray(matIds) && matIds.length, hasGroups = Array.isArray(groupIds) && groupIds.length;
   if (!hasMats && !hasGroups) throw Object.assign(new Error('缺素材：须经「选素材」人工闸给 matIds 或 groupIds（空素材禁提交，防模板原素材误上）'), { exit: 4 });
-  return chainCore({ scheduledAt, port, bookName, namingCode, matIds: hasMats ? matIds : [], groupIds: hasGroups ? groupIds : [], groupNames: groupNames || [], strategyId: strategyId || 0, go: !dry, chainKey: chainKey || '', tplKey: tpl || '', products, autoPath, autoParams, awemes, config, acct: acct || 'A', direct, requestId, platform, bid });
+  return chainCore({ scheduledAt, port, bookName, namingCode, matIds: hasMats ? matIds : [], groupIds: hasGroups ? groupIds : [], groupNames: groupNames || [], strategyId: strategyId || 0, go: !dry, chainKey: chainKey || '', tplKey: tpl || '', products, autoPath, autoParams, awemes, config, wholePromotionLink, acct: acct || 'A', direct, requestId, platform, bid });
 }
 
 // CLI 网络档包装（退出码=文档契约；逻辑全在 chainCore）

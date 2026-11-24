@@ -417,6 +417,7 @@ const runSubmitChain = async ({ strategyId, products, autoPath, autoParams, awem
       autoParams: autoParams != null ? autoParams : null,
       awemes: awemes || null,
       config: config || null,
+      wholePromotionLink: B_SET?.route === 'wechat',
       dry: process.env.CL_SUBMIT_DRY === '1',
       acct: acc(),   // 2026-11-17 BC 解禁：台账按账号隔离（AB 对发同书互不撞 12h 窗）
       // 2026-11-17 fixture 路由：cl-submit-tpl-<常规|NB><平台>[-B|-C].json，缺=报错禁回落；
@@ -1409,7 +1410,7 @@ if (process.env.CL_UI !== '1') {
     const hasSubmitMats = (process.env.CL_MAT_IDS || '').split(',').filter(Boolean).length || (process.env.CL_MAT_GROUP_IDS || '').replace(/^\[|\]$/g, '').split(',').filter(Boolean).length;   // 2026-11-20 P3：图文组也算提交素材
     if (process.env.CL_SUBMIT === '1' && hasSubmitMats) {
       try {
-        buildRuntimeFixture(cfg, { bookName: BOOK_FULL || BOOK }); // pure validation before any strategySave
+        buildRuntimeFixture(cfg, { bookName: BOOK_FULL || BOOK, wholePromotionLink: B_SET?.route === 'wechat' });
         submitBookVars.config = JSON.parse(JSON.stringify(cfg));
       } catch (e) { stop(String(e.message || e), 2); }
     }

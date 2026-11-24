@@ -1138,6 +1138,14 @@ function afDzSyncPrimary(){ // 点众双槽各自取回后，兼容旧档的顶�
     if (account) nd.account = account;
   }
 }
+function afQmAccountLabel() {
+  const app = AF_DRAFT?.plats?.七猫?.miniapp;
+  if (!app) return '请先选择小程序';
+  const matches = (AF_MP_CAND.七猫 || []).filter(item => item.名 === app && item.qmAccount);
+  if (matches.length === 1) return matches[0].qmAccount;
+  return (AF_MP_CAND.七猫 || []).some(item => item.名 === app && 'qmAccount' in item)
+    ? '未找到唯一匹配的账号' : '请刷新小程序';
+}
 function afMpRow(p){ // 小程序行：点众=只读显示（2026-11-17 作者令⑨「账号→小程序行删除，但还是要探针小程序并显示出来」）；其余=下拉+刷新小程序
   if (p === '点众') {
     const n = AF_DRAFT.plats['点众'] || {};
@@ -1175,7 +1183,7 @@ function afMpRow(p){ // 小程序行：点众=只读显示（2026-11-17 作者�
   const auth = !afLoginReady(p);
   const gate = noAcct ? ' disabled title="先填账号和密码"' : auth ? ' disabled title="先完成登录测试"' : '';
   return `<div class="af-row"><span class="k">小程序</span><select class="inp af-mp" style="width:270px" data-mp="${esc(p)}"${gate}>${opts.join('')}</select>
-    <button type="button" class="mini" data-mpprobe="${esc(p)}"${gate}>刷新小程序</button><span class="hint" data-mpprobemsg="${esc(p)}"></span></div>`;
+    <button type="button" class="mini" data-mpprobe="${esc(p)}"${gate}>刷新小程序</button><span class="hint" data-mpprobemsg="${esc(p)}"></span></div>${p === '七猫' ? `<div class="af-row"><span class="k">推广账号</span><span data-qm-account>${esc(afQmAccountLabel())}</span></div>` : ''}`;
 }
 // ── 账户池「测试登录」：2026-11-17 五平台有头+5s缓存，其余无头自动登录 ──
 // 凤凰网同样走测试登录；验证码在独立有头窗口人工完成，不自动填登。
@@ -2064,6 +2072,8 @@ document.getElementById('accSetForm').addEventListener('click', e => {   // 2026
   const b = e.target.closest('button[data-probe]'); if (b) afProbe(b.dataset.probe, b);
 });
 function afRefreshGates(){ // 凭据输入只更新闸门，不重建 DOM，避免账号失焦时把正在输入的密码框替换掉
+  const qmAccount = document.querySelector('#afPlats [data-qm-account]');
+  if (qmAccount) qmAccount.textContent = afQmAccountLabel();
   if (!AF_DRAFT || !AF_DRAFT.plats) return;
   const plats = AF_DRAFT.plats;
   document.querySelectorAll('#afPlats button[data-acctprobe]').forEach(b => {

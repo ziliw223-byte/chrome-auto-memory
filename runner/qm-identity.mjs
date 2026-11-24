@@ -36,7 +36,8 @@ export function qmAppCandidates(response, body, platform) {
       if (!id || id === '0' || !name || name === '全部') continue;
       const options = Number(payload.data.role) === 1 ? item.children : payload.data.optimizer_option;
       const accounts = (Array.isArray(options) ? options : options ? [options] : [])
-        .map(option => String(option?.value ?? '').trim()).filter(value => value && value !== '0');
+        .map(option => ({ id: String(option?.value ?? '').trim(), name: String(option?.label ?? '').trim() }))
+        .filter(account => account.id && account.id !== '0');
       candidates.set(`${code}:${id}`, { 名:name, id, projectId:code, accounts });
     }
   }
@@ -45,7 +46,7 @@ export function qmAppCandidates(response, body, platform) {
 
 export function qmSelectorScope(candidates, appName, accountId) {
   const matches = candidates.filter(candidate => candidate.名 === appName &&
-    candidate.projectId && candidate.accounts.includes(accountId));
+    candidate.projectId && candidate.accounts.some(account => account.id === accountId));
   if (matches.length !== 1) return null;
   const [{projectId, id:appId}] = matches;
   return {projectId, appId, accountId};

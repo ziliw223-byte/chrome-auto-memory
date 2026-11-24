@@ -258,7 +258,12 @@ if (QM_LIST_APP) {
     expectedId: QM_EXPECTED_ANCHOR, appPlatform: WANT_PLATFORM, timeoutMs: 16000,
   });
   await new Promise(resolve => process.stdout.write(JSON.stringify({
-    小程序平台: result.appPlatform, 小程序: result.candidates.map(({名,id}) => ({名,id})), 登录身份: { 账号: result.accountId },
+    小程序平台: result.appPlatform,
+    小程序: result.candidates.map(({名,id,accounts}) => {
+      const account = accounts.find(option => option.id === result.accountId);
+      return {名,id,qmAccount:account ? account.name || account.id : ''};
+    }),
+    登录身份: { 账号: result.accountId },
   }) + '\n', resolve));
   process.exit(0);
 }

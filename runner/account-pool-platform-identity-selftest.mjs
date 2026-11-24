@@ -51,7 +51,7 @@ const matching = await readQmIdentity(same.ctx, { expectedId: '101', timeoutMs: 
 check('native signed response returns real account ID and removes event listener', () => { assert.equal(matching.accountId, '101'); assert.equal(same.listeners.size, 0); assert.deepEqual(same.commands.map(item => item.method), ['Network.enable', 'Page.getFrameTree', 'Page.reload', 'Network.getResponseBody']); assert.equal(same.commands.at(-1).params.requestId, 'native-fixture'); });
 const projectList = [
   {label:'微信小程序',value:'reader_paid_wxminiapp',children:[{label:'全部',value:'0'},{label:'样例阅读',value:'wx-100',children:[{value:'202'},{value:'101'}]}]},
-  {label:'抖音小程序',value:'reader_paid_dyminiapp',children:[{label:'样例阅读',value:'dy-200',children:[{value:'303'}]}]},
+  {label:'抖音小程序',value:'reader_paid_dyminiapp',children:[{label:'样例阅读',value:'dy-200',children:[{value:'303',label:'Qimao07'}]}]},
 ];
 const selector = JSON.stringify({code:200,data:{role:1,project_list:projectList}});
 const wechatFixture=qmFixture({selector});
@@ -61,7 +61,7 @@ check('native selector resolves the verified account even when it is second',()=
 check('selector and account use a single fresh page load without clicks',()=>assert.deepEqual(wechatFixture.commands.map(c=>c.method),['Network.enable','Page.getFrameTree','Page.reload','Network.getResponseBody','Network.getResponseBody']));
 const dy=await readQmIdentity(qmFixture({selector}).ctx,{expectedId:'101',appPlatform:'抖音小程序',timeoutMs:50});
 check('same-name Douyin app uses its own account options',()=>{
-  assert.deepEqual(dy.candidates,[{名:'样例阅读',id:'dy-200',projectId:'reader_paid_dyminiapp',accounts:['303']}]);
+  assert.deepEqual(dy.candidates,[{名:'样例阅读',id:'dy-200',projectId:'reader_paid_dyminiapp',accounts:[{id:'303',name:'Qimao07'}]}]);
   assert.equal(qmSelectorScope(dy.candidates,'样例阅读','101'),null);
 });
 const optimizerSelector = JSON.stringify({code:200,data:{role:2,project_list:projectList,optimizer_option:[{value:'101'}]}});

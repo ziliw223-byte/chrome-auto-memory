@@ -136,7 +136,7 @@ const matchRows = rows => {
 // ── P3（2026-10-31 作者令优化时间）：API 主路——逐本服务端候选集过滤（<1s/本，原 UI 翻页 4 页 ≈1-2min）──
 //   接口复用 ocean-add dupCheck 同款 product/list（productName 服务端过滤，返回集必含精确同名行）；
 //   命中判据 = 精确同名 +（cat 空或含都市生活）+（status 空或含正常）；任何不确定（命中但字段不符/接口异常）
-//   一律**留 miss 走下方 UI 翻页复核**——零误判风险，UI 段原样保留为兜底。
+//   留 miss 走下方 UI 复核。
 //   页面导航一次（页内 fetch 需 business.oceanengine.com 域），全部本复用同页。
 if (PREPARED_LIBRARY) await assertOceanDetailScope({ ev }, { ebpid: EBPID, libId: LIB_ID });
 else if (VERIFIED_SESSION || process.env.OCEAN_REQUIRE_LIB_ID === '1') await assertOceanScope({ ev, send }, { ebpid: EBPID, libId: LIB_ID, sleep });
@@ -171,22 +171,25 @@ const apiListExpr = name => `(async () => { const csrf=(document.cookie.split(';
       }
     } catch (e) { console.error('API 查询异常（留 UI 复核）:', b, String(e && e.message || e).slice(0, 80)); }
   }
-  if (miss.size) console.error('API 段后仍缺', miss.size, '本 → 回落 UI 翻页复核:', [...miss].join('、'));
+  if (miss.size) console.error('API 段后仍缺', miss.size, '本 → 回落 UI 复核:', [...miss].join('、'));
 }
 let pagerLogged = false;
 // 2026-10-20 修1（verify-miss 根因=批内行可见延迟 + 全库翻页扫描 600s 超时被强杀）：轮数/页数参数化——
 //   网关退避补查轮用 OV_ROUNDS=2/OV_PAGES=12 轻量探测（行可见时前几页即命中，秒级）；缺省 4/60 行为不变
 const OV_ROUNDS = +(process.env.OV_ROUNDS || 4);
-const OV_PAGES = +(process.env.OV_PAGES || 60);
+// 商品库按时间倒序。新入库批次至多 10 本时，每轮只刷新并核对第一页。
+const OV_PAGES = BOOKS.length <= 10 ? 1 : +(process.env.OV_PAGES || 60);
 for (let round = 0; round < OV_ROUNDS && miss.size; round++) {
   if (!PREPARED_LIBRARY) await send('Page.navigate', { url: oceanLibraryDetailUrl(EBPID, LIB_ID) });
+  else await send('Page.reload');
   // 首屏出数等待（表头+至少 1 数据行，最多 20s；原固定 6s 会读到空表）
   let boot = [];
   for (let w = 0; w < 20 && boot.length < 2; w++) { boot = await readRows(); if (boot.length < 2) await sleep(1000); }
+  if (PREPARED_LIBRARY) await assertOceanDetailScope({ ev }, { ebpid: EBPID, libId: LIB_ID });
   let scanned = 0, stall = 0, lastAct = '';
   for (; scanned < OV_PAGES && miss.size; scanned++) {
     matchRows(await readRows());
-    if (!miss.size) break;
+    if (!miss.size || OV_PAGES === 1) break;
     const st = (await ev(pagerExpr)) || { kind: 'none', cur: '', nums: [], max: 0, total: 'EVAL-FAIL', nextDis: true };
     if (!pagerLogged) { console.error('翻页态:', JSON.stringify(st)); pagerLogged = true; }
     if (st.kind === 'none') break;                                   // 无翻页控件=单页全表

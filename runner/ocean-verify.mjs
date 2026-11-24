@@ -5,7 +5,7 @@
 //   页码不在当前窗口时先点箭头前移窗口再点数字；激活页无进展即停；首屏等表头+数据行出数；首轮打印翻页态诊断
 import { platformPage } from './login-window-tab.mjs';
 import fs from 'fs';
-import { assertOceanScope, oceanLibraryDetailUrl } from './ocean-scope-guard.mjs';
+import { assertOceanScope, assertOceanDetailScope, isOceanLibraryDetail, oceanLibraryDetailUrl } from './ocean-scope-guard.mjs';
 import { checkVerifiedSession, probeSessionVersion } from './probe-session-guard.mjs';
 import { fileURLToPath as sessionFilePath } from 'node:url';
 import { dirname as sessionDir, resolve as sessionResolve } from 'node:path';
@@ -40,11 +40,17 @@ if (WANT_LIB && !NB_OK && String(LIB_ID) !== String(WANT_LIB)) {
 }
 console.log(`[ocean-verify] 账号=${acc()} 档=${isT1() ? '一类' : '二类'} port=${PORT} 分库=${envBFile()} libId=${LIB_ID}${NB_OK ? '(显式指定库/NB 批查)' : ''}`);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const MANUAL_LIBRARY = process.env.OCEAN_MANUAL_LIBRARY === '1';
 const getPage = async (targetId = '') => {
   const pages = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+  if (MANUAL_LIBRARY) return pages.find(tab => tab.type === 'page' && (!targetId || tab.id === targetId) && isOceanLibraryDetail(tab.url, EBPID, LIB_ID));
   return platformPage(pages, 'https://business.oceanengine.com', targetId);
 };
 let page = await getPage();
+if (MANUAL_LIBRARY && (!page || !VERIFIED_SESSION)) {
+  console.error(`回查前请保留已打开的巨量商品库详情页（组织 ${EBPID}，库 ${LIB_ID}）`);
+  process.exit(4);
+}
 if (!page) { console.error('9224 无页面'); process.exit(1); }
 // 2026-11-09 RCA 根治（与 ocean-add 同批：9368 renderer 僵死实锤）：回查开跑前（只读零写入）对本跑手要连的
 //   target 探 Runtime.evaluate '1'，僵 → hardRestartPort 重拉重取；不自愈（CHROME_AGENT）/重探仍僵 → 维持旧行为。
@@ -132,11 +138,14 @@ const matchRows = rows => {
 //   命中判据 = 精确同名 +（cat 空或含都市生活）+（status 空或含正常）；任何不确定（命中但字段不符/接口异常）
 //   一律**留 miss 走下方 UI 翻页复核**——零误判风险，UI 段原样保留为兜底。
 //   页面导航一次（页内 fetch 需 business.oceanengine.com 域），全部本复用同页。
-if (VERIFIED_SESSION || process.env.OCEAN_REQUIRE_LIB_ID === '1') await assertOceanScope({ ev, send }, { ebpid: EBPID, libId: LIB_ID, sleep });
+if (MANUAL_LIBRARY) await assertOceanDetailScope({ ev }, { ebpid: EBPID, libId: LIB_ID });
+else if (VERIFIED_SESSION || process.env.OCEAN_REQUIRE_LIB_ID === '1') await assertOceanScope({ ev, send }, { ebpid: EBPID, libId: LIB_ID, sleep });
 const apiListExpr = name => `(async () => { const csrf=(document.cookie.split(';').map(s=>s.trim()).find(s=>s.startsWith('csrftoken='))||'').slice(10)||''; const r=await fetch('/api/ebp/macro_asset/platform_dpa/product/list?ebpid=${EBPID}',{method:'POST',headers:{'Content-Type':'application/json','x-csrftoken':csrf},credentials:'include',body:JSON.stringify({platformId:'${LIB_ID}',pageSize:50,page:1,reviewStatus:'0',productName:${JSON.stringify(name)}})}); const j=await r.json(); return JSON.stringify({code:j.code,total:(j.data&&j.data.totalCount)||0,hits:((j.data&&j.data.dpaProducts)||[]).filter(x=>String(x.name||'').trim()===${JSON.stringify(name)}).map(x=>({id:x.productID,ot:x.onlineTime==null?'':String(x.onlineTime),cat:(x.category&&x.category.ThirdCategory&&x.category.ThirdCategory.name)||'',status:String(x.status==null?'':x.status)}))}); })()`;
 {
-  await send('Page.navigate', { url: oceanLibraryDetailUrl(EBPID, LIB_ID) });
-  await sleep(3000);
+  if (!MANUAL_LIBRARY) {
+    await send('Page.navigate', { url: oceanLibraryDetailUrl(EBPID, LIB_ID) });
+    await sleep(3000);
+  }
   for (const b of [...miss]) {
     try {
       const raw = await ev(apiListExpr(b));
@@ -170,7 +179,7 @@ let pagerLogged = false;
 const OV_ROUNDS = +(process.env.OV_ROUNDS || 4);
 const OV_PAGES = +(process.env.OV_PAGES || 60);
 for (let round = 0; round < OV_ROUNDS && miss.size; round++) {
-  await send('Page.navigate', { url: oceanLibraryDetailUrl(EBPID, LIB_ID) });
+  if (!MANUAL_LIBRARY) await send('Page.navigate', { url: oceanLibraryDetailUrl(EBPID, LIB_ID) });
   // 首屏出数等待（表头+至少 1 数据行，最多 20s；原固定 6s 会读到空表）
   let boot = [];
   for (let w = 0; w < 20 && boot.length < 2; w++) { boot = await readRows(); if (boot.length < 2) await sleep(1000); }

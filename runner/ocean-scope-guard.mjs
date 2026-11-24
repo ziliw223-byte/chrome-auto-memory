@@ -7,12 +7,32 @@ export function oceanLibraryDetailUrl(ebpid, libId) {
   return url.href;
 }
 
+export function isOceanLibraryDetail(value, ebpid, libId) {
+  if (!/^\d+$/.test(String(ebpid)) || !/^\d+$/.test(String(libId))) return false;
+  try {
+    const url = new URL(value);
+    return url.origin === 'https://business.oceanengine.com' &&
+      url.pathname === `/ebp/asset/dpa/platform/library/${libId}/detail` &&
+      url.searchParams.getAll('ebpid').length === 1 && url.searchParams.get('ebpid') === String(ebpid);
+  } catch { return false; }
+}
+
+export async function assertOceanDetailScope(ctx, { ebpid, libId }) {
+  const current = await ctx.ev('location.href');
+  if (!isOceanLibraryDetail(current, ebpid, libId)) throw Error(`请在工作台的巨量窗口打开商品库详情页（组织 ${ebpid}，库 ${libId}）`);
+  await assertOceanOrganization(ctx, String(ebpid));
+}
+
+async function assertOceanOrganization(ctx, org) {
+  const roots = await ctx.ev(`(async()=>{const r=await fetch('/api/ebp/ebp_info/get_root_ebp',{credentials:'include'});if(!r.ok)return null;const j=await r.json();return j&&Array.isArray(j.data)?j.data.map(x=>String(x.rootId||'')):null;})()`);
+  if (!Array.isArray(roots) || !roots.includes(org)) throw new Error('ocean-organization-not-owned');
+}
+
 // Shared read-only ownership gate. It runs before product upload/save and never chooses another org.
 export async function assertOceanScope(ctx, { ebpid, libId, sleep = ms => new Promise(r => setTimeout(r, ms)), rounds = 12 } = {}) {
   const org = String(ebpid || ''), library = String(libId || '');
   if (!/^\d+$/.test(org) || !/^\d+$/.test(library)) throw new Error('ocean-scope-arguments-invalid');
-  const roots = await ctx.ev(`(async()=>{const r=await fetch('/api/ebp/ebp_info/get_root_ebp',{credentials:'include'});if(!r.ok)return null;const j=await r.json();return j&&Array.isArray(j.data)?j.data.map(x=>String(x.rootId||'')):null;})()`);
-  if (!Array.isArray(roots) || !roots.includes(org)) throw new Error('ocean-organization-not-owned');
+  await assertOceanOrganization(ctx, org);
   const nav = await ctx.send('Page.navigate', { url: `https://business.oceanengine.com/ebp/asset/dpa/platform/list?ebpid=${org}` });
   if (nav?.errorText) throw new Error('ocean-library-navigation-failed');
   for (let n = 0; n < rounds; n++) {

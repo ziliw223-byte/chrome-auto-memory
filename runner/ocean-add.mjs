@@ -9,7 +9,7 @@
 // 前置：有头 Chrome 在 9224（.ocean-profile，登录态长久复用）；被重定向登录页=登录态失效，停下找人过验证
 import { platformPage } from './login-window-tab.mjs';
 import fs from 'fs';
-import { assertOceanScope, oceanLibraryDetailUrl } from './ocean-scope-guard.mjs';
+import { assertOceanScope, assertOceanDetailScope, isOceanLibraryDetail, oceanLibraryDetailUrl } from './ocean-scope-guard.mjs';
 import { checkVerifiedSession, probeSessionVersion } from './probe-session-guard.mjs';
 import { fileURLToPath as sessionFilePath } from 'node:url';
 import { dirname as sessionDir, resolve as sessionResolve } from 'node:path';
@@ -163,11 +163,17 @@ if (!PLATS.includes(PLAT_IN)) {
 const PLAT = PLAT_IN;
 console.log(`书=${BOOK} 起始付费章=${START_CH} 标号=${BIAO} 最低档=${P_MIN} 档位=${PRICE_NB ? '超超小' : '常规'} 男女频=${GENDER_TXT} 版权方=${PLAT} 作者=${AUTHOR}${SHOP !== BOOK ? ' 商品库名=' + SHOP : ''}（闭环：含保存）`);
 
+const MANUAL_LIBRARY = process.env.OCEAN_MANUAL_LIBRARY === '1';
 const getPage = async (targetId = '') => {
   const pages = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+  if (MANUAL_LIBRARY) return pages.find(tab => tab.type === 'page' && (!targetId || tab.id === targetId) && isOceanLibraryDetail(tab.url, EBPID, LIB_ID));
   return platformPage(pages, 'https://business.oceanengine.com', targetId);
 };
 let page = await getPage();
+if (MANUAL_LIBRARY && (!page || !VERIFIED_SESSION)) {
+  console.error(`请在工作台的巨量窗口打开商品库详情页（组织 ${EBPID}，库 ${LIB_ID}）`);
+  process.exit(4);
+}
 if (!page) { console.error('9224 无页面'); process.exit(1); }
 // 2026-11-09 RCA 根治（C·NB 入库卡死实锤：9368 实例 17:38 起跑十几次后目标页 renderer 僵死 → connected 后
 //   Page.enable 30s send-timeout exit 2；/json/version、/json/list 毫秒应答全绿，端口探活探不出这种死——cdp-heal 病灶同款）：
@@ -274,7 +280,7 @@ const dupCheck = async label => {  const t0 = Date.now();
 //      必有一个被 120s timeout 杀掉（t02 `ocean-login 退出码 null` 实证）→ 加 per-port 文件锁串行化补登。
 //   ③ **补登不带已识别的 EBPID**：ocean-login 只能走脆弱的 version-select 点击路 → 补登时下发 OCEAN_EBPID，
 //      直接走其第 4 条直达路 /ebp/home?ebpid=<org>（值来自 env 文件，且与 account.EBPID_T1 双硬校验一致）。
-{
+if (!MANUAL_LIBRARY) {
   const onLoginPg = async () => /\/login/.test(String(await ev('location.href')));
   const onOcean = async () => /oceanengine\.com$/.test(String(await ev('location.host')));
   if (!(await onOcean()) && !(await onLoginPg())) {
@@ -313,18 +319,21 @@ const dupCheck = async label => {  const t0 = Date.now();
 // 2026-11-09 C·NB 契约行（docs/C账号-NB通道-设计.md §4.3）：stdout 契约 = 单行中文 JSON（panel pickContract 扩键识别）
 //   键：书名/商品行ID（大数保真字符串）/商品行名/复用。既有日志不动（本契约靠唯一 JSON 行识别）。
 const emitIngest = (productId, reused) => console.log(JSON.stringify({ 书名: BOOK, 商品行ID: String(productId || ''), 商品行名: SHOP, 复用: !!reused }));
-if (process.env.UI !== '1') {
+if (MANUAL_LIBRARY || process.env.UI !== '1') {
   let saved = false;
   try {
     stage('login');
-    if (VERIFIED_SESSION || process.env.OCEAN_REQUIRE_LIB_ID === '1') {
+    if (MANUAL_LIBRARY) {
+      await assertOceanDetailScope({ ev }, { ebpid: EBPID, libId: LIB_ID });
+      stage('lib-check');
+    } else if (VERIFIED_SESSION || process.env.OCEAN_REQUIRE_LIB_ID === '1') {
       await assertOceanScope({ ev, send }, { ebpid: EBPID, libId: LIB_ID, sleep });
       await send('Page.navigate', { url: detailUrl }); await sleep(3000);
     }
     if (!/oceanengine\.com$/.test(String(await ev('location.host')))) { await send('Page.navigate', { url: detailUrl }); await sleep(3000); }
     // 2026-11-09 C·NB 库名硬校验（design §4）：OCEAN_LIB_NAME=期望库名 → 商品库列表页核对 LIB_ID 行含库名，
     //   缺行/不符 → exit 4 停问，绝不写错库（现行 WANT_LIB 闸对 C 不生效，此档补上）
-    if (process.env.OCEAN_LIB_NAME) {
+    if (!MANUAL_LIBRARY && process.env.OCEAN_LIB_NAME) {
       stage('lib-check');
       const wantLib = String(process.env.OCEAN_LIB_NAME).trim();
       // 2026-11-10 作者令「改」——lib-check 验证戳复用（NB 定制系统库单一，逐本重走列表页纯开销）：
@@ -430,6 +439,7 @@ if (process.env.UI !== '1') {
       const d = stale.map(x => `${x.id}[${x.ctk}](${((_now - toMs(x.ct)) / 3600e3).toFixed(1)}h前)`).join(',');
       console.error(`重复窗口放行：同名「${SHOP}」${stale.length} 条均超 12h（${d}）→ 允许重新建商品（作者令 2026-10-16）`);
     }
+    if (MANUAL_LIBRARY && !isOceanLibraryDetail(await ev('location.href'), EBPID, LIB_ID)) throw Error('巨量商品库页面已切换，已停止入库');
     stage('upload');
     const t1 = Date.now();
     const b64 = fs.readFileSync(IMG).toString('base64');
@@ -440,6 +450,7 @@ if (process.env.UI !== '1') {
     const nowS = Math.floor(Date.now() / 1000);
     const payload = { platformId: LIB_ID, storeType: 11, mode: 1, dpaProducts: [{ baseField: '', productID: '', category: { firstCategory: { name: '小说', id: '2004' }, subCategory: { name: '都市社会', id: '200404' }, ThirdCategory: { name: '都市生活', id: '20040409' } }, profession: { categoryType: '2', theme: '', copyrightOwner: PLAT, charCount: '1w-10w', novelLength: '', novelGender: GENDER_TXT, novelAuthor: AUTHOR, novelType: '', startPayChapter: '', minPayMoney: '', belongBookstore: '', chapter: '', novelStar: '', microAppLink: '', monetizationMode: '付费', onlineEarning: '', payStartChapter: String(START_CH), adStartChapter: '', chapterPrice: P_CHAPTER, vipType: '', maxPriceLevel: P_MAX, minPriceLevel: String(P_MIN), suggestPriceLevel: P_SUGGEST }, onlineTime: String(nowS), offlineTime: String(nowS + 94694400), name: SHOP, OuterID: '', description: SHOP, status: '1', label: '', image: { url: imgUrl }, images: '', videos: '', titles: '', promoteField: '', landingUrl: { targetUrl: '', targetUrlMobile: '', targetUrlAndroidApp: '', targetUrlIosApp: '', universalLink: '' } }], otherFields: OTHER_FIELDS };
     if (process.env.DRY === '1') { emitIngest('', false); console.log('DRY 冒烟：预检无重名 + 上传 ok（', imgUrl.slice(0, 60), '…）载荷就绪', JSON.stringify(payload).length, 'bytes，跳过保存，累计', Date.now() - tApi, 'ms'); ws.close(); process.stdout.write('', () => process.exit(0)); }
+    if (MANUAL_LIBRARY && !isOceanLibraryDetail(await ev('location.href'), EBPID, LIB_ID)) throw Error('巨量商品库页面已切换，未提交商品');
     stage('save');
     const t2 = Date.now();
     const sv = await apiJson(`(async () => { const csrf=(document.cookie.split(';').map(s=>s.trim()).find(s=>s.startsWith('csrftoken='))||'').slice(10)||''; const r=await fetch('/api/ebp/macro_asset/platform_dpa/product/save?ebpid=${EBPID}',{method:'POST',headers:{'Content-Type':'application/json','x-csrftoken':csrf},credentials:'include',body:${JSON.stringify(JSON.stringify(payload))}}); return JSON.stringify(await r.json()); })()`);
@@ -452,7 +463,7 @@ if (process.env.UI !== '1') {
       // 作者令 2026-10-08：保存完等 ~1min 再刷新页面确认入库（列表索引滞后曾致回查假失败）
       console.log('  保存完成，等 60s 再刷新回查…');
       await sleep(60000);
-      await send('Page.navigate', { url: detailUrl });
+      if (!MANUAL_LIBRARY) await send('Page.navigate', { url: detailUrl });
       await sleep(5000);
       let hit = null;
       for (let i = 0; i < 3 && !hit; i++) {
@@ -472,7 +483,7 @@ if (process.env.UI !== '1') {
     console.error('API路径失败:', (e && e.message) || e);
     if (saved) { console.error('⚠ 行已保存，仅回查未过——不回落 UI（防重复建行），平台库手查确认'); ws.close(); process.exit(1); }
     if (process.env.DRY === '1') { console.error('DRY 模式：不回落 UI（防真保存），退出'); ws.close(); process.exit(0); }
-    if (process.env.FALLBACK_UI === '0') { ws.close(); process.exit(1); }
+    if (MANUAL_LIBRARY || process.env.FALLBACK_UI === '0') { ws.close(); process.exit(1); }
     console.error('回落 UI 路径（原方案不变）');
   }
 }

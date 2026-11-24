@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { checkVerifiedSession } from './probe-session-guard.mjs';
 import { retainedProof } from './retained-session.mjs';
-import { assertOceanScope } from './ocean-scope-guard.mjs';
+import { assertOceanScope, assertOceanDetailScope, isOceanLibraryDetail } from './ocean-scope-guard.mjs';
 let checks = 0;
 const check = (label, fn) => { fn(); checks++; };
 const source = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -104,6 +104,19 @@ const clPortDown=await checkVerifiedSession(clRecord,'fixture-version',{fetcher:
 check('CL session after process loss is rejected before CDP',()=>assert.equal(clPortDown.reason,'session-port-down'));
 
 
+const manualScope = {ebpid:'123456',libId:'654321'};
+const detail = 'https://business.oceanengine.com/ebp/asset/dpa/platform/library/654321/detail?ebpid=123456';
+check('manual detail matches exact library and organization with or without UUID', () => {
+  assert(isOceanLibraryDetail(detail,manualScope.ebpid,manualScope.libId));
+  assert(isOceanLibraryDetail(detail+'&uuid=fixture',manualScope.ebpid,manualScope.libId));
+  assert(!isOceanLibraryDetail(detail+'&ebpid=999999',manualScope.ebpid,manualScope.libId));
+  assert(!isOceanLibraryDetail(detail.replace('/detail','/product/new'),manualScope.ebpid,manualScope.libId));
+});
+let opened = detail;
+const manual = {ev:async expr => expr === 'location.href' ? opened : ['123456'], send:async () => assert.fail('Do not navigate away from the manually opened page')};
+await assertOceanDetailScope(manual,manualScope); checks++;
+opened=detail.replace('/654321/','/999999/');
+await assert.rejects(() => assertOceanDetailScope(manual,manualScope), /打开商品库详情页/); checks++;
 // Older deployment panels have a different save API; this mode verifies only the shared live-session boundary.
 if (process.argv.includes('--session-only')) {
   console.log('account-pool-session: '+checks+'/'+checks+' passed; actual session guard, fixtures only');

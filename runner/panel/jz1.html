@@ -778,6 +778,17 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
 
 
 
+<dialog class="suite-dialog" id="manualOceanLibrary" aria-labelledby="manualOceanLibraryTitle">
+  <form class="suite-dialog-body" method="dialog">
+    <h2 id="manualOceanLibraryTitle">先打开巨量商品库</h2>
+    <p>请在工作台「登录巨量」打开的窗口中进入下列商品库的详情页。入库和回查结束前，请保留对应标签页。</p>
+    <ul id="manualOceanLibraryList"></ul>
+    <div class="bar">
+      <button value="cancel">返回</button>
+      <button class="primary" value="continue">已打开，继续入库</button>
+    </div>
+  </form>
+</dialog>
 <dialog class="suite-dialog" id="l1PlatformSetup" aria-labelledby="l1PlatformSetupTitle">
   <div class="suite-dialog-head"><h2 id="l1PlatformSetupTitle">平台参数</h2><button type="button" id="l1PlatformSetupClose" aria-label="关闭弹窗">×</button></div>
   <div class="suite-dialog-body" id="l1PlatformSetupBody"></div>
@@ -3233,6 +3244,19 @@ async function sendToL4(rows, isRetry){
     await sendToL4Inner(rows);
   } finally { window._sendingL4 = false; }
 }
+async function confirmOceanLibraries(libraries) {
+  const dialog = $('#manualOceanLibrary');
+  $('#manualOceanLibraryList').replaceChildren(...libraries.map(info => {
+    const item = document.createElement('li');
+    item.textContent = info;
+    return item;
+  }));
+  dialog.returnValue = '';
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'continue'), { once:true });
+    dialog.showModal();
+  });
+}
 async function sendToL4Inner(rows){
   const use = (rows || []).filter(r => r && String(r.book || '').trim() && r.nc && (r.promoteLink || r.page) && L4_ACCS.includes(['A','B','C'].includes(String(r.acc||'').toUpperCase()) ? String(r.acc).toUpperCase() : 'A'));
   if (!use.length){ $('#msg').textContent = `没有可送 L4 的出参行（须有命名码及有效推广参数，且账号 ∈ 本机 L4 服务集 ${L4_ACCS.join('/')}）`; return; }
@@ -3244,6 +3268,11 @@ async function sendToL4Inner(rows){
   //   无档/bid-1（档未知）→ 沿旧判据（A/C·NB 入、其余不入），存量行为零变化。档注册表未载入时也回落旧判据（禁猜）。
   const setOf = id => !id ? null : [...(B_SETS || []), ...(B_NB_SETS || [])].find(x => x.id === id && !x.builtin);
   const libInOf = r => r.accSetContext ? r.accSetContext.libIn !== false : (r.accSet && !setOf(r.accSet)?.builtin ? setOf(r.accSet)?.libIn !== false : null);
+  if (CUSTOMER_PANEL) {
+    const libraries = new Set(use.filter(row => !row.ingest?.productId && outputRoute(row) === 'wechat')
+      .map(row => `账户档 ${row.accSet} · 商品库 ID ${row.accSetContext?.libId || setOf(row.accSet)?.libId || '未配置'}`));
+    if (libraries.size && !(await confirmOceanLibraries([...libraries]))) return;
+  }
   const finalRows = []; let ingN = 0, reuN = 0, newN = 0, vfyN = 0; const ingFails = []; const pending = []; const failedRows = []; // 2026-11-10 failedRows=入库/批查失败行对象（二选一「重跑」用）
   const seenIng = new Map(); const ingConsumers = [];  // 2026-11-09 同书去重：同书多行本批只入库一次（服务端单飞闸双保险，防进程风暴复燃）
   for (const r of use) {

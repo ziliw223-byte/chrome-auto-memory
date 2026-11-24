@@ -8,6 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-24 | 手动打开商品库 / 微链路继续入库 | `runner/panel/jz1.html` · `runner/ocean-scope-guard.mjs` | 客户版微链路送 L4 时先由用户在工作台巨量窗口打开目标库详情页，跑手核对组织和库后从该页入库和回查。 |
 | 2026-11-24 | 商品库详情页 UUID | `runner/ocean-scope-guard.mjs` 的 `oceanLibraryDetailUrl` · `runner/ocean-add.mjs` · `runner/ocean-verify.mjs` | 仅在指定组织和库组合的详情页导航带上用户给定 UUID。 |
 | 2026-11-24 | 掌阅暂无可选项 / 掌阅微信小程序刷新 | `runner/automatic-l1-ticket.mjs` 的 `gaiaAppType` · `runner/gaia-run1.mjs` | 掌阅付费分组同时含微信和抖音应用，按应用名称标注确定类型，候选、回传充值查询与建链共用。 |
 | 2026-11-24 | 凤凰刷新微信小程序 / 凤凰微信候选 | `runner/fh-session.mjs` · `runner/params-probe.mjs` | 跟随账户档链路，只读当前分销主体的平台与小程序候选；微信候选为空时显示平台返回的分组。 |

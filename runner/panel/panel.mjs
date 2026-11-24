@@ -1989,6 +1989,7 @@ async function nbIngestOnce(body, emit = () => {}) {
     OCEAN_EBPID: String(ebpId), OCEAN_LIB: setLib || String(cfg.nbLibId),
     ...(useCfgLib ? { OCEAN_LIB_NAME: String(cfg.nbLibName) } : {}),   // 2026-11-17 令⑦：档库无库名可校 → 不注 OCEAN_LIB_NAME（OCEAN_LIB 显式给定即放行同口径）
     OCEAN_REUSE_ANY: '1', OCEAN_START_CH: startCh, OCEAN_BIAO: mark,
+    OCEAN_MANUAL_LIBRARY: windowsCustomer && bset?.route === 'wechat' ? '1' : '0',
     // 2026-11-10 作者令：NB 充值档位=超超小（单章1/最大10/最小1/推荐4），ocean-add 按 OCEAN_PRICE_TIER 门控取值；
     // 2026-11-17 令⑦：常规档入库不注该位 → 走跑手缺省常规定价（NB 档/无档=旧通道照旧超超小）
     ...(isNbChain ? { OCEAN_PRICE_TIER: '超超小' } : {}),
@@ -2026,6 +2027,9 @@ async function nbIngestOnce(body, emit = () => {}) {
     book, acc, platform: platKey, platCN,
     contract: (contract && contract['商品行ID'] !== undefined) ? contract : null,
     exitCode: r.exitCode, timeout: !!r.timeout,
+    ...(env.OCEAN_MANUAL_LIBRARY === '1' && r.exitCode !== 0 && {
+      note: String(r.stderr || '').split(/\r?\n/).filter(line => /请在工作台|API路径失败|已验证巨量会话失效/.test(line)).at(-1)?.slice(0, 240) || '未完成微链路入库，请核对巨量窗口和商品库',
+    }),
     logTail: String(r.stdout || '').slice(-600),
     stderrTail: String(r.stderr || '').slice(-1200),
   };
@@ -2152,7 +2156,7 @@ async function nbVerifyOnce(body, emit = () => {}) {
   }
   const abs = path.join(PROJECT_ROOT, 'runner', 'ocean-verify.mjs');
   if (!fs.existsSync(abs)) return { ok: false, error: 'script-missing', cmd: 'ocean-verify.mjs' };
-  const env = { ACCOUNT: acc, OCEAN_PORT: String(nbPort), OCEAN_EBPID: String(ebpId), OCEAN_LIB: setLib || String(cfg.nbLibId), ...(oceanSession ? { OCEAN_USER: bset.sysCred.ocean.account, OCEAN_PASS: bset.sysCred.ocean.password, OCEAN_VERIFIED_SESSION: JSON.stringify(oceanSession.record), OCEAN_REQUIRE_LIB_ID: '1' } : {}) };   // 2026-11-17 令⑦：档库优先（批查与入库同库）
+  const env = { ACCOUNT: acc, OCEAN_PORT: String(nbPort), OCEAN_EBPID: String(ebpId), OCEAN_LIB: setLib || String(cfg.nbLibId), OCEAN_MANUAL_LIBRARY: windowsCustomer && bset?.route === 'wechat' ? '1' : '0', ...(oceanSession ? { OCEAN_USER: bset.sysCred.ocean.account, OCEAN_PASS: bset.sysCred.ocean.password, OCEAN_VERIFIED_SESSION: JSON.stringify(oceanSession.record), OCEAN_REQUIRE_LIB_ID: '1' } : {}) };   // 2026-11-17 令⑦：档库优先（批查与入库同库）
   emit({ step: 'spawn', note: `ocean-verify.mjs 批查 ${entries.length} 本` });
   const onChunk = (stream, b) => {
     if (stream !== 'stderr') return;

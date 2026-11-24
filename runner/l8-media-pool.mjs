@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {executionDigest} from './acc-set-context.mjs';
 import {followMaterialBook,followPlatforms} from './panel/l8-material-title.mjs';
 import {receiptBook} from './l8-project-material.mjs';
+import {directSubmitJournal, mediaSubmitJournal} from './l4-submit-journal.mjs';
 const runner = path.dirname(fileURLToPath(import.meta.url));
 export function mediaIds(values) {
   if (!Array.isArray(values) || !values.length || values.some(id=>
@@ -69,6 +70,7 @@ export function mediaHistory({records,appends=[],history,account,ignoreId,chain=
     if (!submitted && !(r.status==='running' || ['pending','unknown'].includes(status) || result.saveState==='unknown')) continue;
     const fact={...scope(opt.accSet,r.createdAt,opt.accSetContext?.executionDigest,
       r.prepared?.advertiserIds || row.l8Follow?.advertiserIds || resolveAdvertisers?.(r)),accepted,replayRound:opt.replayRound,recordIds:(row.matNames||[]).map(n=>row.l8Follow?.recordIds?.[n]).filter(Boolean),names:row.matNames||[],at:r.updatedAt,nc:row.nc,requestId:r.id};
+    fact.taskId = String(result.submitState?.taskId || result.taskId || '');
     add(receiptBook(row),row.platform,fact);
     if(row.book!==receiptBook(row))add(row.book,row.platform,fact);
   }
@@ -87,9 +89,56 @@ export function readMediaRecords(dir=path.join(runner,'tmp/l4-recovery')) {
 export function checkMediaSend(facts,ids,now=Date.now(),replayRound) {
   for(const fact of facts) {
     if(!ids.some(id=>covers(fact,id)))continue;
-    if(!fact.accepted || (!replayRound && fact.unknown))throw Error('媒体账户历史提交归属或结果待核对');
+    if(!fact.accepted || (!replayRound && fact.unknown)) {
+      const detail = fact.accepted ? '缺媒体账户归属' : fact.taskId ? '任务回执待确认' : '缺可核验的任务ID';
+      throw Error('媒体账户历史提交归属或结果待核对：'+detail+
+        (fact.requestId ? '，历史请求 '+fact.requestId : '')+(fact.taskId ? '，任务 '+fact.taskId : ''));
+    }
     if((replayRound ? fact.replayRound===replayRound : !fact.append && now-fact.at<12*3600e3))throw Error('submit-duplicate-blocked：媒体账户同书同链已有提交');
   }
+}
+
+// The caller holds the submit slot. A second claim protects each old record from manual recovery.
+export async function reconcileMediaHistory(facts, ids, store, readRecentTaskIds) {
+  const pending = [...new Set(facts.filter(fact => !fact.accepted && fact.requestId &&
+    ids.some(id => covers(fact,id))).map(fact => fact.requestId))];
+  let recentTasks;
+  const repaired = [];
+  for (const id of pending) {
+    let release;
+    try {
+      release = store.claim(id);
+      const record = store.read(id);
+      const {row,opt} = record.input;
+      const current = record.result?.submitState;
+      if (record.status !== 'settled' || !record.prepared?.direct || !opt.autoSubmit ||
+          !['pending','unknown','accepted','verified'].includes(current?.status)) continue;
+      const preparedIds = record.prepared.advertiserIds;
+      const journal = preparedIds
+        ? mediaSubmitJournal(opt.acc,row.l8Follow?.book || row.book,row.chain,row.platform,mediaIds(preparedIds),opt.replayRound)
+        : directSubmitJournal(opt.acc,row.book,row.chain,row.platform,opt.accSet,record.createdAt);
+      const receipt = journal.read();
+      const taskId = String(receipt?.taskId || '');
+      if (receipt?.requestId !== id || !/^[1-9]\d{0,31}$/.test(taskId) ||
+          [record.result.taskId,current.taskId].some(saved => saved && String(saved) !== taskId)) continue;
+      if (receipt.status !== 'accepted') {
+        if (receipt.status !== 'unknown' || receipt.previewVerified !== true) continue;
+        recentTasks ??= Promise.resolve().then(readRecentTaskIds).catch(() => new Set());
+        if (!(await recentTasks).has(taskId)) continue;
+        journal.write({...receipt,status:'accepted'});
+      }
+      record.result = {...record.result,ok:true,taskId,
+        submitState:{requested:true,status:'accepted',reason:'accepted',taskId},
+        note:'已自动核对，创量已受理 · 任务 ' + taskId};
+      store.write(record);
+      repaired.push(record);
+    } catch {
+      // A busy record, unusable response or failed write leaves the history blocker in place.
+    } finally {
+      release?.();
+    }
+  }
+  return repaired;
 }
 
 // Build each account's eligible materials, then batch only identical material lists and actions.

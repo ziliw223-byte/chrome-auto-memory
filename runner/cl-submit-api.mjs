@@ -44,7 +44,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireLease, releaseLease } from './operation-lease.mjs';
 import { buildRuntimeFixture, assertPreviewLaunch, assertWechatPreviewLaunch } from './cl-runtime-fixture.mjs';
-import { assertMediaEcho, covers, mediaHistory, readPoolHistory, readMediaRecords, checkMediaSend } from './l8-media-pool.mjs';
+import { assertMediaEcho, covers, mediaHistory, readPoolHistory, readMediaRecords, checkMediaSend, reconcileMediaHistory } from './l8-media-pool.mjs';
 import { accSetsRead } from './acc-sets.mjs';
 import { deliveryCidEntry, matchesExecutionDigest } from './acc-set-context.mjs';
 import { openRecoveryStore } from './l4-recovery-store.mjs';
@@ -869,7 +869,7 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
         if(!live || !matchesExecutionDigest(live,opt.accSetContext?.platform,opt.accSetContext?.executionDigest) ||
           !expectedIds.every(id=>live.pool.some(row=>String(row.id)===id)))throw fail('账户档配置已变化，请重新预览',4);
         const records=readMediaRecords();
-        const facts=mediaHistory({account:acct,records,history:readPoolHistory(),ignoreId:requestId,chain:chainKey,
+        const buildFacts=()=>mediaHistory({account:acct,records,history:readPoolHistory(),ignoreId:requestId,chain:chainKey,
           resolveAdvertisers(record) {
             const options=record.input.opt, context=options.accSetContext;
             if (!context?.cid) return;
@@ -878,6 +878,23 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
             if (group && matchesExecutionDigest(group,context.platform,context.executionDigest)) return group.pool.map(row=>row.id);
           },
         });
+        let facts=buildFacts();
+        const titles=new Set([bookName,mediaBook]);
+        const repaired=await reconcileMediaHistory([...titles].flatMap(title=>facts(platform,title)),expectedIds,openRecoveryStore(),async()=>{
+          const raw=await inPagePost(ev,EP.taskList,JSON.stringify({page:1,page_size:100}),{envelopeFamily:false,ms:5000});
+          const parsed=JSON.parse(raw,(_key,value,context)=>
+            Number.isInteger(value) && !Number.isSafeInteger(value) ? context.source : value);
+          const rows=parsed?.data?.list || parsed?.data?.rows;
+          return parsed?.code===0 && Array.isArray(rows) ? new Set(rows.map(row=>String(row?.id ?? row?.task_id ?? ''))) : new Set();
+        });
+        if (repaired.length) {
+          for (const verified of repaired) {
+            const index=records.findIndex(row=>row.id===verified.id);
+            if (index>=0) records[index]=verified;
+            console.log('[自动核对] 创量已受理，任务 ' + verified.result.taskId + '，历史请求 ' + verified.id);
+          }
+          facts=buildFacts();
+        }
         const legacy=directSubmitJournal(acct,bookName,chainKey,platform,bid).read();
         if(legacy && (!zeroDedup || legacy.status !== 'accepted') && !records.some(r=>r.id===legacy.requestId))throw fail('历史提交缺少媒体账户归属，请核对',6);
         const oldLedgerHit=!zeroDedup && ledgerCheck(bookName,key,acct,0,row=>{
@@ -889,7 +906,7 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
           return !fact || expectedIds.some(id=>covers(fact,id));
         });
         if(oldLedgerHit)throw fail('submit-duplicate-blocked：历史提交命中当前媒体账户或归属待核对',5);
-        for(const title of new Set([bookName,mediaBook])) {
+        for(const title of titles) {
           const history = facts(platform,title);
           checkMediaSend(zeroDedup ? history.filter(fact => !fact.accepted || fact.unknown) : history,expectedIds,Date.now(),opt.replayRound);
         }

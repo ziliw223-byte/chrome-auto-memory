@@ -1001,7 +1001,7 @@ function afMemoryRows(){
 function afMemoryRender(){
   const box = document.getElementById('afMemoryList'); if (!box) return;
   const rows = afMemoryRows();
-  box.innerHTML = rows.length ? '<p class="hint">未完成配置（' + rows.length + '）</p>' + rows.map(record =>
+  box.innerHTML = rows.length ? '<div class="bar"><span class="hint">未完成配置（' + rows.length + '）</span><button type="button" class="mini" data-draft-clear>一键清理草稿</button></div>' + rows.map(record =>
     `<div class="bar"><span>${esc(record.entry.name || record.entry.id)} · ${esc(record.entry.id)} · ${record.editing ? '编辑中' : '新建中'}</span><span class="hint">${esc(new Date(record.updatedAt).toLocaleString())}</span><button type="button" class="mini" data-draft-resume="${esc(record.id)}">继续填写</button><button type="button" class="mini" data-draft-drop="${esc(record.id)}">丢弃草稿</button></div>`
   ).join('') : '';
 }
@@ -1042,6 +1042,25 @@ window.addEventListener('storage', event => { if (event.key?.startsWith('jz1-acc
 document.getElementById('afMemoryList').addEventListener('click', async event => {
   const button = event.target.closest('button'); if (!button || AF_SAVING) return;
   if (button.dataset.draftResume) return openSetForm(null, null, false, button.dataset.draftResume);
+  if (button.hasAttribute('data-draft-clear')) {
+    const rows = afMemoryRows();
+    if (!rows.length || !confirm(`清理当前账户的 ${rows.length} 份未完成草稿？已正式保存的账户档会保留。`)) return;
+    let cleared = 0, kept = 0;
+    const store = afMemoryStore();
+    for (const record of rows) {
+      try {
+        store.remove(record.id, record.revision);
+        cleared++;
+        if (AF_MEMORY?.id === record.id) {
+          AF_DRAFT = null; AF_MEMORY = null; AF_EDIT_VERSION++;
+          document.getElementById('accSetForm').hidden = true;
+        }
+      } catch { kept++; }
+    }
+    afMemoryRender();
+    afMemoryStatus(`已清理 ${cleared} 份草稿。${kept ? `有 ${kept} 份草稿未能清理，仍在列表中。` : ''}`);
+    return;
+  }
   if (!button.dataset.draftDrop || !confirm('丢弃这份未完成配置？已正式保存的账户档不受影响。')) return;
   try {
     const store = afMemoryStore(), record = store.read(button.dataset.draftDrop);

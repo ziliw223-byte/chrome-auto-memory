@@ -6157,6 +6157,9 @@ const server = http.createServer((req, res) => {
         if (e.poolChoices) return send(res, 200, JSON.stringify({ok:false, note:e.message, poolChoices:e.poolChoices}), MIME['.json']);
         const platform = typeof body.plat === 'string' && [...ACC_SET_PLATS,'巨量','创量'].includes(body.plat) ? body.plat : '';
         const slot = ['A','B'].includes(body.slot) ? body.slot : '';
+        if (/^snapshot-(?:file-unsafe|permissions-timeout|permissions-unavailable)(?::[a-z-]+:[a-z-]+)?$/.test(e?.message || '')) {
+          console.error('[session-snapshot] ' + JSON.stringify({requestId:diagnostic.requestId,platform,slot,reason:e.message}));
+        }
         console.error('[accsets] operation-failed requestId=' + diagnostic.requestId + ' platform=' + platform + ' slot=' + slot + ' reason=' + diagnosticReason({ error: e?.message }));
         return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-rejected', note: String((e && e.message) || e) }), MIME['.json']);
       } finally {

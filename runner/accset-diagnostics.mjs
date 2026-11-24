@@ -12,6 +12,7 @@ for (const code of ['session-process-mismatch','session-version-changed','sessio
 // 2026-11-20 RCA：会话工人 owner/registry 两码入闭合词表（面板只回闭合码，禁裸栈/裸文本）
 for (const code of ['session-worker-owner-changed','session-worker-owner-unverified','session-worker-launch-failed','session-worker-registry-changed','session-worker-registry-busy','session-worker-registry-invalid','session-worker-record-invalid','session-worker-registry-write-failed']) DETAIL_CODES.add(code);
 const WRAPPER_CODES = new Set(['run-fail','env-fail','acc-set-rejected']);
+for (const code of ['snapshot-file-unsafe','snapshot-permissions-timeout','snapshot-permissions-unavailable']) DETAIL_CODES.add(code);
 const ERRORS = new Set(['bad-plat','missing-creds','account-not-served','probe-busy','l1-busy','bad-json','bad-op','bad-entry','bad-id','account-port-missing','ensure-port-failed','test-spawn-fail','test-exit-failed','session-stale','session-publish-failed','session-process-changed','session-owner-changed','session-auth-changed','login-test-required','account-mismatch','run-fail','env-fail','login-required','auth-required','config-missing','login-test-budget-exhausted','acc-set-rejected','probe-lib-empty','renew-lib-failed','lib-id-missing']);
 const diagnosticText = result => [result.error, result.detail, result.note, result.test?.error, result.test?.detail].filter(x => typeof x === 'string').join(' ');
 const explicitCode = result => {

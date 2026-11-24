@@ -1,3 +1,12 @@
+export function oceanLibraryDetailUrl(ebpid, libId) {
+  const url = new URL(`https://business.oceanengine.com/ebp/asset/dpa/platform/library/${libId}/detail`);
+  url.searchParams.set('ebpid', String(ebpid));
+  if (String(ebpid) === '1873411627085831' && String(libId) === '5095900057798441') {
+    url.searchParams.set('uuid', '8c2aca68-b243-4894-8c6e-b57f4b5a4ec4');
+  }
+  return url.href;
+}
+
 // Shared read-only ownership gate. It runs before product upload/save and never chooses another org.
 export async function assertOceanScope(ctx, { ebpid, libId, sleep = ms => new Promise(r => setTimeout(r, ms)), rounds = 12 } = {}) {
   const org = String(ebpid || ''), library = String(libId || '');

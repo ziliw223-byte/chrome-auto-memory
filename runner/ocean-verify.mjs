@@ -5,7 +5,7 @@
 //   页码不在当前窗口时先点箭头前移窗口再点数字；激活页无进展即停；首屏等表头+数据行出数；首轮打印翻页态诊断
 import { platformPage } from './login-window-tab.mjs';
 import fs from 'fs';
-import { assertOceanScope } from './ocean-scope-guard.mjs';
+import { assertOceanScope, oceanLibraryDetailUrl } from './ocean-scope-guard.mjs';
 import { checkVerifiedSession, probeSessionVersion } from './probe-session-guard.mjs';
 import { fileURLToPath as sessionFilePath } from 'node:url';
 import { dirname as sessionDir, resolve as sessionResolve } from 'node:path';
@@ -135,7 +135,7 @@ const matchRows = rows => {
 if (VERIFIED_SESSION || process.env.OCEAN_REQUIRE_LIB_ID === '1') await assertOceanScope({ ev, send }, { ebpid: EBPID, libId: LIB_ID, sleep });
 const apiListExpr = name => `(async () => { const csrf=(document.cookie.split(';').map(s=>s.trim()).find(s=>s.startsWith('csrftoken='))||'').slice(10)||''; const r=await fetch('/api/ebp/macro_asset/platform_dpa/product/list?ebpid=${EBPID}',{method:'POST',headers:{'Content-Type':'application/json','x-csrftoken':csrf},credentials:'include',body:JSON.stringify({platformId:'${LIB_ID}',pageSize:50,page:1,reviewStatus:'0',productName:${JSON.stringify(name)}})}); const j=await r.json(); return JSON.stringify({code:j.code,total:(j.data&&j.data.totalCount)||0,hits:((j.data&&j.data.dpaProducts)||[]).filter(x=>String(x.name||'').trim()===${JSON.stringify(name)}).map(x=>({id:x.productID,ot:x.onlineTime==null?'':String(x.onlineTime),cat:(x.category&&x.category.ThirdCategory&&x.category.ThirdCategory.name)||'',status:String(x.status==null?'':x.status)}))}); })()`;
 {
-  await send('Page.navigate', { url: `https://business.oceanengine.com/ebp/asset/dpa/platform/library/${LIB_ID}/detail?ebpid=${EBPID}` });
+  await send('Page.navigate', { url: oceanLibraryDetailUrl(EBPID, LIB_ID) });
   await sleep(3000);
   for (const b of [...miss]) {
     try {
@@ -170,7 +170,7 @@ let pagerLogged = false;
 const OV_ROUNDS = +(process.env.OV_ROUNDS || 4);
 const OV_PAGES = +(process.env.OV_PAGES || 60);
 for (let round = 0; round < OV_ROUNDS && miss.size; round++) {
-  await send('Page.navigate', { url: `https://business.oceanengine.com/ebp/asset/dpa/platform/library/${LIB_ID}/detail?ebpid=${EBPID}` });
+  await send('Page.navigate', { url: oceanLibraryDetailUrl(EBPID, LIB_ID) });
   // 首屏出数等待（表头+至少 1 数据行，最多 20s；原固定 6s 会读到空表）
   let boot = [];
   for (let w = 0; w < 20 && boot.length < 2; w++) { boot = await readRows(); if (boot.length < 2) await sleep(1000); }

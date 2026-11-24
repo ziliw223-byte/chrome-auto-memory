@@ -9,7 +9,7 @@
 // 前置：有头 Chrome 在 9224（.ocean-profile，登录态长久复用）；被重定向登录页=登录态失效，停下找人过验证
 import { platformPage } from './login-window-tab.mjs';
 import fs from 'fs';
-import { assertOceanScope } from './ocean-scope-guard.mjs';
+import { assertOceanScope, oceanLibraryDetailUrl } from './ocean-scope-guard.mjs';
 import { checkVerifiedSession, probeSessionVersion } from './probe-session-guard.mjs';
 import { fileURLToPath as sessionFilePath } from 'node:url';
 import { dirname as sessionDir, resolve as sessionResolve } from 'node:path';
@@ -226,7 +226,7 @@ const clickAt = async (x, y) => { await send('Input.dispatchMouseEvent', { type:
 //   ⚠ productID:""=新增行（非按名 upsert，2026-10-06 实测事故）→ 先预检重名，命中即终止（作者重复纪律，不回落 UI）
 //   UI=1 强制旧路（原方案保持不变）；API 技术性失败回落 UI（FALLBACK_UI=0 禁）；DRY=1 冒烟：走到载荷就绪即停不保存
 const OTHER_FIELDS = ['profession.categoryType', 'category.firstCategory.name', 'category.firstCategory.id', 'category.subCategory.name', 'category.subCategory.id', 'category.ThirdCategory.name', 'category.ThirdCategory.id', 'name', 'description', 'profession.copyrightOwner', 'profession.charCount', 'profession.novelGender', 'profession.novelAuthor', 'profession.monetizationMode', 'profession.payStartChapter', 'profession.chapterPrice', 'profession.maxPriceLevel', 'profession.minPriceLevel', 'profession.suggestPriceLevel', 'image.url'];
-const detailUrl = `https://business.oceanengine.com/ebp/asset/dpa/platform/library/${LIB_ID}/detail?ebpid=${EBPID}`;
+const detailUrl = oceanLibraryDetailUrl(EBPID, LIB_ID);
 const apiJson = async expr => { try { return JSON.parse(String(await ev(expr))); } catch { return null; } };
 // 2026-10-28 根治（batch-20261028-1630-a jz2fq1a 假失败）：列表接口偶发 null（页面签名/CSRF/瞬时网络）
 //   → 旧逻辑直接 throw 回落 UI；UI 保存成功但 SPA 回详情 >5s 又撞「保存后未回库详情」→ 整本假失败
@@ -587,7 +587,7 @@ if (process.env.SKIP_CHECK) { console.log('保存已提交，回查延后（SKIP
 // 回查（2026-09-28 纠偏：保存后新行入库慢，实测最长 ~2min 才置顶；Enter 搜索不生效）→ 重载库详情读顶行（新行按小说ID降序置顶），6 轮重试间隔 15s；兜底=按名称填词+真点空文本图标搜索按钮
 let row = 'EXC待重试';
 for (let i = 0; i < 6 && String(row).startsWith('EXC'); i++) {
-  await send('Page.navigate', { url: `https://business.oceanengine.com/ebp/asset/dpa/platform/library/${LIB_ID}/detail?ebpid=${EBPID}` });
+  await send('Page.navigate', { url: detailUrl });
   await sleep(5000);
   row = await ev(ROWEXPR);
   if (String(row).startsWith('EXC')) await sleep(15000);

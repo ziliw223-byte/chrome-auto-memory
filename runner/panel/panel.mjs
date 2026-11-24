@@ -6155,7 +6155,9 @@ const server = http.createServer((req, res) => {
         return send(res, 200, JSON.stringify({ ok: true, sets: bSetsList(account, 'std'), nbSets: bSetsList(account, 'nb'), credDraft: credDraftRead(account) }), MIME['.json']);
       } catch (e) {
         if (e.poolChoices) return send(res, 200, JSON.stringify({ok:false, note:e.message, poolChoices:e.poolChoices}), MIME['.json']);
-        console.error('[accsets] operation-failed requestId=' + diagnostic.requestId + ' reason=' + diagnosticReason({ error: e?.message }));
+        const platform = typeof body.plat === 'string' && [...ACC_SET_PLATS,'巨量','创量'].includes(body.plat) ? body.plat : '';
+        const slot = ['A','B'].includes(body.slot) ? body.slot : '';
+        console.error('[accsets] operation-failed requestId=' + diagnostic.requestId + ' platform=' + platform + ' slot=' + slot + ' reason=' + diagnosticReason({ error: e?.message }));
         return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-rejected', note: String((e && e.message) || e) }), MIME['.json']);
       } finally {
         try { await drainWorkReleases(); } catch { console.error('[accsets] session-release-failed requestId=' + diagnostic.requestId); }

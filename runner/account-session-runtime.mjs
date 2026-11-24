@@ -14,8 +14,9 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn,s
   const acquire = key => acquireLease(key, { dir: leaseDir, purpose: 'account-session' });
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const alive = port => chrome.probePort(port, 1200);
-  const processId = w => findOwnedSessionProcess({ profilePath: chrome.profilePath(w.profile), port: w.port },
-    spawnProcess ? { spawnProcess } : undefined);
+  const windows = process.platform === 'win32';
+  const processId = (w, diagnostic) => findOwnedSessionProcess({ profilePath: chrome.profilePath(w.profile), port: w.port },
+    { diagnostic, preferListener:windows, timeoutMs:windows ? 20000 : 8000, ...(spawnProcess && {spawnProcess}) });
 
   function readRegistry() {
     let bytes;
@@ -76,8 +77,15 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn,s
   }
 
   async function owns(worker, { adopt = true } = {}) {
-    const pid = await processId(worker);
-    if (!Number.isInteger(pid)) return false;
+    const diagnostic = {};
+    const pid = await processId(worker, diagnostic);
+    if (!Number.isInteger(pid)) {
+      if (windows) {
+        console.error('[session-worker-ownership] ' + JSON.stringify({platform:worker.platform,port:worker.port,...diagnostic}));
+        if (/^scan-|^windows-process-query-failed$/.test(diagnostic.reason || '')) throw Error('session-worker-owner-unverified');
+      }
+      return false;
+    }
     if (pid === worker.chromePid) return true;
     if (!adopt) return false;
     const previous = worker.chromePid;
@@ -100,7 +108,7 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn,s
     }
     return changed;
   }
-  const relocateOccupiedPort = process.platform === 'win32';
+  const relocateOccupiedPort = windows;
   async function availablePort(port = 0) {
     const server = net.createServer();
     await new Promise((resolve, reject) => {
@@ -122,7 +130,20 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn,s
     }
     await chrome.ensureProfileDir(profile);
     await chrome.launchChrome(port,['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--user-data-dir='+chrome.profilePath(profile),'--headless=new','--window-size=1400,900','--no-sandbox','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync','--disable-gpu','--renderer-process-limit=2','about:blank']);
-    for(let n=0;n<60;n++){if(await alive(port)){const w={profile,platform,account,port};w.chromePid=await processId(w);if(w.chromePid)return w}await wait(500)}
+    const worker = {profile,platform,account,port};
+    let ownershipChecks = 0, diagnostic = {};
+    for (let n = 0; n < 60; n++) {
+      if (await alive(port)) {
+        diagnostic = {};
+        worker.chromePid = await processId(worker, diagnostic);
+        if (worker.chromePid) return worker;
+        if (windows && ++ownershipChecks >= 2) break;
+      }
+      await wait(500);
+    }
+    if (windows) console.error('[session-worker-ownership] ' + JSON.stringify({
+      platform,port,stage:'launch',reason:'debug-port-not-ready',...diagnostic,
+    }));
     throw Error('session-worker-launch-failed');
   };
   const capture=async w=>{const hosts={创量:'cl.mobgi.com',点众:'admin.wqxsw.com',七猫:'new-media-fx.qimao.com',掌阅:'gaia.zhangyue.com'};const ctx=await connectSessionPage(w.port,{host:hosts[w.platform]||''});try{return await captureBrowserState(ctx)}finally{ctx.close()}};

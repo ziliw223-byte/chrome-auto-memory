@@ -7,14 +7,33 @@ export function oceanLibraryDetailUrl(ebpid, libId) {
   return url.href;
 }
 
-export function isOceanLibraryDetail(value, ebpid, libId) {
-  if (!/^\d+$/.test(String(ebpid)) || !/^\d+$/.test(String(libId))) return false;
+function oceanLibraryOrg(value, libId) {
+  if (!/^\d+$/.test(String(libId))) return '';
   try {
     const url = new URL(value);
-    return url.origin === 'https://business.oceanengine.com' &&
+    const ids = url.searchParams.getAll('ebpid');
+    return url.origin === 'https://business.oceanengine.com' && !url.username && !url.password &&
       url.pathname === `/ebp/asset/dpa/platform/library/${libId}/detail` &&
-      url.searchParams.getAll('ebpid').length === 1 && url.searchParams.get('ebpid') === String(ebpid);
-  } catch { return false; }
+      ids.length === 1 && /^\d+$/.test(ids[0]) ? ids[0] : '';
+  } catch { return ''; }
+}
+
+export function isOceanLibraryDetail(value, ebpid, libId) {
+  return /^\d+$/.test(String(ebpid)) && oceanLibraryOrg(value, libId) === String(ebpid);
+}
+
+export function selectedOceanLibraryOrg(pages, libId) {
+  if (!Array.isArray(pages)) throw Error('无法读取工作台巨量窗口的标签页');
+  const orgs = new Set(pages.filter(page => page?.type === 'page').map(page => oceanLibraryOrg(page.url, libId)).filter(Boolean));
+  if (!orgs.size) throw Error(`请在工作台巨量窗口打开商品库 ${libId} 的详情页`);
+  if (orgs.size > 1) throw Error(`商品库 ${libId} 同时打开在多个组织下，请只保留要使用的组织页面`);
+  return orgs.values().next().value;
+}
+
+export async function readOceanLibraryOrg(port, libId) {
+  const response = await fetch(`http://127.0.0.1:${port}/json/list`, {signal:AbortSignal.timeout(2500)});
+  if (!response.ok) throw Error('无法读取工作台巨量窗口的标签页');
+  return selectedOceanLibraryOrg(await response.json(), libId);
 }
 
 export async function assertOceanDetailScope(ctx, { ebpid, libId }) {

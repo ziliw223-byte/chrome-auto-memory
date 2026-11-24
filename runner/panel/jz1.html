@@ -3301,7 +3301,7 @@ async function sendToL4Inner(rows){
       const j = card.result;
       if (j && j.ok && j.contract) {
         const pid = String(j.contract['商品行ID'] || '');
-        r.ingest = { productId: pid, productName: String(j.contract['商品行名'] || ''), reused: j.contract['复用'] === true };
+        r.ingest = { productId: pid, productName: String(j.contract['商品行名'] || ''), reused: j.contract['复用'] === true, ...(j.ebpid && {ebpid:j.ebpid}) };
         ingN++; if (r.ingest.reused) reuN++;
         if (pid) finalRows.push(r);       // 复用档（或已回出行 ID）直送
         else { pending.push(r); newN++; } // 新建档：行 ID 延后 → 第二段批查回填
@@ -3326,13 +3326,13 @@ async function sendToL4Inner(rows){
   if (pending.length) {
     $('#msg').textContent = `全量入库完成（入库 ${ingN} 本），一起回查 ${pending.length} 本行 ID…`;
     const byAcc = new Map();   // 2026-11-17 令⑦：分组键=账号|档（不同档=不同商品库，批查须分库查）
-    for (const r of pending) { const k = JSON.stringify([String(r.acc || 'A').toUpperCase(), r.accSet || '', r.chain, r.plat, r.accSetContext?.executionDigest || '']); if (!byAcc.has(k)) byAcc.set(k, []); byAcc.get(k).push(r); }
+    for (const r of pending) { const k = JSON.stringify([String(r.acc || 'A').toUpperCase(), r.accSet || '', r.chain, r.plat, r.accSetContext?.executionDigest || '', r.ingest?.ebpid || '']); if (!byAcc.has(k)) byAcc.set(k, []); byAcc.get(k).push(r); }
     for (const [key, rows] of byAcc) {
-      const [acc, accSet, verifyChain] = JSON.parse(key);
+      const [acc, accSet, verifyChain, , , ebpid] = JSON.parse(key);
       const vcard = ingCard(`一起回查 ${rows.length} 本`);
       let vr = null;
       try {
-        await postNDJSON('/api/nb-verify', { acc, accSet, chain: verifyChain, accSetContext: rows[0]?.accSetContext || null, books: rows.map(r => ({ book: r.book, rowName: (r.ingest && r.ingest.productName) || r.book, platform: r.plat })) }, ev => {
+        await postNDJSON('/api/nb-verify', { acc, accSet, chain: verifyChain, ebpid, accSetContext: rows[0]?.accSetContext || null, books: rows.map(r => ({ book: r.book, rowName: (r.ingest && r.ingest.productName) || r.book, platform: r.plat })) }, ev => {
           if (ev && ev.done) vr = ev;
           else if (ev && ev.step) vcard.step(ev.step);
           else if (ev && ev.log) vcard.log(ev.log);
@@ -3342,7 +3342,7 @@ async function sendToL4Inner(rows){
             const r = rows.find(x => x.book === rr.book);
             if (!r) continue;
             if (rr.ok && rr.productId) {
-              r.ingest = { productId: rr.productId, productName: rr.productName || r.ingest.productName, reused: false };
+              r.ingest = { ...r.ingest, productId: rr.productId, productName: rr.productName || r.ingest.productName, reused: false };
               finalRows.push(r); vfyN++;
               const ic = ingState.get(r.book); const t = ic && ic.el.querySelector('.ing-res');
               if (t) { t.textContent = (t.textContent ? t.textContent + ' ' : '') + `→ 批查命中 行 ${rr.productId}`; t.style.color = '#2b7a4b'; }

@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { checkVerifiedSession } from './probe-session-guard.mjs';
 import { retainedProof } from './retained-session.mjs';
-import { assertOceanScope, assertOceanDetailScope, isOceanLibraryDetail } from './ocean-scope-guard.mjs';
+import { assertOceanScope, assertOceanDetailScope, isOceanLibraryDetail, selectedOceanLibraryOrg } from './ocean-scope-guard.mjs';
 let checks = 0;
 const check = (label, fn) => { fn(); checks++; };
 const source = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -111,6 +111,12 @@ check('manual detail matches exact library and organization with or without UUID
   assert(isOceanLibraryDetail(detail+'&uuid=fixture',manualScope.ebpid,manualScope.libId));
   assert(!isOceanLibraryDetail(detail+'&ebpid=999999',manualScope.ebpid,manualScope.libId));
   assert(!isOceanLibraryDetail(detail.replace('/detail','/product/new'),manualScope.ebpid,manualScope.libId));
+});
+check('manual library resolves a unique organization from the exact library tabs', () => {
+  const page = url => ({type:'page',url});
+  assert.equal(selectedOceanLibraryOrg([page(detail),page(detail+'&uuid=fixture'),page(detail.replace('/654321/','/999999/'))],manualScope.libId), '123456');
+  assert.throws(()=>selectedOceanLibraryOrg([page(detail),page(detail.replace('123456','999999'))],manualScope.libId),/多个组织/);
+  assert.throws(()=>selectedOceanLibraryOrg([page(detail.replace('/654321/','/999999/'))],manualScope.libId),/打开商品库/);
 });
 let opened = detail;
 const manual = {ev:async expr => expr === 'location.href' ? opened : ['123456'], send:async () => assert.fail('Do not navigate away from the manually opened page')};

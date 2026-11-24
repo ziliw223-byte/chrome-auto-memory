@@ -29,7 +29,7 @@ import { loadAutomaticTicket, verifyAutomaticTicket } from '../automatic-l1-tick
 import { captureFhTicket, checkSavedFhTicket } from '../fh-ticket.mjs';
 import { captureZhTicket, loadZhTicket, verifyZhTicket } from '../zh-ticket.mjs';
 import { yySnapshotAuth, verifyYyTicket } from '../yy-runtime-config.mjs';
-import { connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
+import { captureBrowserState, connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
 import {testJzSession,jzSessionKey,jzSessionFile,verifyJzSessionTicket} from '../jz-session.mjs';
 import { beginAccsetDiagnostic, diagnosticReason, diagnosticStage } from '../accset-diagnostics.mjs';
 import { sendResponseOnce } from '../http-response-once.mjs';
@@ -5974,10 +5974,11 @@ const server = http.createServer((req, res) => {
           const ltUser = String(body.account || '').trim(), ltPass = String(body.password || '');
           if (CUSTOMER_PANEL && body.fromConfig) return send(res, 400, JSON.stringify({ ok: false, error: 'local-account-required', note: '请填写本档的平台账号与密码' }), MIME['.json']);
           const ltFromCfg = !!body.fromConfig; // 2026-11-16：fromConfig=true → 子进程走 --from-config（账密自 config，值不经本口）
+          const manualCl = windowsCustomer && plat === '创量' && !ltFromCfg && body.manual === true;
           const ltSlot = plat === '点众' && /^[AB]$/.test(String(body.slot || '').toUpperCase()) ? String(body.slot).toUpperCase() : ''; // 点众双槽：A=中短/B=超短
           if (!ltFromCfg && (!ltUser || !ltPass)) return send(res, 200, JSON.stringify({ ok: false, error: 'missing-creds', note: '账号与密码都填了才能测（或传 fromConfig:true 用 config 账密测）' }), MIME['.json']);
           const sessionKey = ltFromCfg ? '' : await resolveLoginTestKey(plat, ltSlot, ltUser, ltPass, account, bid);
-          if(sessionKey && automaticSession(plat)) {
+          if(sessionKey && automaticSession(plat) && !manualCl) {
             const observeAuthentication=safe=>{diagnostic.stage(safe.stage);diagnostic.child(safe,{ok:safe.ok,error:safe.reason,stage:safe.stage,retained:safe.retained});};
             const worker=await ACCOUNT_SESSIONS.workerFor(plat,account,ltSlot,requestWork);
             let record=LOGIN_TEST_SESSIONS.get(sessionKey);
@@ -6000,7 +6001,7 @@ const server = http.createServer((req, res) => {
             return send(res,200,JSON.stringify({ok:true,plat,test:{...parsed,form:'headless'}}),MIME['.json']);
           }
           let reopenPort = 0;
-          if (sessionKey) {
+          if (sessionKey && !manualCl) {
             const old = LOGIN_TEST_SESSIONS.get(sessionKey);
             if (old) old.loginAccount = ltUser;
             if (CUSTOMER_PANEL && old?.mode === 'human') {
@@ -6045,7 +6046,7 @@ const server = http.createServer((req, res) => {
           if (profile) LOGIN_TEST_ACTIVE.add(profile);
           let lt;
           diagnostic.stage('spawn');
-          try { lt = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'cred-login-test.mjs'), [plat, ...(ltFromCfg ? ['--from-config'] : []), ...(ltSlot ? ['--slot', ltSlot] : [])], ltEnv, 450000); }
+          try { lt = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'cred-login-test.mjs'), [plat, ...(ltFromCfg ? ['--from-config'] : []), ...(manualCl ? ['--manual-cl'] : []), ...(ltSlot ? ['--slot', ltSlot] : [])], ltEnv, 450000); }
           finally { if (profile) LOGIN_TEST_ACTIVE.delete(profile); }
           let parsed = null;
           for (const line of String(lt.stdout || '').split('\n').reverse()) { try { parsed = JSON.parse(line); break; } catch { /* 取最后一条 JSON 行 */ } }
@@ -6075,6 +6076,13 @@ const server = http.createServer((req, res) => {
             if (!record.chromePid || !(await ownsLoginTestProcess(record))) { await reclaimAllocated('process-changed'); return send(res, 200, JSON.stringify({ ok: false, error: 'session-process-changed', note: '新测试会话进程归属未通过核验；未替换旧会话', exitCode: lt.exitCode }), MIME['.json']); }
             const auth = await verifiedLoginTestSession(record);
             if (!auth.ok) { await reclaimAllocated('auth-recheck-failed'); return send(res, 200, JSON.stringify({ ok: false, error: auth.reason, note: '新测试会话认证复核未通过；未替换旧会话', exitCode: lt.exitCode }), MIME['.json']); }
+            if (manualCl) {
+              const page = await connectSessionPage(record.port, {host:'cl.mobgi.com'});
+              try {
+                const snapshot = await captureBrowserState(page);
+                writeBrowserSnapshot(PROJECT_ROOT, sessionKey, {...snapshot,key:sessionKey,platform:plat,servedAccount:account,sessionVersion:record.sessionVersion,identity:record.identity,authFingerprint:record.authFingerprint,createdAt:record.createdAt});
+              } finally { page.close(); }
+            }
             if (CUSTOMER_PANEL && plat === '凤凰网') await captureFhTicket(PROJECT_ROOT,sessionKey,record);
             if (CUSTOMER_PANEL && plat === '知乎') await captureZhTicket(PROJECT_ROOT,sessionKey,record);
             // 先验证新会话再清理本草稿独占旧会话；共享/在用/归属不明的现场由原护栏保留。

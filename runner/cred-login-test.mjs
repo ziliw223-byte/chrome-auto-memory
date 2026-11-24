@@ -15,7 +15,8 @@ import fs from 'node:fs';
 import { LOGIN_WAIT, waitLoginRead, waitLoginPage, isNavigationTransient } from './login-wait.mjs';
 import { authFingerprint as loginAuthFingerprint } from './retained-session.mjs';
 import { automaticSession } from './account-session-policy.mjs';
-import { resetBrowserState } from './browser-session-state.mjs';
+import { captureBrowserState, resetBrowserState } from './browser-session-state.mjs';
+import { openClHttp } from './cl-http.mjs';
 import {readOceanSession} from './system-session.mjs';
 import { readQmIdentity } from './qm-identity.mjs';
 import { readDzOwner } from './dz-owner.mjs';
@@ -44,7 +45,8 @@ const HEAL = { '掌阅': 'gaia', '知乎': 'zhihu' }; // login-heal 适配器（
 const SYS = ['创量', '巨量']; // 2026-11-16 sysCred 分体令「分开来探针·同样拉有头」：scratch 口跑既有登录跑手（cl-keepalive/ocean-login）真登测
 const ALL = [...CUSTOM, ...Object.keys(HEAL), ...SYS];
 const HEADED_PLATFORMS = ['知乎', '番茄', '九州', '边锋', '凤凰网', '巨量'];
-const AUTO_LOGIN = automaticSession(PLAT);
+const MANUAL_CL = PLAT === '创量' && MODE === 'form' && process.argv.includes('--manual-cl');
+const AUTO_LOGIN = automaticSession(PLAT) && !MANUAL_CL;
 const START_HEADED = !AUTO_LOGIN; // 系统登录测试必须弹窗；不改变自动填登/五平台缓存语义
 const CACHE_WARMUP_MS = 5000; // 五平台有头登录成功后停留5s加载缓存
 
@@ -483,6 +485,24 @@ async function testSysRunner(checkOnly = false) {
 }
 
 // ── 主流程 ────────────────────────────────────────────────────────────────────────
+async function testManualCl(ctx) {
+  await nav(ctx, 'https://cl.mobgi.com/login');
+  try {
+    await waitLoginRead(async () => {
+      try {
+        const authorizedPage = await ctx.ev("location.origin === 'https://cl.mobgi.com' && !location.pathname.includes('/login') && !!localStorage.getItem('login_user')");
+        if (!authorizedPage) return false;
+        await openClHttp(await captureBrowserState(ctx), CREDS.user);
+        return true;
+      } catch { return false; }
+    }, { timeoutMs: 180000, deadline: LOGIN_DEADLINE, pollMs: 1500, code: 'cl-manual-login-timeout' });
+    return { ok:true, cacheWarmed:true, detail:'创量手动登录，账户身份已核验' };
+  } catch (error) {
+    if (error.message !== 'cl-manual-login-timeout') throw error;
+    return { ok:false, error:'cl-manual-login-timeout', detail:'未在窗口内完成本档创量账号的登录核验' };
+  }
+}
+
 try {
   if (!REUSE) {
     fs.rmSync(PROF, { recursive: true, force: true });          // 新账密=新端口+新 profile
@@ -508,7 +528,7 @@ try {
   const ctx = await cdp(PORT,undefined,REVERIFY_MANUAL ? ({番茄:'www.changdupingtai.com',知乎:'ecom.zhihu.com',边锋:'nds.sweetystory.com',凤凰网:'cp.yc.ifeng.com',巨量:'business.oceanengine.com'}[PLAT]||''):'');
   try {
     if(REUSE&&!REVERIFY_MANUAL){if(!MANAGED_WORKER)throw Error('unmanaged-port-reuse-denied');const pages=await(await fetch('http://127.0.0.1:'+PORT+'/json/list')).json();ctx.pages=pages;ctx.page=pages.find(p=>p.type==='page');await resetBrowserState(ctx);await ctx.send('Emulation.setDeviceMetricsOverride',{width:1400,height:900,deviceScaleFactor:1,mobile:false});}
-    const r = REVERIFY_MANUAL ? await recheckManual(ctx) : PLAT === '凤凰网' ? await testPhoenix(ctx) : PLAT === '边锋' ? await testSweetystory(ctx) : PLAT === '宜阅' ? await testYiyue(ctx) : PLAT === '点众' ? await testDianzhong(ctx)
+    const r = MANUAL_CL ? await testManualCl(ctx) : REVERIFY_MANUAL ? await recheckManual(ctx) : PLAT === '凤凰网' ? await testPhoenix(ctx) : PLAT === '边锋' ? await testSweetystory(ctx) : PLAT === '宜阅' ? await testYiyue(ctx) : PLAT === '点众' ? await testDianzhong(ctx)
       : PLAT === '七猫' ? await testQimao(ctx)
         : PLAT === '番茄' ? await testFanqie(ctx)
           : SYS.includes(PLAT) ? await testSysRunner()

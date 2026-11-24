@@ -591,7 +591,8 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
     </div>
     <div class="bar" id="l1DeliverySystems" hidden>
       <button type="button" class="mini" data-systest="ocean">登录巨量</button><span class="hint" data-loginmsg="巨量" role="status"></span>
-      <button type="button" class="mini" data-systest="cl">登录创量</button><span class="hint" data-loginmsg="创量" role="status"></span>
+      <button type="button" class="mini" data-systest="cl">登录创量</button>
+      <button type="button" class="mini" data-systest="cl" data-cl-manual hidden>打开创量登录窗口</button><span class="hint" data-loginmsg="创量" role="status"></span>
     </div>
     <div id="cidControls" class="bar" hidden>
       <button type="button" class="mini" id="btnCidSettings">后续投放设置</button>
@@ -1202,6 +1203,7 @@ function afAccountFailureMessage(result, fallback = '未过', platform = ''){
     'no-tab': '九州 Chrome 实例没有打开网页标签，请重新点击登录打开窗口',
     'jz-login-test-required': '请先在原九州有头窗口完成扫码并测试登录，再刷新候选',
     'login-auth-timeout': '等待平台认证超时，尚不能判断账号或密码错误；请检查平台登录状态',
+    'cl-manual-login-timeout': '未能核验登录，请在创量窗口登录当前账户档填写的账号',
     'login-required': '平台会话已失效，请在当前投放账户重新登录后刷新',
     'session-port-down': '登录窗口已关闭，请重新登录后刷新',
     'miniapp-required': '请先选择小程序，再刷新回传和充值',
@@ -1312,14 +1314,17 @@ async function afSysTest(btn){ // 2026-11-16 sysCred 分体令：巨量/创量�
   afCollectIntoDraft();
   const kind = btn.dataset.systest;             // ocean=巨量 / cl=创量
   const plat = kind === 'ocean' ? '巨量' : '创量';
+  const manual = kind === 'cl' && btn.hasAttribute('data-cl-manual');
   const sc = AF_DRAFT.loginSystems?.[kind] || AF_DRAFT.sysCred?.[kind] || {};
-  const user = String(sc.account || '').trim(), pass = String(sc.password || '');
-  const q = () => document.querySelector(`[data-loginmsg="${CSS.escape(plat)}"]`);
+  const row = btn.closest('[data-saved-platform]');
+  const user = String(row?.querySelector('[data-field=account]')?.value ?? sc.account ?? '').trim();
+  const pass = String(row?.querySelector('[data-field=password]')?.value ?? sc.password ?? '');
+  const q = () => (row || btn.closest('#l1DeliverySystems') || document).querySelector(`[data-loginmsg="${CSS.escape(plat)}"]`);
   if (!user || !pass) { const m0 = q(); if (m0) m0.textContent = ' ✗ 先填' + plat + '账号和密码（两值齐才能测）'; return; }
-  let m = q(); if (m) m.textContent = plat==='巨量'?' 测中…请在巨量有头窗口手动登录':' 测中…创量共享执行口自动登录验证';
+  let m = q(); if (m) m.textContent = manual ? '请在打开的创量窗口手动登录本档账号（最长 3 分钟）' : plat==='巨量'?' 测中…请在巨量有头窗口手动登录':' 测中…创量共享执行口自动登录验证';
   btn.disabled = true;
   try {
-    const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'testlogin', plat, account: user, password: pass }) }).then(x => x.json());
+    const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'testlogin', plat, account: user, password: pass, ...(manual && {manual:true}) }) }).then(x => x.json());
     m = q();
     if (m) m.textContent = r.ok ? ' ✓ ' + plat + (r.test && r.test.form === 'headed' ? '登录成功 · ' + AF_DRAFT.id : '登录成功（测试会话已保留）')
       : ' ✗ 登录测试未通过：' + afAccountFailureMessage(r, '未过', plat).slice(0, 160);
@@ -1666,6 +1671,7 @@ function renderSavedCredentialFields() {
       <span class="k">${esc(label)}</span>
       <input class="inp" aria-label="${esc(label)}账号" data-field="account" value="${esc(saved?.account || '')}" placeholder="账号">
       <input class="inp" type="password" autocomplete="new-password" aria-label="${esc(label)}密码" data-field="password" value="${esc(saved?.password || '')}" placeholder="密码">
+      ${platform === '创量' && CUSTOMER_PANEL ? '<button type="button" class="mini" data-systest="cl" data-cl-manual>打开创量登录窗口</button><span class="hint" data-loginmsg="创量" role="status"></span>' : ''}
     </div>`;
   };
   const preset = AF_DRAFT.deliveryPreset || {};
@@ -2842,6 +2848,7 @@ function updateDeliveryControls(tier) {
   $('#l1DeliverySystems [data-loginmsg="巨量"]').hidden = !showOcean;
   $('#btnDeliverySettings').textContent = CUSTOMER_PANEL ? '策略模板与商品库校验' : '后续投放设置';
   for (const button of document.querySelectorAll('#l1DeliverySystems [data-systest]')) {
+    if (button.hasAttribute('data-cl-manual')) button.hidden = !CUSTOMER_PANEL;
     const pair = tier?.loginSystems?.[button.dataset.systest] || tier?.sysCred?.[button.dataset.systest];
     if (!button.dataset.inFlight) button.disabled = !pair?.account || !pair?.password;
     button.title = pair?.account ? '' : '请先在投放账户保存账密';

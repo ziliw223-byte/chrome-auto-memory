@@ -37,7 +37,7 @@ import path from 'node:path';
 import { manualReplayTasks, confirmedReplayRound, mediaIds, selectedPool, readPoolHistory, mediaHistory, readMediaRecords, planMediaTargets, covers } from '../l8-media-pool.mjs';
 import { receiptBook, findFollowProjects, remainingProjects, appendJournal } from '../l8-project-material.mjs';
 import { appendFollowMaterials } from '../l8-ad-assets.mjs';
-import { listMaterialOrganizations, openProjectApi } from '../l8-project-api.mjs';
+import { createMaterialBatchSession, listMaterialOrganizations, openProjectApi } from '../l8-project-api.mjs';
 import { openClHttp } from '../cl-http.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
 import { spawn } from 'node:child_process';
@@ -2955,6 +2955,7 @@ function clSnapshotFor(entry) {
       snapshot.identity!==record.identity || snapshot.authFingerprint!==record.authFingerprint) throw Error('本档创量快照与登录记录不符');
   return {key,snapshot,login};
 }
+const materialBatchSession = createMaterialBatchSession();
 async function l8ProjectApi(entry) {
   const {snapshot,login}=clSnapshotFor(entry);
   return openProjectApi(snapshot,login);
@@ -6962,9 +6963,9 @@ const server = http.createServer((req, res) => {
       const kw = String(isSearch ? body.keyword || '' : (mode === 'entry' ? body.material_id : body.name || '')).trim();
       const fail = (error, note) => ({ ok: false, error, note });
       const reply = (result, status = 200) => send(res, status, JSON.stringify(result), MIME['.json']);
-      const groupRound = body.groupRound ?? 0;
-      if (!Number.isSafeInteger(groupRound) || groupRound < 0 || (groupRound && (mode !== 'group' || body.allPages !== true))) {
-        return reply(fail('bad-group-round', '图文组批量复查轮次无效'), 400);
+      const batchId = body.materialBatchId;
+      if (batchId != null && (!isSearch || body.allPages !== true || typeof batchId !== 'string' || !/^[a-f0-9-]{36}$/i.test(batchId))) {
+        return reply(fail('bad-material-batch', '素材批次无效'), 400);
       }
       if (!kw || (mode === 'entry' && !/^\d+$/.test(kw))) return reply(fail('bad-keyword', isSearch ? '缺 keyword' : '缺 name（精确名）或 material_id（数字）'), 400);
       if (!L4_ACC().includes(accM)) return reply(fail('account-not-served', '本机不服务此 L4 账号'), 400);
@@ -6982,14 +6983,14 @@ const server = http.createServer((req, res) => {
           } catch (error) { return fail('acc-set-context-invalid', error.message); }
           const book=typeof body.l8FollowBook==='string'?body.l8FollowBook.trim():'';
           if (entry && !entry.builtin) {
-            const api=await l8ProjectApi(entry);
+            const api = batchId ? await materialBatchSession(entry.id,batchId,clSnapshotFor(entry)) : await l8ProjectApi(entry);
             if (mode==='check' && book) {
               if (book.length>150) return fail('bad-book','跟投书名过长');
               return checkFollowMaterial(api,{acc:accM,accSet,chain,platform:body.platform},book,kw,body.matKind);
             }
             const carousel=body.matKind==='carousel';
             const name=carousel && mode==='entry'?String(body.name || '').trim():kw;
-            const result=await api.material(name,body.matKind,mode,mode==='group' ? String(body.book || '') : kw,isSearch && body.allPages===true,groupRound);
+            const result=await api.material(name,body.matKind,mode,mode==='group' ? String(body.book || '') : kw,isSearch && body.allPages===true);
             return carousel?{...result,matKind:'carousel'}:result;
           }
           let port;
@@ -7017,7 +7018,7 @@ const server = http.createServer((req, res) => {
             ? [String(port), isSearch ? 'carousel-search' : 'carousel-check', isSearch ? kw : String(body.name || '').trim()]
             : mode === 'group' ? [String(port), mode, kw, String(body.book || '').trim()] : [String(port), mode, kw];
           if (carousel && mode === 'entry') args.push(kw);
-          const r = await portSpawn(script, args, { CL_MAT_ALL_PAGES: isSearch && body.allPages===true ? '1' : '0', CL_MAT_GROUP_ROUND:String(groupRound) }, 90000);
+          const r = await portSpawn(script, args, { CL_MAT_ALL_PAGES: isSearch && body.allPages===true ? '1' : '0' }, 90000);
           if (r.exitCode === 3) return fail('material-login-required', entry && !entry.builtin
             ? `创意云会话已失效，请在投放账户重新验证 ${entry.id} 的创量登录`
             : `创意云要求登录（端口 ${port}），本次未取得素材结果`);

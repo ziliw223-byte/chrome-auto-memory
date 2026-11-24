@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {openProjectApi} from './l8-project-api.mjs';
+import {createMaterialBatchSession,openProjectApi} from './l8-project-api.mjs';
 import {appendPayload,findFollowProjects} from './l8-project-material.mjs';
 
 const snapshot={origin:'https://cl.mobgi.com',local:{login_user:JSON.stringify({user_id:'2',email:'fixture'})},
@@ -18,6 +18,18 @@ function transport(handle) {
     return new Response(JSON.stringify(response).replaceAll('"9007199254740993"','9007199254740993'));
   };
 }
+
+test('concurrent reads share only the validated BID, batch and login generation',async()=>{
+  let opened=0;
+  const session=createMaterialBatchSession(async()=>++opened);
+  const verified={key:'key',snapshot:{...snapshot,identity:'1',servedAccount:'A',sessionVersion:1,authFingerprint:'first'},login:'fixture'};
+  const first=session('bid-3','batch-1',verified);
+  assert.equal(session('bid-3','batch-1',verified),first);
+  assert.equal(await session('bid-4','batch-1',verified),2);
+  assert.equal(await session('bid-3','batch-2',verified),3);
+  assert.equal(await session('bid-3','batch-2',{...verified,snapshot:{...verified.snapshot,authFingerprint:'new'}}),4);
+  assert.equal(await first,1);
+});
 
 test('batch book lookup reads every page for videos, carousels and local groups',async()=>{
   for (const [kind,mode] of [['ordinary','search'],['carousel','search'],['ordinary','group']]) {

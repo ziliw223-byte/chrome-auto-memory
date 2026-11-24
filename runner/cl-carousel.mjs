@@ -117,7 +117,7 @@ const groupList = async (term, post, attempts) => {
 };
 
 
-export async function searchLocalGroups(post, kwArg, book = '', groupRound = 0) {
+export async function searchLocalGroups(post, kwArg, book = '', attempts = GROUP_RETRY) {
   const mode = 'group';
   // ── 2026-11-20 P2：图文组检索（Carousel/list；只读；feature flag CL_MAT_GROUP_FILTER=0 停用） ──
   if (process.env.CL_MAT_GROUP_FILTER === '0') {
@@ -126,7 +126,7 @@ export async function searchLocalGroups(post, kwArg, book = '', groupRound = 0) 
     const terms = [...new Set([kwArg, book].filter(Boolean))];
     const seen = new Map();   // id → row（多词去重）
     for (const term of terms) {
-      for (const r of await groupList(term, post, groupRound ? 1 : GROUP_RETRY)) {
+      for (const r of await groupList(term, post, attempts)) {
         const id = Number(r.id) || 0;
         if (!seen.has(id)) seen.set(id, r);
       }
@@ -149,15 +149,6 @@ export async function searchLocalGroups(post, kwArg, book = '', groupRound = 0) 
         create_time: String(r.create_time || ''), match,
       });
     }
-    const result = { ok: true, mode, kw: kwArg, book: book || null, total: groups.length, deletedFiltered: deleted, groups };
-    // A deferred round tries both spellings immediately. Retry only raw empty pages,
-    // never errors, disabled lookups or rows already rejected by the group filters.
-    if (groupRound && !seen.size) {
-      if (groupRound < GROUP_RETRY) result.retryAfterMs = GROUP_RETRY_GAP;
-      else if (groupRound === GROUP_RETRY && GROUP_RETRY > 1 && terms.some(term => /[《》〈〉「」【】]/.test(term))) {
-        result.finalCheckAfterMs = 2 * (GROUP_RETRY - 1) * GROUP_RETRY_GAP;
-      }
-    }
-    return result;
+    return { ok: true, mode, kw: kwArg, book: book || null, total: groups.length, deletedFiltered: deleted, groups };
   }
 }

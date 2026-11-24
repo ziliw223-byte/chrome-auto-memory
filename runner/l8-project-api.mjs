@@ -27,6 +27,24 @@ export async function listMaterialOrganizations(post, keyword = '') {
   return [...organizations.values()];
 }
 
+// Each caller provides a freshly validated snapshot. Only the same batch and
+// credential generation can share the remote identity check, including in flight.
+export function createMaterialBatchSession(open = openProjectApi) {
+  const sessions = new Map();
+  return (bid, batchId, {key,snapshot,login}) => {
+    const scope = JSON.stringify([snapshot.servedAccount,bid]);
+    const identity = JSON.stringify([batchId,key,snapshot.sessionVersion,snapshot.identity,snapshot.authFingerprint]);
+    let session = sessions.get(scope);
+    if (session?.identity !== identity) {
+      clearTimeout(session?.timer);
+      session = {identity, api:open(snapshot,login)};
+      sessions.set(scope,session);
+      session.timer = setTimeout(() => sessions.delete(scope),60000).unref();
+    } else session.timer.refresh();
+    return session.api;
+  };
+}
+
 export async function openProjectApi(snapshot,login,request=fetch) {
   const {post}=await openClHttp(snapshot,login,request);
   const query=body=>post('/Toutiao/OcProjectPanel/getList',body);
@@ -35,8 +53,8 @@ export async function openProjectApi(snapshot,login,request=fetch) {
   video_duration: r.video_duration, width: r.width, height: r.height,
   create_time: r.create_time, file_md5: r.file_md5, audit_status: r.audit_status,
 });
-  async function material(name,kind,mode='check',id,allPages=false,groupRound=0) {
-    if (allPages && (mode==='search' || mode==='group')) return searchBookMaterials(post,kind,mode,name,id,groupRound);
+  async function material(name,kind,mode='check',id,allPages=false) {
+    if (allPages && (mode==='search' || mode==='group')) return searchBookMaterials(post,kind,mode,name,id);
     if (mode==='group') return searchLocalGroups(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name,id);
     if (kind==='carousel') return carouselLookup(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name,
       {search:mode==='search',id:mode==='entry'?id:undefined,follow:mode==='follow'?id:undefined});

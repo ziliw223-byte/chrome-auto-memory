@@ -88,7 +88,7 @@ if (process.env.CL_MAT_ALL_PAGES === '1' && ['search','group','carousel-search']
       const result = J(await apiPost(route, body));
       if (![0,200].includes(result?.code)) throw Object.assign(Error(result?.message || '创量素材检索失败'), {exit:result?.code === -10002 ? 3 : 2});
       return result.data ?? result.body?.data;
-    }, mode === 'carousel-search' ? 'carousel' : 'ordinary', mode, kwArg, dayArg || '', Number(process.env.CL_MAT_GROUP_ROUND || 0));
+    }, mode === 'carousel-search' ? 'carousel' : 'ordinary', mode, kwArg, dayArg || '');
     if (mode === 'search' && process.env.CL_MAT_IMG_FILTER !== '0') out.candidates = out.candidates.filter(r => r.material_type === 'video');
   } catch (error) { console.error(error.message); ws.close(); process.exit(error.exit || 2); }
 } else if (mode.startsWith('carousel-')) {

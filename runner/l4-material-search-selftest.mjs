@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
-import {openProjectApi} from './l8-project-api.mjs';
+import {createMaterialBatchSession, openProjectApi} from './l8-project-api.mjs';
 
 const require = createRequire(path.join(process.env.L4_TEST_DEPS || '/tmp/l4-cleanup-test', 'package.json'));
 const {JSDOM} = require('jsdom');
@@ -85,22 +85,20 @@ w.fetch = async (url, options) => {
   const req = JSON.parse(options.body);
   assert.equal(req.allPages,true);
   requests.push(req);
-  if (req.source === 'group') return new Promise(resolve => pendingGroups.push(resolve));
+  if (req.source === 'group') return new Promise(resolve => pendingGroups.push(() =>
+    resolve(response({ok:true,groups:[{group_id:22,file_name:req.keyword}]}))));
   if (req.keyword === 'second') return response({ok:false,note:'fixture session expired'});
   const candidates = Array.from({length:105}, (_,i) => ({material_id:811+i, material_name:req.accSet+' '+req.keyword+' '+i}));
   return response({ok:true, candidates, matKind:req.matKind});
 };
 el('batchMatSearch').click();
-await until(() => pendingGroups.length === 1);
-assert.equal(requests.filter(r => !r.source).length,1);
+await until(() => pendingGroups.length === 3);
+assert.equal(requests.filter(r => !r.source).length,3);
 w.openBook(0);
 assert.equal(el('matCands').querySelectorAll('.mat-pick').length,105);
 assert(el('matCands').querySelector('[data-mid="811"]').checked);
 el('matDlg').close();
-for (let i=0; i<3; i++) {
-  await until(() => pendingGroups.length === i+1);
-  pendingGroups[i](response({ok:true,groups:[{group_id:22,file_name:requests.at(-1).keyword}]}));
-}
+for (const release of pendingGroups.reverse()) release();
 await until(() => !el('batchMatSearch').disabled);
 assert.match(el('batchMatStatus').textContent,/4\/4.*1 项检索异常/);
 for (const [index, text] of [[2,'bid-1 first 104'],[3,'bid-2 first 104'],[4,'bid-1 carousel 104']]) {
@@ -116,66 +114,56 @@ assert(!requests.some(r=>r.keyword==='blocked'));
 assert(!(await w.L4Queue.rows()).find(r=>r.row.book==='second').row.matIds?.length);
 el('matDlg').close();
 
-// Use the actual button, query code and authentication transport. Each remote call
-// advances a virtual clock by 100 ms. A pending UI timer advances it by its delay.
-let now = 0;
-Object.defineProperty(w.performance,'now',{value:()=>now});
-w.setTimeout = (fn,ms) => { now += ms; queueMicrotask(fn); return 1; };
+// Match the customer's 13-row batch. Delay the transport and count real calls.
 const login = 'fixture';
-const snapshot = {origin:'https://cl.mobgi.com',local:{login_user:JSON.stringify({user_id:'2',email:login})},cookies:[]};
+const snapshot = {origin:'https://cl.mobgi.com',servedAccount:'A',identity:login,sessionVersion:1,authFingerprint:'fixture',
+  local:{login_user:JSON.stringify({user_id:'2',email:login})},cookies:[]};
 async function runBatch(books, groupLookup) {
-  now = 0;
-  const log = [];
+  const log = [], ids = new Set();
+  let auth = 0, active = 0, peak = 0;
   w.replaceBooks(books.map(row));
-  w.fetch = async (url,options) => {
-    assert.equal(url,'/api/l4/mat-search');
-    const req = JSON.parse(options.body);
-    const api = await openProjectApi(snapshot,login,async (endpoint,options) => {
-      now += 100;
+  const session = createMaterialBatchSession((snapshot,login)=>openProjectApi(snapshot,login,async (endpoint,options)=>{
+    active++;
+    peak = Math.max(peak,active);
+    try {
+      await delay(100);
       const route = new URL(endpoint).pathname, body = JSON.parse(options.body);
       let list = [];
       if (route === '/Toutiao/Carousel/list') {
-        log.push({book:req.keyword, term:body.search_keyword, round:req.groupRound, now});
-        list = groupLookup(req,body);
+        log.push(body.search_keyword);
+        list = groupLookup(body);
       } else if (route === '/Material/Manage/lists') {
-        list = [{material_id:811,material_name:req.keyword,material_type:'video'}];
-      } else assert.equal(route,'/User/AdminUser/getMainUserInfo');
+        list = [{material_id:811,material_name:body.search_keyword,material_type:'video'}];
+      } else { assert.equal(route,'/User/AdminUser/getMainUserInfo'); auth++; }
       return new Response(JSON.stringify({code:0,data:{list,page_info:{total_count:list.length}}}));
-    });
-    return response(await api.material(req.keyword,req.matKind,req.source || 'search',req.book,true,req.groupRound));
+    } finally { active--; }
+  }));
+  w.fetch = async (url,options) => {
+    assert.equal(url,'/api/l4/mat-search');
+    const req = JSON.parse(options.body);
+    assert.match(req.materialBatchId,/^[a-f0-9-]{36}$/i);
+    ids.add(req.materialBatchId);
+    const api = await session(req.accSet,req.materialBatchId,{key:'fixture',snapshot,login});
+    return response(await api.material(req.keyword,req.matKind,req.source || 'search',req.book,true));
   };
   el('batchMatSearch').click();
-  await until(()=>!el('batchMatSearch').disabled);
-  assert.match(el('batchMatStatus').textContent,new RegExp(books.length+'/'+books.length+' 项$'));
+  for(let i=0;i<200 && el('batchMatSearch').disabled;i++) await delay(25);
+  assert(!el('batchMatSearch').disabled);
+  assert.match(el('batchMatStatus').textContent,new RegExp(books.length+'/'+books.length+' 项 · 用时'));
+  assert.equal(ids.size,1);
+  assert.equal(auth,1);
+  assert.equal(peak,Math.min(3,books.length));
+  console.log(el('batchMatStatus').textContent, 'auth',auth,'group queries',log.length,'peak',peak);
   return log;
 }
-const books = Array.from({length:42},(_,i)=>'Book '+i);
+const books = Array.from({length:13},(_,i)=>'Book '+i);
 const empty = await runBatch(books,()=>[]);
-assert.equal(empty.length,126);
-assert(empty.findIndex(entry=>entry.book===books[0] && entry.round===2)>1);
-assert(empty.findIndex(entry=>entry.round===2)<empty.findIndex(entry=>entry.book===books.at(-1)));
-assert(books.every(book=>empty.filter(entry=>entry.book===book).length===3));
-assert(now<40000);
-console.log('42 empty books, simulated elapsed ms:',now);
-const third = await runBatch(books,(req)=>req.groupRound===3 ? [{id:22,file_name:req.keyword,images:[{}]}] : []);
-assert.equal(third.length,126);
-for (let i=0;i<books.length;i++) {
-  w.openBook(i);
-  assert.equal(el('matCands').querySelector('.mat-gpick').dataset.name,books[i]);
-  el('matDlg').close();
-}
-console.log('42 third-round hits, first hit / complete ms:',third.find(entry=>entry.round===3).now,now);
+assert.deepEqual(empty.sort(),[...books].sort());
 const wrapped = '《Index》';
-const early = await runBatch([wrapped],(req,body)=>body.search_keyword==='Index' ? [{id:23,file_name:wrapped}] : []);
-assert.deepEqual(early.map(entry=>entry.term),[wrapped,'Index']);
-assert.equal(early[1].now-early[0].now,100);
-const late = await runBatch([wrapped],(req,body)=>now>=6000 && body.search_keyword==='Index' ? [{id:24,file_name:wrapped}] : []);
+const early = await runBatch([wrapped],body=>body.search_keyword==='Index' ? [{id:23,file_name:wrapped}] : []);
+assert.deepEqual(early,[wrapped,'Index']);
 w.openBook(0);
-assert.equal(el('matCands').querySelector('.mat-gpick').dataset.gid,'24');
-assert.equal(late.at(-1).round,4);
-console.log('Group indexed at 6 s, found at simulated ms:',now);
+assert.equal(el('matCands').querySelector('.mat-gpick').dataset.gid,'23');
 el('matDlg').close();
-const filtered = await runBatch(['Deleted'],()=>[{id:25,file_name:'Deleted',is_delete:1}]);
-assert.equal(filtered.length,1);
 dom.window.close();
 console.log('L4 material search passed: early save, scoped batch lists, 105 candidates, carousel, late results and isolated errors');

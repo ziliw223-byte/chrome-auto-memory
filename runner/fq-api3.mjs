@@ -27,7 +27,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { ncBook } from './nc.mjs';
-import { holder, edan, portOf, acc, isB, miniappOf, assertDNotRunning, FQ_C, chanName, linkNameEdan } from './account.mjs';
+import { holder, edan, portOf, acc, isB, miniappOf, assertDNotRunning, FQ_C, chanName, chanSfx, linkNameEdan } from './account.mjs';
 import { l1Callback, l1Recharge, l1Chain, l1Deploy } from './l1-params.mjs'; // l1Deploy=2026-11-13 deploy 整本价/千字价（与 fq-create1 同段对齐）
 // 2026-11-13 C·常规 cid-2 双档（spec §3 #1b/#4/#5）：单源=account.chanSfx()（C + 非nb + L1_ACC_SET=cid-2）
 //   ① _cInj CB/RC 改取 std2（防 env 遮蔽）② 链名尾标 -c2 ③ handoff 加 c2 分键

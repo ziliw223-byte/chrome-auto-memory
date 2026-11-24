@@ -2556,12 +2556,14 @@ async function l4Run(v, opt) {
     ])).digest('hex'),
     conflictProductId: (acc === 'C' || v.chain === 'nb') ? v.productId : '',
   } : {};
+  const receiptProduct = !!(cf.noProductTable || ing1to1);
+  const lookupComboProduct = windowsCustomer && !receiptProduct;
   let cb = recoveringSaved ? recoveryRecord.resource?.combo||null : null;
   if(!recoveringSaved) {
     try {
       cb = combo.alloc(v.book, v.chain, {
         ...cf, ...conflictOptions, fixedAwemeId: opt.fixedAwemeId, ...(useSetLib ? { noProductTable: ing1to1 } : {}),
-        ...((cf.noProductTable || ing1to1) ? { noProductTable: true, productId: v.productId || '', productName: v.productName || v.book } : {}),
+        ...(receiptProduct ? { noProductTable: true, productId: v.productId || '', productName: v.productName || v.book } : {}),
       });
     }
     catch (err) { return { ok: false, error: `combo-exit${err.exitCode || 4}`, note: String(err.message || err) }; }
@@ -2573,6 +2575,7 @@ async function l4Run(v, opt) {
   const LINK = v.promoteLink || (v.params ? `${v.page}?${v.params}` : v.page);
   const isCNb = (acc === 'C' || acc === 'A' || cust) && v.chain === 'nb';   // 2026-11-09 客户机 NB 分库同 C 口径（machine assets nbLibId/nbLibName 供数）；2026-11-10 作者令 A·NB 接入库段 → A 并入分库口径（cfg.nbLibId=智擎版-汪自立-抖小）
   const base = {
+    CL_LOOKUP_COMBO_PRODUCT: lookupComboProduct ? '1' : '0',
     CL_L4_ZERO_DEDUP: windowsCustomer ? '1' : '0',
     CL_MATERIAL_ORG_ID: opt.materialOrgId || '',
     CL_SCHEDULED_AT: opt.scheduledAt || '',
@@ -2617,7 +2620,7 @@ async function l4Run(v, opt) {
   base.CL_EBPID = windowsCustomer && wechat && ing1to1 ? v.ingestEbpId : isCNb ? (cfg.nbEbpId || cfg.ebpid) : cfg.ebpid;
   // 2026-11-14 作者令清理：cid-2 CL_EBPID 覆盖随 cid 定制移除（组织恒走 cfg.ebpid 现值）
   // 2026-11-14 v2：原「B 档可选 ebpId 覆盖」撤销（作者裁决3 澄清字段=LIB_ID 商品库，ebpId 字段随 v1 废除；组织仍走 cfg.ebpid 现值）
-  if ((!wechat || ing1to1) && (cid || acc === 'C' || isCNb) && v.productId) base.CL_PRODUCT_ID = v.productId;  // 微链组合商品以分配账为准。
+  if (!lookupComboProduct && (!wechat || ing1to1) && (cid || acc === 'C' || isCNb) && v.productId) base.CL_PRODUCT_ID = v.productId;  // 客户版排列组合使用分配的商品 ID。
   // 直提使用本行已核验的素材。
   if (Array.isArray(v.matIds) && v.matIds.length) {
     base.CL_MAT_IDS = v.matIds.join(',');

@@ -196,6 +196,7 @@ const PORT = +(process.env.CL_PORT || portOf(9225)); // 2026-10-16：ACCOUNT=B �
 const ORG = process.env.CL_ORG || '厦门市湖里区咸芊纳百货店';
 const GOODS_LIB = process.env.CL_GOODS_LIB || goodsLib(); // A=微大-汪自立-智擎版 / B 见 account.GOODS_LIB.B（阶段3回填，禁猜）
 const PRODUCT_ID = process.env.CL_PRODUCT_ID || '';
+const LOOKUP_COMBO_PRODUCT = process.env.CL_LOOKUP_COMBO_PRODUCT === '1';
 // 2026-10-29 根治（作者令「找到根因-根治」；batch-20261029-1218-a t09《重生后》A侧静默错绑玲珑蛊实锤）：
 //   命名码 B 段=逗号前 8 字截断（重生后，她放弃了…→重生后）。CL_BOOK_FULL=网关 stage4-input 透传的
 //   **完整书名**，商品精确匹配优先用它。**无全名时禁前缀唯一静默取行**——截断名前缀若在商品库
@@ -1100,7 +1101,12 @@ if (process.env.CL_UI !== '1') {
       console.log(`  [零改写] 抖音号=模板预绑 ${dySel.map(r => r.aweme_name || r.aweme_id).join('/')}（禁选号禁改写）`);
       mark('product'); mark('ies'); mark('risk');
     } else {
-    await clFetch('/Toutiao/EbpDpa/createBatchSyncDpaProductTask', { product_platform_ids: [+CL_LIB_ID], advertiser_id: +CL_EBPID });
+    if (LOOKUP_COMBO_PRODUCT) {
+      if (!PRODUCT_ID) throw new Error('排列组合缺少已分配的商品 ID');
+      console.log(`  [排列组合] 在商品库 ${CL_LIB_ID} 查找已分配商品 ${PRODUCT_ID}`);
+    } else {
+      await clFetch('/Toutiao/EbpDpa/createBatchSyncDpaProductTask', { product_platform_ids: [+CL_LIB_ID], advertiser_id: +CL_EBPID });
+    }
     // ── 2026-11-11 RCA（商品快照停更被误报「作者圈定 ID 未命中」）：轮询窗统计 + 停更提前判 ──
     //   取舍：原 8轮×10s(80s) < 正常同步延迟 1~4min → 加宽 24轮×10s(240s) 救慢同步；
     //   但 EBP→创量快照停更（平台级调度停滞，10-29/11-10 同款）时 240s 全是空转 →
@@ -1176,6 +1182,10 @@ if (process.env.CL_UI !== '1') {
             throw new Error(`商品全名前缀「${nameKey}」命中${pre.length}行撞名，停问作者: ` + pre.slice(0, 6).map(x => `${x.product_id} ${x.name}`).join(' / '));
           }
         }
+      }
+      if (LOOKUP_COMBO_PRODUCT) {
+        if (!prod) throw new Error(`排列组合未找到已分配的商品 ID ${PRODUCT_ID}（商品库 ${CL_LIB_ID}，本轮读取 ${totalLast} 行）。请核对所选商品库及档内商品表。`);
+        break;
       }
       // ── 轮末：统计落账 + 停更提前判（2026-11-11 RCA 取舍=加宽窗救慢同步、零增长早退救停更）──
       if (pass === 0) { baseIds = new Set(allIds); baseTs = maxRowTs; totalFirst = totalLast; }

@@ -1938,9 +1938,12 @@ async function nbIngestOnce(body, emit = () => {}) {
   const platKey = String(body.platform || '');
   const platCN = L1_PLATS[platKey] ? L1_PLATS[platKey].name : '';
   if (!platCN) return { ok: false, error: 'bad-platform', note: '缺平台（版权方=平台名）' };
-  const startCh = String(body.startCh ?? '').trim(), mark = String(body.mark ?? '').trim();
-  if (!/^\d+$/.test(startCh) || !/^[12]$/.test(mark)) {
-    return { ok: false, error: 'bad-ingest-args', note: '缺 L1 契约的「首个付费章/标号」（起始付费章=正整数、标号=1|2）——从出参卡带过来，禁猜禁读账本兜底' };
+  const l1StartCh = String(body.startCh ?? '').trim();
+  const useDefaultChapter = windowsCustomer && (!l1StartCh || /^0+$/.test(l1StartCh));
+  const startCh = useDefaultChapter ? '5' : l1StartCh;
+  const mark = String(body.mark ?? '').trim();
+  if (!/^\d+$/.test(startCh) || !/[1-9]/.test(startCh) || !/^[12]$/.test(mark)) {
+    return { ok: false, error: 'bad-ingest-args', note: 'L1「首个付费章/标号」无效：首个付费章须为正整数，标号须为 1 或 2' };
   }
   const gender = String(body.gender || '').trim();
   if (process.env.L1_PROBE_ALLOW !== '1') return { ok: false, error: 'run-disabled', note: '本机 panel 未开放跑手执行（Mac 禁执行跑手红线）——执行机以 L1_PROBE_ALLOW=1 启动 panel 才可用' };
@@ -1981,6 +1984,7 @@ async function nbIngestOnce(body, emit = () => {}) {
   }
   const portLease = holdWorkPort(nbPort);
   // 端口保活：NB 巨量口；拉不起来不带病跑
+  if (useDefaultChapter) emit({ log:`L1 未返回首个付费章，本次入库使用默认第 ${startCh} 章` });
   emit({ step: 'port', note: `端口 ${nbPort} 保活` });
   const ep = path.join(PROJECT_ROOT, 'runner', 'ensure-port.mjs');
   if (!oceanSession && fs.existsSync(ep)) {

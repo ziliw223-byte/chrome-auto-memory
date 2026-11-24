@@ -154,7 +154,7 @@ const SHOP = process.env.OCEAN_NAME || BOOK;
 //  取值链：OCEAN_PLATFORM（网关按平台 key 注入 / 单本手跑直传）；白名单=书单八平台。
 //  缺失或不在名单 → exit 1 停问：版权方是硬口径，宁可停手绝不写书名兜底（防静默写错且不可改行——巨量改行工具只支持改名）。
 const PLAT_IN = (process.env.OCEAN_PLATFORM || '').trim();
-const PLATS = ['点众', '宜阅', '掌阅', '七猫', '知乎', '番茄', '边锋', '九州'];
+const PLATS = ['点众', '宜阅', '掌阅', '七猫', '知乎', '番茄', '边锋', '九州', '凤凰网'];
 const AUTHOR = '佚名'; // 作者字段固定值（2026-10-23 作者裁决，选项「佚名」）
 if (!PLATS.includes(PLAT_IN)) {
   console.error(`缺平台名或非法：OCEAN_PLATFORM=${JSON.stringify(PLAT_IN)}，须∈{${PLATS.join('/')}}（版权方=书单平台名，禁猜禁兜底）；用法：OCEAN_PLATFORM=点众 node ocean-add.mjs <书名> <起付章> <标号>`);

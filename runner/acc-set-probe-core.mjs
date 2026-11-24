@@ -37,18 +37,25 @@ export async function runSetProbe(kind, input, call) {
     const wanted = input.map(r => ({ name: String(r?.name || '').trim(), id: String(r?.id || '').trim() }));
     if (wanted.some(r => !r.name && !r.id)) throw new Error('pool-row-empty');
     const idsOnly = wanted.every(r => r.id);
-    const rows = await scanPages(call, '/Media/Account/getList', accountParams, { stop: idsOnly ? all => wanted.every(r => all.some(a => String(a.advertiser_id) === r.id)) : undefined });
+    const route = '/Media/Account/getList';
+    const rows = idsOnly
+      ? responseRows(await call('POST', route, { ...accountParams, page: 1, page_size: 100 })).rows
+      : await scanPages(call, route, accountParams);
     const byId = new Map();
-    for (const row of rows) {
+    const remember = row => {
       const id = String(row.advertiser_id || '');
       if (!id) throw new Error('account-id-missing');
       if (byId.has(id) && byId.get(id).advertiser_nick !== row.advertiser_nick) throw new Error('account-identity-conflict');
       byId.set(id, row);
-    }
-    // Exact IDs can use bounded searches; name-only entries always scanned every page above.
-    for (const id of wanted.map(r => r.id).filter(id => id && !byId.has(id))) {
-      const matches = await scanPages(call, '/Media/Account/getList', { ...accountParams, search_keyword: id });
-      for (const row of matches) if (String(row.advertiser_id) === id) byId.set(id, row);
+    };
+    for (const row of rows) remember(row);
+    // ID-only CID input can verify missing IDs without scanning the rest of the account catalog.
+    const missingIds = [...new Set(wanted.map(r => r.id).filter(id => id && !byId.has(id)))];
+    for (let i = 0; i < missingIds.length; i += 5) {
+      await Promise.all(missingIds.slice(i,i+5).map(async id => {
+        const matches = await scanPages(call, route, { ...accountParams, search_keyword: id }, { maxPages: 5 });
+        for (const row of matches) if (String(row.advertiser_id) === id) remember(row);
+      }));
     }
     const missing = [], ambiguous = [], resolved = [], renamed = [];
     for (const row of wanted) {

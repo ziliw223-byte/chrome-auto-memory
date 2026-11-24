@@ -28,7 +28,7 @@ try {
   check(acquireLeases(['free', 'port:fixture'], { dir: leaseDir }) === null, 'multi-lease contention fails');
   const rolledBack = acquireLease('free', { dir: leaseDir }); check(rolledBack, 'partial multi-acquire rolled back'); releaseLease(rolledBack);
   check(releaseLease(first) && !leaseActive('port:fixture', { dir: leaseDir }), 'owner releases lease');
-  throws(() => acquireLeases(['a-before-error', 'z'.repeat(300)], { dir: leaseDir }), /ENAMETOOLONG/);
+  throws(() => acquireLeases(['a-before-error', 'z'.repeat(300)], { dir: leaseDir }), process.platform === 'win32' ? /ENAMETOOLONG|EINVAL/ : /ENAMETOOLONG/);
   check(!leaseActive('a-before-error', { dir: leaseDir }), 'filesystem exception releases earlier leases');
   const read = acquireLease('l1:B:fixture', { dir: leaseDir });
   check(leasePrefixActive('l1:B:', { dir: leaseDir }), 'maintenance sees active L1 readers'); releaseLease(read);
@@ -84,6 +84,17 @@ try {
   const hundred = Array.from({ length: 100 }, (_, i) => ({ advertiser_id: String(100000 + i), advertiser_nick: i === 0 ? 'collision' : 'fixture-' + i }));
   const accountResult = await runSetProbe('accounts', [{ name: 'collision', id: '' }], async (method, route, params) => ({ code: 0, data: { list: params.page === 1 ? hundred : [{ advertiser_id: '900000', advertiser_nick: 'collision' }], total_count: 101 } }));
   check(accountResult.ambiguous.length === 1 && accountResult.resolved.length === 0, 'same name on later page cannot silently bind');
+  const targetedRequests = [];
+  const targetId = '12345678901234567890';
+  const targeted = await runSetProbe('accounts', [{id:targetId},{id:'999999'}], async (_method,_route,params) => {
+    targetedRequests.push([params.search_keyword,params.page]);
+    const list = !params.search_keyword ? hundred : params.search_keyword === targetId
+      ? [{advertiser_id:targetId+'1',advertiser_nick:'fuzzy'},{advertiser_id:targetId,advertiser_nick:'exact'}] : [];
+    return {code:0,data:{list,total_count:params.search_keyword ? list.length : 50000}};
+  });
+  check(targetedRequests.length===3 && targetedRequests.every(([,page])=>page===1) &&
+    targeted.resolved[0]?.id===targetId && targeted.resolved[0]?.name==='exact' &&
+    targeted.missing.length===1 && targeted.missing[0]==='999999', 'ID-only pools search remaining IDs without scanning later catalog pages');
   const probeSource = fs.readFileSync(new URL('./acc-set-probe.mjs', import.meta.url), 'utf8');
   const callStart = probeSource.indexOf('  const call = async'), callEnd = probeSource.indexOf('  const result = await runSetProbe', callStart);
   const transportContext = vm.createContext({ kind:'products', pending: new Map(), seq: 0, ws: { send() {} }, setTimeout: callback => { queueMicrotask(callback); return 1; }, clearTimeout() {} });

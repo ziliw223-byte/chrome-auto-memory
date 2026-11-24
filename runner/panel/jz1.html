@@ -1230,6 +1230,8 @@ function afAccountFailureMessage(result, fallback = '未过', platform = ''){
     'session-worker-busy': '该平台共享执行位仍被任务占用，或暂时无法确认占用归属。请等正在运行的任务结束后再测试登录。',
     'session-worker-owner-unverified': 'Windows 暂时未能核验共享浏览器的归属，已保留原执行位。请查看日志中的 session-worker-ownership。',
     'session-worker-launch-failed': '共享浏览器未能启动或通过归属核验，请查看日志中的 session-worker-ownership。',
+    'dz-bindout-empty-list': '点众登录后返回的绑定账号列表为空，本次会话未保存（dz-bindout-empty-list）。',
+    'dz-bindout-account-miss': '点众绑定列表里没有当前槽位填写的账号，本次会话未保存（dz-bindout-account-miss）。',
     'session-worker-port-busy': '该平台共享端口正在使用，请待当前操作结束后重试',
     'session-worker-owner-changed': '无法确认会话浏览器的进程归属，请检查对应 Chrome 窗口后重试',
     'session-worker-registry-changed': '会话登记表已变更，请重新测试登录',
@@ -1243,6 +1245,9 @@ function afAccountFailureMessage(result, fallback = '未过', platform = ''){
   // note 也参与查表：面板 accset 兜底只回 {error:'acc-set-rejected', note:<闭合码>}，不查 note 就只能原样回显闭合码（2026-11-20 RCA）
   const code = [value.error, value.test && value.test.error, value.note].find(item => Object.prototype.hasOwnProperty.call(messages, item));
   if (code) return messages[code];
+  if (value.note?.startsWith('自动登录未通过') && /^[a-z][a-z0-9-]+$/.test(value.error || '') && value.error !== 'automatic-login-failed') {
+    return value.note + '（' + value.error + '）';
+  }
   return String((value.test && (value.test.detail || value.test.error)) || value.note || value.error || fallback);
 }
 async function afLoginTest(btn){ // 独立 scratch 会话真登录测；2026-11-17 按五平台名单有头+5s缓存，其余无头

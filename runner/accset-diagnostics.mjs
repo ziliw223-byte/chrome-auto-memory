@@ -72,9 +72,15 @@ export function beginAccsetDiagnostic(root, meta = {}, options = {}) {
         const dir = path.join(root, 'runner', 'tmp'); fs.mkdirSync(dir, { recursive: true });
         const file = path.join(dir, 'accset-diagnostics-v1.jsonl');
         const fd = fs.openSync(file, fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW || 0), 0o600);
-        try { fs.fchmodSync(fd, 0o600); fs.writeSync(fd, JSON.stringify(row) + '\n'); } finally { fs.closeSync(fd); }
+        try {
+          if (process.platform !== 'win32') fs.fchmodSync(fd, 0o600);
+          fs.writeSync(fd, JSON.stringify(row) + '\n');
+        } finally { fs.closeSync(fd); }
       }
-    } catch { try { (options.warn || console.error)('[accsets] diagnostic-write-failed requestId=' + requestId); } catch {} }
+    } catch (error) {
+      const code = /^[A-Z0-9_]+$/.test(error?.code || '') ? error.code : 'UNKNOWN';
+      try { (options.warn || console.error)('[accsets] diagnostic-write-failed code=' + code + ' row=' + JSON.stringify(row)); } catch {}
+    }
     return row;
   };
   return { requestId,

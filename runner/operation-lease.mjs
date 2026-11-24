@@ -3,11 +3,34 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 
 const DEFAULT_DIR = fileURLToPath(new URL('./tmp/operation-leases/', import.meta.url));
 const own = new Map();
 function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } }
 function startOf(pid) { try { return fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ')[19]; } catch { return null; } }
+function windowsStartOf(pid) {
+  try {
+    const output = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `$p=Get-Process -Id ${pid} -ErrorAction Stop; ([DateTimeOffset]($p.StartTime)).ToUnixTimeMilliseconds()`],
+    {encoding:'utf8',timeout:3000,windowsHide:true,stdio:['ignore','pipe','ignore']});
+    const start = Number(output.trim());
+    return Number.isSafeInteger(start) && start > 0 ? start : null;
+  } catch { return null; }
+}
+function ownerActive(owner) {
+  if (!alive(owner.pid)) return false;
+  if (process.platform === 'win32') {
+    // Older Windows releases have no /proc start stamp. A process born after the lease cannot own it.
+    if (owner.pid === process.pid) return own.has(owner.token) || !(Number.isFinite(owner.at) && owner.at < processStartedAt);
+    if (!Number.isFinite(owner.at) || owner.at <= 0) return true;
+    const start = windowsStartOf(owner.pid);
+    return start == null || start <= owner.at;
+  }
+  const start = startOf(owner.pid);
+  return !owner.start || !start || owner.start === start;
+}
+const processStartedAt = Math.floor(Date.now() - process.uptime() * 1000);
 const location = (key, dir) => path.join(dir, encodeURIComponent(String(key)) + '.lock');
 function readOwner(lock) { try { const o = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8')); return Number.isInteger(o.pid) && o.pid > 0 && typeof o.token === 'string' ? o : null; } catch { return null; } }
 export function leaseActive(key, { dir = DEFAULT_DIR } = {}) {
@@ -15,7 +38,7 @@ export function leaseActive(key, { dir = DEFAULT_DIR } = {}) {
   if (!fs.existsSync(lock)) return false;
   const o = readOwner(lock);
   if (!o) return true;
-  return alive(o.pid) && (!o.start || !startOf(o.pid) || o.start === startOf(o.pid));
+  return ownerActive(o);
 }
 export function leasePrefixActive(prefix, { dir = DEFAULT_DIR } = {}) {
   if (!fs.existsSync(dir)) return false;
@@ -33,7 +56,7 @@ export function acquireLease(key, { dir = DEFAULT_DIR, purpose = '' } = {}) {
       try {
         // Re-read only after owning the reaper: another reaper cannot rename a live successor.
         const o = readOwner(lock);
-        if (!o || (alive(o.pid) && (!o.start || !startOf(o.pid) || o.start === startOf(o.pid)))) return null;
+        if (!o || ownerActive(o)) return null;
         try { fs.renameSync(lock, lock + '.dead-' + randomUUID()); } catch { return null; }
       } finally { fs.rmSync(reaper, { recursive: true, force: true }); }
       continue;

@@ -49,6 +49,13 @@ try{
   assert.deepEqual(plan(partial,'bid-4',facts([oldKnown])).tasks[0].targets[0].advertiserIds,newIds.slice(0,10));
   const waiting={...record,result:{submitState:{status:'unknown'}}};
   assert.throws(()=>checkMediaSend(facts([waiting])(platform,book),[ids[0]],1e10));
+  const beforeSubmit={...record,result:{saveState:'not-sent',saveStage:'init',timeout:false,ledger:'released',
+    submitState:{status:'unknown',reason:'receipt-missing',taskId:''}}};
+  assert.doesNotThrow(()=>checkMediaSend(facts([beforeSubmit])(platform,book),ids,1e10));
+  for (const change of [{saveStage:'direct-submit'},{timeout:true},{ledger:'quarantined'},{taskId:'42'}]) {
+    const uncertain={...beforeSubmit,result:{...beforeSubmit.result,...change}};
+    assert.throws(()=>checkMediaSend(facts([uncertain])(platform,book),ids,1e10));
+  }
   const file=path.join(root,'queue.json'),executed=[];
   const options={configured:()=>true,execute:async(_a,_b,t)=>{executed.push(t.advertiserIds);return {status:'accepted'};}};
   openAutoFollow(file,options).start(p);

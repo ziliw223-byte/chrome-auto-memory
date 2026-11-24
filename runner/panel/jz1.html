@@ -471,6 +471,7 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
 [data-customer-panel] #l1DeliveryInputs :is(label[for=l1Edan],#l1Edan,label[for=l1LibId],#l1LibId){display:none!important}
 .whole-promotion-link {white-space:normal;overflow-wrap:anywhere;display:block;max-width:32ch}
 #afIngestPrices {display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
+#afIngestPrices[hidden] {display:none}
 #afIngestPrices label {display:grid;gap:4px}
 #afIngestPrices input {width:100%;min-width:0}
 #afLoginCredentials>label:not(.ck){display:grid;gap:4px;margin:8px 0;max-width:28rem}
@@ -679,8 +680,8 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
           <span class="acc-lab">入库</span>
           <label class="ck"><input type="radio" name="afLibIn" value="1" checked> 入库</label>
           <label class="ck"><input type="radio" name="afLibIn" value="0"> 排列组合</label>
-          <span class="acc-lab">入库充值参数</span>
-          <div id="afIngestPrices">
+          <span class="acc-lab" id="afIngestPricesLabel" hidden>入库充值参数</span>
+          <div id="afIngestPrices" hidden>
             <label>单章价格 <input class="inp" type="number" min="0.01" step="0.01" data-ingest-price="chapter"></label>
             <label>最大充值 <input class="inp" type="number" min="0.01" step="0.01" data-ingest-price="max" placeholder="20"></label>
             <label>最小充值 <input class="inp" type="number" min="0.01" step="0.01" data-ingest-price="min" placeholder="9.9"></label>
@@ -1430,7 +1431,9 @@ function afLibInSync(){ // 2026-11-17 作者令⑦「是否入库都必填商品
   combo.disabled = wechat;
   if (wechat) document.querySelector('input[name=afLibIn][value="1"]').checked = true;
   const on = !combo.checked;
-  document.querySelectorAll('[data-ingest-price]').forEach(input => { input.disabled = !on; });
+  $('#afIngestPricesLabel').hidden = !wechat;
+  $('#afIngestPrices').hidden = !wechat;
+  document.querySelectorAll('[data-ingest-price]').forEach(input => { input.disabled = !wechat || !on; });
   return on;
 }
 document.querySelectorAll('input[name=afLibIn]').forEach(x => x.addEventListener('change', () => afLibInSync()));

@@ -1,3 +1,5 @@
+import { connectSessionPage } from './browser-session-state.mjs';
+
 export function oceanLibraryDetailUrl(ebpid, libId) {
   const url = new URL(`https://business.oceanengine.com/ebp/asset/dpa/platform/library/${libId}/detail`);
   url.searchParams.set('ebpid', String(ebpid));
@@ -22,29 +24,73 @@ export function isOceanLibraryDetail(value, ebpid, libId) {
   return /^\d+$/.test(String(ebpid)) && oceanLibraryOrg(value, libId) === String(ebpid);
 }
 
-export function selectedOceanLibraryOrg(pages, libId) {
+export function selectedOceanLibraryOrg(pages, libId, { allowMissing = false } = {}) {
   if (!Array.isArray(pages)) throw Error('无法读取工作台巨量窗口的标签页');
   const orgs = new Set(pages.filter(page => page?.type === 'page').map(page => oceanLibraryOrg(page.url, libId)).filter(Boolean));
-  if (!orgs.size) throw Error(`请在工作台巨量窗口打开商品库 ${libId} 的详情页`);
+  if (!orgs.size && !allowMissing) throw Error(`请在工作台巨量窗口打开商品库 ${libId} 的详情页`);
   if (orgs.size > 1) throw Error(`商品库 ${libId} 同时打开在多个组织下，请只保留要使用的组织页面`);
-  return orgs.values().next().value;
+  return orgs.values().next().value || '';
 }
 
-export async function readOceanLibraryOrg(port, libId) {
-  const response = await fetch(`http://127.0.0.1:${port}/json/list`, {signal:AbortSignal.timeout(2500)});
-  if (!response.ok) throw Error('无法读取工作台巨量窗口的标签页');
-  return selectedOceanLibraryOrg(await response.json(), libId);
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+export async function prepareOceanLibrary(ctx, libId, { expectedOrg = '', sleep = wait } = {}) {
+  if (!/^\d+$/.test(String(libId))) throw Error('商品库 ID 无效');
+  const orgs = await readOceanOrganizations(ctx);
+  if (!orgs.length) throw Error('当前巨量账号未返回可访问的组织');
+  let org = expectedOrg || selectedOceanLibraryOrg(ctx.pages, libId, { allowMissing:true });
+  if (org && !orgs.includes(org)) throw Error('当前巨量账号无权访问该商品库所在组织');
+  if (!org && orgs.length === 1) org = orgs[0];
+  if (!org) {
+    const matches = [];
+    for (const candidate of orgs) {
+      const nav = await ctx.send('Page.navigate', {url:`https://business.oceanengine.com/ebp/asset/dpa/platform/list?ebpid=${candidate}`});
+      if (nav?.errorText) throw Error('巨量商品库列表打开失败');
+      for (let attempt=0; attempt<12; attempt++) {
+        const page = await ctx.ev(`({url:location.href,rows:[...document.querySelectorAll('tbody tr')].map(row=>row.innerText)})`).catch(()=>null);
+        const url = page?.url ? new URL(page.url) : null;
+        if (url?.origin === 'https://business.oceanengine.com' && url.pathname === '/ebp/asset/dpa/platform/list' &&
+            url.searchParams.get('ebpid') === candidate && page.rows?.some(row => new RegExp('ID[:：]\\s*' + libId + '(?![0-9])').test(row))) {
+          matches.push(candidate);
+          break;
+        }
+        await sleep(500);
+      }
+    }
+    if (matches.length !== 1) throw Error(matches.length ? '目标商品库出现在多个巨量组织中，无法唯一确认' : '当前巨量账号的组织中未找到目标商品库');
+    [org] = matches;
+  }
+  if (!isOceanLibraryDetail(await ctx.ev('location.href').catch(()=>''), org, libId)) {
+    const nav = await ctx.send('Page.navigate', {url:oceanLibraryDetailUrl(org, libId)});
+    if (nav?.errorText) throw Error('巨量商品库详情页打开失败');
+    for (let attempt=0; attempt<16; attempt++) {
+      if (isOceanLibraryDetail(await ctx.ev('location.href').catch(()=>''), org, libId)) return org;
+      await sleep(500);
+    }
+    throw Error(`未能自动打开巨量商品库详情页（组织 ${org}，库 ${libId}）`);
+  }
+  return org;
+}
+
+export async function openOceanLibraryForSession(port, libId, options) {
+  const ctx = await connectSessionPage(port, {host:'business.oceanengine.com'});
+  try { return await prepareOceanLibrary(ctx, libId, options); }
+  finally { ctx.close(); }
 }
 
 export async function assertOceanDetailScope(ctx, { ebpid, libId }) {
   const current = await ctx.ev('location.href');
-  if (!isOceanLibraryDetail(current, ebpid, libId)) throw Error(`请在工作台的巨量窗口打开商品库详情页（组织 ${ebpid}，库 ${libId}）`);
+  if (!isOceanLibraryDetail(current, ebpid, libId)) throw Error(`巨量商品库详情页未就绪或已切换（组织 ${ebpid}，库 ${libId}）`);
   await assertOceanOrganization(ctx, String(ebpid));
 }
 
-async function assertOceanOrganization(ctx, org) {
+async function readOceanOrganizations(ctx) {
   const roots = await ctx.ev(`(async()=>{const r=await fetch('/api/ebp/ebp_info/get_root_ebp',{credentials:'include'});if(!r.ok)return null;const j=await r.json();return j&&Array.isArray(j.data)?j.data.map(x=>String(x.rootId||'')):null;})()`);
-  if (!Array.isArray(roots) || !roots.includes(org)) throw new Error('ocean-organization-not-owned');
+  return Array.isArray(roots) ? [...new Set(roots.filter(id => /^\d+$/.test(id)))] : [];
+}
+
+async function assertOceanOrganization(ctx, org) {
+  if (!(await readOceanOrganizations(ctx)).includes(org)) throw new Error('ocean-organization-not-owned');
 }
 
 // Shared read-only ownership gate. It runs before product upload/save and never chooses another org.

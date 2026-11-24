@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { checkVerifiedSession } from './probe-session-guard.mjs';
 import { retainedProof } from './retained-session.mjs';
-import { assertOceanScope, assertOceanDetailScope, isOceanLibraryDetail, selectedOceanLibraryOrg } from './ocean-scope-guard.mjs';
+import { assertOceanScope, assertOceanDetailScope, isOceanLibraryDetail, selectedOceanLibraryOrg, prepareOceanLibrary } from './ocean-scope-guard.mjs';
 let checks = 0;
 const check = (label, fn) => { fn(); checks++; };
 const source = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -122,7 +122,35 @@ let opened = detail;
 const manual = {ev:async expr => expr === 'location.href' ? opened : ['123456'], send:async () => assert.fail('Do not navigate away from the manually opened page')};
 await assertOceanDetailScope(manual,manualScope); checks++;
 opened=detail.replace('/654321/','/999999/');
-await assert.rejects(() => assertOceanDetailScope(manual,manualScope), /打开商品库详情页/); checks++;
+await assert.rejects(() => assertOceanDetailScope(manual,manualScope), /商品库详情页未就绪/); checks++;
+async function autoLibraryFixture(roots, visibleOrganizations, expectedOrg) {
+  const opened = [], pages = [{type:'page',url:'https://business.oceanengine.com/ebp/home'}];
+  let current = pages[0].url;
+  const ctx = {
+    pages,
+    send:async (method,{url}) => {
+      assert.equal(method,'Page.navigate');
+      opened.push(url);
+      current=url;
+    },
+    ev:async expression => {
+      if (expression.includes('get_root_ebp')) return roots;
+      if (expression === 'location.href') return current;
+      const org=new URL(current).searchParams.get('ebpid');
+      return {url:current,rows:visibleOrganizations.includes(org) ? ['商品库 ID：654321'] : []};
+    },
+  };
+  const org=await prepareOceanLibrary(ctx,manualScope.libId,{expectedOrg,sleep:async()=>{}});
+  return {org,opened};
+}
+const one=await autoLibraryFixture(['123456'],[]);
+check('single accessible organization opens detail without going through the list',()=>assert.deepEqual(one,{org:'123456',opened:[detail]}));
+const many=await autoLibraryFixture(['999999','123456'],['123456']);
+check('multiple organizations use exact library visibility and then open its detail',()=>assert.equal(many.opened.at(-1),detail));
+await assert.rejects(()=>autoLibraryFixture(['999999','123456'],['999999','123456']),/多个巨量组织/); checks++;
+const verify=await autoLibraryFixture(['999999','123456'],[],'123456');
+check('verify reopens the detail under the organization found during ingest',()=>assert.deepEqual(verify,{org:'123456',opened:[detail]}));
+await assert.rejects(()=>autoLibraryFixture(['999999'],[],'123456'),/无权访问/); checks++;
 // Older deployment panels have a different save API; this mode verifies only the shared live-session boundary.
 if (process.argv.includes('--session-only')) {
   console.log('account-pool-session: '+checks+'/'+checks+' passed; actual session guard, fixtures only');

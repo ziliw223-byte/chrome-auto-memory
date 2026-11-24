@@ -2,7 +2,7 @@
 import { candidateCache } from '../l8-candidate-cache.mjs';
 import { DEFAULT_FOLLOW_INTERVAL_SECONDS, NO_APPEND_PROJECT, openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
 import { followContract, isWholePromotionLink } from './l1-l4-contract.mjs';
-import { readOceanLibraryOrg } from '../ocean-scope-guard.mjs';
+import { openOceanLibraryForSession } from '../ocean-scope-guard.mjs';
 import { poolBadges } from '../l8-pool-badges.mjs';
 import { followMaterialBook } from './l8-material-title.mjs';
 // 跑书工作台 · 零依赖本地服务（Node ≥ 22）
@@ -1960,10 +1960,10 @@ async function nbIngestOnce(body, emit = () => {}) {
   const setLib = (bset && !bset.builtin && String(bset.libId || '').trim()) ? String(bset.libId).trim() : '';
   const useCfgLib = !setLib;   // 无档库 → machine.json NB 库（旧路径）
   if (useCfgLib && (!cfg.nbLibId || !cfg.nbLibName)) return { ok: false, error: 'nb-lib-unset', note: 'machine.json 资产缺 nbLibId/nbLibName——停问作者，禁猜值' };
-  const manualLibrary = windowsCustomer && bset?.route === 'wechat';
-  if (manualLibrary && !setLib) return { ok:false, error:'manual-library-unset', note:'请先保存并校验微链路账户档的商品库 ID' };
+  const pageLibrary = windowsCustomer && bset?.route === 'wechat';
+  if (pageLibrary && !setLib) return { ok:false, error:'manual-library-unset', note:'请先保存并校验微链路账户档的商品库 ID' };
   let ebpId = setLib ? (bset.chain === 'nb' ? cfg.nbEbpId : cfg.ebpid) : cfg.nbEbpId;
-  if (!manualLibrary && !ebpId) return { ok: false, error: setLib ? 'ebpid-unset' : 'nb-ebpid-unset', note: `machine.json 资产缺${setLib ? '（档库组织）' : ' nbEbpId（NB 库组织号）'}——先跑 ocean-login 识别回填，禁猜` };
+  if (!pageLibrary && !ebpId) return { ok: false, error: setLib ? 'ebpid-unset' : 'nb-ebpid-unset', note: `machine.json 资产缺${setLib ? '（档库组织）' : ' nbEbpId（NB 库组织号）'}——先跑 ocean-login 识别回填，禁猜` };
   if (!systemLoginConfigured(bset, 'ocean')) return { ok:false, error:'delivery-login-required', note:'巨量账号已变更，请在书单出参登录并保存投放设置' };
   const oceanSession = bset && !bset.builtin ? await selectedSession('巨量', acc, bset.sysCred?.ocean, '', null, bset.id) : null;
   if (oceanSession && !oceanSession.ok) return oceanSession;
@@ -1975,9 +1975,9 @@ async function nbIngestOnce(body, emit = () => {}) {
     if (!nbPort) nbPort = 9286;
   }
   if (oceanSession) nbPort = oceanSession.port;
-  if (manualLibrary) {
-    try { ebpId = await readOceanLibraryOrg(oceanSession.port, setLib); }
-    catch (error) { return { ok:false, error:'manual-library-required', note:error.message }; }
+  if (pageLibrary) {
+    try { ebpId = await openOceanLibraryForSession(oceanSession.port, setLib); }
+    catch (error) { return { ok:false, error:'library-auto-open-failed', note:error.message }; }
   }
   const portLease = holdWorkPort(nbPort);
   // 端口保活：NB 巨量口；拉不起来不带病跑
@@ -1996,7 +1996,7 @@ async function nbIngestOnce(body, emit = () => {}) {
     OCEAN_EBPID: String(ebpId), OCEAN_LIB: setLib || String(cfg.nbLibId),
     ...(useCfgLib ? { OCEAN_LIB_NAME: String(cfg.nbLibName) } : {}),   // 2026-11-17 令⑦：档库无库名可校 → 不注 OCEAN_LIB_NAME（OCEAN_LIB 显式给定即放行同口径）
     OCEAN_REUSE_ANY: '1', OCEAN_START_CH: startCh, OCEAN_BIAO: mark,
-    OCEAN_MANUAL_LIBRARY: manualLibrary ? '1' : '0',
+    OCEAN_PREPARED_LIBRARY: pageLibrary ? '1' : '0',
     // 2026-11-10 作者令：NB 充值档位=超超小（单章1/最大10/最小1/推荐4），ocean-add 按 OCEAN_PRICE_TIER 门控取值；
     // 2026-11-17 令⑦：常规档入库不注该位 → 走跑手缺省常规定价（NB 档/无档=旧通道照旧超超小）
     ...(isNbChain ? { OCEAN_PRICE_TIER: '超超小' } : {}),
@@ -2033,10 +2033,10 @@ async function nbIngestOnce(body, emit = () => {}) {
     ok: r.exitCode === 0 && !!contract && contract['商品行ID'] !== undefined,
     book, acc, platform: platKey, platCN,
     contract: (contract && contract['商品行ID'] !== undefined) ? contract : null,
-    ...(manualLibrary && r.exitCode === 0 && contract && { ebpid: String(ebpId) }),
+    ...(pageLibrary && r.exitCode === 0 && contract && { ebpid: String(ebpId) }),
     exitCode: r.exitCode, timeout: !!r.timeout,
-    ...(env.OCEAN_MANUAL_LIBRARY === '1' && r.exitCode !== 0 && {
-      note: String(r.stderr || '').split(/\r?\n/).filter(line => /请在工作台|API路径失败|已验证巨量会话失效/.test(line)).at(-1)?.slice(0, 240) || '未完成微链路入库，请核对巨量窗口和商品库',
+    ...(env.OCEAN_PREPARED_LIBRARY === '1' && r.exitCode !== 0 && {
+      note: String(r.stderr || '').split(/\r?\n/).filter(line => /巨量商品库详情页|API路径失败|已验证巨量会话失效/.test(line)).at(-1)?.slice(0, 240) || '未完成微链路入库，请核对巨量窗口和商品库',
     }),
     logTail: String(r.stdout || '').slice(-600),
     stderrTail: String(r.stderr || '').slice(-1200),
@@ -2143,10 +2143,10 @@ async function nbVerifyOnce(body, emit = () => {}) {
   const setLib = (bset && !bset.builtin && String(bset.libId || '').trim()) ? String(bset.libId).trim() : '';
   const useCfgLib = !setLib;
   if (useCfgLib && (!cfg || !cfg.nbLibId || !cfg.nbLibName)) return { ok: false, error: 'nb-lib-unset', note: 'machine.json 资产缺 nbLibId/nbLibName——停问作者，禁猜值' };
-  const manualLibrary = windowsCustomer && bset?.route === 'wechat';
-  if (manualLibrary && !setLib) return { ok:false, error:'manual-library-unset', note:'请先保存并校验微链路账户档的商品库 ID' };
+  const pageLibrary = windowsCustomer && bset?.route === 'wechat';
+  if (pageLibrary && !setLib) return { ok:false, error:'manual-library-unset', note:'请先保存并校验微链路账户档的商品库 ID' };
   let ebpId = setLib ? (bset.chain === 'nb' ? (cfg && cfg.nbEbpId) : (cfg && cfg.ebpid)) : (cfg && cfg.nbEbpId);
-  if (!manualLibrary && !ebpId) return { ok: false, error: setLib ? 'ebpid-unset' : 'nb-ebpid-unset', note: `machine.json 资产缺${setLib ? '（档库组织）' : ' nbEbpId（NB 库组织号）'}——先跑 ocean-login 识别回填，禁猜` };
+  if (!pageLibrary && !ebpId) return { ok: false, error: setLib ? 'ebpid-unset' : 'nb-ebpid-unset', note: `machine.json 资产缺${setLib ? '（档库组织）' : ' nbEbpId（NB 库组织号）'}——先跑 ocean-login 识别回填，禁猜` };
   let nbPort = Number(cfg && cfg.nbPort) || 0;
   if (!nbPort) {
     if (acc === 'C') nbPort = 9368;
@@ -2157,10 +2157,11 @@ async function nbVerifyOnce(body, emit = () => {}) {
   const oceanSession = bset && !bset.builtin ? await selectedSession('巨量', acc, bset.sysCred?.ocean, '', null, bset.id) : null;
   if (oceanSession && !oceanSession.ok) return oceanSession;
   if (oceanSession) nbPort = oceanSession.port;
-  if (manualLibrary) {
-    try { ebpId = await readOceanLibraryOrg(oceanSession.port, setLib); }
-    catch (error) { return { ok:false, error:'manual-library-required', note:error.message }; }
-    if (String(body.ebpid || '') !== ebpId) return { ok:false, error:'manual-library-organization-changed', note:'回查时的巨量组织和入库时不一致，请保留原商品库页面' };
+  if (pageLibrary) {
+    const expectedOrg = String(body.ebpid || '');
+    if (!/^\d+$/.test(expectedOrg)) return { ok:false, error:'ingest-organization-required', note:'缺少入库时核验的巨量组织 ID' };
+    try { ebpId = await openOceanLibraryForSession(oceanSession.port, setLib, { expectedOrg }); }
+    catch (error) { return { ok:false, error:'library-auto-open-failed', note:error.message }; }
   }
   holdWorkPort(nbPort);
   emit({ step: 'port', note: `端口 ${nbPort} 保活` });
@@ -2171,7 +2172,7 @@ async function nbVerifyOnce(body, emit = () => {}) {
   }
   const abs = path.join(PROJECT_ROOT, 'runner', 'ocean-verify.mjs');
   if (!fs.existsSync(abs)) return { ok: false, error: 'script-missing', cmd: 'ocean-verify.mjs' };
-  const env = { ACCOUNT: acc, OCEAN_PORT: String(nbPort), OCEAN_EBPID: String(ebpId), OCEAN_LIB: setLib || String(cfg.nbLibId), OCEAN_MANUAL_LIBRARY: manualLibrary ? '1' : '0', ...(oceanSession ? { OCEAN_USER: bset.sysCred.ocean.account, OCEAN_PASS: bset.sysCred.ocean.password, OCEAN_VERIFIED_SESSION: JSON.stringify(oceanSession.record), OCEAN_REQUIRE_LIB_ID: '1' } : {}) };   // 2026-11-17 令⑦：档库优先（批查与入库同库）
+  const env = { ACCOUNT: acc, OCEAN_PORT: String(nbPort), OCEAN_EBPID: String(ebpId), OCEAN_LIB: setLib || String(cfg.nbLibId), OCEAN_PREPARED_LIBRARY: pageLibrary ? '1' : '0', ...(oceanSession ? { OCEAN_USER: bset.sysCred.ocean.account, OCEAN_PASS: bset.sysCred.ocean.password, OCEAN_VERIFIED_SESSION: JSON.stringify(oceanSession.record), OCEAN_REQUIRE_LIB_ID: '1' } : {}) };   // 2026-11-17 令⑦：档库优先（批查与入库同库）
   emit({ step: 'spawn', note: `ocean-verify.mjs 批查 ${entries.length} 本` });
   const onChunk = (stream, b) => {
     if (stream !== 'stderr') return;

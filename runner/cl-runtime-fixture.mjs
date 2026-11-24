@@ -53,6 +53,8 @@ export function buildRuntimeFixture(config, { strategyId = '', bookName = '', wh
   return { source: 'final-strategy-config-v1', meta: { strategyId: String(strategyId), book: String(bookName) }, thin, fat, promotionLink };
 }
 const queryEntries = value => JSON.stringify([...new URLSearchParams(String(value)).entries()].sort((a,b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])));
+export const wholeLaunchFields = ['microGamePath', 'micro_game_path', 'microStartPath', 'microStartParams'];
+
 export function assertPreviewLaunch(preview, autoPath, autoParams, promotionLink) {
   if (promotionLink !== undefined) {
     ({ path: autoPath, params: autoParams } = splitPromotionLink(promotionLink));
@@ -62,14 +64,17 @@ export function assertPreviewLaunch(preview, autoPath, autoParams, promotionLink
   const rows = Array.isArray(groups) ? groups.flatMap(a => Array.isArray(a.projects) ? a.projects : []) : [];
   const expectedParams = queryEntries(autoParams);
   const mismatch = rows.findIndex(row => {
-    if (promotionLink !== undefined && row?.microStartPath === promotionLink && (row.microStartParams == null || row.microStartParams === '')) return false;
+    if (promotionLink !== undefined && wholeLaunchFields.some(field => row?.[field] === promotionLink)) return false;
     return String(row?.microStartPath ?? '') !== String(autoPath) || row?.microStartParams == null || queryEntries(row.microStartParams) !== expectedParams;
   });
   if (!rows.length || mismatch >= 0) {
     const row = rows[mismatch];
-    const detail = rows.length
+    let detail = rows.length
       ? `项目 ${mismatch + 1}/${rows.length}：路径${!present(row?.microStartPath) ? '缺失' : row.microStartPath === autoPath ? '一致' : '不同'}，参数${row?.microStartParams == null ? '缺失' : queryEntries(row.microStartParams) === expectedParams ? '一致' : '不同'}`
       : '没有项目回显';
+    if (row && promotionLink !== undefined) {
+      detail += '，回显字段 ' + (Object.keys(row).filter(key => /path|params|link/i.test(key)).join('/') || '无');
+    }
     throw Object.assign(new Error('preview-launch-mismatch:' + detail + '，禁止提交'), { exit: 4 });
   }
   return true;

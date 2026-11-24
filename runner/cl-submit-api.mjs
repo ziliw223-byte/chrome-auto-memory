@@ -43,7 +43,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireLease, releaseLease } from './operation-lease.mjs';
-import { buildRuntimeFixture, assertPreviewLaunch } from './cl-runtime-fixture.mjs';
+import { buildRuntimeFixture, assertPreviewLaunch, wholeLaunchFields } from './cl-runtime-fixture.mjs';
 import { assertMediaEcho, covers, mediaHistory, readPoolHistory, readMediaRecords, checkMediaSend } from './l8-media-pool.mjs';
 import { accSetsRead } from './acc-sets.mjs';
 import { deliveryCidEntry, matchesExecutionDigest } from './acc-set-context.mjs';
@@ -125,7 +125,7 @@ export function repairProductIdPrecision(obj, exactId) {
 }
 
 /** preview 响应行 → checked_projects 条目（账户映射规整 + null→"" 归一 + product_id 规整） */
-export function buildCheckedProjects(tpl, preResp) {
+export function buildCheckedProjects(tpl, preResp, promotionLink) {
   const advOf = tpl.advertiser_ids || {};  // media_account_id(str) -> advertiser_id(num)
   const amap = tpl.account_maps || {};     // advertiser_id(str) -> { advertiser_nick, ... }
   const rows = flatRows(preResp);
@@ -149,6 +149,9 @@ export function buildCheckedProjects(tpl, preResp) {
       appOrProductName: r.appOrProductName,
       microStartPath: r.microStartPath,
       microStartParams: r.microStartParams,
+      ...(promotionLink === undefined ? {} : Object.fromEntries(
+        wholeLaunchFields.filter(field => r[field] === promotionLink).map(field => [field, r[field]]),
+      )),
       packageName: r.packageName ?? '',
       materialCount: r.materialCount,
       materials: r.materials,
@@ -190,10 +193,10 @@ export function buildDedupe(tpl, preResp) {
 }
 
 /** 组 submit body = 胖模板 71 键原样 + checked_projects + commit_ad_data + commit_rule + task_name */
-export function buildSubmitBody(fatTpl, preResp, { strategyId, taskName, direct = false, scheduledAt }) {
+export function buildSubmitBody(fatTpl, preResp, { strategyId, taskName, direct = false, scheduledAt, promotionLink }) {
   return {
     ...fatTpl,
-    checked_projects: buildCheckedProjects(fatTpl, preResp),
+    checked_projects: buildCheckedProjects(fatTpl, preResp, promotionLink),
     commit_ad_data: productIdStr(preResp.commit_ad_data),
     commit_rule: {
       rule_type: scheduledAt ? 2 : 1,
@@ -854,7 +857,7 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
     // 2026-11-17 真发正确性坑（P4 发现）：submit body 与 preview 同款四变量替换——
     //   fixture 里的值=取证样本（旧命名码/取证素材/'1'启动参数/取证商品），直接展开=错发。applyBookVars 复用同一替换规则。
     const fatPayload = applyBookVars(fatTpl, { ...bookVars, expandGroups: true }); // 胖档：三桶镜像（submit 展开段）
-    let body = buildSubmitBody(fatPayload, preResp, { strategyId: sid, taskName: taskName || fx.meta?.taskName || '<项目名称>', direct, scheduledAt });
+    let body = buildSubmitBody(fatPayload, preResp, { strategyId: sid, taskName: taskName || fx.meta?.taskName || '<项目名称>', direct, scheduledAt, promotionLink: fx.promotionLink });
     body = repairProductIdPrecision(body, products && products[0] && products[0].product_id); // 兜底：提交体全量再修一遍（防 fixture/派生残余截断变体）
     const submitEnvelope = envelope(body);
     let sbRaw, sb;

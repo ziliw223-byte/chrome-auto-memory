@@ -1553,7 +1553,52 @@ function bindSubmitChoices(buttonSelector, selectSelector, endpoint, key, label,
   });
 }
 bindSubmitChoices('#loadSubmitAwemes', '#submitAweme', '/api/l4/awemes', 'awemes', '抖音号', '轮换');
-bindSubmitChoices('#loadMaterialOrgs', '#submitMaterialOrg', '/api/l4/material-organizations', 'organizations', '素材组织', '跟随模板');
+
+const materialOrgPreferenceKey = 'l4.materialOrganization';
+const materialOrgSelect = $('#submitMaterialOrg');
+function readMaterialOrgPreference() {
+  try {
+    const value = JSON.parse(localStorage.getItem(materialOrgPreferenceKey) || 'null');
+    return value && (value.id === '' || /^\d+$/.test(value.id)) && typeof value.label === 'string' ? value : null;
+  } catch { return null; }
+}
+function restoreMaterialOrgPreference(preference) {
+  if (preference?.id && ![...materialOrgSelect.options].some(option => option.value === preference.id)) {
+    materialOrgSelect.add(new Option(preference.label, preference.id));
+  }
+  materialOrgSelect.value = preference?.id || '';
+}
+function rememberMaterialOrg() {
+  const selected = materialOrgSelect.selectedOptions[0];
+  if (!selected) return;
+  try { localStorage.setItem(materialOrgPreferenceKey, JSON.stringify({id:selected.value,label:selected.text})); }
+  catch { $('#msg').textContent = '当前浏览器未能保存素材组织，刷新后需要重新选择'; }
+}
+restoreMaterialOrgPreference(readMaterialOrgPreference());
+materialOrgSelect.addEventListener('change', rememberMaterialOrg);
+window.addEventListener('storage', event => {
+  if (event.key === materialOrgPreferenceKey) restoreMaterialOrgPreference(readMaterialOrgPreference());
+});
+$('#loadMaterialOrgs').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const result = await matApi('/api/l4/material-organizations', {}, {});
+    if (!result.ok) throw Error(result.note || '加载素材组织失败');
+    const preference = readMaterialOrgPreference();
+    materialOrgSelect.replaceChildren(new Option('跟随模板', ''), ...result.organizations.map(({name,id}) => new Option(name + ' · ' + id, id)));
+    $('#msg').textContent = result.organizations.length ? `已加载 ${result.organizations.length} 个素材组织` : '当前创量账户没有可用于上传素材的组织';
+    if (preference) restoreMaterialOrgPreference(preference);
+    else if (result.organizations.some(org => org.id === result.templateOrgId)) {
+      materialOrgSelect.value = result.templateOrgId;
+      rememberMaterialOrg();
+    }
+  } catch (error) {
+    $('#msg').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 async function dispatchRows(targets = qrows, {single=false} = {}) {
   if (running && (!single || stopFlag)) return;

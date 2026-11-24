@@ -6948,36 +6948,53 @@ const server = http.createServer((req, res) => {
     req.on('end',()=>{let body;try{body=JSON.parse(raw);}catch{return send(res,400,JSON.stringify({ok:false,error:'bad-json'}),MIME['.json']);}
       l4Gate(()=>recoverL4(body)).then(result=>send(res,200,JSON.stringify(result),MIME['.json'])).catch(()=>send(res,200,JSON.stringify({ok:false,error:'recovery-failed',note:'恢复未通过，原记录保留'}),MIME['.json']));});return;
   }
-  if (req.method === 'POST' && ['/api/l4/awemes','/api/l4/material-organizations'].includes(url.pathname)) {
-    const materialOrganizations = url.pathname === '/api/l4/material-organizations';
+  if (req.method === 'POST' && url.pathname === '/api/l4/material-organizations') {
+    const reply = (status, data) => send(res, status, JSON.stringify(data), MIME['.json']);
+    if (!windowsCustomer || !businessAllowed()) return reply(403, {ok:false,note:'当前版本未开放素材组织选择'});
+    req.resume();
+    (async () => {
+      const entries = L4_ACC().flatMap(acc => ['std','nb'].flatMap(chain => bSetsList(acc, chain)));
+      let lastError;
+      for (const entry of entries) {
+        if (entry.builtin) continue;
+        const binding = Object.values(entry.templateBindings || {}).find(row => row?.route === 'zy' && row.strategyId);
+        if (!binding) continue;
+        try {
+          const {snapshot,login} = clSnapshotFor(entry);
+          const {post} = await openClHttp(snapshot, login);
+          const detail = await post('/Toutiao/OcBatch/strategyDetail', {id:binding.strategyId});
+          const cfg = detail?.configAreaData;
+          if (!cfg) continue;
+          const templateOrgId = String(cfg.creativeConfig?.ebpAdvertiserId || cfg.advertiserId || '');
+          const organizations = await listMaterialOrganizations(post);
+          if (organizations.length) return reply(200, {ok:true,organizations,templateOrgId});
+          lastError = '已校验模板的创量账户没有可用于上传素材的组织';
+        } catch (error) { lastError = error.message; }
+      }
+      return reply(400, {ok:false,note:lastError || '请先登录创量并保存已校验的投放模板'});
+    })().catch(error => reply(400, {ok:false,note:error.message}));
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/api/l4/awemes') {
     let raw = '';
     req.on('data', chunk => { raw += chunk; if (raw.length > 1e5) req.destroy(); });
-    req.on('end', async () => {
+    req.on('end', () => {
       const reply = (status, data) => send(res, status, JSON.stringify(data), MIME['.json']);
       try {
         if (!windowsCustomer || !businessAllowed()) return reply(403, {ok:false,note:'当前版本未开放此投放选项'});
         const {scopes} = JSON.parse(raw);
         if (!Array.isArray(scopes) || !scopes.length) throw Error('请先从 L1 发送待投放书目');
         let common;
-        const orgLists = new Map();
         for (const {acc, chain, platform, accSet, accSetContext} of scopes) {
           if (!L4_ACC().includes(acc)) throw Error('当前账号不在本机投放范围内');
           const entry = deliveryCidEntry(bSetOf(accSet, acc, chain), accSetContext?.cid);
           if (!entry || entry.builtin) throw Error('当前行缺少已验证的投放账户档');
           assertExecutionContext(entry, accSetContext, {id:accSet,acc,chain,platform:L1_PLATS[platform]?.name || ''}, {requireIngest:false});
-          let rows;
-          if (materialOrganizations) {
-            const {key,snapshot,login} = clSnapshotFor(entry);
-            if (!orgLists.has(key)) {
-              const {post} = await openClHttp(snapshot, login);
-              orgLists.set(key, await listMaterialOrganizations(post));
-            }
-            rows = orgLists.get(key);
-          } else rows = eligibleAwemes(entry.awemeBindings, entry.pool.map(row => row.id));
+          const rows = eligibleAwemes(entry.awemeBindings, entry.pool.map(row => row.id));
           const ids = new Set(rows.map(row => row.id));
           common = common ? common.filter(row => ids.has(row.id)) : rows;
         }
-        return reply(200, {ok:true,[materialOrganizations ? 'organizations' : 'awemes']:common.map(({id,name}) => ({id,name}))});
+        return reply(200, {ok:true,awemes:common.map(({id,name}) => ({id,name}))});
       } catch (error) {
         return reply(400, {ok:false,note:error.message});
       }

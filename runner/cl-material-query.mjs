@@ -1,3 +1,5 @@
+import {carouselLookup, searchLocalGroups} from './cl-carousel.mjs';
+
 export const materialSearchBody = (kw, day) => ({
   search_type: 'name', search_keyword: kw, app_id: [], script_ids: [], requirement_ids: [], frame_ids: [], playlet_id: '',
   audit_status: '', keyword: '', special_id: '', group_id: '', sources: [], origin_type: '', material_type: '',
@@ -10,3 +12,32 @@ export const materialSearchBody = (kw, day) => ({
   page: 1, page_size: 100, total_count: 0, order_type: 'DESC', order_filed: 'create_time',
   sort_platform: 'all_media', req_page_source: 'common_material_list',
 });
+
+// 批量检索用平台的原始行数判定末页，过滤单图、删除组和无效组在翻页后执行。
+export async function searchBookMaterials(post, kind, mode, keyword, book) {
+  async function pages(route, body, idField) {
+    const rows = new Map();
+    for (let page = 1; ; page++) {
+      const data = await post(route, {...body, page});
+      if (!Array.isArray(data?.list)) throw Error('创量未返回素材列表');
+      const before = rows.size;
+      for (const row of data.list) {
+        if (row[idField] == null) throw Error('创量素材缺少 ID');
+        rows.set(String(row[idField]), row);
+      }
+      const total = data.page_info?.total_count;
+      if (total != null && (!Number.isSafeInteger(Number(total)) || Number(total) < 0)) throw Error('创量素材总数无效');
+      if (total != null && rows.size >= Number(total)) break;
+      if (total == null && data.list.length < body.page_size) break;
+      if (!data.list.length) throw Error('创量素材分页不完整，请重新检索');
+      if (rows.size === before) throw Error('创量素材分页重复，请重新检索');
+    }
+    return {list:[...rows.values()], page_info:{total_count:rows.size}};
+  }
+  const carousel = async body => ({code:0, data:await pages('/Toutiao/Carousel/list', body, 'id')});
+  if (mode === 'group') return searchLocalGroups(carousel, keyword, book);
+  if (kind === 'carousel') return carouselLookup(carousel, keyword, {search:true});
+  const {list} = await pages('/Material/Manage/lists', materialSearchBody(keyword), 'material_id');
+  return {ok:true, candidates:list.map(({material_id, material_name, material_type, video_duration, create_time}) =>
+    ({material_id, material_name, material_type, video_duration, create_time}))};
+}

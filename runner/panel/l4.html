@@ -579,6 +579,8 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <span class="acc-lab">待发表格</span>
     <span class="cnt" id="qCount">0</span>
     <span class="hint" style="margin-left:auto">参数来自 L1 · 可按行查看</span>
+    <span class="hint" id="batchMatStatus" role="status"></span>
+    <button type="button" class="mini" id="batchMatSearch" disabled>一键检索素材</button>
     <button class="mini" id="btnClearQueue" disabled>清空待发表格</button>
   </div>
   <div class="tbl-wrap">
@@ -874,8 +876,15 @@ function recoveryControl(r, i){
   return `<span class="tag">${esc(save)}</span> <button type="button" class="mini q-recover" data-i="${i}"${running || r._recovering ? ' disabled' : ''}>${r._recovering ? '恢复中…' : label}</button>`;
 }
 const expandedQueueDetails = new WeakSet();
+const batchMaterialResults = new WeakMap();
+let batchSearching = false;
+function canSearchRow(row) {
+  return row.book?.trim() && !row.prog && !row._requestPending && !queuedDispatchRows.has(row) &&
+    (!row._queueState || row._queueState === 'pending');
+}
 function renderQueue(){
   const tb = $('#qrows');
+  $('#batchMatSearch').disabled = batchSearching || !qrows.some(canSearchRow);
   if (!qrows.length){
     tb.innerHTML = `<tr><td colspan="5" class="q-empty">尚无待发书 · 到「一阶段参数出片」页在成功行点「送L4」（本页已删手工输入，2026-11-16 作者令③）</td></tr>`;
   } else {
@@ -902,6 +911,7 @@ function renderQueue(){
       }
       const matCount = (r.matIds || []).length + (r.matGroupIds || []).length;   // 2026-11-20 P2：含图文组计数
       const expanded = expandedQueueDetails.has(r);
+      const batch = batchMaterialResults.get(r);
       return `<tr>
       <td class="q-no">${i + 1}</td>
       <td class="q-book-name">${esc(r.book)}${r.accSetContext?.cid ? ` <span class="tag">${esc(r.accSet)} / ${esc(r.accSetContext.cid)}</span>` : ''}</td>
@@ -912,6 +922,7 @@ function renderQueue(){
           <button type="button" class="mini q-details-toggle" data-i="${i}" aria-expanded="${expanded}" aria-controls="q-details-${i}">${expanded ? '收起详情参数' : '查看详情参数'}</button>
           ${r.l8Follow ? `<span class="tag">L8 跟投${r.l8MaterialNote ? " · " + esc(r.l8MaterialNote) : ""}</span>` : ""}
           <button type="button" class="mini q-mat${matCount ? ' is-selected' : ''}" data-i="${i}" title="选素材（创意云按书名检索或输入素材名）"${queuedDispatchRows.has(r) || r._requestPending || (r._queueState && r._queueState !== 'pending') ? ' disabled' : ''}>${matCount ? `已选素材 ×${matCount}` : '选素材'}</button>
+          ${batch && batch.kind === (r.matKind || 'ordinary') ? `<span class="tag">${esc(batch.label)}</span>` : ''}
           ${queuedDispatchRows.has(r) ? '<span class="tag">排队中</span>'
             : matCount && (!r._queueState || r._queueState === 'pending') ? `<button type="button" class="mini q-dispatch" data-i="${i}"${stopFlag ? ' disabled' : ''}>单个派发</button>` : ''}
           <button type="button" class="mini q-del" data-i="${i}" title="清空整行"${dis()}>✕</button>
@@ -1103,12 +1114,83 @@ function renderMatCandidates(){
   renderMatSel();
   $mat('matCands').scrollTop = 0;
 }
+function showBatchMaterials() {
+  const job = MAT && batchMaterialResults.get(MAT.row);
+  if (!MAT?.batchView || !job || job.kind !== MAT.kind) return;
+  MAT.candidates = job.candidates;
+  MAT.groups = job.groups;
+  MAT.groupStatus = job.groupStatus;
+  MAT.emptySearch = !!MAT.row.accSetContext?.cid && job.complete && !job.skipped && !job.errors.length && !job.candidates.length && !job.groups.length;
+  $mat('matMsg').textContent = [job.label, ...job.errors].join(' · ');
+  const scroll = $mat('matCands').scrollTop;
+  renderMatCandidates();
+  $mat('matCands').scrollTop = scroll;
+}
+
+async function batchSearchMaterials() {
+  if (batchSearching) return;
+  const jobs = new Map();
+  for (const row of qrows.filter(canSearchRow)) {
+    const book = row.book.trim(), kind = row.matKind || 'ordinary', scope = materialScope(row);
+    const key = JSON.stringify([book, kind, scope]);
+    if (!jobs.has(key)) jobs.set(key, {book, kind, scope, rows:[], candidates:[], groups:[], errors:[],
+      label:'等待检索', groupStatus:'等待检索', withGroups:kind !== 'carousel' && localStorage.getItem('l4.matGroupFilter') !== '0'});
+    const job = jobs.get(key);
+    job.rows.push(row);
+    batchMaterialResults.set(row, job);
+  }
+  if (!jobs.size) return;
+  batchSearching = true;
+  let finished = 0, failed = 0;
+  function progress() {
+    $('#batchMatStatus').textContent = `已完成 ${finished}/${jobs.size} 项` + (failed ? ` · ${failed} 项检索异常` : '');
+    renderQueue();
+  }
+  async function search(job, groups) {
+    if (!job.rows.some(row => qrows.includes(row) && canSearchRow(row))) {
+      job.complete = true;
+      job.skipped = true;
+      job.label = '已跳过';
+    } else {
+      try {
+        const body = {keyword:job.book, allPages:true, ...(groups ? {source:'group', book:job.book} : {matKind:job.kind})};
+        const result = await matApi('/api/l4/mat-search', body, job.scope);
+        if (!result.ok) throw Error(result.note || result.error || '检索失败');
+        if (groups) job.groups = result.groups || [];
+        else job.candidates = (result.candidates || []).filter(x => !MAT_IMG_FILTER || x.material_type !== 'image');
+      } catch (error) {
+        job.errors.push((groups ? '图文组' : '素材') + '检索失败：' + error.message);
+      }
+      job.complete = groups || !job.withGroups;
+      const count = job.candidates.length + job.groups.length;
+      job.label = '候选 ' + count + (job.errors.length ? ' · 检索异常' : '') + (job.complete ? '' : ' · 待查图文组');
+      job.groupStatus = job.complete ? (groups && job.errors.length ? job.errors.join(' · ') : '') : '等待检索图文组';
+    }
+    if (job.complete) { finished++; if (job.errors.length) failed++; }
+    if (MAT && batchMaterialResults.get(MAT.row) === job) showBatchMaterials();
+    progress();
+  }
+  try {
+    progress();
+    // 先让所有书拿到成片，再查可能需要等待索引的图文组。同一执行位串行。
+    for (const job of jobs.values()) await search(job, false);
+    for (const job of jobs.values()) if (!job.complete) await search(job, true);
+  } finally {
+    batchSearching = false;
+    progress();
+  }
+}
+
 function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → 须 DOMContentLoaded 后注册（直接注册=null 炸全场）
+  $mat('batchMatSearch').addEventListener('click', batchSearchMaterials);
   $mat('matKind').addEventListener('change', () => {
     MAT = { ...MAT, kind: $mat('matKind').value, sel: new Map(), gsel: new Map(), groups: [], candidates: [], emptySearch: false, groupStatus: '' };
     $mat('matSearchBtn').disabled = false;
     $mat('matMsg').textContent = '';
     renderMatCandidates();
+    MAT.batchView = true;
+    if (batchMaterialResults.get(MAT.row)?.kind === MAT.kind) $mat('matKw').value = MAT.row.book.trim();
+    showBatchMaterials();
   });
   $mat('matFilter').addEventListener('input', renderMatCandidates);
   try {
@@ -1160,6 +1242,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     const button = $mat('matSearchBtn');
     if (button.disabled) return;
     button.disabled = true;
+    selection.batchView = false;
     selection.emptySearch = false;
     $mat('matDiscardBook').hidden = true;
     $mat('matMsg').textContent = '检索中…';
@@ -1331,6 +1414,8 @@ function openMatDlg(i){
   for (const input of $mat('matKeywords').querySelectorAll('input')) input.checked = false;
   $mat('matCands').innerHTML = '<div class="dim">输关键词点「检索」，或在下方手给精确素材名。</div>';
   renderMatSel();
+  MAT.batchView = true;
+  showBatchMaterials();
   $mat('matDlg').showModal();
 }
 function renderMatSel(){

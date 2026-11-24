@@ -3448,7 +3448,9 @@ function portSpawn(file, argv, env, timeout) { // 同 l1Spawn 族，但**不碰 
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '', err = '', killed = false;
-    child.stdout.on('data', b => { out += b; if (out.length > 1e5) out = out.slice(-60000); });
+    const fullList = env?.CL_MAT_ALL_PAGES === '1';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', b => { out += b; if (!fullList && out.length > 1e5) out = out.slice(-60000); });
     child.stderr.on('data', b => { err += b; if (err.length > 1e5) err = err.slice(-60000); });
     // 2026-11-09 RCA 根治：SIGTERM→SIGKILL→强制结单
     const esc = killEscalate(child, {
@@ -6983,7 +6985,7 @@ const server = http.createServer((req, res) => {
             }
             const carousel=body.matKind==='carousel';
             const name=carousel && mode==='entry'?String(body.name || '').trim():kw;
-            const result=await api.material(name,body.matKind,mode,mode==='group' ? String(body.book || '') : kw);
+            const result=await api.material(name,body.matKind,mode,mode==='group' ? String(body.book || '') : kw,isSearch && body.allPages===true);
             return carousel?{...result,matKind:'carousel'}:result;
           }
           let port;
@@ -7011,7 +7013,7 @@ const server = http.createServer((req, res) => {
             ? [String(port), isSearch ? 'carousel-search' : 'carousel-check', isSearch ? kw : String(body.name || '').trim()]
             : mode === 'group' ? [String(port), mode, kw, String(body.book || '').trim()] : [String(port), mode, kw];
           if (carousel && mode === 'entry') args.push(kw);
-          const r = await portSpawn(script, args, {}, 90000);
+          const r = await portSpawn(script, args, { CL_MAT_ALL_PAGES: isSearch && body.allPages===true ? '1' : '0' }, 90000);
           if (r.exitCode === 3) return fail('material-login-required', entry && !entry.builtin
             ? `创意云会话已失效，请在投放账户重新验证 ${entry.id} 的创量登录`
             : `创意云要求登录（端口 ${port}），本次未取得素材结果`);

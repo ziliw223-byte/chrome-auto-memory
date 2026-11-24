@@ -19,6 +19,25 @@ function transport(handle) {
   };
 }
 
+test('batch book lookup reads every page for videos, carousels and local groups',async()=>{
+  for (const [kind,mode] of [['ordinary','search'],['carousel','search'],['ordinary','group']]) {
+    const pages = [];
+    const api = await openProjectApi(snapshot,'fixture',transport((route,body)=>{
+      assert.equal(route, kind==='ordinary' && mode==='search' ? '/Material/Manage/lists' : '/Toutiao/Carousel/list');
+      pages.push(body.page);
+      const start = (body.page-1)*body.page_size;
+      const list = Array.from({length:Math.min(body.page_size,105-start)},(_,i)=>{
+        const id = start+i+1;
+        return {id,material_id:id,file_name:'book '+id,material_name:'book '+id,images:[{file_uri:'fixture'}]};
+      });
+      return {code:0,data:{list,page_info:{total_count:105}}};
+    }));
+    const result = await api.material('book',kind,mode,'book',true);
+    assert.equal((result.candidates || result.groups).length,105);
+    assert.deepEqual(pages,kind==='carousel' ? [1,2,3] : [1,2]);
+  }
+});
+
 test('bulk API append validates identity and forwards acceptance, rejection or lost reply once',async()=>{
   for (const outcome of ['accepted','rejected','unknown','disabled']) {
     let lists=0, submits=0;

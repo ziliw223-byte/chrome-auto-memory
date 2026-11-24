@@ -36,7 +36,7 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn,s
   }
 
   const workerRecords = readRegistry();
-  async function persistWorker(worker, pid, { adoption = false } = {}) {
+  async function persistWorker(worker, pid, { adoption = false, previous } = {}) {
     let lease;
     for (let attempt = 0; attempt < 80 && !lease; attempt++) {
       if (attempt) await wait(50);
@@ -46,7 +46,12 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn,s
     try {
       const rows = readRegistry();
       const current = rows.get(worker.profile);
-      if (current && (current.port !== worker.port || current.chromePid !== worker.chromePid)) {
+      if (previous) {
+        if (current?.port !== previous.port || current.chromePid !== previous.chromePid ||
+            worker.port === previous.port || await processId(worker) !== pid) {
+          throw Error('session-worker-owner-changed');
+        }
+      } else if (current && (current.port !== worker.port || current.chromePid !== worker.chromePid)) {
         // A concurrent update needs fresh ownership evidence before changing the same profile.
         if (current.port !== worker.port || await processId(worker) !== pid) {
           throw Error('session-worker-owner-changed');
@@ -95,8 +100,26 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn,s
     }
     return changed;
   }
+  const relocateOccupiedPort = process.platform === 'win32';
+  async function availablePort(port = 0) {
+    const server = net.createServer();
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', resolve);
+    });
+    const selected = server.address().port;
+    await new Promise(resolve => server.close(resolve));
+    return selected;
+  }
   const launch=async ({profile,platform,account,port})=>{
-    if(!port){const server=net.createServer();await new Promise((res,rej)=>{server.on('error',rej);server.listen(0,'127.0.0.1',res)});port=server.address().port;await new Promise(res=>server.close(res))}
+    if (!port) port = await availablePort();
+    else if (relocateOccupiedPort) {
+      try { await availablePort(port); }
+      catch (error) {
+        if (error.code !== 'EADDRINUSE' && error.code !== 'EACCES') throw error;
+        port = await availablePort();
+      }
+    }
     await chrome.ensureProfileDir(profile);
     await chrome.launchChrome(port,['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--user-data-dir='+chrome.profilePath(profile),'--headless=new','--window-size=1400,900','--no-sandbox','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync','--disable-gpu','--renderer-process-limit=2','about:blank']);
     for(let n=0;n<60;n++){if(await alive(port)){const w={profile,platform,account,port};w.chromePid=await processId(w);if(w.chromePid)return w}await wait(500)}
@@ -122,7 +145,7 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn,s
     if(!sessionResultReady(parsed,currentVersion)||parsed.port!==w.port||!/^[a-f0-9]{64}$/.test(parsed.authProof||'')||!validHost||(nativeIdentity&&(typeof parsed.whoami!=='string'||!parsed.whoami))||(fingerprintRequired&&(typeof parsed.authFingerprint!=='string'||!parsed.authFingerprint)))return publish(false,'session-publish-failed','publish');
     return{...publish(true,'','retain'),parsed,receipt:{identity:String(parsed.whoami||''),authProof:String(parsed.authProof||''),authFingerprint:String(parsed.authFingerprint||''),verifiedHost:String(parsed.verifiedHost||''),form:'headless'}};
   };
-  const manager=createAccountSessionManager({records,version,acquire,release:releaseLease,alive,owns,launch,stop:w=>chrome.killPort(w.port),capture,restore,read:key=>readBrowserSnapshot(root,key),write:(key,value)=>writeBrowserSnapshot(root,key,value),verify,authenticate,workerRecords,registerWorker:worker=>persistWorker(worker,worker.chromePid)});
+  const manager=createAccountSessionManager({records,version,acquire,release:releaseLease,alive,owns,launch,stop:w=>chrome.killPort(w.port),capture,restore,read:key=>readBrowserSnapshot(root,key),write:(key,value)=>writeBrowserSnapshot(root,key,value),verify,authenticate,workerRecords,relocateOccupiedPort,registerWorker:(worker,previous)=>persistWorker(worker,worker.chromePid,{previous})});
   for(const worker of workerRecords.values())manager.arm(worker);
   return {...manager,authenticate,capture,workerRecords,reconcileWorkerOwners,owns,registerWorker:worker=>persistWorker(worker,worker.chromePid)};
 }

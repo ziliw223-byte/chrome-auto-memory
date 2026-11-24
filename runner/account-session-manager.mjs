@@ -3,7 +3,7 @@ import { automaticSession, sessionWorkerProfile } from './account-session-policy
 // 2026-11-19 作者令（session-worker-port-busy RCA）：空闲关停延时调大（原 2 分钟 → 缺省 10 分钟）；
 // env `SESSION_WORKER_IDLE_MS` 可覆盖（0 = 不自动关停，worker 常驻）；显式传 idleMs 仍最高优先（自测档 idleMs:0 不变）。
 const IDLE_DEFAULT_MS = 600000;
-export function createAccountSessionManager({ records, version, acquire, release, alive, owns, launch, stop, capture, restore, read, write, verify, authenticate, workerRecords, registerWorker = worker => workerRecords.set(worker.profile, worker), idleMs }) {
+export function createAccountSessionManager({ records, version, acquire, release, alive, owns, launch, stop, capture, restore, read, write, verify, authenticate, workerRecords, registerWorker = worker => workerRecords.set(worker.profile, worker), relocateOccupiedPort = false, idleMs }) {
   const rawIdle = idleMs !== undefined ? Number(idleMs) : Number(process.env.SESSION_WORKER_IDLE_MS ?? IDLE_DEFAULT_MS);
   const idle = Number.isFinite(rawIdle) && rawIdle >= 0 ? rawIdle : IDLE_DEFAULT_MS;
   const timers=new Map(), active=new Map(), pending=new Map();
@@ -45,7 +45,7 @@ export function createAccountSessionManager({ records, version, acquire, release
     if(!workerLease)throw Error('session-worker-busy');
     cancel(profile);   // 已有任务进来 → 先撤尚未触发的空闲关停计时（回调已在跑的由 takePortLease 的 pending 标记拦）
     const testing=scope.kind==='accset-testlogin';
-    let worker,portLease;
+    let worker, portLease, previousWorker;
     try {
       worker=workerRecords.get(profile);
       if(worker){
@@ -53,19 +53,36 @@ export function createAccountSessionManager({ records, version, acquire, release
         if(!portLease)throw Error('session-worker-port-busy');
         cancel(profile);
         if(await alive(worker.port)){
-          if(!(await owns(worker)))throw Error('session-worker-owner-changed');
-          if(testing){
+          if (!(await owns(worker))) {
+            if (!relocateOccupiedPort) throw Error('session-worker-owner-changed');
+            previousWorker = worker;
+            worker = undefined;
+          } else if (testing) {
             await stop(worker);
             if(await alive(worker.port))throw Error('session-worker-stop-failed');
           }
         }
       }
-      if(!worker || !(await alive(worker.port))){
-        worker=await launch({profile,platform,account,port:worker?.port});
-        await registerWorker(worker);
+      if (!worker || !(await alive(worker.port))) {
+        const previous = previousWorker || worker;
+        worker = await launch({ profile, platform, account, port: worker?.port });
+        const relocated = previous && worker.port !== previous.port;
+        if (relocated) {
+          release(portLease);
+          portLease = null;
+        }
+        portLease ||= await takePortLease(profile, worker.port);
+        if (!portLease) throw Error('session-worker-port-busy');
+        try {
+          await registerWorker(worker, relocated ? previous : undefined);
+        } catch (error) {
+          // The new browser is disposable. Never close the listener on the old port.
+          try { if (await owns(worker, { adopt: false })) await stop(worker); } catch {}
+          throw error;
+        }
+        if (relocated) console.error(`[sess-relocate] ${profile} port=${previous.port}→${worker.port}`);
       }
-      portLease ||= await takePortLease(profile,worker.port);
-      if(!portLease)throw Error('session-worker-port-busy');
+      if (!portLease) throw Error('session-worker-port-busy');
       cancel(profile);active.set(profile,(active.get(profile)||0)+1);
       scope.sessionWorkers ||= new Map();
       scope.sessionWorkers.set(profile,worker);

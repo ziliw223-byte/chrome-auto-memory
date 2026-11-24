@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import net from 'node:net';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { createSessionRuntime } from './account-session-runtime.mjs';
 import {createAccountSessionManager} from './account-session-manager.mjs';
 import {automaticSession,sessionWorkerProfile,sessionReferences} from './account-session-policy.mjs';
 import {writeBrowserSnapshot,readBrowserSnapshot,restoreBrowserState,captureBrowserState} from './browser-session-state.mjs';
@@ -27,6 +31,65 @@ const dependencies={records,version:()=> 'v2',acquire:key=>{if(locks.has(key))re
  authenticate:async(w,p,cred)=>{auths++;if(rejectAuth)return{ok:false,error:'fixture-auth-failed'};current=cred.account;return {ok:true,receipt:{identity:current,authProof:'proof-'+current,authFingerprint:current}}},workerRecords,idleMs:0};
 const manager=createAccountSessionManager(dependencies);const scope=()=>({ports:new Map(),releases:[]});const finish=async s=>{for(const r of s.releases.reverse())await r()};
 try{
+ const occupiedPort = 31001, replacementPort = 31002;
+ const occupiedWorker = { profile:sessionWorkerProfile('A','七猫','','main'), platform:'七猫', account:'A', port:occupiedPort, chromePid:321 };
+ const relocatedWorkers = new Map([[occupiedWorker.profile, occupiedWorker]]);
+ const relocated = createAccountSessionManager({ ...dependencies, records:new Map(), workerRecords:relocatedWorkers, relocateOccupiedPort:true,
+   owns:async worker => worker.port === replacementPort,
+   launch:async options => {
+     assert.equal(options.port, undefined);
+     return { ...options, port:replacementPort, chromePid:654 };
+   },
+   registerWorker:async (worker, previous) => {
+     assert.equal(previous, occupiedWorker);
+     assert(!locks.has('port:'+occupiedPort));
+     assert(locks.has('port:'+replacementPort));
+     relocatedWorkers.set(worker.profile,worker);
+   },
+   stop:async () => assert.fail('Do not close the original listener')
+ });
+ const collisionScope = { ...scope(), kind:'accset-testlogin' };
+ const replacement = await relocated.workerFor('七猫','A','',collisionScope);
+ check(replacement.port===replacementPort,'test login moves to a free port');
+ replacement.loadedKey=keyA;
+ await finish(collisionScope);
+ check(locks.size===0 && relocatedWorkers.get(occupiedWorker.profile)===replacement,'replacement is retained and both leases are released');
+ if (process.platform === 'win32') {
+   const server=net.createServer(socket => socket.end('foreign listener'));
+   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+   const port=server.address().port;
+   const fixtureRoot=path.join(root,'port-conflict');
+   let launchedPort;
+   const runtime=createSessionRuntime({
+     root:fixtureRoot, records:new Map(),
+     chrome:{
+       profilePath:profile => path.join(fixtureRoot,profile),
+       probePort:async candidate => candidate===launchedPort,
+       ensureProfileDir:async () => {},
+       launchChrome:async candidate => { launchedPort=candidate; },
+       killPort:async () => assert.fail('The other listener should not be closed')
+     },
+     spawnProcess:() => {
+       const child=new EventEmitter();
+       child.stdout=new PassThrough();
+       queueMicrotask(() => {
+         child.stdout.end(JSON.stringify([{pid:654,name:'chrome.exe',
+           commandLine:`chrome.exe --remote-debugging-port=${launchedPort} --user-data-dir="${path.join(fixtureRoot,occupiedWorker.profile)}"`}]));
+         child.emit('close',0,null);
+       });
+       return child;
+     }
+   });
+   try {
+     await runtime.registerWorker({ ...occupiedWorker, port });
+     const first=scope(), chosen=await runtime.workerFor('七猫','A','',first);
+     check(chosen.port!==port && chosen.chromePid===654,'an occupied non-CDP port is bypassed');
+     await finish(first);
+     const savedWorker=JSON.parse(fs.readFileSync(path.join(fixtureRoot,'runner/tmp/account-session-workers-v1.json'),'utf8')).workers[0];
+     check(savedWorker.port===chosen.port && savedWorker.chromePid===654,'new port and PID are persisted together');
+     check(server.listening,'existing service still owns the original port');
+   } finally { await new Promise(resolve => server.close(resolve)); }
+ }
  let s=scope();let selected=await manager.load(keyA,{account:'native-A',password:'fixture-secret'},s);check(starts===1&&auths===1&&selected.profile.startsWith('accworker-'),'first authentication creates one shared worker');
  await assert.rejects(()=>manager.load(keyB,{account:'native-B',password:'fixture-secret'},scope()),/busy/);checks++;
  await assert.rejects(()=>manager.load(keyB,{account:'native-B',password:'fixture-secret'},s),/identity-in-use/);checks++;

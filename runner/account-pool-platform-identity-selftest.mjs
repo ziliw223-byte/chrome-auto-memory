@@ -11,8 +11,9 @@ let checks = 0;
 const check = (name, run) => { run(); checks++; };
 const read = name => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
 const response = { url: QM_IDENTITY_ORIGIN + QM_IDENTITY_PATH, status: 200, mimeType: 'application/json' };
+const selectorPath = '/api/global/platform/top-select';
 const userInfo = id => JSON.stringify({ code: 200, data: { account_id: id, account_name: 'fixture-account' } });
-function qmFixture({ origin = QM_IDENTITY_ORIGIN, actualId = '101', body = userInfo(actualId), http = 200, mimeType = 'application/json', responseOrigin = QM_IDENTITY_ORIGIN, omit = false, bodyError = false, noisy = false } = {}) {
+function qmFixture({ origin = QM_IDENTITY_ORIGIN, actualId = '101', body = userInfo(actualId), http = 200, mimeType = 'application/json', responseOrigin = QM_IDENTITY_ORIGIN, omit = false, bodyError = false, noisy = false, selector = null } = {}) {
   const listeners = new Set(), commands = [];
   const dispatch = message => listeners.forEach(listener => listener({ data: JSON.stringify(message) }));
   const ws = { addEventListener: (type, fn) => listeners.add(fn), removeEventListener: (type, fn) => listeners.delete(fn) };
@@ -22,9 +23,9 @@ function qmFixture({ origin = QM_IDENTITY_ORIGIN, actualId = '101', body = userI
     if (method === 'Page.reload') queueMicrotask(() => {
       const emit = (method, params) => dispatch({ method, params });
       const url = responseOrigin + QM_IDENTITY_PATH;
-      const api = (requestId, loaderId, frameId, type, end) => {
-        emit('Network.requestWillBeSent', { requestId, loaderId, frameId, type, request: { url, method: type === 'Preflight' ? 'OPTIONS' : 'GET' } });
-        emit('Network.responseReceived', { requestId, response: { url, status: http, mimeType } });
+      const api = (requestId, loaderId, frameId, type, end, endpoint = url) => {
+        emit('Network.requestWillBeSent', { requestId, loaderId, frameId, type, request: { url:endpoint, method: type === 'Preflight' ? 'OPTIONS' : 'GET' } });
+        emit('Network.responseReceived', { requestId, response: { url:endpoint, status: http, mimeType } });
         emit('Network.' + end, { requestId });
       };
       emit('Network.requestWillBeSent', { type: 'Document', frameId: 'main', loaderId: 'new' });
@@ -34,11 +35,12 @@ function qmFixture({ origin = QM_IDENTITY_ORIGIN, actualId = '101', body = userI
         api('child', 'new', 'child', 'XHR', 'loadingFinished');
         api('options', 'new', 'main', 'Preflight', 'loadingFinished');
       }
+      if (selector !== null) api('selector-fixture','new','main','XHR','loadingFinished',responseOrigin+selectorPath);
       if (!omit) api('native-fixture', 'new', 'main', 'XHR', 'loadingFinished');
     });
     if (method === 'Network.getResponseBody') {
       if (bodyError) throw Error('fixture sensitive CDP details');
-      return { body: params.requestId === 'native-fixture' ? body : userInfo('101'), base64Encoded: false };
+      return { body: params.requestId === 'selector-fixture' ? selector : params.requestId === 'native-fixture' ? body : userInfo('101'), base64Encoded: false };
     }
     return {};
   } };
@@ -47,6 +49,18 @@ function qmFixture({ origin = QM_IDENTITY_ORIGIN, actualId = '101', body = userI
 const same = qmFixture({ noisy: true });
 const matching = await readQmIdentity(same.ctx, { expectedId: '101', timeoutMs: 50 });
 check('native signed response returns real account ID and removes event listener', () => { assert.equal(matching.accountId, '101'); assert.equal(same.listeners.size, 0); assert.deepEqual(same.commands.map(item => item.method), ['Network.enable', 'Page.getFrameTree', 'Page.reload', 'Network.getResponseBody']); assert.equal(same.commands.at(-1).params.requestId, 'native-fixture'); });
+const selector = JSON.stringify({code:200,data:{project_list:[
+  {label:'微信小程序',value:'wxminiapp',children:[{label:'全部',value:'0'},{label:'微信样例',value:'wx-100'}]},
+  {label:'抖音小程序',value:'dyminiapp',children:[{label:'抖音样例',value:'dy-200'}]},
+]}});
+const wechatFixture=qmFixture({selector});
+const wx=await readQmIdentity(wechatFixture.ctx,{expectedId:'101',appPlatform:'微信小程序',timeoutMs:50});
+check('native selector returns only WeChat candidates',()=>assert.deepEqual(wx.candidates,[{名:'微信样例',id:'wx-100'}]));
+check('selector and account use a single fresh page load without clicks',()=>assert.deepEqual(wechatFixture.commands.map(c=>c.method),['Network.enable','Page.getFrameTree','Page.reload','Network.getResponseBody','Network.getResponseBody']));
+const dy=await readQmIdentity(qmFixture({selector}).ctx,{expectedId:'101',appPlatform:'抖音小程序',timeoutMs:50});
+check('native selector retains only Douyin candidates on Douyin route',()=>assert.deepEqual(dy.candidates,[{名:'抖音样例',id:'dy-200'}]));
+await assert.rejects(()=>readQmIdentity(qmFixture({selector,actualId:'202'}).ctx,{expectedId:'101',appPlatform:'微信小程序',timeoutMs:50}),/account-mismatch/); checks++;
+await assert.rejects(()=>readQmIdentity(qmFixture().ctx,{expectedId:'101',appPlatform:'微信小程序',timeoutMs:30}),/app-selector-response-timeout/); checks++;
 const fullPacket = qmFixture();
 const directSend = fullPacket.ctx.send;
 fullPacket.ctx.send = async (method, params) => { const result = await directSend(method, params); return method === 'Network.getResponseBody' ? { id: 1, result: { body: Buffer.from(result.body).toString('base64'), base64Encoded: true } } : { result }; };

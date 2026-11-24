@@ -21,7 +21,7 @@ const PORT = QM_SESSION_PORT || String(CFG.port || 9230);
 //   → **2026-11-08 C 新表：C=书白小故事（AppID ttd922af9f4615f54901）=抖音小程序 → C 同步切抖音档**（原 风沐小说·微信档 作废）；QM_PLATFORM 仍可覆盖
 const WANT_PLATFORM = process.env.QM_PLATFORM || '抖音小程序';
 const WANT_APP = process.env.QM_LIST_APP === '1' ? '' : QM_SELECTED_APP || process.env.QM_APP || (isB() && isT1() ? MINIAPP_T1_B['七猫'] : '') || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书/江月故事会 作废）；取值源对齐 qm-run1.mjs 的 wantApp（miniappOf 优先，防 config 残留旧名→「≠期望」死循环）
-const QM_LIST_APP = process.env.QM_LIST_APP === '1'; // 2026-11-14 v3（小程序先行令）：零写入枚举档——只选平台+开小程序下拉收全候选，不选小程序不写 env
+const QM_LIST_APP = process.env.QM_LIST_APP === '1'; // 只读平台原生选择器 API，不写 env
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ── CDP ──
@@ -75,7 +75,7 @@ const esc = async () => { await send('Input.dispatchKeyEvent', { type: 'rawKeyDo
 
 // ── 登录（凭据自读 config 不打印）──
 async function ensureLogin() {
-  if (QM_VERIFIED) return readQmIdentity({ ws, send, ev }, { expectedId: QM_EXPECTED_ANCHOR });
+  if (QM_VERIFIED) return readQmIdentity({ ws, send, ev }, { expectedId: QM_EXPECTED_ANCHOR, ...(QM_LIST_APP && { appPlatform:WANT_PLATFORM, timeoutMs:16000 }) });
   await nav(CFG.startUrl);
   // 2026-10-31 RCA 根治（A批 t09-std + B批 t05/t09 path-fetch 共 5 任务「自动登录→登录框未找到」exit2 实锤）：
   //   原实现 nav 后 **5s 单次快照**判 /login——批启动端口齐拉 / 整机内存抖动下 SPA 重定向未完成时 href 仍停在
@@ -217,45 +217,6 @@ async function pick(idx, want) {
   return false;
 }
 
-// ── 2026-11-14 v3（小程序先行令）：下拉全量枚举（虚拟滚动滚到底收全；只开不合选、零业务写）────
-//   开合路复用 pick 的四路兜底（真鼠标/根DOM/子节点/键盘）；收集=每轮读可见项 → hover 首项 mouseWheel 翻页，
-//   连续 2 轮无新增即停（≤30 轮护栏）。返回去重后的候选文本数组。
-async function listAll(idx) {
-  await esc();
-  let box = null;
-  for (let w = 0; w < 15 && !box; w++) { box = await selBox(idx); if (box && box.err) box = null; if (!box) await sleep(1000); }
-  if (!box || box.err) { console.error(`  listAll: 选择器${idx} 不存在（等 15s 未挂载）`); return []; }
-  await clickAt(box.x, box.y);
-  let opened = false;
-  for (let i = 0; i < 8; i++) { await sleep(500); if ((await listItems()).length) { opened = true; break; } }
-  if (!opened) {
-    await ev(`(() => { const s = [...document.querySelectorAll('.ant-select')].filter(x=>x.getBoundingClientRect().width>0)[${idx}]; if (s) { const fire=t=>s.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window})); fire('mousedown'); fire('mouseup'); fire('click'); } return '1'; })()`);
-    for (let i = 0; i < 6; i++) { await sleep(500); if ((await listItems()).length) { opened = true; break; } }
-  }
-  if (!opened) {
-    await ev(`(() => { const s = [...document.querySelectorAll('.ant-select')].filter(x=>x.getBoundingClientRect().width>0)[${idx}]; if (!s) return '0'; const t = s.querySelector('.ant-select-selector') || s.querySelector('input') || s; const fire=e=>t.dispatchEvent(new MouseEvent(e,{bubbles:true,cancelable:true,view:window})); fire('mousedown'); fire('mouseup'); fire('click'); return '1'; })()`);
-    for (let i = 0; i < 6; i++) { await sleep(500); if ((await listItems()).length) { opened = true; break; } }
-  }
-  if (!opened) { console.error('  listAll: 下拉未渲染（三路全灭）'); return []; }
-  const seen = new Set();
-  let idle = 0;
-  for (let round = 0; round < 30 && idle < 2; round++) {
-    const cur = await listItems();
-    let fresh = 0;
-    for (const t of cur) { const k = String(t || '').trim(); if (k && !seen.has(k)) { seen.add(k); fresh++; } }
-    idle = fresh ? 0 : idle + 1;
-    const first = await findItem(null);
-    if (!first) break; // 下拉中途关闭
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: first.x, y: first.y });
-    await sleep(300);
-    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: first.x, y: first.y, deltaX: 0, deltaY: 240 });
-    await sleep(700);
-  }
-  await esc();
-  console.error(`  listAll: 收集 ${seen.size} 项（滚 ${idle >= 2 ? '至无新增' : '满30轮'}）`);
-  return [...seen];
-}
-
 // ── 主流程 ──
 // ── 2026-10-29 renderer 卡死自愈（batch-20261029-1525-c RCA 根治）：开跑前探针 ×2 → 仍死即本机杀实例 + ensure-port 重拉
 //   （登录态在持久 profile 不丢；此刻无任何写入=安全重启点）。远端哑代理模式不自动重启 → 保持 exit 2 呈报。
@@ -289,35 +250,14 @@ async function finishFormProbe(scope) {
   await new Promise(resolve => process.stdout.write(JSON.stringify({...result,whoami:identity.accountId}) + '\n', resolve));
   process.exit(0);
 }
-// ── 2026-11-14 v3（小程序先行令）：QM_LIST_APP=1 零写入枚举档 ─────────────────────
-//   干净态重导航 → 选平台（UI 过滤，零业务写）→ 开小程序下拉滚到底收全 → stdout 单行 JSON
-//   {小程序:[{名,id:''}]}（params-probe 七猫 miniapp 适配器契约）→ exit 0；不选小程序、不写 env。
+// 枚举消费已登录页面发出的原生选择器 GET，同批核验账号；不操作下拉框。
 if (QM_LIST_APP) {
-  const identity = verifiedIdentity || await readQmIdentity({ ws, send, ev }, { expectedId: QM_EXPECTED_ANCHOR });
-  {
-    const u = String(await ev('location.href'));
-    const nav = await send('Page.navigate', { url: u });
-    const loader = nav.result?.loaderId;
-    if (!loader || nav.result?.errorText) throw new Error('七猫小程序探针页面导航失败');
-    const deadline = Date.now() + 10800;
-    let ready = false;
-    while (Date.now() < deadline) {
-      const tree = await send('Page.getFrameTree');
-      ready = tree.result?.frameTree?.frame?.loaderId === loader && (await selBox(0))?.x > 0;
-      if (ready) break;
-      await sleep(200);
-    }
-    if (!ready) throw new Error('七猫小程序探针未读到目标页平台选择器');
-  }
-  if (!await pick(0, WANT_PLATFORM)) { console.error(`[LIST_APP] 平台选择失败「${WANT_PLATFORM}」`); process.exit(4); }
-  const names = await listAll(1);
-  const selectedPlatform = await selText(0, true);
-  if (selectedPlatform !== WANT_PLATFORM) {
-    console.error(`[LIST_APP] 平台分组复核失败：期望「${WANT_PLATFORM}」，实选「${selectedPlatform}」`);
-    process.exit(4);
-  }
-  if (!names.length) { console.error('[LIST_APP] 小程序候选为空 → 停问（下拉未渲染/列表空）'); process.exit(4); }
-  console.log(JSON.stringify({ 小程序平台: selectedPlatform, 小程序: names.map(n => ({ 名: n, id: '' })), 登录身份: { 账号: identity.accountId } }));
+  const result = verifiedIdentity || await readQmIdentity({ ws, send, ev }, {
+    expectedId: QM_EXPECTED_ANCHOR, appPlatform: WANT_PLATFORM, timeoutMs: 16000,
+  });
+  await new Promise(resolve => process.stdout.write(JSON.stringify({
+    小程序平台: result.appPlatform, 小程序: result.candidates, 登录身份: { 账号: result.accountId },
+  }) + '\n', resolve));
   process.exit(0);
 }
 // ── 2026-11-13 H1 主路·零点击直航（雷霆机 qm-h1/qm-h1b 两发零写入探针实证）──────────────

@@ -8,7 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
-| 2026-11-24 | 七猫刷新小程序 / 七猫微信小程序候选 | `runner/qm-env.mjs` · `runner/panel/panel.mjs` | 刷新按已选投放链路读取七猫平台分组，并核验实选分组后回显候选。 |
+| 2026-11-24 | 七猫刷新小程序 / 七猫微信小程序候选 | `runner/qm-env.mjs` · `runner/panel/panel.mjs` | 刷新从七猫原生 top-select API 读取候选，同次加载核验登录账号，并按微信／抖音分组返回。 |
 | 2026-11-24 | 广告名称 / 渠道名称 / 面板 E 段 | `runner/account.mjs` 的 `linkNameEdan` · `runner/panel/jz1.html?view=accounts` | 客户版建链名称前缀和出参命名码均使用账户档填写的 E 段；支付参数沿用各跑手原取值。 |
 | 2026-11-24 | 微链路整条推广链接 / 微信模板校验 | `runner/panel/l1-l4-contract.mjs` · `runner/template-binding.mjs` · `runner/cl-run4.mjs` | L1 按单字段送 L4。创量模板路径参数须为手动填写、按商品，策略写入整条推广链接。 |
 | 2026-11-24 | 共享执行位撞端口 / 客户机端口冲突 | `runner/account-session-manager.mjs` · `runner/account-session-runtime.mjs` | Windows 客户版发现共享执行位端口被占用后自动改用空闲端口，保留原监听进程。 |

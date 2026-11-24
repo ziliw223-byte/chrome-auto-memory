@@ -2445,7 +2445,6 @@ async function l4Run(v, opt) {
   if (wechat !== Boolean(v.promoteLink)) return { ok:false, error:'route-link-mismatch', note:'推广链接格式与账户链路不符，请从 L1 重新送入' };
   if (wechat && selectedBinding?.wholePromotionLink !== true) return { ok:false, error:'wechat-template-path-mode', note:'请重新校验微链路模板，路径参数须为「手动填写」和「按商品」' };
   if (windowsCustomer && wechat && !/^\d+$/.test(v.ingestEbpId || '')) return { ok:false, error:'ingest-organization-required', note:'缺少微链路入库时读取的巨量组织，请从 L1 重新送入' };
-  if (wechat && autoSubmit) return submitRefuse('submit-route-unsupported', '微链路整条推广链接当前支持保存策略，请关闭直接提交广告');
   if (!systemLoginConfigured(selectedIngestSet, 'cl')) return { ok:false, error:'delivery-login-required', note:'创量账号已变更，请在书单出参登录并保存投放设置' };
   if (selectedIngestSet && !selectedIngestSet.builtin && selectedIngestSet.libIn !== false && !String(v.productId || '').trim()) return { ok: false, error: 'ingest-receipt-required', note: '本档启用入库，缺本行商品ID，未分配端口或商品组合' };
   const combo = await import('../combo.mjs');

@@ -1523,10 +1523,6 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   if (!rows.length){ $('#msg').textContent = qrows.length ? '没有待创建行；失败行请使用「重试保存 / 继续提交 / 核对结果」' : '待发表格无有效书名'; return; }
   const confirmReal = $('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除（恒真存单路）
   const autoSubmit = !document.documentElement.hasAttribute('data-submit-disabled') && $('#autoSubmit').checked; // One explicit intention for the entire batch.
-  if (autoSubmit && rows.some(row => row.promoteLink)) {
-    $('#msg').textContent = '当前批次包含微链路，请关闭「直接提交广告」后保存策略';
-    return;
-  }
   updateScheduleFields();
   const scheduled = autoSubmit && $('#submitMode').value === 'scheduled';
   if (scheduled && !$('#scheduleTime').reportValidity()) return;

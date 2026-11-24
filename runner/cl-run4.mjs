@@ -866,7 +866,7 @@ const ebpWechatApp = async (wantName, wantIid = '') => {
   console.log(`  [小程序取数] ${wantName} → 自动判据 instance_id=${a.instance_id}（权威表无此名，请回填）`);
   return { id: a.id, instance_id: String(a.instance_id), user_name: a.user_name };
 };
-if (B_SET?.route === 'wechat' && (process.env.CL_UI === '1' || process.env.CL_SUBMIT === '1')) {
+if (B_SET?.route === 'wechat' && process.env.CL_UI === '1') {
   stop('微链路须通过创量 API 保存整条推广链接', 4);
 }
 if ((http || process.env.CL_SUBMIT === '1') && process.env.CL_UI === '1') stop('submit-config-invalid:自动提交需要 API 配置', 2);

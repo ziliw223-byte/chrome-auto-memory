@@ -215,7 +215,7 @@ if (!bookId || http) {
   if (iAuth >= 0 && row[iAuth] && row[iAuth] !== '已授权') log(`⚠️ 抖音授权状态=${row[iAuth]}（非已授权）`);
 }
 const nameForLink = verifiedBookName || BOOK;
-const REMARK = `${E}-${HOLDER_NAME}-${String(nameForLink).trim()}${SFX}`;
+const REMARK = `${fhSet?.namingEdan || E}-${HOLDER_NAME}-${String(nameForLink).trim()}${SFX}`;
 log(`bookId=${bookId} 备注=${REMARK}`);
 
 // ── 3. 模版校验（id 钉选；miss=exit 4 禁猜）──────────────────────────────────────────

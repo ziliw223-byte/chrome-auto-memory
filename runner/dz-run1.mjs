@@ -33,7 +33,7 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url'; // 2026-10-19 跨平台 codemod 补
 import { ncBook } from './nc.mjs';
-import { cfgName, dzCfgName, chanName, holder, edan, l1NbTplOf, isB, isC, isT1, acc, assertDNotRunning, chanSfx } from './account.mjs'; // A/B 双账号 2026-10-16；TIER 档位 2026-10-21；isC=三账号 2026-10-23；D 未就绪守卫 2026-10-23；acc=账号轴真源（2026-11-05 契约「账号」键改用它，原误填槽位字母）；chanSfx=2026-11-13 C·cid-2 链名/handoff 尾标
+import { cfgName, dzCfgName, chanName, chanPrefix, holder, edan, l1NbTplOf, isB, isC, isT1, acc, assertDNotRunning, chanSfx } from './account.mjs'; // A/B 双账号 2026-10-16；TIER 档位 2026-10-21；isC=三账号 2026-10-23；D 未就绪守卫 2026-10-23；acc=账号轴真源（2026-11-05 契约「账号」键改用它，原误填槽位字母）；chanSfx=2026-11-13 C·cid-2 链名/handoff 尾标
 import { l1Callback, l1Recharge, l1Deploy } from './l1-params.mjs'; // 2026-11-02 三参数真源（点众 L1 无小程序字段）
 import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗
 import { bSetLoginCred, bSetActive } from './acc-sets.mjs'; // 档账号密码与点众收费配置
@@ -180,7 +180,7 @@ const API_MODE = process.env.DZ_API === '1';                        // P1 API �
 const TWO_SLOTS = process.env.DZ_TWO_SLOTS === '1';                 // 2026-11-03 出链即停逃生位：=1 恢复双槽都建（缺省=单链·中短槽优先）
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let NAME = BOOK ? chanName(BOOK) : ''; // A=抖小-汪自立-书名 / B=抖小-向子龙-书名（2026-11-02 渠道名前缀改版；点众在改版名单）；2026-11-09 纯ID行档书名反查后补落
-const EDAN_HOLDER = `${edan()}-${holder()}`; // 渠道名前缀（findFG 按前缀找列：B 列表多 E 段列致列位右移，2026-10-16 修复）
+const EDAN_HOLDER = chanPrefix(); // 渠道名前缀（findFG 按前缀找列：B 列表多 E 段列致列位右移，2026-10-16 修复）
 // ── 2026-11-04 作者令「自定义短剧收费配置-启用」（推翻 2026-10-07「默认关闭」旧口径）──────────
 //   表单选**启用**后填三项：收费起始章节=0（=走小说中心-书籍收费配置逻辑）／消费方式=按章收费(extend[consume_type]=1，表单缺省即此值)／
 //   单章价格(看点) 与 消费看点/千字 **同值**，按渠道名 E 段取（与账号 A/B 无关）：

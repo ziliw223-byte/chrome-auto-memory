@@ -794,7 +794,8 @@ const CUSTOMER_PANEL = document.documentElement.hasAttribute('data-customer-pane
 if (CUSTOMER_PANEL) {
   const edanInput = document.getElementById('afEdan');
   edanInput.removeAttribute('list');
-  edanInput.placeholder = '自定义命名码 E 段';
+  edanInput.placeholder = '广告名称前缀和命名码 E 段';
+  edanInput.title = '用于平台建链时的广告名称前缀，以及 L1 命名码 E 段';
   edanInput.maxLength = 12;
   edanInput.required = true;
 }

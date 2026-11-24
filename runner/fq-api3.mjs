@@ -27,7 +27,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { ncBook } from './nc.mjs';
-import { holder, edan, portOf, acc, isB, miniappOf, assertDNotRunning, FQ_C, chanSfx } from './account.mjs';
+import { holder, edan, portOf, acc, isB, miniappOf, assertDNotRunning, FQ_C, chanName, linkNameEdan } from './account.mjs';
 import { l1Callback, l1Recharge, l1Chain, l1Deploy } from './l1-params.mjs'; // l1Deploy=2026-11-13 deploy 整本价/千字价（与 fq-create1 同段对齐）
 // 2026-11-13 C·常规 cid-2 双档（spec §3 #1b/#4/#5）：单源=account.chanSfx()（C + 非nb + L1_ACC_SET=cid-2）
 //   ① _cInj CB/RC 改取 std2（防 env 遮蔽）② 链名尾标 -c2 ③ handoff 加 c2 分键
@@ -107,7 +107,9 @@ const RUN_CONTEXT = readRunContext();
 const HANDOFF_IDENTITY = handoffIdentity(RUN_CONTEXT);
 let HF = '';
 const bakeNames = () => {
-  LINK_NAME_RAW = process.env.FQ_LINK_NAME || `${E段}-${OPERATOR}-${BOOK}${chanSfx()}`; // 2026-11-13 cid-2 尾标 -c2
+  const nameEdan = linkNameEdan('番茄');
+  if (sanitizeName(nameEdan) !== nameEdan) throw new Error('番茄广告名称的 E 段仅支持常用汉字、字母、数字和连字符');
+  LINK_NAME_RAW = process.env.FQ_LINK_NAME || chanName(BOOK, '番茄'); // 2026-11-13 cid-2 尾标 -c2
   LINK_NAME = sanitizeName(LINK_NAME_RAW);
   const setKey = HANDOFF_IDENTITY ? `set-${HANDOFF_IDENTITY.setId}-${HANDOFF_IDENTITY.digest.slice(0, 16)}-` : '';
   HF = path.join(TMP, `fq-handoff-${acc()}-${CHAIN_NB ? 'nb-' : ''}${CID2 ? 'c2-' : ''}${setKey}${BOOK}.json`); // 档 handoff 随身份摘要隔离

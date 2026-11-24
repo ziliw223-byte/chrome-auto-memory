@@ -232,7 +232,8 @@ export const chanSfx = () => {
   }
   return '';
 };
-export const chanPrefix = (plat) => `${edan(plat)}-${holder()}`;
+export const linkNameEdan = (plat) => bSetActive(acc(), process.env.L1_CHAIN)?.namingEdan || edan(plat);
+export const chanPrefix = (plat) => `${linkNameEdan(plat)}-${holder()}`;
 export const chanName = (book, plat) => `${chanPrefix(plat)}-${book}${chanSfx()}`;
 
 // 商品库（创量 L4 选商品用）：A=微大-汪自立-智擎版；B=抖小-向子龙-智擎（2026-10-16 阶段3 ② 实名回填：

@@ -8,7 +8,7 @@
 // 退出码: 0 成功 / 1 失败（details 在 stderr）/ 3 登录态失效（人工救援）
 import fs from 'node:fs';
 import path from 'node:path';
-import { holder, edan, chanName, cfgName, isB, isT1, miniappOf, assertDNotRunning } from './account.mjs'; // A/B 双账号 2026-10-16；isT1=一类 B 价 2 元/章（2026-10-22 作者定）；D 守卫 2026-10-23
+import { holder, edan, chanName, linkNameEdan, cfgName, isB, isT1, miniappOf, assertDNotRunning } from './account.mjs'; // A/B 双账号 2026-10-16；isT1=一类 B 价 2 元/章（2026-10-22 作者定）；D 守卫 2026-10-23
 import { ncBook } from './nc.mjs';
 import { bSetActive, bSetPlatNode, bSetLoginCred } from './acc-sets.mjs';
 import { yyRuleFromId, yyPoolCandidates, yyWhoami, yyReadSession, yyRechargeName } from './yy-pool-params.mjs';
@@ -71,7 +71,7 @@ const RB_TEXT_MAP = {
 const rbRaw = String(CFG.reportBehavior ?? '').trim();
 const REPORT_BEHAVIOR = /^[1-4]$/.test(rbRaw) ? +rbRaw : (RB_TEXT_MAP[rbRaw] || 0);
 const YRULE = POOL_PROBE ? null : YNODE ? yyRuleFromId(YNODE.callback.id) : { hour: String(CFG.reportX), type: Number(REPORT_BEHAVIOR), rules: [{ min: 0, max: 100 * Number(CFG.reportMax), proportion: CFG.ratio }] };
-const YREMARK = YSET ? `${edan('yiyue')}+${holder()}+${BOOK}${YSET.chanSfx}` : null;
+const YREMARK = YSET ? `${linkNameEdan('yiyue')}+${holder()}+${BOOK}${YSET.chanSfx}` : null;
 const YY_APP_TYPE = process.env.YY_APP_TYPE || '';
 const yyLaunch = YY_APP_TYPE === '1' ? yyWechatLaunch : yyDouyinLaunch;
 const YAPP = POOL_PROBE ? String(process.env.YY_APP || '') : YNODE ? String(YNODE.miniapp) : process.env.YY_APP || miniappOf('宜阅');

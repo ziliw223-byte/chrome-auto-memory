@@ -25,6 +25,7 @@ import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统
 import { acquirePageLock, releasePageLock } from './page-lock.mjs'; // 2026-11-09 多路并行·回落锁（页内通道互斥）
 assertDNotRunning('zh-api'); // D 未回填 → exit 4（禁用 A 的 WANT_CALLBACK/WANT_TPL 跑 D）
 import { loadZhTicket, zhTicketRequest } from './zh-ticket.mjs';
+import { zhProductGroups, zhProductId } from './zh-candidates.mjs';
 import { ncBook } from './nc.mjs';
 const ZH_CONTEXT = readRunContext();
 if (ZH_CONTEXT && ZH_CONTEXT.platform !== '知乎') throw Error('zh-context-platform-mismatch');
@@ -270,23 +271,17 @@ const zhBad = r => r.status === 401 || r.status === 302 || (r.json && (r.json.co
 
 // ── 2. 解析目标产品 app_id（查书接口 app_id 必填，2026-10-14 实测漏传返回 0 条）──
 const appsR = await api('/api/km-agent/agent/apps');
-const appsRoot = appsR.json?.data?.apps || appsR.json?.apps || [];
-const allApps = appsRoot.filter(g => !process.env.ZH_ROUTE_APP_TYPE || g.app_type_name === process.env.ZH_ROUTE_APP_TYPE).flatMap(g => g.data || []);
+let appsRoot, appId;
+try {
+  appsRoot = zhProductGroups(appsR.json);
+  if (process.env.ZH_LIST_APP !== '1') appId = zhProductId(appsRoot, WANT_APP);
+} catch (error) { console.error(error.message); process.exit(4); }
 if (process.env.ZH_LIST_APP === '1') {
   console.log(JSON.stringify({ 资产分组: appsRoot.map(g => ({ 组: g.app_type_name, 产品: (g.data || []).map(a => String(a.app_name || '')) })), 登录身份: ZH_WHO }));
   process.stdout.write('', () => process.exit(0));
   await new Promise(() => {});
 }
 
-// ★ 2026-11-03 修（测试批 batch-20261103-0323-a/-b 双侧 l1:exit4 根因）：/api/km-agent/agent/apps
-//   返回的产品名带类型后缀（如「茯神草阅读(IAP)」「异想谱故事会(IAA)」），而 l1-params 真源值=裸名
-//   「茯神草阅读」→ 精确匹配落空 exit 4。作者裁决「修跑手剥后缀容错」：精确命中优先（存量裸名
-//   行为零变化），未中再剥 (IAP)/(IAA) 后缀容错比对（l1-params 真源值不动）。
-const stripAppSuffix = s => String(s || '').replace(/[（(]\s*(?:IAP|IAA)\s*[)）]\s*$/i, '').trim();
-const myApp = allApps.find(a => a.app_name === WANT_APP)
-  || allApps.find(a => stripAppSuffix(a.app_name) === stripAppSuffix(WANT_APP));
-if (!myApp) { console.error(`无产品「${WANT_APP}」（候选：${allApps.map(a => a.app_name).join('/')}）`); process.exit(4); }
-const appId = myApp.app_id;
 console.error(`产品：${WANT_APP} app_id=${appId}`);
 
 // ── 3. 只读枚举档（2026-10-21 一类档接线验证；作者授权「给跑手加只读枚举档」）──

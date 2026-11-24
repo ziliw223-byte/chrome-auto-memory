@@ -142,7 +142,10 @@ export function resolveZhAsset(groups, appId, expectedType = '') {
   const hits = [];
   for (const group of groups || []) for (const app of group.data || []) if (String(app.app_id) === String(appId)) hits.push({ group, app });
   const eligible = expectedType ? hits.filter(h => h.group.app_type_name === expectedType) : hits;
-  if (eligible.length !== 1) throw new Error('当前档小程序的资产类型未唯一命中，请核对该档小程序和资产类型');
+  if (eligible.length !== 1) {
+    const available = [...new Set(hits.map(h => h.group.app_type_name).filter(Boolean))].join('、') || '无';
+    throw new Error(`知乎产品 ${appId} 在 config-options 中未唯一命中「${expectedType || '任一资产类型'}」（命中 ${eligible.length} 项，该产品可用类型：${available}）`);
+  }
   return { app: eligible[0].app, type: eligible[0].group.app_type_name };
 }
 export function pickSetOption(rows, wanted, label) {

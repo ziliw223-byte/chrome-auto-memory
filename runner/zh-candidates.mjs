@@ -1,5 +1,34 @@
 // Read only the selected Zhihu session; authentication stays in the business tab.
 import { connectSessionPage } from './browser-session-state.mjs';
+import { resolveZhAsset } from './acc-set-context.mjs';
+
+// agent/apps lists searchable products; config-options supplies their delivery assets.
+export function zhProductGroups(packet) {
+  const groups = packet?.data?.apps ?? packet?.apps;
+  if (!Array.isArray(groups) || groups.some(g => !Array.isArray(g?.data) ||
+      g.data.some(a => !a || typeof a.app_name !== 'string' || !a.app_name.trim()))) {
+    throw Error('知乎产品接口 agent/apps 返回的列表格式异常');
+  }
+  return groups;
+}
+
+export function zhProductId(groups, name) {
+  const apps = groups.flatMap(group => group.data);
+  if (!apps.length) throw Error('知乎产品接口 agent/apps 返回 0 个产品，请核对当前知乎身份的产品列表');
+  const suffix = /[（(]\s*(IAP|IAA)\s*[)）]\s*$/i;
+  let matches = apps.filter(a => a.app_name === name);
+  if (!matches.length) {
+    const base = name.replace(suffix,'').trim(), type = name.match(suffix)?.[1].toUpperCase();
+    matches = apps.filter(a => {
+      const otherType = a.app_name.match(suffix)?.[1].toUpperCase();
+      return a.app_name.replace(suffix,'').trim() === base && (!type || !otherType || type === otherType);
+    });
+  }
+  if (!matches.length) throw Error(`知乎产品接口共返回 ${apps.length} 项，未找到「${name}」，请刷新并重新选择小程序`);
+  const ids = new Set(matches.map(a => String(a.app_id ?? '').trim()));
+  if (ids.size !== 1 || ids.has('')) throw Error(`知乎产品「${name}」未匹配到唯一的产品 ID，请核对产品列表`);
+  return matches[0].app_id;
+}
 
 export async function zhCandidates(env, miniappsOnly, connect = connectSessionPage) {
   const port = Number(env.ZH_PORT), expected = env.ZH_ID_ANCHOR;
@@ -36,15 +65,11 @@ export async function zhCandidates(env, miniappsOnly, connect = connectSessionPa
   try {
     await identity();
     const result = await get('/api/km-agent/agent/apps');
-    const groups = result.data?.apps ?? result.apps;
-    if (!Array.isArray(groups) || groups.some(g => !Array.isArray(g?.data))) throw Error('知乎返回的小程序列表格式异常');
+    const groups = zhProductGroups(result);
     const apps = groups.flatMap(g=>g.data);
     const cands = [...new Set(apps.map(app=>app.app_name).filter(Boolean))].map(名=>({名,id:''}));
     if (miniappsOnly) return {cands,whoami:await identity()};
-    const matches = apps.filter(app=>app.app_name === selected);
-    const ids = [...new Set(matches.map(app=>String(app.app_id ?? '')))];
-    if (ids.length !== 1 || !ids[0]) throw Error('当前小程序未唯一匹配知乎产品，请刷新小程序并重新选择');
-    const appId = ids[0];
+    const appId = zhProductId(groups, selected);
     let workId;
     for (const work of ['', '的', '一', '了']) {
       const query = new URLSearchParams({work,app_type:'6',app_id:appId,offset:'0',limit:'5'});
@@ -57,6 +82,7 @@ export async function zhCandidates(env, miniappsOnly, connect = connectSessionPa
     const query = new URLSearchParams({app_id:appId,section_id:String(workId),media_channel_type:'5'});
     const packet = await get('/api/km-agent/ad-link/config-options?'+query);
     const options = packet.data ?? packet;
+    if (env.ZH_ROUTE_APP_TYPE) resolveZhAsset(options.apps, appId, env.ZH_ROUTE_APP_TYPE);
     function list(rows) {
       if (!Array.isArray(rows) || rows.some(r=>!r?.name || r.id == null)) throw Error('知乎返回的回传或充值候选格式异常');
       return rows.map(r=>({名:r.name,id:String(r.id)}));

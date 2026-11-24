@@ -635,7 +635,19 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     if (all.some(row => row.id !== e.id && (row.loginName || row.name) === loginName)) throw Error('档位显示名已使用');
     const preset = e.deliveryPreset === undefined ? previous?.deliveryPreset : normalizeDeliveryPreset(e.deliveryPreset);
     const saved = { ...(previous || shell), instanceId: previous ? poolInstance(previous) : randomUUID(), loginScope: previous ? previous.loginScope || previous.id : randomUUID(), ...(preset && { deliveryPreset: preset }), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
-    if (e.route !== undefined && previous && e.route !== previous.route) throw Error('已保存档的投放链路不可更换，请新建账户档');
+    const previousRoute = previous?.route || 'douyin';
+    if (previous && e.route !== undefined && e.route !== previousRoute) {
+      if (!customer) throw Error('已保存档的投放链路不可更换，请新建账户档');
+      // Keep the earlier configuration in this account's archive, outside the active lookup path.
+      saved.inactiveRouteSettings = { ...previous.inactiveRouteSettings, [previousRoute]: {
+        plats: previous.plats, clTpl: previous.clTpl, templateBindings: previous.templateBindings,
+        namingEdan: previous.namingEdan, libIn: previous.libIn, libId: previous.libId,
+        ingestPrices: previous.ingestPrices,
+      } };
+      saved.plats = {};
+      saved.clTpl = {};
+      delete saved.templateBindings;
+    }
     if (e.route !== undefined) {
       saved.route = e.route;
       saved.libIn = e.libIn === true;
@@ -695,6 +707,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
       throw Error('商品库 ID 已变更，请重新打开后续投放设置');
     }
     delete e.pendingLibId;
+    delete e.inactiveRouteSettings;
+    if (previous?.inactiveRouteSettings) e.inactiveRouteSettings = previous.inactiveRouteSettings;
     delete e.namingEdan;
     if (previous?.namingEdan !== undefined) e.namingEdan = previous.namingEdan;
     if (previous?.deliveryPreset) e = { ...e, deliveryPreset: previous.deliveryPreset };

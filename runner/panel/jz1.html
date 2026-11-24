@@ -1436,12 +1436,18 @@ function afLibInSync(){ // 2026-11-17 作者令⑦「是否入库都必填商品
 document.querySelectorAll('input[name=afLibIn]').forEach(x => x.addEventListener('change', () => afLibInSync()));
 $('#afRoute').addEventListener('change', () => {
   afLibInSync();
-  if ($('#afRoute').value === 'wechat' && !$('#afEdan').value.startsWith('微')) {
-    $('#afEdan').value = '微小';
-    $('#afEdan').dispatchEvent(new Event('input'));
+  const route = $('#afRoute').value;
+  const edan = $('#afEdan');
+  if (route === 'wechat' && !edan.value.startsWith('微')) edan.value = '微小';
+  if (route === 'douyin' && edan.value.startsWith('微')) edan.value = afChain() === 'nb' ? '抖超超小' : '抖小';
+  if (AF_EDITING && route && route !== savedAccountRoute(AF_DRAFT?.id)) {
+    afMsg('保存后请按新链路重新刷新平台小程序、回传和充值，并校验创量模板。');
   }
   afMemoryRemember();
 });
+function savedAccountRoute(id) {
+  return [...(B_SETS || []), ...(B_NB_SETS || [])].find(entry => entry.id === id)?.route || 'douyin';
+}
 async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSaved = false){
   if (AF_SAVING || !afMemoryRemember()) return;
   let remembered;
@@ -1522,7 +1528,7 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
     }
   }
   $('#afRoute').value = AF_DRAFT.route || (editing || copying ? 'douyin' : '');
-  $('#afRoute').disabled = editing;
+  $('#afRoute').disabled = editing && !(CUSTOMER_PANEL && accountWorkspace);
   for (const input of document.querySelectorAll('[data-ingest-price]')) input.value = AF_DRAFT.ingestPrices?.[input.dataset.ingestPrice] ?? '';
   { // 2026-11-14 入库开关装载：缺省=是（老档零变化）；否 → 置灰清空
     const on = AF_DRAFT.libIn !== false;
@@ -1571,7 +1577,7 @@ function afCollectIntoDraft(){ // 表单 → AF_DRAFT（探针/重渲/保存前�
   }
   { // 2026-11-17 作者令⑦：入库开关收集——libIn 只切 L2 分支；libId 恒取输入（是否入库都必填）
     const on = (document.querySelector('input[name=afLibIn]:checked') || { value: '1' }).value !== '0';
-    if ($('#afRoute').value && (!AF_EDITING || e.route)) e.route = $('#afRoute').value;
+    if ($('#afRoute').value && (!AF_EDITING || e.route || (CUSTOMER_PANEL && accountWorkspace && $('#afRoute').value !== savedAccountRoute(e.id)))) e.route = $('#afRoute').value;
     e.libIn = e.route === 'wechat' || on;
     const prices = Object.fromEntries([...document.querySelectorAll('[data-ingest-price]')].map(input => [input.dataset.ingestPrice, input.value]));
     if (Object.values(prices).some(Boolean)) e.ingestPrices = prices;
@@ -1683,6 +1689,7 @@ async function savePlatformCredentials() {
     else loginPlatforms[platform] = { account, password };
   }
   const { id, chain, name, edan, chanSfx, revision } = entry;
+  const routeChanged = AF_EDITING && entry.route && entry.route !== savedAccountRoute(id);
   const account = ACC_SET_ACCOUNT || acc();
   const loginName = document.getElementById('afLoginName').value.trim();
   AF_SAVING = true;
@@ -1698,7 +1705,7 @@ async function savePlatformCredentials() {
     form.hidden = true;
     afMemoryFinish();
     renderAccSetList(); renderCidBar();
-    afMsg('投放账户已保存。可在左侧选择此账户。');
+    afMsg(routeChanged ? '投放链路已切换。请回到书单出参重新配置平台参数，再校验策略模板与商品库。' : '投放账户已保存。可在左侧选择此账户。');
   } catch (error) { afMsg('保存失败：' + error.message); }
   finally { form.inert = false; AF_SAVING = false; }
 }

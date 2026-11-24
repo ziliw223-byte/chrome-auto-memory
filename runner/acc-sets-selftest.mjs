@@ -262,6 +262,32 @@ try {
       expectedRevision:custom.revision, credentialsOnly:true,
     }), /命名码 E 段/);
   });
+  check('customer account can switch a saved legacy route to WeChat and back', () => {
+    const old = sets.bSetOf('bid-90','A');
+    const request = { ...old, route:'wechat', libIn:true, namingEdan:'微小',
+      ingestPrices:{chapter:'1',min:'9.9',suggest:'9.9',max:'20'} };
+    assert.throws(() => sets.accSetsSave({ ...request, libIn:false }, {
+      expectedRevision:old.revision, credentialsOnly:true, customer:true,
+    }), /微链路必须入库/);
+    assert.equal(sets.bSetOf('bid-90','A').revision,old.revision);
+    sets.accSetsSave(request, {expectedRevision:old.revision, credentialsOnly:true, customer:true});
+    const wx = sets.bSetOf('bid-90','A');
+    assert.equal(wx.route,'wechat');
+    assert.equal(wx.libIn,true);
+    assert.equal(wx.instanceId,old.instanceId);
+    assert.deepEqual(wx.loginPlatforms,old.loginPlatforms);
+    assert.deepEqual(wx.plats,{});
+    assert.equal(wx.templateBindings,undefined);
+    assert.deepEqual(wx.inactiveRouteSettings.douyin.plats,old.plats);
+    sets.accSetsSave({...wx,route:'douyin',libIn:false,namingEdan:'抖小'}, {
+      expectedRevision:wx.revision, credentialsOnly:true, customer:true,
+    });
+    const dy = sets.bSetOf('bid-90','A');
+    assert.equal(dy.route,'douyin');
+    assert.equal(dy.libIn,false);
+    assert.deepEqual(dy.plats,{});
+    assert.deepEqual(dy.inactiveRouteSettings.douyin.plats,old.plats);
+  });
   check('CID identity uses only the sorted advertiser IDs inside the parent BID', () => {
     const base = sets.bSetOf('bid-90','A');
     sets.accSetsSave({...base,loginSystems:{...base.loginSystems,ocean:{account:'fixture-ocean',password:'fixture'}}},

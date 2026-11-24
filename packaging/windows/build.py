@@ -1,5 +1,6 @@
 """Build a portable x64 preview from committed public application files from the current commit."""
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -33,6 +34,27 @@ def application_file(name):
     return False
 
 
+def add_html_parser(bundle, work, ref):
+    lock = json.loads(git("show", ref + ":runner/package-lock.json"))["packages"]
+    for name in ("parse5", "entities"):
+        dep = lock["node_modules/" + name]
+        npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+        subprocess.run([npm, "pack", dep["resolved"], "--ignore-scripts", "--prefer-offline", "--silent"],
+                       cwd=work, check=True, stdout=subprocess.DEVNULL)
+        tgz = (work / (name + "-" + dep["version"] + ".tgz")).read_bytes()
+        digest = "sha512-" + base64.b64encode(hashlib.sha512(tgz).digest()).decode()
+        if digest != dep["integrity"]:
+            raise ValueError(name + " archive integrity mismatch")
+        with tarfile.open(fileobj=io.BytesIO(tgz), mode="r:gz") as archive:
+            for member in archive.getmembers():
+                rel = Path(member.name)
+                if not member.isfile() or rel.is_absolute() or ".." in rel.parts or rel.parts[0] != "package":
+                    continue
+                rel = rel.relative_to("package")
+                if str(rel) in {"package.json", "LICENSE"} or (rel.parts[0] == "dist" and rel.suffix == ".js"):
+                    bundle.writestr("runner/node_modules/" + name + "/" + rel.as_posix(), archive.extractfile(member).read())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("node_zip", type=Path)
@@ -64,6 +86,7 @@ def main():
                             raise SystemExit("Missing Windows authorization build marker")
                         content = content.replace(anchor, b"export const packagedSchedule = " + policy + b";")
                     bundle.writestr(name, content)
+            add_html_parser(bundle, work, ref)
             with ZipFile(node_zip) as nz:
                 for name in ("node.exe", "LICENSE"):
                     bundle.writestr("runtime/"+name, nz.read(NODE+"/"+name))

@@ -263,10 +263,6 @@ async function selectedSession(platform, account, credentials, slot = '', scopeO
     } else {
       await reserveL1Port(scope, () => holdWorkPort(record.port, null, scope));
     }
-    if (platform === '凤凰网' && CUSTOMER_PANEL && scope?.kind === 'l1' && !(await loginTestAlive(record.port))) {
-      await checkSavedFhTicket(PROJECT_ROOT, key, account, credentials.idAnchor);
-      await reopenSavedBrowser(key, record, false);
-    }
     if (!(await ownsLoginTestProcess(record))) return { ok: false, error: 'session-process-changed', needHuman: !automaticSession(platform), note: '登录窗口已关闭或会话进程已更换，请重新测试登录' };
     // The automatic loader just verified the native Qimao identity under this L1 worker lease.
     const verified = qimaoIdentityChecked ? { ok: true } : await verifiedLoginTestSession(record);
@@ -1121,6 +1117,26 @@ async function selectedZhTicket(entry,node,migrate) {
   return key;
 }
 
+async function selectedFhTicket(entry, node, migrate) {
+  const key = await resolveLoginTestKey('凤凰网', '', node.account, node.password, entry.acc, entry.id);
+  const record = LOGIN_TEST_SESSIONS.get(key);
+  if (!record || record.closing || record.mode !== 'human' || record.plat !== '凤凰网' ||
+      record.servedAccount !== entry.acc || !matchesPlatformSessionAnchor(node.idAnchor, record)) throw Error('login-test-required');
+  try {
+    await checkSavedFhTicket(PROJECT_ROOT, key, entry.acc, node.idAnchor);
+  } catch (e) {
+    if (!migrate || !(e.code === 'ENOENT' || ['fh-ticket-expired', 'fh-ticket-mismatch'].includes(e.message))) throw e;
+    holdWorkPort(record.port);
+    if (!(await loginTestAlive(record.port))) {
+      if (e.code !== 'ENOENT') throw e;
+      await reopenSavedBrowser(key, record, false);
+    }
+    if (!(await ownsLoginTestProcess(record))) throw Error('session-process-changed');
+    await captureFhTicket(PROJECT_ROOT, key, record);
+  }
+  return key;
+}
+
 async function selectedYyTicket(entry, node, recover) {
   const key = await resolveLoginTestKey('宜阅','',node.account,node.password,entry.acc,entry.id);
   const record = LOGIN_TEST_SESSIONS.get(key);
@@ -1730,6 +1746,12 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
         selectedPorts = [];
         phoenixEnv = { ZH_TICKET_KEY:key, ZH_ID_ANCHOR:String(node.idAnchor), L1_PROBE_SESSION:key.slice(0,16) };
       } catch (e) { return {ok:false,error:e.message,note:'知乎身份未核验通过，请检查当前档登录状态'}; }
+    } else if (platform === 'fh' && CUSTOMER_PANEL) {
+      try {
+        const key = await selectedFhTicket(selectedEntry, node, true);
+        selectedPorts = [];
+        phoenixEnv = { FH_TICKET_KEY:key, L1_PROBE_SESSION:key.slice(0,16) };
+      } catch (e) { return {ok:false,error:e.message,note:'凤凰网账户票据未通过核验'}; }
     } else if (platform === 'yy' && CUSTOMER_PANEL) {
       try {
         const key = await selectedYyTicket(selectedEntry,node,true);
@@ -6236,26 +6258,11 @@ const server = http.createServer((req, res) => {
       }
     }
     if (platform === 'fh' && CUSTOMER_PANEL && matching) {
-      const key = await resolveLoginTestKey(name, '', saved.account, saved.password, entry.acc, entry.id);
-      const record = LOGIN_TEST_SESSIONS.get(key);
-      if (!record || record.closing || record.mode !== 'human' || record.plat !== name ||
-          record.servedAccount !== entry.acc || !matchesPlatformSessionAnchor(saved.idAnchor, record)) return invalid('login-test-required');
       try {
-        try {
-          await checkSavedFhTicket(PROJECT_ROOT, key, entry.acc, saved.idAnchor);
-        } catch (e) {
-          if (!restore || !(e.code === 'ENOENT' || ['fh-ticket-expired', 'fh-ticket-mismatch'].includes(e.message))) throw e;
-          holdWorkPort(record.port);
-          if (!(await loginTestAlive(record.port))) {
-            if (e.code !== 'ENOENT') throw e;
-            await reopenSavedBrowser(key, record, false);
-          }
-          if (!(await ownsLoginTestProcess(record))) return invalid('session-process-changed');
-          await captureFhTicket(PROJECT_ROOT, key, record);
-        }
+        await selectedFhTicket(entry, saved, restore);
         return ready('VALID');
       } catch (e) {
-        if (e.code === 'ENOENT' || ['fh-ticket-expired', 'fh-ticket-mismatch', 'session-profile-missing'].includes(e.message)) return invalid('login-test-required');
+        if (e.code === 'ENOENT' || ['login-test-required', 'session-process-changed', 'fh-ticket-expired', 'fh-ticket-mismatch', 'session-profile-missing'].includes(e.message)) return invalid('login-test-required');
         return {auth_status:'CHECK_ERROR',can_run:false,reason:'session-check-failed'};
       }
     }

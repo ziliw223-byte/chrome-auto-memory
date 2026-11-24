@@ -34,7 +34,8 @@ const end = src.indexOf('\n  }', begin);
 assert.ok(begin >= 0 && end > begin);
 const record = { plat:'凤凰网', servedAccount:'A', mode:'human', identity:'user', port:4242 };
 let failure, alive = false, ports = 0, captures = 0, reopens = 0;
-const status = vm.runInNewContext(src.slice(begin, end + 4) + ';l1SavedSessionStatus', {
+const fhHelper = src.slice(src.indexOf('async function selectedFhTicket('), src.indexOf('async function selectedYyTicket('));
+const status = vm.runInNewContext(fhHelper + src.slice(begin, end + 4) + ';l1SavedSessionStatus', {
   CUSTOMER_PANEL:true, PROJECT_ROOT:'fixture', LOGIN_TEST_SESSIONS:new Map([['key', record]]),
   platformLoginConfigured:()=>true, resolveLoginTestKey:async ()=>'key',
   matchesPlatformSessionAnchor:(anchor,r)=>r.identity === anchor,

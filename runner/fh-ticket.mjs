@@ -2,8 +2,8 @@ import { connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '.
 
 const endpoint = new URL('https://cp.yc.ifeng.com/cp/head/getUname.do');
 
-export async function verifyFhTicket(ticket, account, anchor, request = fetch) {
-  if (!anchor || ticket?.platform !== '凤凰网' || ticket.origin !== endpoint.origin ||
+export function fhCookiesFor(ticket, account, anchor, url) {
+  if (url.origin !== endpoint.origin || !anchor || ticket?.platform !== '凤凰网' || ticket.origin !== endpoint.origin ||
       ticket.servedAccount !== account || ticket.identity !== anchor || !Array.isArray(ticket.cookies)) {
     throw Error('fh-ticket-mismatch');
   }
@@ -11,7 +11,7 @@ export async function verifyFhTicket(ticket, account, anchor, request = fetch) {
     const { domain, path } = c;
     return typeof domain === 'string' && typeof path === 'string' && path.startsWith('/') &&
       (domain === endpoint.hostname || (domain.startsWith('.') && (endpoint.hostname.endsWith(domain) || endpoint.hostname === domain.slice(1)))) &&
-      (endpoint.pathname === path || endpoint.pathname.startsWith(path.endsWith('/') ? path : path + '/')) &&
+      (url.pathname === path || url.pathname.startsWith(path.endsWith('/') ? path : path + '/')) &&
       (!(c.expires > 0) || c.expires > Date.now() / 1000);
   }).sort((a, b) => b.path.length - a.path.length);
   if (!cookies.length) throw Error('fh-ticket-expired');
@@ -20,6 +20,11 @@ export async function verifyFhTicket(ticket, account, anchor, request = fetch) {
     try { name = decodeURIComponent(c.value); } catch {}
     if (name !== anchor) throw Error('fh-ticket-mismatch');
   }
+  return cookies;
+}
+
+export async function verifyFhTicket(ticket, account, anchor, request = fetch) {
+  const cookies = fhCookiesFor(ticket, account, anchor, endpoint);
   const response = await request(endpoint, {
     method: 'POST', body: '', redirect: 'manual', signal: AbortSignal.timeout(4500),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookies.map(c => c.name + '=' + c.value).join('; ') },
@@ -47,7 +52,7 @@ export async function captureFhTicket(root, key, record) {
   if (record.plat !== '凤凰网' || record.verifiedHost !== endpoint.hostname || !record.identity) throw Error('fh-ticket-mismatch');
   const ctx = await connectSessionPage(record.port, { host: endpoint.hostname });
   try {
-    const { cookies } = await ctx.send('Network.getCookies', { urls: [endpoint.href] });
+    const { cookies } = await ctx.send('Network.getCookies', { urls: [endpoint.href, ...['/cp/main/index', '/cp/beiwo/rechargeData/packageList.do', '/cp/put/books/list.do', '/cp/put/rule/add.do', '/cp/put/rule/list.do', '/cp/put/rule/save.do'].map(p => new URL(p,endpoint).href)] });
     const ticket = { key, platform: record.plat, origin: endpoint.origin, servedAccount: record.servedAccount, identity: record.identity, cookies };
     await verifyFhTicket(ticket, record.servedAccount, record.identity);
     writeBrowserSnapshot(root, key, ticket);

@@ -53,29 +53,51 @@ export function buildRuntimeFixture(config, { strategyId = '', bookName = '', wh
   return { source: 'final-strategy-config-v1', meta: { strategyId: String(strategyId), book: String(bookName) }, thin, fat, promotionLink };
 }
 const queryEntries = value => JSON.stringify([...new URLSearchParams(String(value)).entries()].sort((a,b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])));
-export const wholeLaunchFields = ['microGamePath', 'micro_game_path', 'microStartPath', 'microStartParams'];
-
-export function assertPreviewLaunch(preview, autoPath, autoParams, promotionLink) {
-  if (promotionLink !== undefined) {
-    ({ path: autoPath, params: autoParams } = splitPromotionLink(promotionLink));
-  }
+export function assertPreviewLaunch(preview, autoPath, autoParams) {
   if (!present(autoPath) || autoParams == null) invalid('launch-missing');
   const groups = preview?.preview_area?.projectsByAccount;
   const rows = Array.isArray(groups) ? groups.flatMap(a => Array.isArray(a.projects) ? a.projects : []) : [];
   const expectedParams = queryEntries(autoParams);
   const mismatch = rows.findIndex(row => {
-    if (promotionLink !== undefined && wholeLaunchFields.some(field => row?.[field] === promotionLink)) return false;
     return String(row?.microStartPath ?? '') !== String(autoPath) || row?.microStartParams == null || queryEntries(row.microStartParams) !== expectedParams;
   });
   if (!rows.length || mismatch >= 0) {
     const row = rows[mismatch];
-    let detail = rows.length
+    const detail = rows.length
       ? `项目 ${mismatch + 1}/${rows.length}：路径${!present(row?.microStartPath) ? '缺失' : row.microStartPath === autoPath ? '一致' : '不同'}，参数${row?.microStartParams == null ? '缺失' : queryEntries(row.microStartParams) === expectedParams ? '一致' : '不同'}`
       : '没有项目回显';
-    if (row && promotionLink !== undefined) {
-      detail += '，回显字段 ' + (Object.keys(row).filter(key => /path|params|link/i.test(key)).join('/') || '无');
-    }
     throw Object.assign(new Error('preview-launch-mismatch:' + detail + '，禁止提交'), { exit: 4 });
+  }
+  return true;
+}
+
+export function assertWechatPreviewLaunch(preview, promotionLink) {
+  const fail = detail => {
+    throw Object.assign(new Error('preview-launch-mismatch:微链路' + detail + '，禁止提交'), { exit: 4 });
+  };
+  const groups = preview?.preview_area?.projectsByAccount;
+  const rows = Array.isArray(groups) ? groups.flatMap(group => group?.projects || []) : [];
+  const committed = preview?.commit_ad_data?.payload?.projects;
+  if (!present(promotionLink) || !rows.length) fail('缺完整推广链接或项目回显');
+  if (!Array.isArray(committed) || committed.length !== rows.length) fail('预览与提交数据项目数不一致');
+
+  const counts = new Map();
+  for (const [index, row] of rows.entries()) {
+    const accountId = String(row?.accountId ?? '');
+    const links = Object.entries(row?.doc?.native_anchor_config?.micro_game_paths || {});
+    if (!accountId || links.length !== 1 || links[0][0] !== accountId || links[0][1] !== promotionLink) {
+      fail(`预览项目 ${index + 1}/${rows.length} 的账户或整链回显不一致`);
+    }
+    counts.set(accountId, (counts.get(accountId) || 0) + 1);
+  }
+  for (const [index, project] of committed.entries()) {
+    const links = Object.entries(project?.native_anchor_config?.micro_game_paths || {});
+    const [accountId, link] = links[0] || [];
+    const count = counts.get(accountId);
+    if (links.length !== 1 || !count || link !== promotionLink) {
+      fail(`提交数据项目 ${index + 1}/${committed.length} 的账户或整链回显不一致`);
+    }
+    counts.set(accountId, count - 1);
   }
   return true;
 }

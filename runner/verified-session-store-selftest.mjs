@@ -35,7 +35,7 @@ try {
       const context = {
         reserveL1Port: (_scope, reserve) => reserve(),
         net:{createServer:()=>({on(){},listen(a,b,done){done()},address:()=>({port:39000}),close(done){done()}})},requestWork:scope,
-        CUSTOMER_PANEL: false, automaticSession:()=>false,refreshSessionReferences:()=>{},
+        CUSTOMER_PANEL: false, windowsCustomer:false, automaticSession:()=>false,refreshSessionReferences:()=>{},
         body: { op: 'testlogin', plat: platform, account: user, password, ownerDraft: 'fixture-draft', slot }, account: 'A', res: {}, MIME: { '.json': 'application/json' },
         diagnostic, diagnosticStage,
         send: (_res, status, body) => { reply = JSON.parse(body); diagnostic.finish(reply, status); }, accSetPlatforms: () => platforms,

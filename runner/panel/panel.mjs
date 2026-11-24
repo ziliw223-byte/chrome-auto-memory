@@ -27,7 +27,7 @@ import { automaticSession, sessionReferences } from '../account-session-policy.m
 import { createSessionRuntime } from '../account-session-runtime.mjs';
 import { loadAutomaticTicket, verifyAutomaticTicket } from '../automatic-l1-ticket.mjs';
 import { captureFhTicket, checkSavedFhTicket } from '../fh-ticket.mjs';
-import { captureZhTicket, loadZhTicket, verifyZhTicket } from '../zh-ticket.mjs';
+import { captureZhTicket, loadZhTicket, removeZhTicket, verifyZhTicket } from '../zh-ticket.mjs';
 import { yySnapshotAuth, verifyYyTicket } from '../yy-runtime-config.mjs';
 import { captureBrowserState, connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
 import {testJzSession,jzSessionKey,jzSessionFile,verifyJzSessionTicket} from '../jz-session.mjs';
@@ -309,11 +309,17 @@ function loginTestKeys(plat, slot, user, pass, account, bid, entries) {
   }
   return keys;
 }
+function platformLoginScope(entry, plat) {
+  return (plat === '知乎' && entry.zhLoginScope) || entry.loginScope || entry.id;
+}
 async function resolveLoginTestKey(plat, slot, user, pass, account, bid) {
   const entries = CUSTOMER_PANEL && !automaticSession(plat) ? [...bSetsList(account, 'std'), ...bSetsList(account, 'nb')] : [];
+  if (CUSTOMER_PANEL && plat === '知乎' && !bid && entries.some(entry => entry.zhLoginScope &&
+      [entry.loginPlatforms?.知乎,entry.plats?.知乎].some(pair => pair?.account === user && pair.password === pass))) throw Error('请选择已保存的知乎投放账户');
   if (CUSTOMER_PANEL && !automaticSession(plat) && /^(?:bid|nbid)-[1-9]\d*$/.test(bid)) {
     const owner = entries.find(entry => entry.id === bid);
-    const scoped = loginTestKey(plat,slot,user,pass,account,owner?.loginScope || bid);
+    const scoped = loginTestKey(plat,slot,user,pass,account,owner ? platformLoginScope(owner,plat) : bid);
+    if (plat === '知乎' && owner?.zhLoginScope) return scoped;
     if (owner?.loginScope && owner.loginScope !== bid) return scoped;
     if (LOGIN_TEST_SESSIONS.has(scoped)) return scoped;
     const legacy = loginTestKey(plat,slot,user,pass,account);
@@ -390,11 +396,15 @@ function refreshSessionReferences(account) {
   for (const [key, record] of LOGIN_TEST_SESSIONS) {
     if (record.servedAccount !== account) continue;
     record.savedReferences = entries.filter(entry => {
+      if (CUSTOMER_PANEL && record.plat === '知乎') {
+        const pair = entry.loginPlatforms?.知乎;
+        if (pair?.account && pair.password && loginTestKey('知乎','',pair.account,pair.password,account,platformLoginScope(entry,'知乎')) === key) return true;
+      }
       const keys = sessionReferences([entry], (plat, slot, user, pass, acc) => loginTestKey(plat, slot, user, pass, acc));
-      if (keys.has(key)) return true;
+      if (keys.has(key) && !(CUSTOMER_PANEL && record.plat === '知乎' && entry.zhLoginScope)) return true;
       if (!CUSTOMER_PANEL || automaticSession(record.plat)) return false;
       return sessionReferences([entry], (plat, slot, user, pass, acc) =>
-        loginTestKey(plat, slot, user, pass, acc, entry.loginScope || entry.id)).has(key);
+        loginTestKey(plat, slot, user, pass, acc, platformLoginScope(entry,plat))).has(key);
     }).map(entry => entry.id);
   }
   LOGIN_TEST_SESSIONS.flush();
@@ -5805,7 +5815,7 @@ const server = http.createServer((req, res) => {
       res.accsetDiagnostic = diagnostic;
       if (!accSetsSupported(account) || !L4_ACC().includes(account)) return send(res, 400, JSON.stringify({ ok: false, error: 'account-not-served' }), MIME['.json']);
       const op = String(body.op || '');
-      const probeLock = ['probe', 'testlogin'].includes(op) ? String(body.plat || '') : '';
+      const probeLock = op === 'logout-zh' ? '知乎' : ['probe', 'testlogin'].includes(op) ? String(body.plat || '') : '';
       if (probeLock === '凤凰网' && fhL1Busy) return send(res,200,JSON.stringify({ok:false,error:'l1-busy',note:'凤凰网正在建链，请等待本次完成后再测试登录或获取候选'}),MIME['.json']);
       if (probeLock && ACC_PROBE_BUSY.has(probeLock)) return send(res, 200, JSON.stringify({ ok: false, error: 'probe-busy', note: '该平台正在登录或探针，请等待本次结束' }), MIME['.json']);
       if (probeLock) ACC_PROBE_BUSY.add(probeLock);
@@ -5829,7 +5839,7 @@ const server = http.createServer((req, res) => {
       portLeases._scope = requestWork;
       const cleanupCandidates = [...LOGIN_TEST_SESSIONS].filter(([, record]) => body.ownerDraft && record.ownerDraft === body.ownerDraft);
       try {
-        if (['save', 'save-credentials', 'save-platform', 'save-cid', 'delete', 'renew-lib'].includes(op)) {
+        if (['save', 'save-credentials', 'save-platform', 'save-cid', 'delete', 'renew-lib', 'logout-zh'].includes(op)) {
           const entryId = String(body.entry?.id || body.id || '');
           assertAccSetRevision(entryId, account, ['save', 'save-credentials', 'save-platform', 'save-cid'].includes(op) ? body.entry?.revision : body.revision);
           if (live.size || current || l4Busy.size || L1C.active) throw new Error('panel-running：存在在途任务，本次未登录、未探针、未保存');
@@ -5842,6 +5852,47 @@ const server = http.createServer((req, res) => {
           for (const lease of acquired) if (lease.key.startsWith('port:')) { const p = Number(lease.key.slice(5)); portLeases.set(p, lease); l4CancelIdle(p); }
         }
 
+        if (op === 'logout-zh') {
+          if (!CUSTOMER_PANEL || req.headers['x-workbench-session'] !== 'logout' || req.headers.origin !== 'http://' + req.headers.host)
+            return send(res,403,'{}',MIME['.json']);
+          const entry = bSetOf(body.id,account);
+          if (!entry || entry.builtin) throw Error('请先选择投放账户');
+          const keys = new Set();
+          for (const pair of [entry.loginPlatforms?.知乎, entry.plats?.知乎]) {
+            if (pair?.account && pair.password) keys.add(await resolveLoginTestKey('知乎','',pair.account,pair.password,account,entry.id));
+          }
+          for (const key of keys) {
+            const record = LOGIN_TEST_SESSIONS.get(key);
+            if (!record) continue;
+            if (record.plat !== '知乎' || record.servedAccount !== account) throw Error('知乎会话归属不符');
+            if (record.closing || LOGIN_TEST_USES.get(key) || LOGIN_TEST_ACTIVE.has(record.profile)) throw Error('知乎会话正在使用，请稍后退出');
+            holdWorkPort(record.port,null,requestWork);
+          }
+          accSetsSave(entry,{expectedRevision:body.revision,customer:true,logoutZh:true});
+          let cleanupPending = false;
+          try { refreshSessionReferences(account); } catch { cleanupPending = true; }
+          for (const key of cleanupPending ? [] : keys) {
+            const record = LOGIN_TEST_SESSIONS.get(key);
+            if (!record || record.savedReferences?.length) continue;
+            try {
+              LOGIN_TEST_SESSIONS.delete(key);
+              removeZhTicket(PROJECT_ROOT,key);
+              if ([...LOGIN_TEST_SESSIONS.values()].some(other => other.profile === record.profile)) continue;
+              if (await loginTestAlive(record.port)) {
+                if (!(await ownsLoginTestProcess(record))) { cleanupPending = true; continue; }
+                const page = await connectSessionPage(record.port);
+                try {
+                  if (!(await ownsLoginTestProcess(record))) { cleanupPending = true; continue; }
+                  await page.send('Browser.close').catch(()=>{});
+                } finally { page.close(); }
+                for (let n=0; n<20 && await loginTestAlive(record.port); n++) await new Promise(resolve=>setTimeout(resolve,200));
+                if (await loginTestAlive(record.port)) { cleanupPending = true; continue; }
+              }
+              if (!removeLoginTestProfile(record.profile)) cleanupPending = true;
+            } catch { cleanupPending = true; }
+          }
+          return send(res,200,JSON.stringify({ok:true,cleanupPending,sets:bSetsList(account,'std'),nbSets:bSetsList(account,'nb')}),MIME['.json']);
+        }
         if (op === 'save-cid') {
           if (!(windowsCustomer || CUSTOMER_PANEL)) throw Error('此操作仅在客户版开放');
           const request = body.entry;

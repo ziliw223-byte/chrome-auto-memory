@@ -2801,12 +2801,41 @@ function authPaint(p) {
     button.textContent = valid ? '平台参数' : '登录';
     button.addEventListener('click', () => initializeL1Platform(p, selected, valid, button, state));
     lamp.appendChild(button);
+    if (CUSTOMER_PANEL && p === 'zh') {
+      const logout = document.createElement('button');
+      logout.className = 'mini';
+      logout.type = 'button';
+      logout.textContent = '退出登录';
+      logout.addEventListener('click', () => logoutZhAccount(selected, button, logout, state));
+      lamp.appendChild(logout);
+    }
   } else if (status && !valid && !saved && !error) {
     const link = document.createElement('a');
     link.href = document.getElementById('btnAccMgr').href;
     link.textContent = '前往投放账户';
     lamp.appendChild(link);
   }
+}
+async function logoutZhAccount(entry, login, logout, state) {
+  if (L1_INITIALIZING || deliveryAction || running) { state.textContent = '请等待当前操作结束'; return; }
+  if (!confirm('退出「' + (entry.loginName || entry.id) + '」的知乎登录？下次登录后需要重新选择小程序、回传和充值配置。')) return;
+  L1_INITIALIZING = '知乎';
+  login.disabled = logout.disabled = true;
+  state.textContent = '正在退出…';
+  try {
+    const res = await fetch('/api/accsets', {method:'POST',headers:{'Content-Type':'application/json','X-Workbench-Session':'logout'},
+      body:JSON.stringify({op:'logout-zh',acc:entry.acc,id:entry.id,revision:entry.revision})});
+    const result = await res.json();
+    if (!res.ok || !result.ok) throw Error(result.note || result.error || '退出失败，请刷新后重试');
+    B_SETS = result.sets;
+    B_NB_SETS = result.nbSets;
+    if (currentDeliveryTier()?.id === entry.id) {
+      AUTH.zh = {auth_status:'EXPIRED',can_run:false,reason:'login-test-required'};
+      authPaint('zh');
+      $('#l1DeliveryStatus').textContent = result.cleanupPending ? '工作台已退出知乎。若旧窗口仍打开，请手动关闭，再点「登录」。' : '已退出知乎，请点「登录」使用正确的账号。';
+    }
+  } catch (error) { state.textContent = error.message; }
+  finally { L1_INITIALIZING = ''; login.disabled = logout.disabled = false; }
 }
 async function initializeL1Platform(code, entry, alreadyVerified, button, state) {
   if (L1_INITIALIZING || deliveryAction || running) return;

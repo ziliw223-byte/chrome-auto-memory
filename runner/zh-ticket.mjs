@@ -1,8 +1,21 @@
 import { connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from './browser-session-state.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const origin = 'https://ecom.zhihu.com';
 const routes = new Set(['user_info', 'agent/apps', 'works', 'ad-link/config-options', 'ad-links', 'ad-link'].map(p => '/api/km-agent/' + p));
 const fail = code => { throw Error(code); };
+
+export function removeZhTicket(root, key) {
+  if (!/^[a-f0-9]{64}$/.test(key)) fail('snapshot-key-invalid');
+  const tmp = path.join(root,'runner','tmp');
+  for (const name of ['account-session-v1','account-session-win-v1']) {
+    const dir = path.join(tmp,name);
+    if (!fs.existsSync(dir)) continue;
+    if (fs.realpathSync(dir) !== path.join(fs.realpathSync(tmp),name)) fail('snapshot-file-unsafe');
+    fs.rmSync(path.join(dir,key + '.json'),{force:true});
+  }
+}
 
 export function loadZhTicket(root, key, account, anchor) {
   const s = readBrowserSnapshot(root,key);

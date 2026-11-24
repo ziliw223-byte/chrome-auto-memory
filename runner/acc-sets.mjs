@@ -542,6 +542,7 @@ export function platformLoginConfigured(entry, platform) {
   const planned = entry?.loginPlatforms?.[platform];
   const saved = entry?.plats?.[platform];
   if (!saved) return false;
+  if (platform === '知乎' && entry.zhLoginScope && !saved.idAnchor) return false;
   if (!planned || platform === '九州') return true;
   const matches = (a, b) => a?.account === b?.account && a?.password === b?.password;
   return platform === '点众'
@@ -570,7 +571,7 @@ function normalizeLoginPlatforms(input, acc, chain) {
   }));
 }
 /** 写盘（写前重读磁盘最新→校验→增量合并→原子写） */
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, customer = false } = {}) {
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, logoutZh = false, customer = false } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -581,7 +582,16 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
   const raw = stat ? JSON.stringify(d) : '';
   if (!accSetsSupported(acc)) throw new Error('Unsupported account registry');
   const all = d.sets.filter(x => x && x.acc === acc);          // 唯一性/防撞按全量（跨链）
-  if (cidOnly) {
+  if (logoutZh) {
+    const previous = all.find(row => row.id === e?.id);
+    const pair = previous?.loginPlatforms?.知乎 || previous?.plats?.知乎;
+    if (!customer || !pair?.account || !pair.password) throw Error('当前投放账户未配置知乎');
+    const plats = { ...previous.plats };
+    delete plats.知乎;
+    // Older accounts store credentials only in plats. Keep the pair for the next login.
+    if (!previous.loginPlatforms?.知乎) plats.知乎 = { account:pair.account, password:pair.password };
+    d.sets[d.sets.indexOf(previous)] = { ...previous, plats, zhLoginScope:randomUUID(), revision:randomUUID() };
+  } else if (cidOnly) {
     const previous = all.find(row => row.id === e?.id);
     if (!previous || e.acc !== acc) throw Error('投放账户不存在');
     const error = validatePool(e.pool);
@@ -739,6 +749,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const idx = d.sets.findIndex(x => x && x.id === e.id && x.acc === acc);
     const saved = { ...e };
     saved.loginScope = previous?.loginScope || e.id;
+    delete saved.zhLoginScope;
+    if (previous?.zhLoginScope) saved.zhLoginScope = previous.zhLoginScope;
     saved.instanceId = previous ? poolInstance(previous) : randomUUID();
     if (!previous?.pool?.length && !previous?.cids?.length) {
       const history = d.retiredSets?.[acc] || [];

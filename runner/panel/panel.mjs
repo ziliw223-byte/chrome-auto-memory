@@ -344,8 +344,8 @@ async function resolveLoginTestKey(plat, slot, user, pass, account, bid) {
   return closedKey || keys[0];
 }
 const loginTestAlive = async port => { try { const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1200) }); return r.ok; } catch { return false; } };
-async function loginTestProcess(record) {
-  return findOwnedSessionProcess({ profilePath: chromeCtl.profilePath(record.profile), port: record.port });
+async function loginTestProcess(record, diagnostic) {
+  return findOwnedSessionProcess({ profilePath: chromeCtl.profilePath(record.profile), port: record.port }, {diagnostic});
 }
 const ownsLoginTestProcess = async record => Number.isInteger(record.chromePid) && await loginTestProcess(record) === record.chromePid;
 // 2026-11-17 RCA：会话版本=跑手源码 hash，**每次调用现读**（补丁变化即失效；禁缓存）
@@ -6087,8 +6087,22 @@ const server = http.createServer((req, res) => {
           if (parsed.ok && sessionReady && sessionKey && Number(parsed.port) > 0) {
             diagnostic.stage('publish');
             const record = { servedAccount: account, authProof: String(parsed.authProof || ''), authFingerprint: String(parsed.authFingerprint || ''), verifiedHost: String(parsed.verifiedHost || ''), ownerDraft: typeof body.ownerDraft === 'string' ? body.ownerDraft : '', mode:'human', form:'headed', plat, slot: ltSlot, port: Number(parsed.port), profile, identity: String(parsed.whoami || ''), sessionVersion: parsed.sessionVersion, createdAt: Date.now(), loginAccount: ltUser };
-            record.chromePid = await loginTestProcess(record);
-            if (!record.chromePid || !(await ownsLoginTestProcess(record))) { await reclaimAllocated('process-changed'); return send(res, 200, JSON.stringify({ ok: false, error: 'session-process-changed', note: '新测试会话进程归属未通过核验；未替换旧会话', exitCode: lt.exitCode }), MIME['.json']); }
+            const firstScan = {}, secondScan = {};
+            record.chromePid = await loginTestProcess(record, firstScan);
+            const confirmedPid = record.chromePid ? await loginTestProcess(record, secondScan) : null;
+            if (!record.chromePid || confirmedPid !== record.chromePid) {
+              const reason = !record.chromePid ? firstScan.reason
+                : !confirmedPid ? secondScan.reason : 'pid-changed-between-scans';
+              const ownership = {
+                requestId:diagnostic.requestId, platform:plat, port:record.port, debugPortAlive:await loginTestAlive(record.port), reason,
+                first:{...firstScan,pid:record.chromePid}, second:record.chromePid ? {...secondScan,pid:confirmedPid} : null,
+              };
+              console.error('[login-ownership] ' + JSON.stringify(ownership));
+              await reclaimAllocated('process-changed');
+              return send(res, 200, JSON.stringify({ok:false,error:'session-process-changed',
+                note:`新测试会话进程归属未通过（${reason}，端口 ${record.port}，编号 ${diagnostic.requestId}）；未替换旧会话`,
+                exitCode:lt.exitCode,ownership}), MIME['.json']);
+            }
             const auth = await verifiedLoginTestSession(record);
             if (!auth.ok) { await reclaimAllocated('auth-recheck-failed'); return send(res, 200, JSON.stringify({ ok: false, error: auth.reason, note: '新测试会话认证复核未通过；未替换旧会话', exitCode: lt.exitCode }), MIME['.json']); }
             if (manualCl) {

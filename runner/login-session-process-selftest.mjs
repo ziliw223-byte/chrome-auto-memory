@@ -76,6 +76,22 @@ f = fixture('203 ' + linuxRow.commandLine + '\n');
 check(await findOwnedSessionProcess(posix, { platform: 'linux', spawnProcess: f.spawnProcess }), 203, 'POSIX complete inventory parser');
 check(f.command, 'ps', 'POSIX scanner command');
 
+for (const [payload, options, reason] of [
+  [JSON.stringify([row(101, record.profilePath, 36013)]), {}, 'profile-found-port-mismatch'],
+  [JSON.stringify([row(101, record.profilePath + '-other')]), {}, 'port-found-profile-mismatch'],
+  [JSON.stringify([row(), row(202)]), {}, 'multiple-matches'],
+  [JSON.stringify([{pid:101,name:'chrome.exe',commandLine:null}]), {}, 'no-match-unreadable-processes'],
+  [JSON.stringify({scanFailed:true,category:18,hresult:-1}), {}, 'windows-process-query-failed'],
+  ['{"broken":', {}, 'scan-invalid-json'],
+  ['[]', {hang:true}, 'scan-timeout'],
+]) {
+  const diagnostic = {};
+  f = fixture(payload, options);
+  check(await findOwnedSessionProcess(record, {platform:'win32',spawnProcess:f.spawnProcess,timeoutMs:15,diagnostic}), null, reason + ' rejects ownership');
+  check(diagnostic.reason, reason, reason + ' reported');
+  assert(!JSON.stringify(diagnostic).includes(record.profilePath));
+}
+
 // Two concurrent ownership requests must not share a UI cache or in-flight inventory.
 const pending = [];
 let calls = 0;

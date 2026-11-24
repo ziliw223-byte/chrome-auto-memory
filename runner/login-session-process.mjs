@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 
-const WINDOWS_SCAN = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$rows=@(Get-CimInstance Win32_Process -Filter \"Name = 'chrome.exe'\" -ErrorAction Stop | ForEach-Object {[pscustomobject]@{pid=$_.ProcessId;name=$_.Name;commandLine=$_.CommandLine}});ConvertTo-Json -InputObject $rows -Compress";
+const WINDOWS_SCAN = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);try{$rows=@(Get-CimInstance Win32_Process -Filter \"Name = 'chrome.exe'\" -ErrorAction Stop | ForEach-Object {[pscustomobject]@{pid=$_.ProcessId;name=$_.Name;commandLine=$_.CommandLine}});ConvertTo-Json -InputObject $rows -Compress}catch{ConvertTo-Json -InputObject ([pscustomobject]@{scanFailed=$true;category=[int]$_.CategoryInfo.Category;hresult=[int]$_.Exception.HResult}) -Compress}";
 
 function flagValues(command, name) {
   // Windows can quote the entire --flag=value argument, or just its value.
@@ -16,12 +16,16 @@ function canonicalProfile(value, platform) {
   return path.posix.isAbsolute(value) ? path.posix.normalize(value) : null;
 }
 
-export function matchOwnedSessionProcess(rows, { profilePath, port }, platform = process.platform) {
+export function matchOwnedSessionProcess(rows, { profilePath, port }, platform = process.platform, diagnostic) {
   const expected = canonicalProfile(profilePath, platform);
   if (!expected || !Number.isInteger(port) || port < 1 || port > 65535 || !Array.isArray(rows)) return null;
   const matches = [];
+  const counts = { rows:rows.length, unreadable:0, main:0, profile:0, port:0, exact:0 };
   for (const row of rows) {
-    if (!row || !Number.isInteger(row.pid) || row.pid < 1 || typeof row.commandLine !== 'string') continue;
+    if (!row || !Number.isInteger(row.pid) || row.pid < 1 || typeof row.commandLine !== 'string' || !row.commandLine.trim()) {
+      counts.unreadable++;
+      continue;
+    }
     const command = row.commandLine;
     const executable = command.match(/^\s*(?:"([^"]+)"|(\S+))/);
     const binary = platform === 'win32' ? String(row.name || '').toLowerCase() : path.posix.basename(executable?.[1] || executable?.[2] || '');
@@ -32,53 +36,73 @@ export function matchOwnedSessionProcess(rows, { profilePath, port }, platform =
     );
     if (platform === 'win32' ? binary !== 'chrome.exe' : !macChrome && !/^(?:chrome|google-chrome(?:-stable)?|chromium(?:-browser)?)$/.test(binary)) continue;
     if (/(?:^|\s)"?--type(?:=|\s|")/.test(command)) continue;
+    counts.main++;
     const profiles = flagValues(command, 'user-data-dir');
     const ports = flagValues(command, 'remote-debugging-port');
-    if (profiles.length !== 1 || ports.length !== 1 || !/^\d+$/.test(ports[0])) continue;
-    if (canonicalProfile(profiles[0], platform) === expected && Number(ports[0]) === port) matches.push(row.pid);
+    const profileMatches = profiles.length === 1 && canonicalProfile(profiles[0], platform) === expected;
+    const portMatches = ports.length === 1 && /^\d+$/.test(ports[0]) && Number(ports[0]) === port;
+    if (profileMatches) counts.profile++;
+    if (portMatches) counts.port++;
+    if (profileMatches && portMatches) matches.push(row.pid);
   }
+  counts.exact = matches.length;
+  if (diagnostic) Object.assign(diagnostic, counts, { reason:matches.length === 1 ? 'matched'
+    : matches.length > 1 ? 'multiple-matches'
+      : counts.profile ? 'profile-found-port-mismatch'
+        : counts.port ? 'port-found-profile-mismatch'
+          : counts.unreadable ? 'no-match-unreadable-processes'
+            : counts.main ? 'no-profile-or-port-match' : 'no-chrome-main-process' });
   return matches.length === 1 ? matches[0] : null;
 }
 
-function completeScan(platform, spawnProcess, timeoutMs) {
+function completeScan(platform, spawnProcess, timeoutMs, diagnostic) {
   return new Promise(resolve => {
     let child, timer, settled = false, output = '';
-    const finish = (value, kill = false) => {
+    const finish = (value, kill = false, details = {}) => {
       if (settled) return;
       settled = true; clearTimeout(timer);
       if (kill) { try { child?.kill(); } catch {} }
+      if (diagnostic) Object.assign(diagnostic, details);
       resolve(value);
     };
     try {
       child = platform === 'win32'
         ? spawnProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(WINDOWS_SCAN, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
         : spawnProcess('ps', platform === 'darwin' ? ['-ww', '-eo', 'pid=,args='] : ['-eo', 'pid=,args='], { stdio: ['ignore', 'pipe', 'ignore'] });
-      timer = setTimeout(() => finish(null, true), timeoutMs);
+      timer = setTimeout(() => finish(null, true, {reason:'scan-timeout'}), timeoutMs);
       child.stdout.setEncoding('utf8'); // Preserve Chinese profile names across byte chunks.
       child.stdout.on('data', chunk => {
         if (settled) return;
         output += chunk;
-        if (output.length > 5e6) finish(null, true);
+        if (output.length > 5e6) finish(null, true, {reason:'scan-output-limit'});
       });
-      child.on('error', () => finish(null, true));
-      child.on('close', (code, signal) => finish(code === 0 && !signal ? output : null));
-    } catch { finish(null, true); }
+      child.on('error', error => finish(null, true, {reason:'scan-spawn-failed',systemCode:error?.code || ''}));
+      child.on('close', (code, signal) => finish(code === 0 && !signal ? output : null, false,
+        code === 0 && !signal ? {} : {reason:'scan-process-failed',exitCode:code,signal:signal || ''}));
+    } catch { finish(null, true, {reason:'scan-spawn-failed'}); }
   });
 }
 
-export async function findOwnedSessionProcess(record, { platform = process.platform, spawnProcess = spawn, timeoutMs = 8000 } = {}) {
-  if (!record || !canonicalProfile(record.profilePath, platform) || !Number.isInteger(record.port) || record.port < 1 || record.port > 65535 || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return null;
-  const raw = await completeScan(platform, spawnProcess, timeoutMs);
+export async function findOwnedSessionProcess(record, { platform = process.platform, spawnProcess = spawn, timeoutMs = 8000, diagnostic } = {}) {
+  if (!record || !canonicalProfile(record.profilePath, platform) || !Number.isInteger(record.port) || record.port < 1 || record.port > 65535 || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    if (diagnostic) diagnostic.reason = 'invalid-process-query';
+    return null;
+  }
+  const raw = await completeScan(platform, spawnProcess, timeoutMs, diagnostic);
   if (raw === null) return null; // Timeout, partial output and failed commands cannot prove ownership.
   let rows;
   try {
     if (platform === 'win32') {
       const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+      if (parsed?.scanFailed === true) {
+        if (diagnostic) Object.assign(diagnostic, {reason:'windows-process-query-failed',category:parsed.category,hresult:parsed.hresult});
+        return null;
+      }
       rows = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? [parsed] : [];
     } else rows = raw.split('\n').flatMap(line => {
       const m = line.match(/^\s*(\d+)\s+(.+)$/);
       return m ? [{ pid: Number(m[1]), commandLine: m[2] }] : [];
     });
-  } catch { return null; }
-  return matchOwnedSessionProcess(rows, record, platform);
+  } catch { if (diagnostic) diagnostic.reason = 'scan-invalid-json'; return null; }
+  return matchOwnedSessionProcess(rows, record, platform, diagnostic);
 }

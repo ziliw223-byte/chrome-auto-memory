@@ -230,12 +230,16 @@ export function alloc(book, chain = 'std', opts = {}) {
   const excl = new Set((Array.isArray(opts.exclude) ? opts.exclude : []).map(s => String(s || '').trim()).filter(Boolean));
   const conflictIds = new Set();
   const skipConflict = candidate => {
+    if (opts.fixedAwemeId && candidate.awemeId !== opts.fixedAwemeId) return true;
     if (!opts.conflictScope) return false;
     const keys = led.conflictCandidates?.[conflictCandidateKey(opts, candidate)] || [];
     const ids = keys.flatMap(key => led.projectConflicts?.[key]?.projectIds || []);
     for (const id of ids) conflictIds.add(id);
     return ids.length > 0;
   };
+  if (opts.fixedAwemeId && !opts.boundAxis?.some(row => row.id === opts.fixedAwemeId)) {
+    throw new ComboError('所选抖音号未获本次投放账户授权，请重新加载抖音号', 4);
+  }
   const exhausted = () => new ComboError(
     `组合池已无可分配候选；冲突占用项目 ID：${[...conflictIds].join('、')}`, 4);
   let slot;

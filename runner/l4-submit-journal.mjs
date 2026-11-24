@@ -58,16 +58,17 @@ export function directSubmitJournal(acct, bookName, chainKey, platform, bid, at 
     read() {
       return journal.read() || legacy().find(matches)?.fact || null;
     },
-    begin(requestId) {
+    begin(requestId, options = {}) {
       for (const item of legacy()) {
         if (!item.platform || matches(item)) {
+          if (options.allowNewRequest && item.fact.status === 'accepted' && item.fact.requestId !== requestId) continue;
           if (acceptedInWindow(item.fact) && matches(item)) throw duplicate();
           if (item.fact.status !== 'accepted' || acceptedInWindow(item.fact)) {
             throw Object.assign(Error('submit-legacy-unresolved：旧提交归属或结果待核对'), { exit: 6, submitAttempted: true });
           }
         }
       }
-      return journal.begin(requestId);
+      return journal.begin(requestId, options);
     },
   };
 }
@@ -80,6 +81,6 @@ export function submitJournal(acct,strategyId,dir=process.env.L4_SUBMIT_JOURNAL_
   const key=createHash('sha256').update(acct+'|'+strategyId).digest('hex'),target=path.join(dir,key+'.json');
   const read=()=>{try{return JSON.parse(fs.readFileSync(target,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
   const write=fact=>{fs.mkdirSync(dir,{recursive:true,mode:0o700});const tmp=target+'.'+randomUUID();try{fs.writeFileSync(tmp,JSON.stringify({version:1,acct,strategyId:String(strategyId),...fact,at:Date.now()}),{mode:0o600,flag:'wx'});fs.renameSync(tmp,target);}finally{try{fs.unlinkSync(tmp);}catch{}}};
-  const begin=(requestId='')=>{fs.mkdirSync(dir,{recursive:true,mode:0o700});const lock=target+'.lock';let fd;try{fd=fs.openSync(lock,'wx',0o600);fs.writeFileSync(fd,String(process.pid));}catch(e){throw Object.assign(Error('submit-journal-busy：已有提交占用，先核对结果'),{exit:6,submitAttempted:true});}finally{if(fd!=null)fs.closeSync(fd);}const release=()=>{try{fs.unlinkSync(lock);}catch{}};try{const old=read();if(direct && acceptedInWindow(old))throw duplicate();if(old && !(direct && old.status==='accepted' && Date.now()-old.at>=12*3600e3))throw Object.assign(Error('submit-journal-existing：已有提交事实，禁止重新提交'),{exit:6,submitAttempted:true,taskId:old.taskId||''});write({status:'unknown',taskId:'',requestId});return release;}catch(e){release();throw e;}};
+  const begin=(requestId='',{allowNewRequest=false}={})=>{fs.mkdirSync(dir,{recursive:true,mode:0o700});const lock=target+'.lock';let fd;try{fd=fs.openSync(lock,'wx',0o600);fs.writeFileSync(fd,String(process.pid));}catch(e){throw Object.assign(Error('submit-journal-busy：已有提交占用，先核对结果'),{exit:6,submitAttempted:true});}finally{if(fd!=null)fs.closeSync(fd);}const release=()=>{try{fs.unlinkSync(lock);}catch{}};try{const old=read();const canReplace = direct && old?.status === 'accepted' && (allowNewRequest ? !!requestId && old.requestId !== requestId : Date.now()-old.at>=12*3600e3);if(direct && acceptedInWindow(old) && !canReplace)throw duplicate();if(old && !canReplace)throw Object.assign(Error('submit-journal-existing：已有提交事实，禁止重新提交'),{exit:6,submitAttempted:true,taskId:old.taskId||''});write({status:'unknown',taskId:'',requestId});return release;}catch(e){release();throw e;}};
   return {read,write,begin};
 }

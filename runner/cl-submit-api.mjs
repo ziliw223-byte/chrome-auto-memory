@@ -692,6 +692,7 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
   }
 
   const record = direct && go && requestId ? openRecoveryStore().read(requestId) : null;
+  const zeroDedup = process.env.CL_L4_ZERO_DEDUP === '1';
   const source = chainKey === 'std' || record?.input.opt.accSetContext?.cid ? record : null;
   const expectedIds = source?.prepared?.advertiserIds;
   if (source?.input.opt.accSetContext?.cid && (!Array.isArray(expectedIds) || !expectedIds.length)) {
@@ -788,56 +789,62 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
 
     // Check every preview project against the complete launch contract for all platforms, including dry validation.
     if (wholePromotionLink || go || (autoPath != null && autoParams != null)) assertPreviewLaunch(preResp, autoPath, autoParams, fx.promotionLink);
+    const fixedAwemeId = record?.input.opt.fixedAwemeId;
+    if (fixedAwemeId && flatRows(preResp).some(row => String(row.douyinId ?? '') !== fixedAwemeId)) {
+      throw fail('创量预览存在未使用所选抖音号的项目，禁止提交', 4);
+    }
 
     // ③ checkUnique（只读）
-    console.log('[api] POST checkUnique …');
-    const dedupe = buildDedupe(thinTpl, preResp);
+    const dedupe = expectedIds || !zeroDedup ? buildDedupe(thinTpl, preResp) : null;
     if(expectedIds){
       assertMediaEcho(source.input.row.l8Follow?.advertiserIds || expectedIds,expectedIds,
         dedupe.dedupe_projects.map(p=>p.advertiser_id),Object.values(fatTpl.advertiser_ids));
     }
-    const cuRaw = await inPagePost(ev, EP.checkUnique, envelope(dedupe), { envelopeFamily: true });
-    const cu = safeParse(cuRaw);
-    if (cu.__err || cu.code !== 0) throw fail('checkUnique 失败：' + cuRaw.slice(0, 300), 5);
-    const conflict = (cu.data || {}).has_conflict;
-    console.log(`[api] checkUnique ok：has_conflict=${conflict}`);
-    if (conflict === true || conflict === 1) {
-      const seen = new Set();
-      const duplicated = dedupe.dedupe_projects.some(row => {
-        const key = JSON.stringify([row.advertiser_id, row.project_name]);
-        if (seen.has(key)) return true;
-        seen.add(key);
-        return false;
-      });
-      const rows = Array.isArray(cu.data.conflicts) ? cu.data.conflicts : [];
-      const examples = rows.slice(0, 3).map(row => ({
-        account: String(row?.advertiser_id ?? '').slice(0, 32),
-        project: String(row?.project_name ?? '').slice(0, 160),
-        previewId: String(row?.preview_project_id ?? '').slice(0, 96),
-        projectIds: (Array.isArray(row?.conflict_project_ids) ? row.conflict_project_ids : [])
-          .map(String).filter(id => /^\d{1,32}$/.test(id)).slice(0, 3),
-        selfCollision: row?.self_collision === true,
-      }));
-      const detail = examples.map(row => `账户 ${row.account || '未返回'}，项目「${row.project || '未返回'}」，预览ID ${row.previewId || '未返回'}`
-        + (row.projectIds.length ? `，已有冲突项目ID ${row.projectIds.join('/')}` : '')
-        + (row.selfCollision ? '，创量标记为本批冲突' : '')).join('；');
-      const error = fail(`项目名冲突：本次预览 ${dedupe.dedupe_projects.length} 项，${duplicated ? '本批内存在同账户同名项目' : '本批内未见同账户同名项目'}。创量返回 ${rows.length} 条冲突${detail ? '。' + detail : ''}。未发送广告提交请求`, 5);
-      const advertisers = new Set(dedupe.dedupe_projects.map(row => String(row.advertiser_id)));
-      error.projectConflicts = rows.filter(row => advertisers.has(String(row?.advertiser_id))).map(row => ({
-        advertiserId: row?.advertiser_id,
-        uniqueKey: row?.unique_key,
-        projectIds: row?.conflict_project_ids,
-      }));
-      throw error;
+    if (!zeroDedup) {
+      console.log('[api] POST checkUnique …');
+      const cuRaw = await inPagePost(ev, EP.checkUnique, envelope(dedupe), { envelopeFamily: true });
+      const cu = safeParse(cuRaw);
+      if (cu.__err || cu.code !== 0) throw fail('checkUnique 失败：' + cuRaw.slice(0, 300), 5);
+      const conflict = (cu.data || {}).has_conflict;
+      console.log(`[api] checkUnique ok：has_conflict=${conflict}`);
+      if (conflict === true || conflict === 1) {
+        const seen = new Set();
+        const duplicated = dedupe.dedupe_projects.some(row => {
+          const key = JSON.stringify([row.advertiser_id, row.project_name]);
+          if (seen.has(key)) return true;
+          seen.add(key);
+          return false;
+        });
+        const rows = Array.isArray(cu.data.conflicts) ? cu.data.conflicts : [];
+        const examples = rows.slice(0, 3).map(row => ({
+          account: String(row?.advertiser_id ?? '').slice(0, 32),
+          project: String(row?.project_name ?? '').slice(0, 160),
+          previewId: String(row?.preview_project_id ?? '').slice(0, 96),
+          projectIds: (Array.isArray(row?.conflict_project_ids) ? row.conflict_project_ids : [])
+            .map(String).filter(id => /^\d{1,32}$/.test(id)).slice(0, 3),
+          selfCollision: row?.self_collision === true,
+        }));
+        const detail = examples.map(row => `账户 ${row.account || '未返回'}，项目「${row.project || '未返回'}」，预览ID ${row.previewId || '未返回'}`
+          + (row.projectIds.length ? `，已有冲突项目ID ${row.projectIds.join('/')}` : '')
+          + (row.selfCollision ? '，创量标记为本批冲突' : '')).join('；');
+        const error = fail(`项目名冲突：本次预览 ${dedupe.dedupe_projects.length} 项，${duplicated ? '本批内存在同账户同名项目' : '本批内未见同账户同名项目'}。创量返回 ${rows.length} 条冲突${detail ? '。' + detail : ''}。未发送广告提交请求`, 5);
+        const advertisers = new Set(dedupe.dedupe_projects.map(row => String(row.advertiser_id)));
+        error.projectConflicts = rows.filter(row => advertisers.has(String(row?.advertiser_id))).map(row => ({
+          advertiserId: row?.advertiser_id,
+          uniqueKey: row?.unique_key,
+          projectIds: row?.conflict_project_ids,
+        }));
+        throw error;
+      }
+      if (conflict !== false && conflict !== 0) throw fail('checkUnique 缺有效查重结果', 5);
     }
-    if (conflict !== false && conflict !== 0) throw fail('checkUnique 缺有效查重结果', 5);
 
     if (!go) { console.log('[api] DRY 收口（未发 submit，天然零写入）'); return { ok: true, dry: true }; }
 
     // ── 真写段（P4；CL_SUBMIT_GO=1 双闸，CLI 与程序化同闸） ──
     if (process.env.CL_SUBMIT_GO !== '1') throw fail('真发需 env CL_SUBMIT_GO=1 双闸', 2);
     const key = chainKey || `${bookName}|${strategyId}`;
-    const hit = expectedIds ? null : ledgerCheck(bookName, key, acct, direct ? directPoolSince(acct,chainKey,bid) : 0);
+    const hit = zeroDedup || expectedIds ? null : ledgerCheck(bookName, key, acct, direct ? directPoolSince(acct,chainKey,bid) : 0);
     if (hit) {
       throw fail(`⛔ 12h 内同书同链已有提交（task_id=${hit.taskId} @ ${new Date(hit.t).toISOString()}）→ 不自动重发，停问用户「是否再次提交」`, 5);
     }
@@ -869,8 +876,8 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
           },
         });
         const legacy=directSubmitJournal(acct,bookName,chainKey,platform,bid).read();
-        if(legacy && !records.some(r=>r.id===legacy.requestId))throw fail('历史提交缺少媒体账户归属，请核对',6);
-        const oldLedgerHit=ledgerCheck(bookName,key,acct,0,row=>{
+        if(legacy && (!zeroDedup || legacy.status !== 'accepted') && !records.some(r=>r.id===legacy.requestId))throw fail('历史提交缺少媒体账户归属，请核对',6);
+        const oldLedgerHit=!zeroDedup && ledgerCheck(bookName,key,acct,0,row=>{
           const receipt=records.find(r=>String(r.result?.submitState?.taskId || r.result?.taskId || '')===String(row.taskId));
           if(!receipt)return true;
           if(receipt.input.row.platform!==platform || receipt.input.row.chain!==chainKey)return false;
@@ -879,13 +886,16 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
           return !fact || expectedIds.some(id=>covers(fact,id));
         });
         if(oldLedgerHit)throw fail('submit-duplicate-blocked：历史提交命中当前媒体账户或归属待核对',5);
-        for(const title of new Set([bookName,mediaBook]))checkMediaSend(facts(platform,title),expectedIds,Date.now(),opt.replayRound);
+        for(const title of new Set([bookName,mediaBook])) {
+          const history = facts(platform,title);
+          checkMediaSend(zeroDedup ? history.filter(fact => !fact.accepted || fact.unknown) : history,expectedIds,Date.now(),opt.replayRound);
+        }
       }
       if (scheduledAt !== undefined) {
         const note = scheduleError(scheduledAt);
         if (note) throw Object.assign(fail(note, 4), {code:'schedule-invalid'});
       }
-      releaseJournal = direct ? journal.begin(requestId) : journal.begin(); // Durable unknown BEFORE the network write.
+      releaseJournal = direct ? journal.begin(requestId, { allowNewRequest: zeroDedup }) : journal.begin(); // Durable unknown BEFORE the network write.
       console.log('[api] POST submit（真写）…');
       submitAttempted = true;
       try { sbRaw = await inPagePost(ev, EP.submit, submitEnvelope, { envelopeFamily: true }); sb = JSON.parse(sbRaw); }

@@ -130,7 +130,7 @@ if (VARIANT && !['橙子', '常规', 'NB'].includes(VARIANT)) { console.error(`S
 //   **2026-11-04 逃生位 `CL_ZERO_RW=0`**：L4 网页（panel /api/l4，A 侧「商品×抖音号」组合分配）需要走回
 //     旧全量选行选号路（吃 CL_PRODUCT_ID/CL_DOUYIN/CL_LIB_ID=漫剧库）→ 传 0 即关零改写档；
 //     不传 / 传其它值 = 逐字节旧行为（V3 池零扰动）。
-const ZERO_RW = process.env.CL_ZERO_RW !== '0' && (acc() === 'A' || acc() === 'B') && VARIANT !== 'NB';
+const ZERO_RW = process.env.CL_ZERO_RW !== '0' && !process.env.CL_BOUND_AWEME_ID && (acc() === 'A' || acc() === 'B') && VARIANT !== 'NB';
 // ── 2026-11-10 作者令「NB 的 L4 入库需要一个账号选择的过程；在拿到参数准备填入模版之前，模版中的账号也需要轮换」──
 //   NB 账户轮换档（只轮 NB、常规不动）：每条 NB 策略在填参前把模板预绑媒体账户换成
 //   轮换账本（runner/cl-acc-rotate.mjs；C 池 assets/c-nb-rotate-accounts.json 310 个「鹏市新-超超小-w-N」）
@@ -1072,7 +1072,7 @@ if (process.env.CL_UI !== '1') {
     //   点众双槽的区分改走命名正名 CL_NAME_SUFFIX（`-槽A`/`-槽B`），不再靠改名绕过。
     // 2026-11-01 作者令：同名闸改 12h 窗（dupGate，双源=实盘 rowsAll + 本机台账），<12h 才拦、≥12h 放行新建同名。
     let finalName = BASE_NAME;
-    dupGate(finalName, rowsAll);
+    if (process.env.CL_L4_ZERO_DEDUP !== '1') dupGate(finalName, rowsAll);
     // 4. 商品 ── 2026-11-03 作者令 ZERO_RW（AB 常规零改写）：不同步、不轮询、不选行、不写 selectedProducts/platformId
     //   → 直接用模板预绑商品行（prod=cfg.selectedProducts[0]），L1 参数（LINK）仍由下方第 6 步直传；
     //   非零改写档（C/D、NB 手跑）维持原「同步→轮询→按名/ID 精确选行」全量路不变。
@@ -1462,6 +1462,7 @@ if (process.env.CL_UI !== '1') {
         break;
       } catch (se) {
         if (!(se && se.net)) throw se; // 非网络级（限流/Server error/-10002/业务失败）→ 原样抛既有 catch（下方快败分支逐字不动）
+        if (process.env.CL_L4_ZERO_DEDUP === '1') throw se;
         await sleep(3000); // 3s 落定窗：让在途请求先落定
         const st = await probeSaved(finalName, t0);
         if (st === 'yes') { saved = true; console.error(`[save-net] 第${saveSent}次网络级失败，实盘探活已见本次落库 → 零重发，续走原回查段（回查不过=既有 exit 7）`); break; }
@@ -1492,10 +1493,12 @@ if (process.env.CL_UI !== '1') {
     console.log(`strategySave ok（${saveSent > 1 ? `网络级分流后第${saveSent}次尝试成功，` : ''}${Date.now() - t0}ms）`);
     mark('save');
     // 9. 回查（策略清单按 finalName）
+    const existingStrategyIds = new Set(process.env.CL_L4_ZERO_DEDUP === '1'
+      ? rowsAll.filter(row => row.strategyName === finalName).map(row => String(row.strategyId)) : []);
     for (let i = 0; i < 5; i++) {
       const l2 = await clFetch('/Toutiao/OcBatch/strategyList', { page: 1, page_size: 100 });
       // 2026-11-01：≥12h 放行新建后同名会有 ≥2 行 → 显式取创建时间最新一行落台账（防把旧策略 ID 记成新产物）
-      const hit2 = pickNewestByName(l2.list || [], finalName);
+      const hit2 = pickNewestByName((l2.list || []).filter(row => !existingStrategyIds.has(String(row.strategyId))), finalName);
       if (hit2) {
         reportSaveState('saved', hit2.strategyId, 'api-account-verification');
         // 2026-11-10 轮换档回查硬校验：策略 selectAccountList 必须=轮换账户（防后端静默换/丢号；不符=exit 4 停问）
@@ -1922,7 +1925,7 @@ if (NO_SAVE) {
   // 2026-10-31 作者令：原「同名冲突检测（自动 v2/v3 续号，永不覆盖）」**整段废除**→
   //   同名按 12h 防重窗判定（dupGate：<12h exit 9、≥12h 放行新建；与 API 路同口径；正名靠 CL_NAME_SUFFIX）。
   let uiName = BASE_NAME;
-  {
+  if (process.env.CL_L4_ZERO_DEDUP !== '1') {
     const lsOut = spawnSync(process.execPath, [fileURLToPath(new URL('./tmp/cl-api.mjs', import.meta.url)), 'POST', '/Toutiao/OcBatch/strategyList', '{"page":1,"page_size":100}'], { encoding: 'utf8', timeout: 60000 });
     try {
       const rows = (JSON.parse(lsOut.stdout).body || {}).data?.list || [];

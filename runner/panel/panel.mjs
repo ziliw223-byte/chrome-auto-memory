@@ -2518,7 +2518,7 @@ async function l4Run(v, opt) {
     return { ok: false, error: 'acc-set-lib-missing', note: `档分商品表缺失（${path.basename(cf.libFile)}）——回「档管理」点「重导商品表」修复；禁回落现表禁带病跑` };
   }
   // 创量查重键由接口生成。本地按同一投放上下文关联已取证的商品×抖音号候选。
-  const conflictOptions = autoSubmit ? {
+  const conflictOptions = autoSubmit && !windowsCustomer ? {
     conflictScope: createHash('sha256').update(JSON.stringify([
       acc, accSet, opt.accSetContext?.executionDigest, v.chain, v.platform, v.chain === 'nb' ? v.book : '',
     ])).digest('hex'),
@@ -2528,7 +2528,7 @@ async function l4Run(v, opt) {
   if(!recoveringSaved) {
     try {
       cb = combo.alloc(v.book, v.chain, {
-        ...cf, ...conflictOptions, ...(useSetLib ? { noProductTable: ing1to1 } : {}),
+        ...cf, ...conflictOptions, fixedAwemeId: opt.fixedAwemeId, ...(useSetLib ? { noProductTable: ing1to1 } : {}),
         ...((cf.noProductTable || ing1to1) ? { noProductTable: true, productId: v.productId || '', productName: v.productName || v.book } : {}),
       });
     }
@@ -2541,6 +2541,7 @@ async function l4Run(v, opt) {
   const LINK = v.promoteLink || (v.params ? `${v.page}?${v.params}` : v.page);
   const isCNb = (acc === 'C' || acc === 'A' || cust) && v.chain === 'nb';   // 2026-11-09 客户机 NB 分库同 C 口径（machine assets nbLibId/nbLibName 供数）；2026-11-10 作者令 A·NB 接入库段 → A 并入分库口径（cfg.nbLibId=智擎版-汪自立-抖小）
   const base = {
+    CL_L4_ZERO_DEDUP: windowsCustomer ? '1' : '0',
     CL_SCHEDULED_AT: opt.scheduledAt || '',
     CL_FOLLOW_ADVERTISERS:v.l8Follow?.advertiserIds ? JSON.stringify(v.l8Follow.advertiserIds) : '',
     CL_RECOVERY_ACTION:'',CL_RECOVERY_ID:'',CL_SUBMIT: '0', CL_SUBMIT_GO: '0', CL_MAT_KIND: v.matKind || 'ordinary', CL_MAT_GROUP_IDS:'', CL_MAT_GROUP_NAMES:'', CL_MAT_IDS: '', CL_MAT_NAMES: '', // Do not inherit a previous process-level submission intention.
@@ -3244,9 +3245,10 @@ const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-fo
 });
 
 function recoveryOptions(body,acc) {
+  const fixedAwemeId = windowsCustomer && body.autoSubmit === true ? String(body.fixedAwemeId || '').trim() : '';
   const c=body.accSetContext;
   const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','instanceId','cid','digest','executionDigest','route','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
-  return {acc,...(body.scheduledAt !== undefined ? {scheduledAt:body.scheduledAt} : {}),confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
+  return {acc,...(fixedAwemeId && {fixedAwemeId}),...(body.scheduledAt !== undefined ? {scheduledAt:body.scheduledAt} : {}),confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
 }
 async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGroups=null}={}) {
   let row=record;
@@ -6923,6 +6925,32 @@ const server = http.createServer((req, res) => {
     req.on('end',()=>{let body;try{body=JSON.parse(raw);}catch{return send(res,400,JSON.stringify({ok:false,error:'bad-json'}),MIME['.json']);}
       l4Gate(()=>recoverL4(body)).then(result=>send(res,200,JSON.stringify(result),MIME['.json'])).catch(()=>send(res,200,JSON.stringify({ok:false,error:'recovery-failed',note:'恢复未通过，原记录保留'}),MIME['.json']));});return;
   }
+  if (req.method === 'POST' && url.pathname === '/api/l4/awemes') {
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; if (raw.length > 1e5) req.destroy(); });
+    req.on('end', () => {
+      const reply = (status, data) => send(res, status, JSON.stringify(data), MIME['.json']);
+      try {
+        if (!windowsCustomer || !businessAllowed()) return reply(403, {ok:false,note:'当前版本未开放抖音号选择'});
+        const {scopes} = JSON.parse(raw);
+        if (!Array.isArray(scopes) || !scopes.length) throw Error('请先从 L1 发送待投放书目');
+        let common;
+        for (const {acc, chain, platform, accSet, accSetContext} of scopes) {
+          if (!L4_ACC().includes(acc)) throw Error('当前账号不在本机投放范围内');
+          const entry = deliveryCidEntry(bSetOf(accSet, acc, chain), accSetContext?.cid);
+          if (!entry || entry.builtin) throw Error('当前行缺少已验证的投放账户档');
+          assertExecutionContext(entry, accSetContext, {id:accSet,acc,chain,platform:L1_PLATS[platform]?.name || ''}, {requireIngest:false});
+          const rows = eligibleAwemes(entry.awemeBindings, entry.pool.map(row => row.id));
+          const ids = new Set(rows.map(row => row.id));
+          common = common ? common.filter(row => ids.has(row.id)) : rows;
+        }
+        return reply(200, {ok:true,awemes:common.map(({id,name}) => ({id,name}))});
+      } catch (error) {
+        return reply(400, {ok:false,note:error.message});
+      }
+    });
+    return;
+  }
   if (req.method === 'POST' && ['/api/l4','/api/l4/schedule'].includes(url.pathname)) {
     let raw = '';
     req.on('data', c => { raw += c; if (raw.length > 1e5) req.destroy(); });
@@ -7179,6 +7207,9 @@ const server = http.createServer((req, res) => {
       }
       if ((name === 'l4.html' || name === 'jz1.html') && CUSTOMER_PANEL) {
         buf = Buffer.from(String(buf).replace('<html lang="zh-CN">', '<html lang="zh-CN" data-customer-panel>'));
+      }
+      if (name === 'l4.html' && windowsCustomer) {
+        buf = Buffer.from(String(buf).replace('<html lang="zh-CN"', '<html lang="zh-CN" data-l4-aweme-choice'));
       }
       if (name === 'l4.html' && !productFeatures.submitAds) {
         buf = Buffer.from(String(buf).replace('<html lang="zh-CN"', '<html lang="zh-CN" data-submit-disabled'));

@@ -175,10 +175,11 @@ const apiListExpr = name => `(async () => { const csrf=(document.cookie.split(';
 }
 let pagerLogged = false;
 // 2026-10-20 修1（verify-miss 根因=批内行可见延迟 + 全库翻页扫描 600s 超时被强杀）：轮数/页数参数化——
-//   网关退避补查轮用 OV_ROUNDS=2/OV_PAGES=12 轻量探测（行可见时前几页即命中，秒级）；缺省 4/60 行为不变
+//   OV_ROUNDS 控制刷新轮数，OV_PAGES 可进一步收紧单轮页数。
 const OV_ROUNDS = +(process.env.OV_ROUNDS || 4);
-// 商品库按时间倒序。新入库批次至多 10 本时，每轮只刷新并核对第一页。
-const OV_PAGES = BOOKS.length <= 10 ? 1 : +(process.env.OV_PAGES || 60);
+// 商品库按时间倒序，每 10 本新入库商品对应一页。
+const batchPages = Math.ceil(BOOKS.length / 10);
+const OV_PAGES = Math.min(batchPages, Number(process.env.OV_PAGES || batchPages));
 for (let round = 0; round < OV_ROUNDS && miss.size; round++) {
   if (!PREPARED_LIBRARY) await send('Page.navigate', { url: oceanLibraryDetailUrl(EBPID, LIB_ID) });
   else await send('Page.reload');
@@ -189,11 +190,12 @@ for (let round = 0; round < OV_ROUNDS && miss.size; round++) {
   let scanned = 0, stall = 0, lastAct = '';
   for (; scanned < OV_PAGES && miss.size; scanned++) {
     matchRows(await readRows());
-    if (!miss.size || OV_PAGES === 1) break;
+    if (!miss.size || scanned + 1 >= OV_PAGES) break;
     const st = (await ev(pagerExpr)) || { kind: 'none', cur: '', nums: [], max: 0, total: 'EVAL-FAIL', nextDis: true };
     if (!pagerLogged) { console.error('翻页态:', JSON.stringify(st)); pagerLogged = true; }
     if (st.kind === 'none') break;                                   // 无翻页控件=单页全表
     const act = /^\d+$/.test(st.cur) ? Number(st.cur) : 1;
+    if (act >= OV_PAGES) break;
     if (act === lastAct) stall++; else { stall = 0; lastAct = st.cur; }
     if (stall >= 4) { console.error('连续', stall, '次激活页无变化，停扫 @', st.cur, '页'); break; }
     if (st.max && act >= st.max && st.nextDis) break;                // 已在末页

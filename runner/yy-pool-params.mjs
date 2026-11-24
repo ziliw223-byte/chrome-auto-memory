@@ -53,7 +53,7 @@ export function yyRechargeCandidates(rows) {
   return (Array.isArray(rows) ? rows : []).filter(x => x.biz_id != null && x.template_id != null).map(x => ({ 名: yyRechargeName(x), id: String(x.biz_id) + '|' + String(x.template_id) }));
 }
 // 仅 GET：在已通过测试登录的会话中读取应用和充值模板，不搜书、不建链。
-export async function yyPoolCandidates({ baseUrl, token, appId, miniapp, includeCallback = true, fetcher = fetch }) {
+export async function yyPoolCandidates({ baseUrl, token, appId, miniapp, appType = '', includeCallback = true, fetcher = fetch }) {
   if (!token) throw new Error('宜阅测试登录会话中读不到鉴权，请重新测试登录');
   const call = async endpoint => {
     const r = await fetcher(baseUrl + '/api' + endpoint, { headers: { 'applet-access-token': token, 'app-id': String(appId || '') }, signal: AbortSignal.timeout(30000) });
@@ -68,9 +68,10 @@ export async function yyPoolCandidates({ baseUrl, token, appId, miniapp, include
   const identity = yyWhoami(info);
   if (identity == null || String(identity) === '') throw new Error('宜阅当前登录身份读不到；拒绝将旧账号候选用于新账户池');
   if (!Array.isArray(apps)) throw new Error('宜阅应用列表形状异常');
-  const out = { miniapp: apps.filter(x => x.app_name && x.app_id != null).map(x => ({ 名: String(x.app_name), id: String(x.app_id), ...(x.type == null ? {} : { type:x.type }) })), whoami: String(identity), recharge: [], callback: [] };
+  const scopedApps = apps.filter(x => !appType || String(x.type) === appType);
+  const out = { miniapp: scopedApps.filter(x => x.app_name && x.app_id != null).map(x => ({ 名: String(x.app_name), id: String(x.app_id), ...(x.type == null ? {} : { type:x.type }) })), whoami: String(identity), recharge: [], callback: [] };
   if (!miniapp) return out;
-  const hits = apps.filter(x => String(x.app_name || '') === miniapp);
+  const hits = scopedApps.filter(x => String(x.app_name || '') === miniapp);
   if (hits.length !== 1) throw new Error('宜阅所选小程序未在当前账号中唯一命中');
   appId = String(hits[0].app_id);
   const [recharge, report] = await Promise.all([

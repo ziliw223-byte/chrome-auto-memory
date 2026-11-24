@@ -319,8 +319,9 @@ async function apiLoginResolve() {
   if (process.env.GAIA_LIST_APP === '1') return { agentId, uid, apps: flat };
   let appHit = listTemplates || ticket ? flat.filter(x => x.name === APP) : flat.filter(x => String(x.name || '').includes(APP));
   // 2026-11-09 appType 消歧（掌阅新表「抖音小程序：墨影故事会」）：同名应用跨资产类型多命中时按 l1-params appType 收窄
-  const APP_TYPE = listTemplates ? '' : l1AppType('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || '';
-  if (appHit.length > 1 && APP_TYPE) {
+  const APP_TYPE = process.env.GAIA_APP_TYPE || (listTemplates ? '' : l1AppType('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || '');
+  if (process.env.GAIA_APP_TYPE) appHit = appHit.filter(x => x.__group.includes(APP_TYPE));
+  else if (appHit.length > 1 && APP_TYPE) {
     const g = appHit.filter(x => x.__group.includes(APP_TYPE));
     if (g.length) { console.error(`[API] 应用「${APP}」跨资产类型 ${appHit.length} 命中 → 按 appType「${APP_TYPE}」收窄 ${g.length} 个（分组: ${appHit.map(x => x.__group || '?').join('/')}）`); appHit = g; }
   }

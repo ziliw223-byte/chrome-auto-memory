@@ -1226,6 +1226,15 @@ async function accSetProbeLogin(plat, account, creds, ports) {
   }
   return { ok: true, ports: verified, sessions, identities, note: `已在所填账号的测试登录会话中探针${plat === '点众' ? '（槽A/B独立）' : ''}` };
 }
+function selectedAppTypeEnv(platform, route) {
+  if (route !== 'wechat' && route !== 'douyin') return {};
+  const wechat = route === 'wechat';
+  if (platform === '凤凰网') return { FH_APP_TYPE: wechat ? '微信' : '抖音' };
+  if (platform === '番茄') return { FQ_APP_TYPE: wechat ? '12' : '8' };
+  if (platform === '宜阅') return { YY_APP_TYPE: wechat ? '1' : '2' };
+  const name = { 七猫: 'QM_PLATFORM', 知乎: 'ZH_ROUTE_APP_TYPE', 掌阅: 'GAIA_APP_TYPE' }[platform];
+  return name ? { [name]: wechat ? '微信小程序' : '抖音小程序' } : {};
+}
 async function accSetProbePlat(plat, miniapp, account = 'B', opts = {}) {
  // 凤凰只读探针读取当前人工登录会话的实时表单选项，保留禁自动填登。
  // B 账号单平台候选探针（点众=双槽两口，其余=单口；九州/凤凰无口）
@@ -1260,7 +1269,7 @@ async function accSetProbePlat(plat, miniapp, account = 'B', opts = {}) {
   };
   // 2026-11-14 v3（小程序先行令）：回传/充值候选按所选小程序分域（番茄 FQ_APP_NAME / 知乎 ZH_APP / 掌阅 GAIA_APP / 七猫 QM_APP）
   const mp = String(miniapp || '').trim();
-  const mpEnv = {};
+  const mpEnv = selectedAppTypeEnv(plat, opts.route);
   if (mp) {
     if (plat === '番茄') mpEnv.FQ_APP_NAME = mp;
     else if (plat === '知乎') mpEnv.ZH_APP = mp;
@@ -1316,7 +1325,7 @@ async function accSetProbeMiniapp(plat, account = 'B', opts = {}) {
   const lg1 = await accSetProbeLogin(plat, account, { account: loginAccount, password: String(opts.loginPassword || ''), bid: opts.bid }, ports);
   if (!lg1.ok) return { ok: false, plat, kind: 'miniapp', ...lg1 };
   ports = lg1.ports;
-  const extra = { ACCOUNT: account, ...(plat === '边锋' ? { L1_PROBE_SESSION: createHash('sha256').update(`${plat}|${account}|${loginAccount}`).digest('hex').slice(0, 16) } : {}), ...(lg1.sessions ? { L1_PROBE_SESSION: lg1.sessions[0], L1_LOGIN_ACCOUNT: loginAccount, L1_LOGIN_PASSWORD: String(opts.loginPassword || '') } : {}) };
+  const extra = { ACCOUNT: account, ...selectedAppTypeEnv(plat, opts.route), ...(plat === '边锋' ? { L1_PROBE_SESSION: createHash('sha256').update(`${plat}|${account}|${loginAccount}`).digest('hex').slice(0, 16) } : {}), ...(lg1.sessions ? { L1_PROBE_SESSION: lg1.sessions[0], L1_LOGIN_ACCOUNT: loginAccount, L1_LOGIN_PASSWORD: String(opts.loginPassword || '') } : {}) };
   if (PORT_ENV_BY_PLAT[plat] && ports && ports[0]) extra[PORT_ENV_BY_PLAT[plat]] = String(ports[0]);
   if (plat === '七猫') extra.QM_ID_ANCHOR = String(lg1.identities?.[0] || '');
   if (plat === '知乎') extra.ZH_ID_ANCHOR = String(lg1.identities?.[0] || '');
@@ -1328,7 +1337,9 @@ async function accSetProbeMiniapp(plat, account = 'B', opts = {}) {
     const cands = rr && rr.cands ? rr.cands : rr;
     const g = whoamiGate(plat, loginAccount, String((rr && rr.whoami) || ''), idAnchor);
     if (!g.ok) return { ok: false, plat, kind: 'miniapp', ...g };
-    return { ok: true, plat, kind: 'miniapp', miniapp: cands, prelogin: lg1.note, ...(g.anchor != null ? { anchor: g.anchor } : {}) };
+    const appType = extra.GAIA_APP_TYPE;
+    const miniapp = appType ? cands.filter(item => String(item.组 || '').includes(appType)) : cands;
+    return { ok: true, plat, kind: 'miniapp', miniapp, prelogin: lg1.note, ...(g.anchor != null ? { anchor: g.anchor } : {}) };
   } catch (e) {
     return { ok: false, plat, kind: 'miniapp', error: 'probe-failed', note: String((e && e.message) || e) };
   }
@@ -1779,6 +1790,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
       if (platform === 'fh') Object.assign(phoenixEnv, { FH_APP: node.miniapp, FH_SCOPE: JSON.stringify(node.fhScope), FH_ID_ANCHOR: String(node.idAnchor || session.record.identity || '') });
     }
   }
+  Object.assign(phoenixEnv, selectedAppTypeEnv(spec.name, selectedContext?.entry.route));
   const ports = selectedPorts || (selectedContext ? null : await l1Ports(spec.pkey, acc));
   for (const port of ports || []) await reserveL1Port(ACCOUNT_WORK.getStore(), () => holdWorkPort(port));
   if (ports && !selectedContext) {
@@ -1969,6 +1981,10 @@ async function nbIngestOnce(body, emit = () => {}) {
     // 2026-11-10 作者令：NB 充值档位=超超小（单章1/最大10/最小1/推荐4），ocean-add 按 OCEAN_PRICE_TIER 门控取值；
     // 2026-11-17 令⑦：常规档入库不注该位 → 走跑手缺省常规定价（NB 档/无档=旧通道照旧超超小）
     ...(isNbChain ? { OCEAN_PRICE_TIER: '超超小' } : {}),
+    OCEAN_CHAPTER_PRICE: String(bset?.ingestPrices?.chapter ?? ''),
+    OCEAN_MAX_PRICE: String(bset?.ingestPrices?.max ?? ''),
+    OCEAN_MIN_PRICE: String(bset?.ingestPrices?.min ?? ''),
+    OCEAN_SUGGEST_PRICE: String(bset?.ingestPrices?.suggest ?? ''),
     // 2026-11-09 两段式改版（docs/NB两段式-全量入库批回查-计划.md）：NB 通道恒带 SKIP_CHECK=1——
     //   新建档「保存+回详情断言」即完不逐本回查（契约 商品行ID=''），行 ID 由第二段 /api/nb-verify 整批回查回填；
     //   复用档（OCEAN_REUSE_ANY 全窗同名行）不受影响，仍即时吐行 ID。
@@ -5804,6 +5820,10 @@ const server = http.createServer((req, res) => {
           if (!e || typeof e !== 'object' || Array.isArray(e)) return send(res, 200, JSON.stringify({ ok: false, error: 'bad-entry', note: '缺 entry 对象' }), MIME['.json']);
           const saved = bSetOf(e.id, account, e.chain);
           const customerDelivery = windowsCustomer || CUSTOMER_PANEL;
+          if (e.route !== saved?.route || (saved?.route && e.libIn !== saved.libIn)) {
+            throw Error('请先在投放账户保存链路和入库方式');
+          }
+          if (saved?.route) e.ingestPrices = saved.ingestPrices;
           const verifiedCid = customerDelivery && typeof body.cid === 'string' && body.cid ? deliveryCidEntry(saved, body.cid) : null;
           if (customerDelivery && !verifiedCid) {
             return send(res, 400, JSON.stringify({ok:false,error:'cid-required',note:'请先选择一个已核验的 CID'}), MIME['.json']);
@@ -6033,7 +6053,7 @@ const server = http.createServer((req, res) => {
           const plat = String(body.plat || '');
           if (!accSetPlatforms(account).includes(plat)) return send(res, 400, JSON.stringify({ error: 'bad-plat', plats: ACC_SET_PLATS }), MIME['.json']);
           const kind = body.kind === 'miniapp' ? 'miniapp' : body.kind === 'acct' ? 'acct' : 'tpl';
-          const probeOpts = { bid: body.bid, sessionKey:body.sessionKey, fhScope: body.fhScope, slot: body.slot, loginAccount: body.loginAccount, idAnchor: body.idAnchor, loginAccounts: body.loginAccounts, loginPassword: body.loginPassword, loginPasswords: body.loginPasswords }; // 点众小程序 A/B 分开刷新；其它探针零变化
+          const probeOpts = { bid: body.bid, route: body.route, sessionKey:body.sessionKey, fhScope: body.fhScope, slot: body.slot, loginAccount: body.loginAccount, idAnchor: body.idAnchor, loginAccounts: body.loginAccounts, loginPassword: body.loginPassword, loginPasswords: body.loginPasswords }; // 点众小程序 A/B 分开刷新；其它探针零变化
           for (const [key, record] of LOGIN_TEST_SESSIONS) if (record.plat === plat) {
             LOGIN_TEST_USES.set(key, (LOGIN_TEST_USES.get(key) || 0) + 1); sessionUses.push(key);
             if (!CUSTOMER_PANEL && record.ownerDraft !== body.ownerDraft && !record.shared) { record.shared = true; LOGIN_TEST_SESSIONS.flush(); }

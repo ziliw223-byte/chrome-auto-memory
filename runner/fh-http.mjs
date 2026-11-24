@@ -53,7 +53,7 @@ export function fhForm(html) {
     hasReader:inputs.some(i => attr(i, 'name') === 'reader_type'), opts:{short:options('short_template_id'), ded:options('deduction_template_id')} };
 }
 
-export async function openFhHttp(ticket, account, node, { request = fetch, allowSubmit = false } = {}) {
+export async function openFhHttp(ticket, account, node, { request = fetch, allowSubmit = false, appType } = {}) {
   if (fhScopeError(node.fhScope) || !node.idAnchor || !node.miniapp) throw Error('凤凰网所选档缺少身份或小程序作用域');
   const cookiesFor = url => fhCookiesFor(ticket, account, node.idAnchor, url);
   const joined = list => list.map(c => c.name + '=' + c.value).join('; ');
@@ -76,7 +76,7 @@ export async function openFhHttp(ticket, account, node, { request = fetch, allow
     }
     return page;
   };
-  const session = await fhNativeSession({idAnchor:node.idAnchor,scope:node.fhScope}, parseSessionPage, {
+  const session = await fhNativeSession({idAnchor:node.idAnchor,scope:node.fhScope,appType}, parseSessionPage, {
     location:main, document:{cookie:joined(cookiesFor(main).filter(c => !c.httpOnly))},
     fetch:async (route, opts) => {
       const url = new URL(route, origin);

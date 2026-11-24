@@ -467,9 +467,11 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 #l1PlatformSetup #afPlats .af-row:has([data-loginmsg]),
 #l1PlatformSetup :is(#btnSetDel,#btnSetCancel),
 .suite-account-view #accSetForm > :not(:first-child):not(#afLoginCredentials):not(:last-child),
-.suite-account-view #accSetForm .suite-account-field:has([name=afLibIn]),
 html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-field:has(:is(#afEdan,#afLib)),
 [data-customer-panel] #l1DeliveryInputs :is(label[for=l1Edan],#l1Edan,label[for=l1LibId],#l1LibId){display:none!important}
+#afIngestPrices {display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
+#afIngestPrices label {display:grid;gap:4px}
+#afIngestPrices input {width:100%;min-width:0}
 #afLoginCredentials>label:not(.ck){display:grid;gap:4px;margin:8px 0;max-width:28rem}
 #l1Delivery{margin:12px 0 18px}
 #l1Delivery[hidden],#l1Delivery [hidden]{display:none!important}
@@ -663,6 +665,8 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
       <div id="accSetList"><span class="hint">注册表载入中…</span></div>
       <div id="accSetForm" hidden>
         <div class="bar">
+          <span class="acc-lab">投放链路</span>
+          <select id="afRoute" class="inp"><option value="">请选择链路</option><option value="douyin">抖链路</option><option value="wechat">微链路</option></select>
           <span class="acc-lab">档类型</span>
           <label class="ck"><input type="radio" name="afChain" value="std" checked> 常规</label>
           <label class="ck"><input type="radio" name="afChain" value="nb"> NB</label>
@@ -672,8 +676,15 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
           <input type="hidden" id="afName">
           <span class="acc-lab">链名尾标</span><input class="inp" id="afSfx" style="width:64px" placeholder="-b2">
           <span class="acc-lab">入库</span>
-          <label class="ck"><input type="radio" name="afLibIn" value="1" checked> 是</label>
-          <label class="ck"><input type="radio" name="afLibIn" value="0"> 否</label>
+          <label class="ck"><input type="radio" name="afLibIn" value="1" checked> 入库</label>
+          <label class="ck"><input type="radio" name="afLibIn" value="0"> 排列组合</label>
+          <span class="acc-lab">入库充值参数</span>
+          <div id="afIngestPrices">
+            <label>单章价格 <input class="inp" type="number" min="0.01" step="0.01" data-ingest-price="chapter"></label>
+            <label>最大充值 <input class="inp" type="number" min="0.01" step="0.01" data-ingest-price="max" placeholder="20"></label>
+            <label>最小充值 <input class="inp" type="number" min="0.01" step="0.01" data-ingest-price="min" placeholder="9.9"></label>
+            <label>推荐充值 <input class="inp" type="number" min="0.01" step="0.01" data-ingest-price="suggest" placeholder="9.9"></label>
+          </div>
           <span class="acc-lab">商品库ID</span><input class="inp" id="afLib" style="width:180px" placeholder="LIB_ID · 必填（是/否入库都要）">
         </div>
         <div hidden>
@@ -1412,9 +1423,23 @@ function updateAccountSaveLabel(){
 function afLibInSync(){ // 2026-11-17 作者令⑦「是否入库都必填商品库ID」：入库开关不再置灰/清空库ID（libIn 只切 L2 分支）
   const lib = document.getElementById('afLib');
   if (lib) { lib.disabled = false; }
-  return (document.querySelector('input[name=afLibIn]:checked') || { value: '1' }).value !== '0';
+  const wechat = $('#afRoute').value === 'wechat';
+  const combo = document.querySelector('input[name=afLibIn][value="0"]');
+  combo.disabled = wechat;
+  if (wechat) document.querySelector('input[name=afLibIn][value="1"]').checked = true;
+  const on = !combo.checked;
+  document.querySelectorAll('[data-ingest-price]').forEach(input => { input.disabled = !on; });
+  return on;
 }
 document.querySelectorAll('input[name=afLibIn]').forEach(x => x.addEventListener('change', () => afLibInSync()));
+$('#afRoute').addEventListener('change', () => {
+  afLibInSync();
+  if ($('#afRoute').value === 'wechat' && !$('#afEdan').value.startsWith('微')) {
+    $('#afEdan').value = '微小';
+    $('#afEdan').dispatchEvent(new Event('input'));
+  }
+  afMemoryRemember();
+});
 async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSaved = false){
   if (AF_SAVING || !afMemoryRemember()) return;
   let remembered;
@@ -1494,6 +1519,9 @@ async function openSetForm(id, chainArg, copying = false, memoryId = '', fromSav
       if (pi) pi.value = w;
     }
   }
+  $('#afRoute').value = AF_DRAFT.route || (editing || copying ? 'douyin' : '');
+  $('#afRoute').disabled = editing;
+  for (const input of document.querySelectorAll('[data-ingest-price]')) input.value = AF_DRAFT.ingestPrices?.[input.dataset.ingestPrice] ?? '';
   { // 2026-11-14 入库开关装载：缺省=是（老档零变化）；否 → 置灰清空
     const on = AF_DRAFT.libIn !== false;
     document.querySelectorAll('input[name=afLibIn]').forEach(x => { x.checked = (x.value === '1') === on; });
@@ -1541,7 +1569,11 @@ function afCollectIntoDraft(){ // 表单 → AF_DRAFT（探针/重渲/保存前�
   }
   { // 2026-11-17 作者令⑦：入库开关收集——libIn 只切 L2 分支；libId 恒取输入（是否入库都必填）
     const on = (document.querySelector('input[name=afLibIn]:checked') || { value: '1' }).value !== '0';
-    e.libIn = on;
+    if ($('#afRoute').value && (!AF_EDITING || e.route)) e.route = $('#afRoute').value;
+    e.libIn = e.route === 'wechat' || on;
+    const prices = Object.fromEntries([...document.querySelectorAll('[data-ingest-price]')].map(input => [input.dataset.ingestPrice, input.value]));
+    if (Object.values(prices).some(Boolean)) e.ingestPrices = prices;
+    else delete e.ingestPrices;
     e.libId = document.getElementById('afLib').value.trim();
   }
   e.clTpl = e.clTpl || {};
@@ -1635,6 +1667,7 @@ function renderSavedCredentialFields() {
 
 async function savePlatformCredentials() {
   if (!AF_DRAFT || AF_SAVING) return;
+  if (!$('#afRoute').value) { afMsg('请先选择投放链路'); $('#afRoute').focus(); return; }
   const entry = afCollectIntoDraft(), loginPlatforms = {}, loginSystems = {};
   if (document.getElementById('afEnableJz')?.checked) loginPlatforms.九州 = {};
   for (const row of document.querySelectorAll('[data-saved-platform]')) {
@@ -1655,7 +1688,7 @@ async function savePlatformCredentials() {
   form.inert = true;
   try {
     const response = await afFetch('/api/accsets', { method:'POST', headers:{ 'Content-Type':'application/json' },
-      body:JSON.stringify({ op:'save-credentials', entry:{ id, acc: account, chain, name, loginName, deliveryPreset: entry.deliveryPreset, edan, chanSfx, revision, loginPlatforms, loginSystems, ...(CUSTOMER_PANEL && { libId: entry.libId, namingEdan: entry.namingEdan }) } }) });
+      body:JSON.stringify({ op:'save-credentials', entry:{ id, acc: account, chain, name, loginName, deliveryPreset: entry.deliveryPreset, edan, chanSfx, revision, loginPlatforms, loginSystems, route:entry.route, libIn:entry.libIn, ingestPrices:entry.ingestPrices || null, ...(CUSTOMER_PANEL && { libId: entry.libId, namingEdan: entry.namingEdan }) } }) });
     const result = await response.json();
     if (!result.ok) { afMsg(result.note || result.error || '保存失败'); return; }
     B_SETS = result.sets; B_NB_SETS = result.nbSets || [];
@@ -1731,7 +1764,7 @@ async function afProbe(plat, btn){ // 单平台回传/充值候选探针（作�
   if (m) m.textContent = ' 探针中…（零写入 10~60s）';
   if (btn) btn.disabled = true;
   try {
-    const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', plat, kind: 'tpl', miniapp: mp, fhScope: ndP.fhScope, sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || ''), ...(plat === '点众' ? { loginAccounts: { A: String((ndP.slots || {}).A?.account || '').trim(), B: String((ndP.slots || {}).B?.account || '').trim() }, loginPasswords: { A: String((ndP.slots || {}).A?.password || ''), B: String((ndP.slots || {}).B?.password || '') } } : {}) }) }).then(x => x.json());
+    const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', route: AF_DRAFT?.route, plat, kind: 'tpl', miniapp: mp, fhScope: ndP.fhScope, sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || ''), ...(plat === '点众' ? { loginAccounts: { A: String((ndP.slots || {}).A?.account || '').trim(), B: String((ndP.slots || {}).B?.account || '').trim() }, loginPasswords: { A: String((ndP.slots || {}).A?.password || ''), B: String((ndP.slots || {}).B?.password || '') } } : {}) }) }).then(x => x.json());
     if (editVersion !== AF_EDIT_VERSION) return;
     if (!r.ok) { afInvalidateSession(plat, r); m = q(); if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '探针失败', plat).slice(0, 200); return; }
     AF_CAND[plat] = r.shape === 'slots' ? { slots: r.slots } : { recharge: r.recharge || [], callback: r.callback || [] };
@@ -1785,7 +1818,7 @@ async function fetchMiniCandidates(plat, btn, current){ // v3 小程序候选探
   if (m) m.textContent = ' 探针中…（零写入 10~60s）';
   if (btn) btn.disabled = true;
   try {
-    const r = await (current ? fetch : afFetch)('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', plat, kind: 'miniapp', sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || '') }) }).then(x => x.json());
+    const r = await (current ? fetch : afFetch)('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', route: AF_DRAFT?.route, plat, kind: 'miniapp', sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || '') }) }).then(x => x.json());
     if (current ? !current() : editVersion !== AF_EDIT_VERSION) return;
     if (current) afCollectIntoDraft();
     if (!r.ok) { afInvalidateSession(plat, r); m = q(); if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '探针失败', plat).slice(0, 200); return; }
@@ -2773,7 +2806,7 @@ function currentDeliveryTier() {
 function updateDeliveryControls(tier) {
   const ingest = $('#l1LibIn').value === '1';
   $('#l1Edan').disabled = !tier;
-  $('#l1LibIn').disabled = !tier;
+  $('#l1LibIn').disabled = !tier || Boolean(tier.route);
   $('#l1LibId').disabled = !tier;
   const needsPlatform = tier && !afConfiguredKeys(tier.plats, tier.chain).length;
   $('#btnDeliverySettings').disabled = !tier || Boolean(needsPlatform) || (CUSTOMER_PANEL && !chosenCids(tier).length);
@@ -2816,7 +2849,7 @@ function applyDeliveryHeader(draft) {
     $('#afEdan').value = $('#l1Edan').value;
     $('#afLib').value = $('#l1LibId').value;
   }
-  for (const input of document.querySelectorAll('[name=afLibIn]')) input.checked = input.value === $('#l1LibIn').value;
+  if (!draft.route) for (const input of document.querySelectorAll('[name=afLibIn]')) input.checked = input.value === $('#l1LibIn').value;
   for (const input of document.querySelectorAll('[data-syscred]')) {
     const pair = draft.loginSystems?.[input.dataset.syscred];
     if (pair) input.value = pair[input.dataset.k];
@@ -3185,7 +3218,7 @@ async function sendToL4Inner(rows){
   // 2026-11-17 作者令⑦「按档开关，全账号生效」：行级档 libIn=是 → 走 L2 巨量入库两段式；libIn=否 → 跳过入库直送 L4（L4 商品×抖音号轮换）；
   //   无档/bid-1（档未知）→ 沿旧判据（A/C·NB 入、其余不入），存量行为零变化。档注册表未载入时也回落旧判据（禁猜）。
   const setOf = id => !id ? null : [...(B_SETS || []), ...(B_NB_SETS || [])].find(x => x.id === id && !x.builtin);
-  const libInOf = r => r.accSetContext ? r.accSetContext.libIn !== false : (r.accSet && !setOf(r.accSet)?.builtin ? true : null);
+  const libInOf = r => r.accSetContext ? r.accSetContext.libIn !== false : (r.accSet && !setOf(r.accSet)?.builtin ? setOf(r.accSet)?.libIn !== false : null);
   const finalRows = []; let ingN = 0, reuN = 0, newN = 0, vfyN = 0; const ingFails = []; const pending = []; const failedRows = []; // 2026-11-10 failedRows=入库/批查失败行对象（二选一「重跑」用）
   const seenIng = new Map(); const ingConsumers = [];  // 2026-11-09 同书去重：同书多行本批只入库一次（服务端单飞闸双保险，防进程风暴复燃）
   for (const r of use) {

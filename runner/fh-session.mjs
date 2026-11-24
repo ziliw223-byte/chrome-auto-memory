@@ -12,9 +12,9 @@ export function fhPickApp(apps, name, scope = null) {
   return found[0];
 }
 // Native endpoints and fields were read from the authenticated main page's own setDis/setPlatformPackage functions.
-export async function fhReadSession(ev, { idAnchor = '', scope = null, authOnly = false } = {}) {
+export async function fhReadSession(ev, { idAnchor = '', scope = null, authOnly = false, appType = '' } = {}) {
   if (scope && fhScopeError(scope)) throw new Error(fhScopeError(scope));
-  const result = await ev(`(${fhNativeSession.toString()})(${JSON.stringify({ idAnchor, scope, authOnly })}, ${browserPage.toString()})`);
+  const result = await ev(`(${fhNativeSession.toString()})(${JSON.stringify({ idAnchor, scope, authOnly, appType })}, ${browserPage.toString()})`);
   if (!result || result.error) { const e = new Error(result?.detail || '凤凰网会话读取失败'); e.code = result?.error || 'session-read-failed'; throw e; }
   return result;
 }
@@ -23,7 +23,7 @@ function browserPage(html) {
   const options = select => select?.options ? [...select.options].map(o => ({value:o.value, textContent:o.textContent})) : null;
   return { login:!!doc.querySelector('#loginForm'), distributors:options(doc.querySelector('#distributor_id') || doc.querySelector('#CPID')), platforms:options(doc.querySelector('#platform_id')) };
 }
-export async function fhNativeSession({ idAnchor, scope, authOnly }, parsePage, runtime = globalThis) {
+export async function fhNativeSession({ idAnchor, scope, authOnly, appType = '抖音' }, parsePage, runtime = globalThis) {
   const {location, document, fetch} = runtime;
   try {
     if (location.hostname !== 'cp.yc.ifeng.com') return {error:'wrong-origin',detail:'凤凰网登录页面域名不符'};
@@ -82,7 +82,7 @@ export async function fhNativeSession({ idAnchor, scope, authOnly }, parsePage, 
       while(cursor<distributors.length){
         const distributor=distributors[cursor++];
         const platforms=subaccountPlatforms || await read('/cp/beiwo/rechargeData/platformList.do',{distributor_id:distributor.id});
-        for(const platform of platforms.filter(p=>/抖音/.test(String(p.cn_name||'')))){
+        for(const platform of platforms.filter(p=>String(p.cn_name || '').includes(appType || '抖音'))){
           if (scope && String(platform.id)!==scope.session_platform_id) continue;
           const packages=await read('/cp/beiwo/rechargeData/packageList.do',{platformId:String(platform.id),distributor_id:distributor.id});
           for(const app of packages){

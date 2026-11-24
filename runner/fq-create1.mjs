@@ -523,7 +523,8 @@ for (let att = 1; att <= 2; att++) {
 }
 // 兜底：循环耗尽后仍 4001（如最后一轮重登后复取仍拒）→ 原 exit 3 人工路
 if (pkj && (+pkj.code === 4001 || /User not login/i.test(String(pkj.message || '')))) await die(3, `登录态失效：应用清单返回 ${pkj.code} ${pkj.message}`);
-const acands = apps.filter(a => a.app_name === APP_NAME);
+const acands = apps.filter(a => a.app_name === APP_NAME &&
+  (!process.env.FQ_APP_TYPE || String(a.app_type) === process.env.FQ_APP_TYPE));
 if (!acands.length) await die(6, `应用清单里没有「${APP_NAME}」（共 ${apps.length} 个：${apps.map(a => a.app_name).join('/')}）`);
 app = acands.find(a => +a.novel_genre_tag === 2) || acands[0]; // 2026-11-09 原 const → 模块级赋值（bootTab() 可重入）
 console.error(`应用命中: ${app.app_name} app_type=${app.app_type} app_id=${app.app_id} distributor_id=${app.distributor_id} 长短篇tag=${app.novel_genre_tag}`);

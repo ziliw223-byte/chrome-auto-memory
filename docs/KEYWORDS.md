@@ -8,6 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-24 | 微链路 / 抖链路 / 入库充值通版 | `runner/panel/jz1.html?view=accounts` 投放账户 · `runner/acc-sets.mjs` · `runner/ocean-add.mjs` | 微链路必入库，抖链路可选入库或排列组合，入库充值参数随账户档传给跑手。 |
 | 2026-11-21 | L1 建链接端口被占用 / 九州点众 port-busy | `runner/panel/panel.mjs` 的 `runL1`、`reserveL1Port` | 同一平台的占口建链在服务端排队，掌阅与宜阅共用队列；临时占用在派发前等待原租约释放。 |
 | 2026-11-21 | L4 建策略提交报错 exit 6 / 获取创意词包头条接口异常 | `runner/cl-submit-api.mjs`、`runner/tmp/l4-recovery/` | 用失败行的 FG 对应恢复记录，查看预览原文、正式提交状态及任务 ID。 |
 | 2026-11-21 | 结束跟投 / 选中的 bid 都完成才能结束 | `runner/l8-auto-follow.mjs` | 结束本轮后停止接新书，已开始的书按原间隔完成剩余档位，待核对档有结果后收尾。 |

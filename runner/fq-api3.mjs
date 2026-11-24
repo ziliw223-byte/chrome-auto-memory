@@ -347,7 +347,8 @@ if (BOOK) await preflight();
 
 // 应用清单 + 登录判据 + 应用命中
 const apps = await getPackages();
-const acands = apps.filter(a => String(a.app_name) === APP_NAME);
+const acands = apps.filter(a => String(a.app_name) === APP_NAME &&
+  (!process.env.FQ_APP_TYPE || String(a.app_type) === process.env.FQ_APP_TYPE));
 if (!acands.length) await die(6, `应用清单无 ${APP_NAME}（候选: ${apps.map(a => a.app_name).join('、') || '空'}）→ exit 6 停问`);
 const app = acands.find(a => +a.novel_genre_tag === 2) || acands[0];
 console.error(`应用命中: ${app.app_name} app_type=${app.app_type} app_id=${app.app_id} distributor_id=${app.distributor_id} 长短篇tag=${app.novel_genre_tag}`);

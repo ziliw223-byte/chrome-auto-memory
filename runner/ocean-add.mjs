@@ -140,10 +140,10 @@ const MIN_TIER = BIAO === '1' ? '10' : '30';
 // 充值档位（2026-11-10 作者令「超超小」）：OCEAN_PRICE_TIER=超超小 → 单章1/最大10/最小1/推荐4（NB 通道专用）；
 //   未传=常规口径不变（单章4/最大50/最小随标号10|30/推荐28）。注入方：panel nbIngest（C·NB+客户机NB）、gateway isANb。
 const PRICE_NB = (process.env.OCEAN_PRICE_TIER || '').trim() === '超超小';
-const P_CHAPTER = PRICE_NB ? '1' : '4';
-const P_MAX = PRICE_NB ? '10' : '50';
-const P_MIN = PRICE_NB ? '1' : MIN_TIER;
-const P_SUGGEST = PRICE_NB ? '4' : '28';
+const P_CHAPTER = process.env.OCEAN_CHAPTER_PRICE || (PRICE_NB ? '1' : '4');
+const P_MAX = process.env.OCEAN_MAX_PRICE || (PRICE_NB ? '10' : '50');
+const P_MIN = process.env.OCEAN_MIN_PRICE || (PRICE_NB ? '1' : MIN_TIER);
+const P_SUGGEST = process.env.OCEAN_SUGGEST_PRICE || (PRICE_NB ? '4' : '28');
 // 男女频开关（2026-10-04 加）：OCEAN_GENDER=男 → 选「男频书」，默认女频（原行为不变）
 const GENDER_IN = (process.env.OCEAN_GENDER || LEDGER_GENDER || '').trim();
 const GENDER_TXT = GENDER_IN === '男' ? '男频书' : '女频书';

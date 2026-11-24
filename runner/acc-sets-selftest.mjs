@@ -140,6 +140,15 @@ try {
     const e4 = entry('B', 'bid-4', 'std'); e4.libIn = false; e4.libId = '';
     assert.match(String(sets.validateBSet(e4, [])), /libId/);
   });
+  check('wechat requires ingest and valid editable amounts', () => {
+    const row = { ...entry('B', 'bid-5', 'std'), route: 'wechat', libIn: true,
+      ingestPrices: { chapter: '1', max: '20', min: '9.9', suggest: '9.9' } };
+    assert.equal(sets.validateBSet(row), null);
+    assert.match(sets.validateBSet({ ...row, libIn: false }), /必须入库/);
+    assert.match(sets.validateBSet({ ...row, ingestPrices: null }), /充值参数/);
+    assert.match(sets.validateBSet({ ...row, ingestPrices: { ...row.ingestPrices, suggest: '21' } }), /最大充值/);
+    assert.equal(sets.validateBSet({ ...row, route: 'douyin', libIn: false, ingestPrices: null }), null);
+  });
   check('label optional since 2026-11-17', () => {
     const e5 = entry('B', 'bid-5', 'std'); delete e5.label;
     assert.equal(sets.validateBSet(e5, []), null);

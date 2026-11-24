@@ -1,3 +1,14 @@
+// 微链路使用宜阅「复制链接」返回的小程序路径，并校验实际推广 ID。
+export function yyWechatLaunch(data, linkId) {
+  const url = typeof data?.miniprogram_path === 'string' ? data.miniprogram_path : '';
+  const match = /^(pages\/[^\s?]+)\?([^\r\n\0]+)$/.exec(url);
+  const ids = match ? new URLSearchParams(match[2]).getAll('link_id') : [];
+  if (!match || ids.length !== 1 || ids[0] !== String(linkId)) {
+    return { page: '', params: '', url: '', error: '微信小程序 miniprogram_path 缺失、格式异常或 link_id 不符' };
+  }
+  return { page: match[1], params: match[2], url, error: '' };
+}
+
 // 宜阅「复制链接」：仅消费抖音内容库字段；可序列化注入页内通道。
 export function yyDouyinLaunch(data, linkId) {
   const empty = error => ({ page: '', params: '', url: '', error });

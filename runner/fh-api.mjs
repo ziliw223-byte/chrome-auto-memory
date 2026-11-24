@@ -135,7 +135,7 @@ const cellIdx = (ths, name, nTd) => {           // 列定位：表头数 vs 单�
 let http;
 if (ticketKey) {
   const { openFhHttp } = await import('./fh-http.mjs');
-  http = await openFhHttp(readBrowserSnapshot(process.cwd(), ticketKey), ACC, fhNode, {allowSubmit:SUBMIT});
+  http = await openFhHttp(readBrowserSnapshot(process.cwd(), ticketKey), ACC, fhNode, {allowSubmit:SUBMIT, appType:process.env.FH_APP_TYPE});
 } else {
   await connect();
 }
@@ -159,7 +159,7 @@ if (process.env.FH_SESSION_DIAG === '1') {
 }
 async function selectBrowserScope() {
   let session;
-  try {session=await fhReadSession(ev,{loginAccount:LOGIN_ACCOUNT,idAnchor:String(process.env.FH_ID_ANCHOR || fhNode?.idAnchor || ''),scope:(process.env.FH_LOGIN_PROBE==='1'||process.env.FH_SCOPE_DISCOVER==='1') ? null : requestedScope,authOnly:process.env.FH_LOGIN_PROBE==='1'});}
+  try {session=await fhReadSession(ev,{loginAccount:LOGIN_ACCOUNT,idAnchor:String(process.env.FH_ID_ANCHOR || fhNode?.idAnchor || ''),scope:(process.env.FH_LOGIN_PROBE==='1'||process.env.FH_SCOPE_DISCOVER==='1') ? null : requestedScope,authOnly:process.env.FH_LOGIN_PROBE==='1',appType:process.env.FH_APP_TYPE});}
   catch(e){if(process.env.FH_SCOPE_DISCOVER==='1'){console.log(JSON.stringify({ok:false,error:e.code,detail:e.message}));if(_ws)_ws.close();await flushExit(0);}die(e.code==='login-required'?3:4,e.message);}
   if (process.env.FH_LOGIN_PROBE === '1') {console.log(JSON.stringify({ok:true,whoami:session.whoami,detail:'凤凰网当前账号登录态有效'}));if(_ws)_ws.close();await flushExit(0);}
   if (process.env.FH_SCOPE_DISCOVER === '1' || (process.env.FH_POOL_PROBE==='1' && !FH_MP)) {console.log(JSON.stringify({...session,manualLogin:true}));if(_ws)_ws.close();await flushExit(0);}

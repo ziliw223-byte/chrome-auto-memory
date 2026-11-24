@@ -15,7 +15,7 @@ import { yyRuleFromId, yyPoolCandidates, yyWhoami, yyReadSession, yyRechargeName
 import { readBrowserSnapshot } from './browser-session-state.mjs';
 import { yySnapshotAuth, yyRuntimeConfig, yyValidatePoolCandidates } from './yy-runtime-config.mjs';
 import { createHash } from 'node:crypto';
-import { yyDouyinLaunch } from './yy-launch.mjs';
+import { yyDouyinLaunch, yyWechatLaunch } from './yy-launch.mjs';
 import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗（页内注入段用同款内联实现，见 2.4）
 // 2026-11-17 恢复 L1：A/B 常规原配置与自建账户池共用跑手；NB 保持关闭。
 // 2026-11-19 作者令（机器C 宜阅接入续·授权「探针 + 选档建链都放」）——C 放开两档：
@@ -72,6 +72,8 @@ const rbRaw = String(CFG.reportBehavior ?? '').trim();
 const REPORT_BEHAVIOR = /^[1-4]$/.test(rbRaw) ? +rbRaw : (RB_TEXT_MAP[rbRaw] || 0);
 const YRULE = POOL_PROBE ? null : YNODE ? yyRuleFromId(YNODE.callback.id) : { hour: String(CFG.reportX), type: Number(REPORT_BEHAVIOR), rules: [{ min: 0, max: 100 * Number(CFG.reportMax), proportion: CFG.ratio }] };
 const YREMARK = YSET ? `${edan('yiyue')}+${holder()}+${BOOK}${YSET.chanSfx}` : null;
+const YY_APP_TYPE = process.env.YY_APP_TYPE || '';
+const yyLaunch = YY_APP_TYPE === '1' ? yyWechatLaunch : yyDouyinLaunch;
 const YAPP = POOL_PROBE ? String(process.env.YY_APP || '') : YNODE ? String(YNODE.miniapp) : process.env.YY_APP || miniappOf('宜阅');
 
 let msgId = 0, ws; const pending = new Map();
@@ -220,7 +222,7 @@ async function nodeMain(t0, verifiedAuth = null) {
   if (YSET && yyWhoami(info.data) !== String(YNODE.idAnchor)) return { fatal:'identity', detail:'当前验证会话身份与账户档不符，未重登或回落' };
   const apps = await call('GET', '/tenant/biz/app/list');
   const APP_NAME = YAPP;
-  const appRows = (apps.data || []).filter(a => YSET ? String(a.app_name || '') === APP_NAME : String(a.app_name || '').startsWith(APP_NAME));
+  const appRows = (apps.data || []).filter(a => (!YY_APP_TYPE || String(a.type) === YY_APP_TYPE) && (YSET ? String(a.app_name || '') === APP_NAME : String(a.app_name || '').startsWith(APP_NAME)));
   const app = YSET ? (appRows.length === 1 ? appRows[0] : null) : appRows[0];
   if (!app) return { fatal: 'no-app', detail: '应用列表无「' + APP_NAME + '」' };
   if (String(app.app_id) !== String(H.appId)) {
@@ -351,9 +353,9 @@ async function nodeMain(t0, verifiedAuth = null) {
   if (String(fin.new_recharge_template_id) !== tpl.biz_id + '|' + tpl.template_id) return { fatal: 'assert', detail: '充值模板未生效: ' + fin.new_recharge_template_id };
   // 2.12 作者令：取抖音内容库-启动页面/启动参数，禁止回落 miniprogram_path。
   const cp = await call('GET', '/tenant/link/copy?link_id=' + fin.id);
-  const launch = yyDouyinLaunch(cp.data, fin.id);
-  if (cp.err || launch.error) return { ...out, fatal: 'launch-params', detail: '当前已选应用「' + APP_NAME + '」(type=' + String(app.type) + ') 未返回有效抖音内容库两值；请核对本档原应用后台同链复制弹窗及内容库配置/权限（既有链接 ' + fin.id + ' 保留，禁止重建）: ' + (cp.err || launch.error), linkId: fin.id };
-  else console.error('[yy-node] 抖音内容库投放路径 ' + launch.url);
+  const launch = yyLaunch(cp.data, fin.id);
+  if (cp.err || launch.error) return { ...out, fatal: 'launch-params', detail: '当前已选应用「' + APP_NAME + '」(type=' + String(app.type) + ') 未返回此链路的启动参数；请核对同链复制弹窗及应用配置（既有链接 ' + fin.id + ' 保留，禁止重建）: ' + (cp.err || launch.error), linkId: fin.id };
+  else console.error('[yy-node] 投放路径 ' + launch.url);
   out.linkInfo = { 链接ID: fin.id, 推广链接: fin.link_url, 投放路径: launch.url, 启动页面: launch.page, 启动参数: launch.params, 创建时间: fin.created_at, 模板名称: fin.recharge_template_name, 按链接回传: '已配置(' + fin.report_status + ')' };
   const code = `【T${holder()}-B${ncBook(row.book_name)}-P宜阅-PF中短-E${edan('yiyue')}-FG${fin.id}】`;
   out.contract = { 命名码: code, 推广ID: String(fin.id), 推广链接: launch.url, 启动页面: launch.page, 启动参数: launch.params, 首个付费章: pay, 标号: mark, 书名: row.book_name };
@@ -384,7 +386,7 @@ async function main() {
     if (process.env.YY_POOL_PROBE === '1') {
       // Read only the tested session, after redirects and auth are ready. No login/cache fallback.
       const auth = await yyReadSession(ev, { baseUrl: CFG.baseUrl, expectedIdentity:String(process.env.YY_ID_ANCHOR || '') });
-      const data = await yyPoolCandidates({ baseUrl: auth.origin, token: auth.token, appId: auth.appId, miniapp: process.env.YY_APP || '', includeCallback: false });
+      const data = await yyPoolCandidates({ baseUrl: auth.origin, token: auth.token, appId: auth.appId, miniapp: process.env.YY_APP || '', appType: YY_APP_TYPE, includeCallback: false });
       console.log(JSON.stringify(data));
       await closeTab();
       await new Promise(r => process.stdout.write('', r));
@@ -548,7 +550,8 @@ async function main() {
       if (expected && yyWhoami(info.data) !== expected) return {fatal:'identity',detail:'当前宜阅登录身份与账户池不符，已在建链前拦截'};
       const apps = await call('GET', '/tenant/biz/app/list');
       const APP_NAME = ${JSON.stringify(YAPP)};
-      const app = (apps.data || []).find(a => String(a.app_name || '').startsWith(APP_NAME));
+      const appType = ${JSON.stringify(YY_APP_TYPE)};
+      const app = (apps.data || []).find(a => (!appType || String(a.type) === appType) && String(a.app_name || '').startsWith(APP_NAME));
       if (!app) return { fatal: 'no-app', detail: '应用列表无「' + APP_NAME + '」' };
       if (String(app.app_id) !== String(H.appId)) {
         // 案a 2026-10-16 作者令：以 app 列表按名命中 id 为准并回写 localStorage（B 克隆 profile 的 app_id 是 A 源残留 → 用列表值覆盖；A 侧 721==721 恒等零变化）
@@ -680,10 +683,10 @@ async function main() {
       if (String(fin.new_recharge_template_id) !== tpl.biz_id + '|' + tpl.template_id) return { fatal: 'assert', detail: '充值模板未生效: ' + fin.new_recharge_template_id };
       // 2.12 与 node 通道同源：抖音内容库两字段直接出参，不拆旧小程序路径。
       const cp = await call('GET', '/tenant/link/copy?link_id=' + fin.id);
-      const yyDouyinLaunch = ${yyDouyinLaunch.toString()};
-      const launch = yyDouyinLaunch(cp.data, fin.id);
-      if (cp.err || launch.error) return { ...out, fatal: 'launch-params', detail: '当前已选应用「' + APP_NAME + '」(type=' + String(app.type) + ') 未返回有效抖音内容库两值；请核对本档原应用后台同链复制弹窗及内容库配置/权限（既有链接 ' + fin.id + ' 保留，禁止重建）: ' + (cp.err || launch.error), linkId: fin.id };
-      else log('抖音内容库投放路径 ' + launch.url);
+      const yyLaunch = ${yyLaunch.toString()};
+      const launch = yyLaunch(cp.data, fin.id);
+      if (cp.err || launch.error) return { ...out, fatal: 'launch-params', detail: '当前已选应用「' + APP_NAME + '」(type=' + String(app.type) + ') 未返回此链路的启动参数；请核对同链复制弹窗及应用配置（既有链接 ' + fin.id + ' 保留，禁止重建）: ' + (cp.err || launch.error), linkId: fin.id };
+      else log('投放路径 ' + launch.url);
       out.linkInfo = { 链接ID: fin.id, 推广链接: fin.link_url, 投放路径: launch.url, 启动页面: launch.page, 启动参数: launch.params, 创建时间: fin.created_at, 模板名称: fin.recharge_template_name, 按链接回传: '已配置(' + fin.report_status + ')' };
       const code = '【T${holder()}-B' + ncBk(row.book_name) + '-P宜阅-PF中短-E${edan('yiyue')}-FG' + fin.id + '】';
       out.contract = { 命名码: code, 推广ID: String(fin.id), 推广链接: launch.url, 启动页面: launch.page, 启动参数: launch.params, 首个付费章: pay, 标号: mark, 书名: row.book_name };
@@ -719,7 +722,7 @@ if (process.env.YY_APPS_PROBE === '1') {
   const start = Date.now();
   const auth = yySnapshotAuth(readBrowserSnapshot(PROJ,ticketKey),ACC_IN,YNODE.idAnchor);
   if (VALIDATE_ONLY) {
-    const candidates = await yyPoolCandidates({baseUrl:auth.origin,token:auth.token,appId:auth.appId,miniapp:YNODE.miniapp,includeCallback:false});
+    const candidates = await yyPoolCandidates({baseUrl:auth.origin,token:auth.token,appId:auth.appId,miniapp:YNODE.miniapp,appType:YY_APP_TYPE,includeCallback:false});
     yyValidatePoolCandidates(candidates,YNODE);
     console.log(JSON.stringify({ok:true,validation:'yy-before-business-write',businessWrites:0}));
   } else {

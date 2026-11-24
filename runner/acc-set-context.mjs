@@ -23,10 +23,10 @@ export function deliveryCidEntry(entry, cid) {
   return { ...entry, cid: group.id, cidIdentity: group.identity, cidBindingsDigest:setDigest(group.awemeBindings || {}), pool: group.pool, awemeBindings: group.awemeBindings };
 }
 export function linkDigest(entry, platform) {
-  return setDigest({ instanceId: poolInstance(entry) === 'legacy:' + entry.id ? undefined : poolInstance(entry), operatorName: entry.deliveryPreset?.operatorName, id: entry.id, acc: entry.acc, chain: entry.chain, edan: entry.edan, namingEdan: entry.namingEdan, chanSfx: entry.chanSfx, platform, node: entry.plats?.[platform] });
+  return setDigest({ instanceId: poolInstance(entry) === 'legacy:' + entry.id ? undefined : poolInstance(entry), operatorName: entry.deliveryPreset?.operatorName, id: entry.id, acc: entry.acc, chain: entry.chain, edan: entry.edan, namingEdan: entry.namingEdan, chanSfx: entry.chanSfx, route: entry.route, platform, node: entry.plats?.[platform] });
 }
 function executionHash(entry, platform, deliveryPreset) {
-  return setDigest({ deliveryPreset, link: linkDigest(entry, platform), libIn: entry.libIn !== false, libId: entry.libId, cidIdentity: entry.cidIdentity, cidBindingsDigest:entry.cidBindingsDigest, template: entry.clTpl?.[platform], templateBinding: entry.templateBindings?.[platform], pool: entry.pool, nbMode: entry.nbMode, sysCred: entry.sysCred });
+  return setDigest({ deliveryPreset, link: linkDigest(entry, platform), libIn: entry.libIn !== false, libId: entry.libId, ingestPrices: entry.ingestPrices, cidIdentity: entry.cidIdentity, cidBindingsDigest:entry.cidBindingsDigest, template: entry.clTpl?.[platform], templateBinding: entry.templateBindings?.[platform], pool: entry.pool, nbMode: entry.nbMode, sysCred: entry.sysCred });
 }
 export function executionDigest(entry, platform) {
   const preset = entry.deliveryPreset;
@@ -99,7 +99,7 @@ export function cleanL1BusinessEnv(inherited, overrides) {
   const env = { ...inherited };
   for (const k of ['L1_ACC_SET_CONTEXT', 'L1_ACC_SET', 'L1_CHAIN']) delete env[k];
   if (overrides.L1_ACC_SET_CONTEXT) {
-    for (const k of ['ZH_APP','ZH_APP_TYPE','ZH_CALLBACK','ZH_TPL','ZH_TPL_ID','ZH_MEDIA','QM_APP','QM_TPL','QM_PRICE','QM_POSTBACK','GAIA_APP','FQ_APP_NAME','FQ_CB_NAME','FQ_RC_NAME','FQ_TOTAL_PRICE','FQ_KW_PRICE','FQ_MARK','FQ_FIRST_PAID','JZ_PAY_EPISODE','JZ_PAY_AMOUNT','YY_APP','FH_APP']) delete env[k];
+    for (const k of ['ZH_APP','ZH_APP_TYPE','ZH_ROUTE_APP_TYPE','GAIA_APP_TYPE','FQ_APP_TYPE','YY_APP_TYPE','FH_APP_TYPE','ZH_CALLBACK','ZH_TPL','ZH_TPL_ID','ZH_MEDIA','QM_APP','QM_TPL','QM_PRICE','QM_POSTBACK','GAIA_APP','FQ_APP_NAME','FQ_CB_NAME','FQ_RC_NAME','FQ_TOTAL_PRICE','FQ_KW_PRICE','FQ_MARK','FQ_FIRST_PAID','JZ_PAY_EPISODE','JZ_PAY_AMOUNT','YY_APP','FH_APP']) delete env[k];
   }
   Object.assign(env, overrides);
   const snapshot = readRunContext(env);

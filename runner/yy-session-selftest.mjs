@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { yyPageAuth, yyReadSession, yyPoolCandidates } from './yy-pool-params.mjs';
-import { yyDouyinLaunch } from './yy-launch.mjs';
+import { yyDouyinLaunch, yyWechatLaunch } from './yy-launch.mjs';
 import fs from 'node:fs';
 let checks = 0;
 const fixtureToken = 'fixture-only-token-for-session-tests';
@@ -63,6 +63,12 @@ const launchFixture = { miniprogram_path: 'pages/reader/reader?link_id=111', sta
   dy_start_path: 'pages/douyin/index', dy_start_params: 'link_id=222&payload=%7B%22a%22%3A1%7D&x=a%2Bb' };
 const expectedLaunch = { page: launchFixture.dy_start_path, params: launchFixture.dy_start_params,
   url: launchFixture.dy_start_path + '?' + launchFixture.dy_start_params, error: '' };
+const wechat = vm.runInNewContext('(' + yyWechatLaunch.toString() + ')', { URLSearchParams });
+for (const parse of [yyWechatLaunch, wechat]) {
+  assert.equal(parse(launchFixture, '111').url, launchFixture.miniprogram_path); checks++;
+  assert.match(parse(launchFixture, '222').error, /link_id/); checks++;
+  assert.match(parse({ miniprogram_path: 'pages/reader/index?link_id=111&link_id=111' }, '111').error, /link_id/); checks++;
+}
 const injectedLaunch = vm.runInNewContext('(' + yyDouyinLaunch.toString() + ')');
 for (const parse of [yyDouyinLaunch, injectedLaunch]) {
   assert.deepEqual(JSON.parse(JSON.stringify(parse(launchFixture, '222'))), expectedLaunch); checks++;
@@ -91,7 +97,7 @@ const responses = [ { data: launchFixture }, { data: missingDyFixture },
 for (const block of [nodeBlock, pageBlock]) {
   for (const response of responses) {
     let requests = 0;
-    const context = { yyDouyinLaunch, fin: { id: '222', link_url: 'https://fixture.invalid/short' },
+    const context = { yyLaunch: yyDouyinLaunch, yyDouyinLaunch, fin: { id: '222', link_url: 'https://fixture.invalid/short' },
       row: { book_name: 'fixture book' }, BOOK: 'fixture book', pay: 3, mark: 1, out: { row: { book_name: 'fixture book' }, chapters: { pay: 3 } },
       holder: () => 'fixture holder', ncBook: b => b, ncBk: b => b, edan: () => 'fixture edan',
       APP_NAME: 'fixture app', app: { type: 1 },

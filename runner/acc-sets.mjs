@@ -476,6 +476,22 @@ export function validateSysCred(sc) {
   return null;
 }
 
+function validateDeliveryRoute(entry) {
+  if (entry.route !== undefined && !['wechat', 'douyin'].includes(entry.route)) return '请选择微链路或抖链路';
+  if (entry.route === 'wechat' && entry.libIn !== true) return '微链路必须入库';
+  const prices = entry.ingestPrices;
+  if (prices == null) return entry.route === 'wechat' ? '请填写微链路的入库充值参数' : null;
+  const fields = ['chapter', 'max', 'min', 'suggest'];
+  if (fields.some(key => !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(String(prices[key] ?? '')) ||
+      !Number.isFinite(Number(prices[key])) || Number(prices[key]) <= 0)) {
+    return '入库充值参数须为大于 0 的金额，最多两位小数';
+  }
+  if (Number(prices.min) > Number(prices.suggest) || Number(prices.suggest) > Number(prices.max)) {
+    return '入库充值须满足最小充值 ≤ 推荐充值 ≤ 最大充值';
+  }
+  return null;
+}
+
 /** 整档校验（create/update 共用）；existingIds=同账号其它档 id（防撞 bid-1 与重复） */
 export function validateBSet(e, existingIds = [], { credentialsOnly = false } = {}) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return 'bad-root';
@@ -497,6 +513,8 @@ export function validateBSet(e, existingIds = [], { credentialsOnly = false } = 
   if (name !== setName(chain, edan)) return `name 须=「链-面板」（作者裁决1）：应为 ${setName(chain, edan)}，实为「${name}」`;
   const sfx = String(e.chanSfx || '').trim();
   if (!B_SFX_RE.test(sfx)) return `chanSfx 须形如 -b2（防同书跨档 12h 撞名 + handoff 分键）：「${sfx}」`;
+  const routeError = validateDeliveryRoute(e);
+  if (routeError) return routeError;
   const lib = String(e.libId || '').trim();
   // 2026-11-17 作者令⑦「是否入库都必填商品库ID」（推翻 2026-11-14「libIn=false → libId 须留空」）：
   //   libIn 只决定 L2 分支（是=送L4前走巨量入库两段式；否=跳过入库、L4 商品×抖音号轮换），两档都必须给库 ID；
@@ -617,6 +635,15 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     if (all.some(row => row.id !== e.id && (row.loginName || row.name) === loginName)) throw Error('档位显示名已使用');
     const preset = e.deliveryPreset === undefined ? previous?.deliveryPreset : normalizeDeliveryPreset(e.deliveryPreset);
     const saved = { ...(previous || shell), instanceId: previous ? poolInstance(previous) : randomUUID(), loginScope: previous ? previous.loginScope || previous.id : randomUUID(), ...(preset && { deliveryPreset: preset }), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
+    if (e.route !== undefined && previous && e.route !== previous.route) throw Error('已保存档的投放链路不可更换，请新建账户档');
+    if (e.route !== undefined) {
+      saved.route = e.route;
+      saved.libIn = e.libIn === true;
+    }
+    if (e.ingestPrices === null) delete saved.ingestPrices;
+    else if (e.ingestPrices !== undefined) saved.ingestPrices = e.ingestPrices;
+    const routeError = validateDeliveryRoute(saved);
+    if (routeError) throw Error(routeError);
     if (e.namingEdan !== undefined) {
       const value = typeof e.namingEdan === 'string' ? e.namingEdan.trim() : '';
       if (!value || value.length > 12 || /[【】\p{Cc}\p{Zl}\p{Zp}]|-FG/u.test(value)) {

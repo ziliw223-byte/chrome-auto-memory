@@ -45,6 +45,7 @@ const PORT = +(process.env.FQ_PORT || portOf(9234)); // 2026-10-16：ACCOUNT=B �
 const BASE = 'https://www.changdupingtai.com';
 // 2026-10-15 作者令 A：自动开页/启动 start URL 一律用控制台路由（登录页出生会让「pathname 含 /login 即判失效」的旧判据误炸 exit 3——无头化后实测踩中）
 const OPEN_U = `${BASE}/sale/monitor/center`;
+const FQ_APP_TYPE = process.env.FQ_APP_TYPE || '';
 const APP_NAME = LIST_APP ? '' : (process.env.FQ_APP_NAME || miniappOf('番茄') || '跃雾小说'); // 2026-11-02 作者令番茄 A/B 全换 yifen6149/跃雾小说（原 A=渐吾、B=椰辰读读 作废；miniappOf 已带 l1-params 覆盖）
 const OPERATOR = process.env.FQ_OPERATOR || holder(); // A=汪自立 / B=向子龙（推广链名称必含主体，2026-10-16 双账号）
 const PROMO_ID_ARG = process.env.FQ_PROMOTION_ID || '';
@@ -176,11 +177,11 @@ if (pkj && (+pkj.code === 4001 || /User not login/i.test(String(pkj.message || '
 console.error(`登录态 OK（应用清单实测通过，共 ${apps.length} 个应用）`);
 // 新账号发现小程序时只取已登录账号的应用清单，不要求命中旧默认应用。
 if (LIST_APP) {
-  console.log(JSON.stringify({ 应用清单: apps.map(a => ({ 名: String(a.app_name), id: String(a.app_id || ''), type: a.app_type })) }));
+  console.log(JSON.stringify({ 应用清单: apps.filter(a => !FQ_APP_TYPE || String(a.app_type) === FQ_APP_TYPE).map(a => ({ 名: String(a.app_name), id: String(a.app_id || ''), type: a.app_type })) }));
   process.stdout.write('', () => process.exit(0));
   await new Promise(() => {});
 }
-const acands = apps.filter(a => a.app_name === APP_NAME);
+const acands = apps.filter(a => a.app_name === APP_NAME && (!FQ_APP_TYPE || String(a.app_type) === FQ_APP_TYPE));
 if (!acands.length) await die(6, `应用清单里没有「${APP_NAME}」（共 ${apps.length} 个：${apps.map(a => a.app_name).join('/')}）`);
 // 渐吾（长篇）：优先 app_type=12 且 novel_genre_tag=2（长篇）
 const app = acands.find(a => +a.app_type === 12 && +a.novel_genre_tag === 2) || acands[0];

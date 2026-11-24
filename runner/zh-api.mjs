@@ -58,7 +58,7 @@ const ZH_SET = bSetActive(acc(), NB_CHAIN ? 'nb' : 'std');
 const ZH_SET_NODE = ZH_SET ? bSetPlatNode(ZH_SET, '知乎') : null; // 2026-11-01 上移至此：B NB 按链切小程序，须先于 WANT_APP 求值
 // ★ 2026-11-02 作者令「A侧常规改成这个」：A std 资产类型切**抖音小程序**（l1-params 知乎.A.std.appType，与新小程序茯神草阅读配套）；
 //   A NB=微信小程序（栀清短篇）→ nb 链单列 appType=微信小程序。链级未列时回落下方硬编码分档（B/C/T1 零变化）。
-let WANT_APP_TYPE = ZH_SET ? (ZH_SET_NODE.appType || '') : (process.env.ZH_APP_TYPE || l1AppType('知乎', acc(), NB_CHAIN ? 'nb' : 'std') || (isB1() ? '微信小程序' : (isB() ? '抖音小程序' : '微信小程序')));
+let WANT_APP_TYPE = process.env.ZH_ROUTE_APP_TYPE || (ZH_SET ? (ZH_SET_NODE.appType || '') : (process.env.ZH_APP_TYPE || l1AppType('知乎', acc(), NB_CHAIN ? 'nb' : 'std') || (isB1() ? '微信小程序' : (isB() ? '抖音小程序' : '微信小程序'))));
 const WANT_APP = ZH_SET ? l1Miniapp('知乎', acc(), NB_CHAIN ? 'nb' : 'std') : (process.env.ZH_APP || l1Miniapp('知乎', acc(), NB_CHAIN ? 'nb' : 'std') || (isB1() ? (NB_CHAIN ? '栀清短篇' : (miniappOf('知乎') || '忍冬短篇')) : (isB() ? '茯神草阅读(IAP)' : (CFG.miniProgram || '栀清短篇')))); // 2026-11-02 l1-params 优先
 const WANT_MEDIA = ZH_SET ? (ZH_SET_NODE.media || '头条媒体渠道') : (process.env.ZH_MEDIA || '头条媒体渠道');
 // 2026-10-23 三账号 C（王伟）：回传=卡50(ID 2047119297751823522)/支付模板=菠萝微小(ID 24581)，产品=菠萝短篇（读 config-zhihu-c.json miniProgram）
@@ -271,9 +271,9 @@ const zhBad = r => r.status === 401 || r.status === 302 || (r.json && (r.json.co
 // ── 2. 解析目标产品 app_id（查书接口 app_id 必填，2026-10-14 实测漏传返回 0 条）──
 const appsR = await api('/api/km-agent/agent/apps');
 const appsRoot = appsR.json?.data?.apps || appsR.json?.apps || [];
-const allApps = appsRoot.flatMap(g => g.data || []);
+const allApps = appsRoot.filter(g => !process.env.ZH_ROUTE_APP_TYPE || g.app_type_name === process.env.ZH_ROUTE_APP_TYPE).flatMap(g => g.data || []);
 if (process.env.ZH_LIST_APP === '1') {
-  console.log(JSON.stringify({ 资产分组: appsRoot.map(g => ({ 产品: (g.data || []).map(a => String(a.app_name || '')) })), 登录身份: ZH_WHO }));
+  console.log(JSON.stringify({ 资产分组: appsRoot.map(g => ({ 组: g.app_type_name, 产品: (g.data || []).map(a => String(a.app_name || '')) })), 登录身份: ZH_WHO }));
   process.stdout.write('', () => process.exit(0));
   await new Promise(() => {});
 }

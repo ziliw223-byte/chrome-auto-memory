@@ -12,6 +12,14 @@ export function loadAutomaticTicket(root,key,platform,account,anchor) {
   return snapshot;
 }
 
+export function gaiaAppType(name, group) {
+  for (const raw of [name, group]) {
+    const types = ['微信小程序', '抖音小程序'].filter(type => String(raw || '').includes(type));
+    if (types.length) return types.length === 1 ? types[0] : '';
+  }
+  return '';
+}
+
 export async function gaiaRequest(ticket,route,options = {}) {
   const url = new URL(route, origins.掌阅);
   if (url.origin !== origins.掌阅 || !url.pathname.startsWith('/gaia/v1/open_api/')) throw Error('gaia-ticket-route-invalid');

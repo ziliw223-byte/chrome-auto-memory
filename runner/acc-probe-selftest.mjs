@@ -71,6 +71,19 @@ context.paramsProbeMiniapp = async () => ({ cands:[{名:'fixture-douyin'}], whoa
 const wrong = await api.accSetProbeMiniapp('七猫','B',{...opts,route:'wechat'});
 check(!wrong.ok && wrong.error==='qm-app-platform-mismatch' && !wrong.miniapp,'七猫 rejects mismatched platform candidates');
 context.paramsProbeMiniapp = async (plat, env) => { calls.push({ plat, env }); return { cands:[{名:'fixture-new-app'}], whoami:'fixture-identity' }; };
+add('掌阅', '', opts.loginAccount, opts.loginPassword, 41201);
+const baseMiniProbe = context.paramsProbeMiniapp;
+context.paramsProbeMiniapp = async () => ({ whoami:'fixture-identity', cands:[
+  {名:'样例微信小程序',组:'付费',类型:'微信小程序'},
+  {名:'样例抖音小程序',组:'付费',类型:'抖音小程序'},
+  {名:'未标识应用',组:'付费',类型:''},
+] });
+for (const [route,type] of [['wechat','微信小程序'],['douyin','抖音小程序']]) {
+  const result = await api.accSetProbeMiniapp('掌阅','B',{...opts,route});
+  check(result.ok && result.appPlatform===type && result.miniapp.length===1 &&
+    result.miniapp[0].类型===type,'掌阅从付费分组按原生应用类型筛出 '+type);
+}
+context.paramsProbeMiniapp = baseMiniProbe;
 const dz = { loginAccounts: { A: 'fixture-slot-A', B: 'fixture-slot-B' }, loginPasswords: { A: 'fixture-pass-A', B: 'fixture-pass-B' } };
 for (const [i, slot] of ['A', 'B'].entries()) add('点众', slot, dz.loginAccounts[slot], dz.loginPasswords[slot], 41100 + i);
 let r = await api.accSetProbePlat('点众', '', 'B', dz);

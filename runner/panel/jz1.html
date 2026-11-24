@@ -1836,7 +1836,7 @@ async function fetchMiniCandidates(plat, btn, current){ // v3 小程序候选探
     const scopeKeys = ['session_distributor_id', 'session_platform_id', 'session_package_value'];
     const matchesSelected = option => option.名 === ndP.miniapp &&
       (plat !== '凤凰网' || scopeKeys.every(key => option.scope?.[key] && option.scope[key] === ndP.fhScope?.[key]));
-    if (['七猫', '凤凰网'].includes(plat) && r.appPlatform && ndP.miniapp && !AF_MP_CAND[plat].some(matchesSelected)) {
+    if (['七猫', '凤凰网', '掌阅'].includes(plat) && r.appPlatform && ndP.miniapp && !AF_MP_CAND[plat].some(matchesSelected)) {
       const node = AF_DRAFT.plats[plat];
       delete node.miniapp;
       if (plat === '凤凰网') delete node.fhScope;

@@ -15,7 +15,7 @@ import { ncBook } from './nc.mjs';
 import { holder, edan, chanName, isB, isC, isT1, acc, miniappOf, l1NbTplOf, assertDNotRunning } from './account.mjs'; // A/B 双账号 2026-10-16；isB/isT1/miniappOf=档位轴 2026-10-21；isC=三账号 2026-10-23；D 守卫 2026-10-23；acc 2026-11-02 三参数真源
 import { l1Callback, l1Recharge, l1Miniapp, l1AppType, l1Chain } from './l1-params.mjs'; // 2026-11-02 三参数真源；l1Chain=账户档定价
 import { loginHeal } from './login-heal.mjs'; // 2026-11-08 登录态自愈·自动填登（四段式第 3 段；滑块/验证码挡路仍 exit 3 停问）
-import { loadAutomaticTicket, gaiaRequest } from './automatic-l1-ticket.mjs';
+import { loadAutomaticTicket, gaiaRequest, gaiaAppType } from './automatic-l1-ticket.mjs';
 import { readRunContext } from './acc-set-context.mjs';
 import { bSetLoginCred } from './acc-sets.mjs'; // 2026-11-15 P2 掉登自愈：档账号密码（两值齐）覆盖 login-heal 的 config 凭据（作者裁定2/6；缺=回落 config 零变化）
 import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗（⚠️ 2026-11-15 加 import 时曾被误挤掉、当日补回——ReferenceError 只在 761 行跑批时爆，--check 抓不到）
@@ -320,9 +320,9 @@ async function apiLoginResolve() {
   let appHit = listTemplates || ticket ? flat.filter(x => x.name === APP) : flat.filter(x => String(x.name || '').includes(APP));
   // 2026-11-09 appType 消歧（掌阅新表「抖音小程序：墨影故事会」）：同名应用跨资产类型多命中时按 l1-params appType 收窄
   const APP_TYPE = process.env.GAIA_APP_TYPE || (listTemplates ? '' : l1AppType('掌阅', acc(), NB_CHAIN ? 'nb' : 'std') || '');
-  if (process.env.GAIA_APP_TYPE) appHit = appHit.filter(x => x.__group.includes(APP_TYPE));
+  if (process.env.GAIA_APP_TYPE) appHit = appHit.filter(x => gaiaAppType(x.name, x.__group) === APP_TYPE);
   else if (appHit.length > 1 && APP_TYPE) {
-    const g = appHit.filter(x => x.__group.includes(APP_TYPE));
+    const g = appHit.filter(x => gaiaAppType(x.name, x.__group) === APP_TYPE);
     if (g.length) { console.error(`[API] 应用「${APP}」跨资产类型 ${appHit.length} 命中 → 按 appType「${APP_TYPE}」收窄 ${g.length} 个（分组: ${appHit.map(x => x.__group || '?').join('/')}）`); appHit = g; }
   }
   if (appHit.length !== 1) die4(`[API] 应用「${APP}」命中 ${appHit.length} 个，候选: ` + flat.map(x => `${x.name}${x.__group ? '[' + x.__group + ']' : ''}`).join(' / ').slice(0, 240));
@@ -528,7 +528,7 @@ async function emitContract(hit, markVal) {
 //   用法：GAIA_LIST_TPL=1 node runner/gaia-run1.mjs <端口> <页面match> <应用搜索词>（书名可省）
 if (process.env.GAIA_LIST_APP === '1') {
   const { agentId, uid, apps } = await apiLoginResolve();
-  console.log(JSON.stringify({ 应用: apps.map(a => ({ 名: String(a.name || ''), id: String(a.uniq_id || ''), 组: String(a.__group || '') })), 登录身份: { agent_id: String(agentId || ''), uid: String(uid || '') } }));
+  console.log(JSON.stringify({ 应用: apps.map(a => ({ 名: String(a.name || ''), id: String(a.uniq_id || ''), 组: String(a.__group || ''), 类型: gaiaAppType(a.name, a.__group) })), 登录身份: { agent_id: String(agentId || ''), uid: String(uid || '') } }));
   process.stdout.write('', () => process.exit(0));
   await new Promise(() => {});
 } else if (process.env.GAIA_LIST_TPL === '1') {

@@ -140,11 +140,12 @@ try {
     const e4 = entry('B', 'bid-4', 'std'); e4.libIn = false; e4.libId = '';
     assert.match(String(sets.validateBSet(e4, [])), /libId/);
   });
-  check('wechat requires ingest and valid editable amounts', () => {
+  check('wechat requires valid editable amounts only in ingest mode', () => {
     const row = { ...entry('B', 'bid-5', 'std'), route: 'wechat', libIn: true,
       ingestPrices: { chapter: '1', max: '20', min: '9.9', suggest: '9.9' } };
     assert.equal(sets.validateBSet(row), null);
-    assert.match(sets.validateBSet({ ...row, libIn: false }), /必须入库/);
+    assert.equal(sets.validateBSet({ ...row, libIn: false, ingestPrices: null }), null);
+    assert.match(sets.validateBSet({ ...row, libIn: false, ingestPrices: null, libId: '' }), /商品库ID/);
     assert.match(sets.validateBSet({ ...row, ingestPrices: null }), /充值参数/);
     assert.match(sets.validateBSet({ ...row, ingestPrices: { ...row.ingestPrices, suggest: '21' } }), /最大充值/);
     assert.equal(sets.validateBSet({ ...row, route: 'douyin', libIn: false, ingestPrices: null }), null);
@@ -266,9 +267,8 @@ try {
     const old = sets.bSetOf('bid-90','A');
     const request = { ...old, route:'wechat', libIn:true, namingEdan:'微小',
       ingestPrices:{chapter:'1',min:'9.9',suggest:'9.9',max:'20'} };
-    assert.throws(() => sets.accSetsSave({ ...request, libIn:false }, {
-      expectedRevision:old.revision, credentialsOnly:true, customer:true,
-    }), /微链路必须入库/);
+    assert.equal(sets.validateBSet({ ...request, libIn:false, ingestPrices:undefined }, [], {credentialsOnly:true}), null);
+    assert.match(sets.validateBSet({ ...request, ingestPrices:undefined }, [], {credentialsOnly:true}), /入库充值参数/);
     assert.equal(sets.bSetOf('bid-90','A').revision,old.revision);
     sets.accSetsSave(request, {expectedRevision:old.revision, credentialsOnly:true, customer:true});
     const wx = sets.bSetOf('bid-90','A');

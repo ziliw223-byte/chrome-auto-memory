@@ -478,7 +478,7 @@ export function validateSysCred(sc) {
 
 function validateDeliveryRoute(entry) {
   if (entry.route !== undefined && !['wechat', 'douyin'].includes(entry.route)) return '请选择微链路或抖链路';
-  if (entry.route === 'wechat' && entry.libIn !== true) return '微链路必须入库';
+  if (entry.route === 'wechat' && entry.libIn === false) return null;
   const prices = entry.ingestPrices;
   if (prices == null) return entry.route === 'wechat' ? '请填写微链路的入库充值参数' : null;
   const fields = ['chapter', 'max', 'min', 'suggest'];

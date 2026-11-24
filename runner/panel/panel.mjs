@@ -2452,11 +2452,12 @@ async function l4Run(v, opt) {
   if ((bsetStd || bsetNb) && !(bsetStd || bsetNb).builtin && (!selectedBinding || selectedBinding.route !== 'zy' || !selectedBinding.strategyId)) return { ok:false, error:'template-binding-required', note:'档模板缺已验证ID绑定，请重新保存账户档；未分配资源/启动跑手' };
   const selectedIngestSet = bsetStd || bsetNb;
   const wechat = selectedIngestSet?.route === 'wechat';
+  const ing1to1 = !!(selectedIngestSet && !selectedIngestSet.builtin && selectedIngestSet.libIn !== false);
   if (wechat !== Boolean(v.promoteLink)) return { ok:false, error:'route-link-mismatch', note:'推广链接格式与账户链路不符，请从 L1 重新送入' };
   if (wechat && selectedBinding?.wholePromotionLink !== true) return { ok:false, error:'wechat-template-path-mode', note:'请重新校验微链路模板，路径参数须为「手动填写」和「按商品」' };
-  if (windowsCustomer && wechat && !/^\d+$/.test(v.ingestEbpId || '')) return { ok:false, error:'ingest-organization-required', note:'缺少微链路入库时读取的巨量组织，请从 L1 重新送入' };
+  if (windowsCustomer && wechat && ing1to1 && !/^\d+$/.test(v.ingestEbpId || '')) return { ok:false, error:'ingest-organization-required', note:'缺少微链路入库时读取的巨量组织，请从 L1 重新送入' };
   if (!systemLoginConfigured(selectedIngestSet, 'cl')) return { ok:false, error:'delivery-login-required', note:'创量账号已变更，请在书单出参登录并保存投放设置' };
-  if (selectedIngestSet && !selectedIngestSet.builtin && selectedIngestSet.libIn !== false && !String(v.productId || '').trim()) return { ok: false, error: 'ingest-receipt-required', note: '本档启用入库，缺本行商品ID，未分配端口或商品组合' };
+  if (ing1to1 && !String(v.productId || '').trim()) return { ok: false, error: 'ingest-receipt-required', note: '本档启用入库，缺本行商品ID，未分配端口或商品组合' };
   const combo = await import('../combo.mjs');
   // 2026-11-09 C·NB 走智擎 cl-run4（CL_VARIANT=NB），**不经 cl-std-nb**（design §5.1）
   // 2026-11-09 作者拍板「走推荐」（谢雨洁机接线）：**客户机 NB 同走智擎 cl-run4**——cl-std-nb 读的是
@@ -2530,8 +2531,6 @@ async function l4Run(v, opt) {
   // 2026-11-17 令⑦ L4 商品口径（作者裁决「入库书行 1:1 直选、只轮抖音号」）：
   //   档 libIn=是 且行带入库回执 productId → 商品=入库书行 1:1（noProductTable 档：不读商品表、不占商品格、只轮抖音号轴）；
   //   档 libIn=否 → 商品×抖音号双轴轮换（读档库商品表）；无档/bid-1 → 现行为逐字节零变化。
-  const ing1to1 = !!(_bsPre && !_bsPre.builtin && _bsPre.libIn !== false);
-  if (ing1to1 && !String(v.productId || '').trim()) return { ok: false, error: 'ingest-receipt-required', note: '本档启用入库，L4须携带本行入库商品ID；禁止改用旧商品表' };
   if (useSetLib && !ing1to1 && !fs.existsSync(cf.libFile)) {
     return { ok: false, error: 'acc-set-lib-missing', note: `档分商品表缺失（${path.basename(cf.libFile)}）——回「档管理」点「重导商品表」修复；禁回落现表禁带病跑` };
   }
@@ -2600,10 +2599,10 @@ async function l4Run(v, opt) {
   if (cb) { base.CL_PRODUCT_ID = cb.productId; base.CL_PRODUCT_NAME = cb.productName; base.CL_DOUYIN = cb.douyin; }
   base.CL_BOUND_AWEME_ID = cb?.awemeId || '';
   base.CL_EXPECT_ADVERTISER = plannedAdvertiser || '';
-  base.CL_EBPID = windowsCustomer && wechat ? v.ingestEbpId : isCNb ? (cfg.nbEbpId || cfg.ebpid) : cfg.ebpid; // C·NB 库属鹏市新组织（1869031332568073）→ 同步任务/组织号按库主走（炫洋茂号同步鹏市新库=错归属嫌疑，2026-11-09 dry 实证修正）；A/B 无键零变化
+  base.CL_EBPID = windowsCustomer && wechat && ing1to1 ? v.ingestEbpId : isCNb ? (cfg.nbEbpId || cfg.ebpid) : cfg.ebpid;
   // 2026-11-14 作者令清理：cid-2 CL_EBPID 覆盖随 cid 定制移除（组织恒走 cfg.ebpid 现值）
   // 2026-11-14 v2：原「B 档可选 ebpId 覆盖」撤销（作者裁决3 澄清字段=LIB_ID 商品库，ebpId 字段随 v1 废除；组织仍走 cfg.ebpid 现值）
-  if ((cid || acc === 'C' || isCNb) && v.productId) base.CL_PRODUCT_ID = v.productId;  // 商品撞名停问的逃生口＋客户机 NB 入库回执直选（cl-run4 CL_PRODUCT_ID 命中即用、未命中报错禁猜）
+  if ((!wechat || ing1to1) && (cid || acc === 'C' || isCNb) && v.productId) base.CL_PRODUCT_ID = v.productId;  // 微链组合商品以分配账为准。
   // 直提使用本行已核验的素材。
   if (Array.isArray(v.matIds) && v.matIds.length) {
     base.CL_MAT_IDS = v.matIds.join(',');

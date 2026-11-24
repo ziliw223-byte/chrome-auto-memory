@@ -3,6 +3,12 @@ import { buildThin } from './cfg2thin.mjs';
 const copy = value => JSON.parse(JSON.stringify(value));
 const invalid = code => { throw Object.assign(new Error('submit-config-invalid:' + code), { exit: 4 }); };
 const present = value => value !== undefined && value !== null && String(value).trim() !== '';
+function splitPromotionLink(link) {
+  const separator = link.indexOf('?');
+  return separator === -1
+    ? { path: link, params: '' }
+    : { path: link.slice(0, separator), params: link.slice(separator + 1) };
+}
 export function buildRuntimeFixture(config, { strategyId = '', bookName = '', wholePromotionLink = false } = {}) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) invalid('config-missing');
   const cfg = copy(config), accounts = cfg.selectAccountList;
@@ -27,10 +33,16 @@ export function buildRuntimeFixture(config, { strategyId = '', bookName = '', wh
   }
   const thin = copy(buildThin(cfg));
   if (wholePromotionLink) {
+    const launch = splitPromotionLink(promotionLink);
+    const keys = accounts.map(a => `${a.advertiser_id}|0`);
     Object.assign(thin.native_anchor_config, {
       micro_game_path_mode: 'by_product',
       micro_game_path_project_map: {},
-      micro_game_path_product_map: Object.fromEntries(accounts.map(a => [`${a.advertiser_id}|0`, promotionLink])),
+      micro_game_path_product_map: Object.fromEntries(keys.map(key => [key, promotionLink])),
+    });
+    Object.assign(thin.micro_link_config, {
+      auto_match_mode: 'by_product',
+      auto_product_map: Object.fromEntries(keys.map(key => [key, launch])),
     });
     delete thin.micro_link_config.auto_path;
     delete thin.micro_link_config.auto_params;
@@ -43,17 +55,22 @@ export function buildRuntimeFixture(config, { strategyId = '', bookName = '', wh
 const queryEntries = value => JSON.stringify([...new URLSearchParams(String(value)).entries()].sort((a,b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])));
 export function assertPreviewLaunch(preview, autoPath, autoParams, promotionLink) {
   if (promotionLink !== undefined) {
-    const separator = promotionLink.indexOf('?');
-    autoPath = separator === -1 ? promotionLink : promotionLink.slice(0, separator);
-    autoParams = separator === -1 ? '' : promotionLink.slice(separator + 1);
+    ({ path: autoPath, params: autoParams } = splitPromotionLink(promotionLink));
   }
   if (!present(autoPath) || autoParams == null) invalid('launch-missing');
   const groups = preview?.preview_area?.projectsByAccount;
   const rows = Array.isArray(groups) ? groups.flatMap(a => Array.isArray(a.projects) ? a.projects : []) : [];
-  if (!rows.length || rows.some(r => {
-    if (promotionLink !== undefined && r.microStartPath === promotionLink && !r.microStartParams) return false;
-    return String(r.microStartPath ?? '') !== String(autoPath) || r.microStartParams == null || queryEntries(r.microStartParams) !== queryEntries(autoParams);
-  }))
-    throw Object.assign(new Error('preview-launch-mismatch:启动页面或完整启动参数回显不一致，禁止提交'), { exit: 4 });
+  const expectedParams = queryEntries(autoParams);
+  const mismatch = rows.findIndex(row => {
+    if (promotionLink !== undefined && row?.microStartPath === promotionLink && (row.microStartParams == null || row.microStartParams === '')) return false;
+    return String(row?.microStartPath ?? '') !== String(autoPath) || row?.microStartParams == null || queryEntries(row.microStartParams) !== expectedParams;
+  });
+  if (!rows.length || mismatch >= 0) {
+    const row = rows[mismatch];
+    const detail = rows.length
+      ? `项目 ${mismatch + 1}/${rows.length}：路径${!present(row?.microStartPath) ? '缺失' : row.microStartPath === autoPath ? '一致' : '不同'}，参数${row?.microStartParams == null ? '缺失' : queryEntries(row.microStartParams) === expectedParams ? '一致' : '不同'}`
+      : '没有项目回显';
+    throw Object.assign(new Error('preview-launch-mismatch:' + detail + '，禁止提交'), { exit: 4 });
+  }
   return true;
 }

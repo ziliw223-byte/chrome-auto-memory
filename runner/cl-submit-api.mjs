@@ -750,6 +750,9 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
 
     const bookVars = { namingCode, materials: mats, products, autoPath: wholePromotionLink ? null : autoPath, autoParams: wholePromotionLink ? null : autoParams, awemes }; // 五变量（P4 根治＋B 解禁补 awemes）
     const payload = applyBookVars(thinTpl, { ...bookVars, expandGroups: false }); // 薄档：groups 不带三桶（真身对齐）
+    if (wholePromotionLink) {
+      console.log(`[微链路预览] 整链 ${Object.keys(payload.native_anchor_config.micro_game_path_product_map).length} 行，按商品展示 ${Object.keys(payload.micro_link_config.auto_product_map).length} 行`);
+    }
     // ② preview（只读）
     console.log('[api] POST preview …');
     const pv = await requestPreview(ev, envelope(payload));

@@ -1,4 +1,4 @@
-import { resolveTemplate, assertTemplateStructure } from './template-binding.mjs';
+import { resolveTemplate, assertTemplateStructure, supportsWholePromotionLink } from './template-binding.mjs';
 // The runner's actual read-only probe logic; transport is injected for isolated regression checks.
 export function responseRows(reply) {
   if (!reply || typeof reply !== 'object') throw new Error('invalid-api-response');
@@ -110,7 +110,7 @@ export async function runSetProbe(kind, input, call) {
     if (reply && 'code' in reply && Number(reply.code) !== 0) throw new Error('template-detail-business-error');
     const detail = reply?.data && typeof reply.data === 'object' ? reply.data : reply;
     assertTemplateStructure(detail, wanted);
-    bindings.push({ requestedName: wanted, name: selected.name, strategyId: selected.strategyId, route: 'zy' });
+    bindings.push({ requestedName: wanted, name: selected.name, strategyId: selected.strategyId, route: 'zy', ...(supportsWholePromotionLink(detail.configAreaData.nativeAnchor) && { wholePromotionLink: true }) });
   }
   return { ok: true, kind, scanned: rows.length, total: rows.length, missing, bindings };
 }

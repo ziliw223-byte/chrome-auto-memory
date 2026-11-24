@@ -78,7 +78,7 @@ export function makeRunContext(entry, { acc, id, chain, platform } = {}) {
   delete copy.awemeBindings; // L4 passes the allocated ID; keep the full roster out of child environments.
   const digest = setDigest(copy);
   return { entry: freeze(copy), digest, encoded: Buffer.from(JSON.stringify({ entry: copy, digest, platform })).toString('base64'),
-    public: { id, acc, chain, platform, ...(copy.cid && { cid:copy.cid }), instanceId: poolInstance(copy), digest: linkDigest(copy, platform), executionDigest: executionDigest(copy, platform), libIn: copy.libIn !== false, libId: String(copy.libId || ''), miniapp: String(node.miniapp || '') } };
+    public: { id, acc, chain, platform, ...(copy.route && { route:copy.route }), ...(copy.cid && { cid:copy.cid }), instanceId: poolInstance(copy), digest: linkDigest(copy, platform), executionDigest: executionDigest(copy, platform), libIn: copy.libIn !== false, libId: String(copy.libId || ''), miniapp: String(node.miniapp || '') } };
 }
 let lastEncoded = '', lastSnapshot = null;
 export function readRunContext(env = process.env) {

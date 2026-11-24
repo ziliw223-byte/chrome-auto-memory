@@ -28,7 +28,7 @@
     return transaction(['queue'], tx => {
       const store = tx.objectStore('queue');
       for (const row of rows) {
-        if (!row || !row.book || !row.nc || !row.page) throw new Error('队列行缺少 L1 契约');
+        if (!row || !row.book || !row.nc || !(row.promoteLink || row.page)) throw new Error('队列行缺少 L1 契约');
         const key = keyOf(row), request = store.get(key);
         request.onsuccess = () => { if (!request.result) store.put({ key, row, state: 'pending', at: Date.now() }); };
       }

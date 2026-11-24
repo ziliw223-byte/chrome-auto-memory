@@ -866,6 +866,9 @@ const ebpWechatApp = async (wantName, wantIid = '') => {
   console.log(`  [小程序取数] ${wantName} → 自动判据 instance_id=${a.instance_id}（权威表无此名，请回填）`);
   return { id: a.id, instance_id: String(a.instance_id), user_name: a.user_name };
 };
+if (B_SET?.route === 'wechat' && (process.env.CL_UI === '1' || process.env.CL_SUBMIT === '1')) {
+  stop('微链路须通过创量 API 保存整条推广链接', 4);
+}
 if ((http || process.env.CL_SUBMIT === '1') && process.env.CL_UI === '1') stop('submit-config-invalid:自动提交需要 API 配置', 2);
 if (process.env.CL_UI !== '1') {
   let saved = false;
@@ -980,7 +983,7 @@ if (process.env.CL_UI !== '1') {
     extractExactIds(__clRaw, det); // 2026-11-03：ZERO_RW 下 product_id 直取自模板 detail，大数经 raw 保真（原仅 getProductList 调用点修精度）
     const cfg = det.configAreaData;
     if (!cfg) throw new Error('detail 无 configAreaData');
-    if (B_SET) assertTemplateStructure(det, TPL_NAME);
+    if (B_SET) assertTemplateStructure(det, TPL_NAME, { wholePromotionLink: B_SET.route === 'wechat' });
     mark('detail');
     // 1b. 小程序（2026-10-24 作者令改：传参+跑手改写，且**只能用升级版资产的小程序**）
     //   目标名/实例按**变体**分流：
@@ -1591,6 +1594,7 @@ if (process.env.CL_UI !== '1') {
       console.error(`${ROTATE ? '轮换档（C·NB 账户轮换）' : `换套档（${STD_SET_ID} 常规前50）`}不回落 UI（UI 表单未换号会存错账户）——快败 exit 1 待重跑`);
       ws?.close(); process.exit(1);
     }
+    if (B_SET?.route === 'wechat') stop('微链路需要按商品写入完整推广链接，未回落 UI', 4);
     console.error('回落 UI 路径（原流程不变）');
   }
 }

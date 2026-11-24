@@ -1,12 +1,21 @@
 // Shared by the manual handoff and the automatic follow queue.
-export function l4ContractFields(contract, platform) {
+export function isWholePromotionLink(link) {
+  return typeof link === 'string' && /^pages\/[^\s?]+(?:\?[^\s]+)?$/u.test(link);
+}
+
+export function l4ContractFields(contract, platform, route) {
   const { 启动页面: page, 启动参数: params, 命名码: nc } = contract || {};
   const key = contract?.槽位键 ?? contract?.槽位;
+  const slot = platform === 'dz' && /^[AB]$/.test(String(key)) ? key : '';
+  if (route === 'wechat') {
+    const link = String(contract?.推广链接 || '').trim();
+    return { promoteLink: isWholePromotionLink(link) ? link : '', nc: String(nc || ''), slot };
+  }
   return {
     page: String(page || ''),
     params: String(params || ''),
     nc: String(nc || ''),
-    slot: platform === 'dz' && /^[AB]$/.test(String(key)) ? key : '',
+    slot,
   };
 }
 

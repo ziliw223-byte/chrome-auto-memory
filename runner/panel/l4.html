@@ -910,8 +910,7 @@ function renderQueue(){
     </tr>
     <tr id="q-details-${i}"${expanded ? '' : ' hidden'}>
       <td></td><td colspan="4"><dl class="q-details">
-        <dt>启动页面</dt><dd>${esc(r.page || '—')}</dd>
-        <dt>启动参数</dt><dd>${esc(r.params || '—')}</dd>
+        ${r.promoteLink ? `<dt>推广链接</dt><dd>${esc(r.promoteLink)}</dd>` : `<dt>启动页面</dt><dd>${esc(r.page || '—')}</dd><dt>启动参数</dt><dd>${esc(r.params || '—')}</dd>`}
         <dt>命名码</dt><dd>${esc(r.nc || '—')}</dd>
       </dl></td>
     </tr>`;
@@ -975,7 +974,7 @@ async function recoverL4Row(row){
       body:JSON.stringify({ recoveryId:claim.recoveryId, clientRunId:claim.clientRunId, action:claim.action, confirmReal:true, scheduledAt,
         ...(claim.action === 'create-retry' && row.matGroupIds?.length ? { retryGroups:{ ids:row.matGroupIds, names:row.matGroupNames } } : {}),
         ...(!claim.recoveryId && claim.action === 'reconcile' ? { legacy:{
-          row:{book:row.book,page:row.page,params:row.params,platform:row.plat,chain:row.chain,nc:row.nc,slot:row.slot,
+          row:{book:row.book,page:row.page,params:row.params,promoteLink:row.promoteLink,platform:row.plat,chain:row.chain,nc:row.nc,slot:row.slot,
             productId:row.productId,ingest:row.ingest,...materialFields(row)}, acc:row.acc || acc(),route:row._receipt?.route || route(),
           accSet:row.accSet || '',accSetContext:row.accSetContext || null,strategyId:row._receipt?.strategyId || '',
           autoSubmit:row._receipt?.autoSubmit } } : {}) }) });
@@ -1524,6 +1523,10 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   if (!rows.length){ $('#msg').textContent = qrows.length ? '没有待创建行；失败行请使用「重试保存 / 继续提交 / 核对结果」' : '待发表格无有效书名'; return; }
   const confirmReal = $('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除（恒真存单路）
   const autoSubmit = !document.documentElement.hasAttribute('data-submit-disabled') && $('#autoSubmit').checked; // One explicit intention for the entire batch.
+  if (autoSubmit && rows.some(row => row.promoteLink)) {
+    $('#msg').textContent = '当前批次包含微链路，请关闭「直接提交广告」后保存策略';
+    return;
+  }
   updateScheduleFields();
   const scheduled = autoSubmit && $('#submitMode').value === 'scheduled';
   if (scheduled && !$('#scheduleTime').reportValidity()) return;
@@ -1583,7 +1586,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
     const ctl = new AbortController(); inflight.add(ctl);   // 急停兜底：在途请求可被统一 abort
     try {
       const resp = await fetch(scheduledAt ? '/api/l4/schedule' : '/api/l4', { method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ row:{ book, page:String(r.page||'').trim(), params:String(r.params||'').trim(), platform:P, chain:C, nc:String(r.nc||'').trim(), slot: r.slot || '',
+        body: JSON.stringify({ row:{ book, page:String(r.page||'').trim(), params:String(r.params||'').trim(), promoteLink:r.promoteLink, platform:P, chain:C, nc:String(r.nc||'').trim(), slot: r.slot || '',
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
@@ -1710,7 +1713,7 @@ function pullInbox(){
     const k = keyOf(r);
     if (seen.has(k)) continue;
     seen.add(k);
-    qrows.push({ book, acc: rAcc, deliveryId: String(r.deliveryId || ''), page: String(r.page || ''), params: String(r.params || ''), nc: String(r.nc || ''),
+    qrows.push({ book, acc: rAcc, deliveryId: String(r.deliveryId || ''), page: String(r.page || ''), params: String(r.params || ''), promoteLink: String(r.promoteLink || ''), nc: String(r.nc || ''),
       plat: r.plat || plat(), chain: r.chain || chain(), slot: /^[AB]$/.test(String(r.slot || '')) ? String(r.slot) : '',
       accSet: String(r.accSet || ''), accSetContext: r.accSetContext || null, l8Follow: r.l8Follow || null,   // 2026-11-14 账户池只认 L1 行载荷（bid/nbid 档随行来；L4 零池选择位）
       // 2026-11-09 C·NB 入库回执（design §3.2/§5.3）：jz1 送L4 前置入库的产物——商品行 ID 直传 L4 CL_PRODUCT_ID

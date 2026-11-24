@@ -8,6 +8,7 @@
 
 | 日期 | 关键词（作者口语/触发词） | 指引入口 | 一句话 |
 |---|---|---|---|
+| 2026-11-24 | 微链路整条推广链接 / 微信模板校验 | `runner/panel/l1-l4-contract.mjs` · `runner/template-binding.mjs` · `runner/cl-run4.mjs` | L1 按单字段送 L4。创量模板路径参数须为手动填写、按商品，策略写入整条推广链接。 |
 | 2026-11-24 | 共享执行位撞端口 / 客户机端口冲突 | `runner/account-session-manager.mjs` · `runner/account-session-runtime.mjs` | Windows 客户版发现共享执行位端口被占用后自动改用空闲端口，保留原监听进程。 |
 | 2026-11-24 | 微链路 / 抖链路 / 入库充值通版 | `runner/panel/jz1.html?view=accounts` 投放账户 · `runner/acc-sets.mjs` · `runner/ocean-add.mjs` | 微链路必入库，抖链路可选入库或排列组合，入库充值参数随账户档传给跑手。 |
 | 2026-11-21 | L1 建链接端口被占用 / 九州点众 port-busy | `runner/panel/panel.mjs` 的 `runL1`、`reserveL1Port` | 同一平台的占口建链在服务端排队，掌阅与宜阅共用队列；临时占用在派发前等待原租约释放。 |

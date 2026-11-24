@@ -469,6 +469,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
 .suite-account-view #accSetForm > :not(:first-child):not(#afLoginCredentials):not(:last-child),
 html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-field:has(:is(#afEdan,#afLib)),
 [data-customer-panel] #l1DeliveryInputs :is(label[for=l1Edan],#l1Edan,label[for=l1LibId],#l1LibId){display:none!important}
+.whole-promotion-link {white-space:normal;overflow-wrap:anywhere;display:block;max-width:32ch}
 #afIngestPrices {display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
 #afIngestPrices label {display:grid;gap:4px}
 #afIngestPrices input {width:100%;min-width:0}
@@ -2447,13 +2448,14 @@ $('#btnHalt').addEventListener('click', async () => {   // 急停（2026-11-09�
 
 /* ── 仓库表格：只读四键 + 每格复制 + 每行清空 + 失败详情 ── */
 let storeRecs = [], ridSeq = 0;
-function storeCell(v, k){
+function storeCell(v, k, showFull = false, colspan = 1){
+  const td = colspan > 1 ? `<td colspan="${colspan}">` : '<td>';
   const s = v == null ? '' : String(v);
-  if (!s) return `<td><span class="dim">—</span></td>`;
+  if (!s) return `${td}<span class="dim">—</span></td>`;
   // 2026-11-04 作者令：启动页面/启动参数/推广链接 表格只显 5 位（悬停 title 与复制 data-cp 仍全量）
-  const short5 = (k === '启动页面' || k === '启动参数' || k === '推广链接');
+  const short5 = !showFull && (k === '启动页面' || k === '启动参数' || k === '推广链接');
   const disp = short5 && s.length > 5 ? s.slice(0, 5) + '…' : s;
-  return `<td><span class="val${short5 ? ' hl short' : ''}" title="${esc(s)}">${esc(disp)}</span><button class="mini cp" data-cp="${esc(s)}">复制</button></td>`;
+  return `${td}<span class="val${showFull ? ' whole-promotion-link' : short5 ? ' hl short' : ''}" title="${esc(s)}">${esc(disp)}</span><button class="mini cp" data-cp="${esc(s)}">复制</button></td>`;
 }
 /* ── 小程序名称列（2026-11-04 作者令「加一列小程序名称，可复制」）：
    真源=runner/l1-params.json 三参数表（客户机=account.json l1 整棵+MINIAPP 补显，/api/l1params 已按模式分流），经现成只读接口页面加载时取一次；
@@ -3048,17 +3050,20 @@ async function authGate(rows) {
 }
 function l4Row(rec, one){
   one = one || {};
-  return { book: rec.book, ...l4ContractFields(one, rec.plat), plat: rec.plat, chain: rec.chain, acc: rec.acc || 'A',
+  return { book: rec.book, ...l4ContractFields(one, rec.plat, outputRoute(rec)), plat: rec.plat, chain: rec.chain, acc: rec.acc || 'A',
     accSet: rec.accSet || '', l8Follow: rec.l8Follow || undefined,
     accSetContext: rec.accSetContext || null,   // 2026-11-13 C·常规 cid-2：本行 L1 所选账户池随载荷进 l4.html（行级；缺=该行在 l4 被 acc-set-required 拦）
     // 2026-11-09 C·NB 入库段所需（design §4）：起始付费章/标号/男女频取自 L1 契约，随行带给 /api/nb-ingest
     startCh: String(one['首个付费章'] ?? ''), mark: String(one['标号'] ?? ''), gender: String(one['男女频'] || '') };
 }
+function outputRoute(rec) {
+  return rec.accSetContext?.route || [...(B_SETS || []), ...(B_NB_SETS || [])].find(set => set.id === rec.accSet && set.acc === rec.acc)?.route;
+}
 function l4Btn(rec, one, si){
   const a = rec.acc || 'A';
   if (!L4_ACCS.includes(a)) return `<span class="dim" title="本机 L4 不服务账号 ${a}（L4_ACCS=${L4_ACCS.join(',')}）——A 在电脑D、B 在机器1、C 在机器C，到对应机器的页面送">L4·${a}</span>`;
   const r = l4Row(rec, one);
-  if (!r.nc || !r.page) return `<span class="dim" title="缺命名码/启动页面，无法送 L4">—</span>`;
+  if (!r.nc || !(r.promoteLink || r.page)) return `<span class="dim" title="缺命名码或有效推广参数，无法送 L4">—</span>`;
   return `<button class="mini" data-to-l4="${rec.rid}" data-si="${si || 0}" title="把本行四键打包送到 L4 出策略页">送L4</button>`;
 }
 // 2026-11-09 RCA 根治：fetch 超时 helper——裸 fetch 无 AbortController 在连接层静默断开时永久挂死
@@ -3209,8 +3214,8 @@ async function sendToL4(rows, isRetry){
   } finally { window._sendingL4 = false; }
 }
 async function sendToL4Inner(rows){
-  const use = (rows || []).filter(r => r && String(r.book || '').trim() && r.nc && r.page && L4_ACCS.includes(['A','B','C'].includes(String(r.acc||'').toUpperCase()) ? String(r.acc).toUpperCase() : 'A'));
-  if (!use.length){ $('#msg').textContent = `没有可送 L4 的出参行（须有命名码 + 启动页面，且账号 ∈ 本机 L4 服务集 ${L4_ACCS.join('/')}）`; return; }
+  const use = (rows || []).filter(r => r && String(r.book || '').trim() && r.nc && (r.promoteLink || r.page) && L4_ACCS.includes(['A','B','C'].includes(String(r.acc||'').toUpperCase()) ? String(r.acc).toUpperCase() : 'A'));
+  if (!use.length){ $('#msg').textContent = `没有可送 L4 的出参行（须有命名码及有效推广参数，且账号 ∈ 本机 L4 服务集 ${L4_ACCS.join('/')}）`; return; }
   // 2026-11-09 两段式改版（docs/NB两段式-全量入库批回查-计划.md）：C·NB／客户机 NB 行改「全量入库 → 一起回查」——
   //   第一段逐本 POST /api/nb-ingest（SKIP_CHECK 档：复用档即时出行 ID、新建档行 ID 延后）；全部跑完后
   //   第二段整批一次 POST /api/nb-verify 回行 ID，命中回填照送 L4、失败集中呈报（成功的照送不挡其余书）。
@@ -3373,7 +3378,7 @@ function storeRowHTML(rec){
     <td>《${esc(rec.book)}》${segs.length > 1 ? `<div class="dim" style="font-size:10.5px">链 ${si + 1}/${segs.length}</div>` : ''}</td>
     <td>${esc(meta)}${segs.length > 1 ? ` <span class="tag">链${si + 1}</span>` : ''}<div class="dim" style="font-size:10.5px">${rec.ms ? (rec.ms / 1000).toFixed(1) + 's' : ''}</div></td>
     <td>${miniappInner(rec.plat, rec.acc, rec.chain, rec)}</td>
-    ${KEY_ORDER.map(k => storeCell(one ? one[k] : null, k)).join('')}
+    ${outputRoute(rec) === 'wechat' ? storeCell(one?.命名码, '命名码') + storeCell(one?.推广链接, '推广链接', true, 3) : KEY_ORDER.map(k => storeCell(one ? one[k] : null, k)).join('')}
     <td>${si === 0 ? del : ''}${l4Btn(rec, one, si)}</td></tr>`).join('');
 }
 // 整体重渲（小程序表 /api/l1params 异步到达后补渲染用）

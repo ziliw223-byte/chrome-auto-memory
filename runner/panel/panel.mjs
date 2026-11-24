@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { candidateCache } from '../l8-candidate-cache.mjs';
 import { DEFAULT_FOLLOW_INTERVAL_SECONDS, NO_APPEND_PROJECT, openAutoFollow, planAutoFollow } from '../l8-auto-follow.mjs';
-import { followContract } from './l1-l4-contract.mjs';
+import { followContract, isWholePromotionLink } from './l1-l4-contract.mjs';
 import { poolBadges } from '../l8-pool-badges.mjs';
 import { followMaterialBook } from './l8-material-title.mjs';
 // 跑书工作台 · 零依赖本地服务（Node ≥ 22）
@@ -1494,6 +1494,10 @@ async function accSetSaveProbes(e, leases = new Map(), tested = null, cidOnly = 
   const t = await run('tpls', names, 'tpls');
   if (!t.ok) return { ...t, note: `创量模板探针失败(${t.stage} exit=${t.exitCode})：${t.note || ''}` };
   if (t.j.missing && t.j.missing.length) return { ok: false, error: 'probe-missing-tpls', missing: t.j.missing, note: `创量未建策略模板：${t.j.missing.join('、')}——先在创量按「链+平台+面板」建好（如 ${names[0]}）再保存` };
+  if (e.route === 'wechat') {
+    const invalid = names.filter(name => !t.j.bindings?.some(binding => binding.requestedName === name && binding.wholePromotionLink === true));
+    if (invalid.length) return { ok:false, error:'wechat-template-path-mode', note:'微链路模板须在创量将路径参数设置为「手动填写」和「按商品」：' + invalid.join('、') };
+  }
   // ③ 商品库（2026-11-17 作者令⑦「是否入库都必填商品库ID + 保存档模板前探针创量账户确认该库是否存在」）：
   //    恒跑 products 探针（用已 prelogin 的创量账户/创量口）→ 0 行或库不存在 = 拒存并提示；std 链再写档分商品表（L4 轮换按档表），NB 只验不写（商品=入库书行 1:1）
   let lib = null;
@@ -2279,8 +2283,10 @@ function l4Validate(row) {
   if (book.length > 100 || /[\n\r\0]/.test(book)) return { error: 'bad-book', note: '书名超 100 字或含换行' };
   const page = String((row && row.page) || '').trim();
   const params = String((row && row.params) || '').trim();
-  if (!page) return { error: 'bad-launch', note: '缺启动页面' };
-  if (!/^pages\/[^\s?]+$/.test(page)) return { error: 'bad-launch', note: `启动页面须 pages/ 开头且不含空格/问号（收到「${page.slice(0, 40)}」）` };
+  const promoteLink = String(row?.promoteLink || '').trim();
+  if (promoteLink && (!isWholePromotionLink(promoteLink) || page || params)) return { error: 'bad-launch', note: '微链路须传入一条完整的小程序推广链接' };
+  if (!promoteLink && !page) return { error: 'bad-launch', note: '缺启动页面或完整推广链接' };
+  if (!promoteLink && !/^pages\/[^\s?]+$/.test(page)) return { error: 'bad-launch', note: `启动页面须 pages/ 开头且不含空格/问号（收到「${page.slice(0, 40)}」）` };
   if (/[\n\r\0]/.test(params)) return { error: 'bad-launch', note: '启动参数含换行' };
   const platform = String((row && row.platform) || '');
   if (!L1_PLATS[platform]) return { error: 'bad-platform', note: `平台只认 ${Object.keys(L1_PLATS).join(' / ')}` };
@@ -2338,7 +2344,7 @@ function l4Validate(row) {
   }
   return {
     ok: true, v: {
-      book, page, params, platform, platCN, chain, slot, nc, fg: String(m[7]).trim(),
+      book, page, params, ...(promoteLink && { promoteLink }), platform, platCN, chain, slot, nc, fg: String(m[7]).trim(),
       // 2026-11-09：productId 三级来源——row.ingest（jz1 入库回执，design §3.2）> row.productId（手工）；
       //   productName 同理（C·NB 组合账记账用；商品=入库书行 1:1）
       productId: String((row && row.ingest && row.ingest.productId) || (row && row.productId) || '').trim(),
@@ -2407,6 +2413,10 @@ async function l4Run(v, opt) {
   const selectedBinding = (bsetStd || bsetNb)?.builtin ? null : (bsetStd || bsetNb)?.templateBindings?.[v.platCN];
   if ((bsetStd || bsetNb) && !(bsetStd || bsetNb).builtin && (!selectedBinding || selectedBinding.route !== 'zy' || !selectedBinding.strategyId)) return { ok:false, error:'template-binding-required', note:'档模板缺已验证ID绑定，请重新保存账户档；未分配资源/启动跑手' };
   const selectedIngestSet = bsetStd || bsetNb;
+  const wechat = selectedIngestSet?.route === 'wechat';
+  if (wechat !== Boolean(v.promoteLink)) return { ok:false, error:'route-link-mismatch', note:'推广链接格式与账户链路不符，请从 L1 重新送入' };
+  if (wechat && selectedBinding?.wholePromotionLink !== true) return { ok:false, error:'wechat-template-path-mode', note:'请重新校验微链路模板，路径参数须为「手动填写」和「按商品」' };
+  if (wechat && autoSubmit) return submitRefuse('submit-route-unsupported', '微链路整条推广链接当前支持保存策略，请关闭直接提交广告');
   if (!systemLoginConfigured(selectedIngestSet, 'cl')) return { ok:false, error:'delivery-login-required', note:'创量账号已变更，请在书单出参登录并保存投放设置' };
   if (selectedIngestSet && !selectedIngestSet.builtin && selectedIngestSet.libIn !== false && !String(v.productId || '').trim()) return { ok: false, error: 'ingest-receipt-required', note: '本档启用入库，缺本行商品ID，未分配端口或商品组合' };
   const combo = await import('../combo.mjs');
@@ -2500,7 +2510,7 @@ async function l4Run(v, opt) {
   if(opt.recoveryId&&!recoveringSaved) openRecoveryStore().resource(opt.recoveryId,{ledger:cf.ledger,combo:cb});
 
   // 3) 组装跑手 env/argv（模板名按账号分流：A=常规<平台>／B=常规-<平台>／C=CL_TPL.C 通用模板）
-  const LINK = v.params ? `${v.page}?${v.params}` : v.page;
+  const LINK = v.promoteLink || (v.params ? `${v.page}?${v.params}` : v.page);
   const isCNb = (acc === 'C' || acc === 'A' || cust) && v.chain === 'nb';   // 2026-11-09 客户机 NB 分库同 C 口径（machine assets nbLibId/nbLibName 供数）；2026-11-10 作者令 A·NB 接入库段 → A 并入分库口径（cfg.nbLibId=智擎版-汪自立-抖小）
   const base = {
     CL_SCHEDULED_AT: opt.scheduledAt || '',
@@ -3207,7 +3217,7 @@ const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-fo
 
 function recoveryOptions(body,acc) {
   const c=body.accSetContext;
-  const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','instanceId','cid','digest','executionDigest','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
+  const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','instanceId','cid','digest','executionDigest','route','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
   return {acc,...(body.scheduledAt !== undefined ? {scheduledAt:body.scheduledAt} : {}),confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
 }
 async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGroups=null}={}) {
@@ -5858,7 +5868,12 @@ const server = http.createServer((req, res) => {
             console.error('[accsets] probe 拒存 ' + JSON.stringify({ id: e.id, error: pr.error, prelogin: lg.skipped ? 'skip' : lg.note, missing: pr.missing || [], note: String(pr.note || '').slice(0, 400) }));
             return send(res, 200, JSON.stringify({ ok: false, probe: true, prelogin: lg.skipped ? null : lg.note, ...pr }), MIME['.json']);
           }
-          if (pr.tpls) e.templateBindings = Object.fromEntries(accSetStrategyPlatforms(e).map(p => [p, (pr.tpls.bindings || []).find(b => b.requestedName === e.clTpl[p])]));
+          if (pr.tpls) e.templateBindings = Object.fromEntries(accSetStrategyPlatforms(e).map(p => {
+            const match = pr.tpls.bindings?.find(b => b.requestedName === e.clTpl[p]);
+            if (!match || e.route === 'wechat') return [p, match];
+            const { wholePromotionLink, ...binding } = match;
+            return [p, binding];
+          }));
           diagnostic.stage('save');
           const commitResult = accSetsSave(e, { expectedRevision: e.revision, products: pr.lib?.rows, restoreInstanceId: body.restoreInstanceId });
           refreshSessionReferences(account);

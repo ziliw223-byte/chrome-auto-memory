@@ -40,7 +40,7 @@ let BOOK = process.argv[2] || '';
 // 2026-10-21 只读枚举档（作者授权）：QM_LIST_TPL=1 时书名可省——本档只拉「充值配置/回传规则」候选表，不搜书不建链
 if (!BOOK && process.env.QM_LIST_TPL !== '1' && process.env.QM_WHOAMI !== '1' && !String(process.env.QM_BOOK_ID || '').trim()) { console.error('用法: node runner/qm-run1.mjs "书名"（或 QM_LIST_TPL=1 只读枚举充值/回传候选表；或 QM_WHOAMI=1 身份单读档〔2026-11-16 账号优先探针〕；或书名传空 + QM_BOOK_ID=<book_id> 按ID反查书名）'); process.exit(1); }
 const QM_CONTEXT = readRunContext();
-const { verified:QM_VERIFIED, port:QM_SESSION_PORT, anchor:QM_EXPECTED_ANCHOR, app:QM_SELECTED_APP } = qmVerifiedScope(process.env, QM_CONTEXT);
+const { verified:QM_VERIFIED, port:QM_SESSION_PORT, anchor:QM_EXPECTED_ANCHOR, app:QM_SELECTED_APP, selection:QM_SELECTION } = qmVerifiedScope(process.env, QM_CONTEXT);
 const CFG = QM_VERIFIED ? {} : JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
 const PORT = QM_SESSION_PORT || String(CFG.port || 9230);
 
@@ -298,7 +298,7 @@ async function apiInit(env) {
     process.exit(3);
   }
   if (QM_EXPECTED_ANCHOR && String(me.data.account_id) !== QM_EXPECTED_ANCHOR) throw new Error('qm-account-mismatch');
-  if (String(env.accountId) !== String(me.data.account_id)) { console.error(`env.accountId(${env.accountId}) ≠ 会话 account_id(${me.data.account_id}) → 串账号，停下问`); try { fs.unlinkSync(qmAuthFile()); console.error('[qm-node] 已作废本端口直跑材料缓存（防旧会话 auth 锁闸，下轮必用新捕获 auth）'); } catch (e) { if ((e && e.code) !== 'ENOENT') console.error('[qm-node] 材料缓存作废失败: ' + String(e && e.message || e)); } process.exit(2); }
+  if (!QM_VERIFIED && String(env.accountId) !== String(me.data.account_id)) { console.error(`env.accountId(${env.accountId}) ≠ 会话 account_id(${me.data.account_id}) → 串账号，停下问`); try { fs.unlinkSync(qmAuthFile()); console.error('[qm-node] 已作废本端口直跑材料缓存（防旧会话 auth 锁闸，下轮必用新捕获 auth）'); } catch (e) { if ((e && e.code) !== 'ENOENT') console.error('[qm-node] 材料缓存作废失败: ' + String(e && e.message || e)); } process.exit(2); }
   console.error(`[API] 登录态 OK：${me.data.account_name}(${me.data.account_id}) 账号=${acc()}`);
   // 2026-10-23 作者令「开工」改造：apiInit 成功后回写 node 直跑材料（auth+构建常量+pinia 会话态；值禁打印）
   // 依据：qm-token-probe 实证 node 侧可复算 SHA256 签名纯 fetch 200（header-only，cookie 无关，TTL≥60min）
@@ -799,7 +799,8 @@ async function ensureEnv() {
   const currentScope = entry => !QM_VERIFIED || (
     Number(entry.port) === Number(PORT) &&
     entry.selectorPlatform === (process.env.QM_PLATFORM || '抖音小程序') &&
-    String(entry.accountId) === QM_EXPECTED_ANCHOR
+    entry.loginAnchor === QM_EXPECTED_ANCHOR &&
+    (QM_SELECTION ? QM_SCOPE_KEYS.every(key => entry[key] === QM_SELECTION[key]) : entry.accountId === QM_EXPECTED_ANCHOR)
   );
   if (ENV_TTL > 0 && fs.existsSync(f)) {
     try {

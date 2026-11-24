@@ -1138,13 +1138,20 @@ function afDzSyncPrimary(){ // 点众双槽各自取回后，兼容旧档的顶�
     if (account) nd.account = account;
   }
 }
-function afQmAccountLabel() {
-  const app = AF_DRAFT?.plats?.七猫?.miniapp;
-  if (!app) return '请先选择小程序';
-  const matches = (AF_MP_CAND.七猫 || []).filter(item => item.名 === app && item.qmAccount);
-  if (matches.length === 1) return matches[0].qmAccount;
-  return (AF_MP_CAND.七猫 || []).some(item => item.名 === app && 'qmAccount' in item)
-    ? '未找到唯一匹配的账号' : '请刷新小程序';
+function afQmAccountRow() {
+  const node = AF_DRAFT.plats.七猫;
+  const selected = node.qmSelection;
+  const apps = (AF_MP_CAND.七猫 || []).filter(item => item.名 === node.miniapp);
+  const options = apps.flatMap(app => (app.accounts || []).map(account => ({
+    projectId: app.projectId, appId: app.id, accountId: account.id, name: account.name,
+  })));
+  const key = item => JSON.stringify([item.projectId,item.appId,item.accountId]);
+  if (selected && !apps.length) options.push(selected);
+  const entries = options.map(item => `<option value="${esc(key(item))}" data-account="${esc(JSON.stringify(item))}"${selected && key(selected) === key(item) ? ' selected' : ''}>${esc(item.name || item.accountId)}</option>`);
+  const ready = afLoginReady('七猫') && options.length;
+  const disabled = ready ? '' : ' disabled';
+  const placeholder = !node.miniapp ? '请先选择小程序' : !options.length ? '请刷新小程序获取推广账号' : '请选择推广账号';
+  return `<div class="af-row"><span class="k">推广账号</span><input class="inp" type="search" data-qm-search aria-label="搜索七猫推广账号" placeholder="搜索账号名称或 ID"${disabled}><select class="inp" data-qm-account aria-label="七猫推广账号"${disabled}><option value="">${placeholder}</option>${entries.join('')}</select></div>`;
 }
 function afMpRow(p){ // 小程序行：点众=只读显示（2026-11-17 作者令⑨「账号→小程序行删除，但还是要探针小程序并显示出来」）；其余=下拉+刷新小程序
   if (p === '点众') {
@@ -1183,7 +1190,7 @@ function afMpRow(p){ // 小程序行：点众=只读显示（2026-11-17 作者�
   const auth = !afLoginReady(p);
   const gate = noAcct ? ' disabled title="先填账号和密码"' : auth ? ' disabled title="先完成登录测试"' : '';
   return `<div class="af-row"><span class="k">小程序</span><select class="inp af-mp" style="width:270px" data-mp="${esc(p)}"${gate}>${opts.join('')}</select>
-    <button type="button" class="mini" data-mpprobe="${esc(p)}"${gate}>刷新小程序</button><span class="hint" data-mpprobemsg="${esc(p)}"></span></div>${p === '七猫' ? `<div class="af-row"><span class="k">推广账号</span><span data-qm-account>${esc(afQmAccountLabel())}</span></div>` : ''}`;
+    <button type="button" class="mini" data-mpprobe="${esc(p)}"${gate}>刷新小程序</button><span class="hint" data-mpprobemsg="${esc(p)}"></span></div>${p === '七猫' ? afQmAccountRow() : ''}`;
 }
 // ── 账户池「测试登录」：2026-11-17 五平台有头+5s缓存，其余无头自动登录 ──
 // 凤凰网同样走测试登录；验证码在独立有头窗口人工完成，不自动填登。
@@ -1479,6 +1486,17 @@ document.querySelectorAll('input[name=afLibIn]').forEach(x => x.addEventListener
 $('#afRoute').addEventListener('change', () => {
   afLibInSync();
   const route = $('#afRoute').value;
+  if (AF_DRAFT?.plats?.七猫 && route !== AF_DRAFT.route) {
+    afCollectIntoDraft();
+    const node = AF_DRAFT.plats.七猫;
+    delete node.miniapp;
+    delete node.qmSelection;
+    delete node.callback;
+    delete node.recharge;
+    delete AF_MP_CAND.七猫;
+    delete AF_CAND.七猫;
+    renderPlatEditors();
+  }
   const edan = $('#afEdan');
   if (route === 'wechat' && !edan.value.startsWith('微')) edan.value = '微小';
   if (route === 'douyin' && edan.value.startsWith('微')) edan.value = afChain() === 'nb' ? '抖超超小' : '抖小';
@@ -1811,13 +1829,15 @@ async function afProbe(plat, btn){ // 单平台回传/充值候选探针（作�
   const idAnchor = ndP.idAnchor === undefined ? null : ndP.idAnchor;
   const mpSel = document.querySelector(`select[data-mp="${CSS.escape(plat)}"]`);
   const mp = mpSel ? String(mpSel.selectedOptions[0]?.dataset.mpName || mpSel.value || '').trim() : '';
+  const qmSelection = ndP.qmSelection;
   const q = () => document.querySelector(`[data-probemsg="${CSS.escape(plat)}"]`); // ⚠️ 成功路会 renderPlatEditors 重建 DOM → 每次写文案前重查（游离节点写入=文案丢失实锤）
   let m = q();
   if (m) m.textContent = ' 探针中…（零写入 10~60s）';
   if (btn) btn.disabled = true;
   try {
-    const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', route: AF_DRAFT?.route, plat, kind: 'tpl', miniapp: mp, fhScope: ndP.fhScope, sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || ''), ...(plat === '点众' ? { loginAccounts: { A: String((ndP.slots || {}).A?.account || '').trim(), B: String((ndP.slots || {}).B?.account || '').trim() }, loginPasswords: { A: String((ndP.slots || {}).A?.password || ''), B: String((ndP.slots || {}).B?.password || '') } } : {}) }) }).then(x => x.json());
-    if (editVersion !== AF_EDIT_VERSION) return;
+    const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'probe', route: AF_DRAFT?.route, plat, kind: 'tpl', miniapp: mp, fhScope: ndP.fhScope, qmSelection: ndP.qmSelection, sessionKey: ndP.sessionKey || '', loginAccount, idAnchor, loginPassword: String(ndP.password || ''), ...(plat === '点众' ? { loginAccounts: { A: String((ndP.slots || {}).A?.account || '').trim(), B: String((ndP.slots || {}).B?.account || '').trim() }, loginPasswords: { A: String((ndP.slots || {}).A?.password || ''), B: String((ndP.slots || {}).B?.password || '') } } : {}) }) }).then(x => x.json());
+    if (editVersion !== AF_EDIT_VERSION || (plat === '七猫' &&
+        (AF_DRAFT?.plats?.七猫?.miniapp !== mp || AF_DRAFT?.plats?.七猫?.qmSelection !== qmSelection))) return;
     if (!r.ok) { afInvalidateSession(plat, r); m = q(); if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '探针失败', plat).slice(0, 200); return; }
     AF_CAND[plat] = r.shape === 'slots' ? { slots: r.slots } : { recharge: r.recharge || [], callback: r.callback || [] };
     if (r.anchor != null && AF_DRAFT.plats && AF_DRAFT.plats[plat]) AF_DRAFT.plats[plat].idAnchor = r.anchor; // 首验锚回存草稿（随「保存」落档；其后探针比锚）
@@ -1876,6 +1896,17 @@ async function fetchMiniCandidates(plat, btn, current){ // v3 小程序候选探
     if (current) afCollectIntoDraft();
     if (!r.ok) { afInvalidateSession(plat, r); m = q(); if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '探针失败', plat).slice(0, 200); return; }
     AF_MP_CAND[plat] = r.miniapp || [];
+    if (plat === '七猫') {
+      const node = AF_DRAFT.plats.七猫;
+      const selected = node.qmSelection;
+      if (selected && !AF_MP_CAND.七猫.some(app => app.名 === node.miniapp && app.id === selected.appId &&
+        app.projectId === selected.projectId && app.accounts?.some(account => account.id === selected.accountId))) {
+        delete node.qmSelection;
+        delete node.callback;
+        delete node.recharge;
+        delete AF_CAND.七猫;
+      }
+    }
     const scopeKeys = ['session_distributor_id', 'session_platform_id', 'session_package_value'];
     const matchesSelected = option => option.名 === ndP.miniapp &&
       (plat !== '凤凰网' || scopeKeys.every(key => option.scope?.[key] && option.scope[key] === ndP.fhScope?.[key]));
@@ -2073,7 +2104,8 @@ document.getElementById('accSetForm').addEventListener('click', e => {   // 2026
 });
 function afRefreshGates(){ // 凭据输入只更新闸门，不重建 DOM，避免账号失焦时把正在输入的密码框替换掉
   const qmAccount = document.querySelector('#afPlats [data-qm-account]');
-  if (qmAccount) qmAccount.textContent = afQmAccountLabel();
+  const qmSearch = document.querySelector('#afPlats [data-qm-search]');
+  if (qmAccount && qmSearch) qmAccount.disabled = qmSearch.disabled = !afLoginReady('七猫') || qmAccount.options.length < 2;
   if (!AF_DRAFT || !AF_DRAFT.plats) return;
   const plats = AF_DRAFT.plats;
   document.querySelectorAll('#afPlats button[data-acctprobe]').forEach(b => {
@@ -2102,11 +2134,39 @@ function afRefreshGates(){ // 凭据输入只更新闸门，不重建 DOM，避�
 // v3 换小程序 → 该平台旧回传/充值候选作废（候选按应用分域）+ 重渲同步门控与文案
 // 2026-11-16 账号优先令：换账号 → 该平台 小程序/回传充值 旧候选 + 身份锚一并作废（旧候选/锚属旧账号语义）；
 //   点众分槽账密变 → 该槽锚作废（槽锚=该口登录身份，账号意图变则锚重验）
+document.getElementById('afPlats').addEventListener('input', e => {
+  if (!e.target.matches('[data-qm-search]')) return;
+  const query = e.target.value.trim().toLowerCase();
+  const select = e.target.parentElement.querySelector('[data-qm-account]');
+  for (const option of select.options) {
+    if (option.value) {
+      const account = JSON.parse(option.dataset.account);
+      option.hidden = !option.selected && ![account.name,account.accountId].some(value => String(value || '').toLowerCase().includes(query));
+    }
+  }
+});
 document.getElementById('afPlats').addEventListener('change', e => {
   const t = e.target;
+  if (t.matches('[data-qm-account]')) {
+    afCollectIntoDraft();
+    const node = AF_DRAFT.plats.七猫;
+    const selected = t.selectedOptions[0]?.dataset.account;
+    if (selected) node.qmSelection = JSON.parse(selected);
+    else delete node.qmSelection;
+    delete node.callback;
+    delete node.recharge;
+    delete AF_CAND.七猫;
+    renderPlatEditors();
+    return;
+  }
   if (t && t.matches && t.matches('select[data-mp]')) {
     const plat = t.dataset.mp;
     afCollectIntoDraft();
+    if (plat === '七猫') {
+      delete AF_DRAFT.plats.七猫.qmSelection;
+      delete AF_DRAFT.plats.七猫.callback;
+      delete AF_DRAFT.plats.七猫.recharge;
+    }
     delete AF_CAND[plat];
     renderPlatEditors();
     return;
@@ -2138,6 +2198,7 @@ document.getElementById('afPlats').addEventListener('change', e => {
     delete AF_CAND[plat];
     delete AF_MP_CAND[plat];
     delete AF_DRAFT.plats[plat].idAnchor;
+    if (plat === '七猫') delete AF_DRAFT.plats[plat].qmSelection;
     if(plat==='凤凰网'){delete AF_DRAFT.plats[plat].miniapp;delete AF_DRAFT.plats[plat].fhScope;}
     AF_DRAFT.plats[plat].callback = { name: '', id: '' };
     AF_DRAFT.plats[plat].recharge = { name: '', id: '' };
@@ -2150,6 +2211,7 @@ document.getElementById('afPlats').addEventListener('change', e => {
     afCollectIntoDraft();
     if (AF_DRAFT && AF_DRAFT.plats && AF_DRAFT.plats[plat]) {
       delete AF_DRAFT.plats[plat].miniapp;
+      if (plat === '七猫') delete AF_DRAFT.plats[plat].qmSelection;
       if(plat==='凤凰网')delete AF_DRAFT.plats[plat].fhScope;
       AF_DRAFT.plats[plat].callback = { name: '', id: '' };
       AF_DRAFT.plats[plat].recharge = { name: '', id: '' };

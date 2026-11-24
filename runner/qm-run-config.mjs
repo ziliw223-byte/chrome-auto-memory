@@ -13,5 +13,9 @@ export function qmVerifiedScope(env, context) {
   }
   const app = String(node?.miniapp || '').trim();
   if (context && !app) throw Error('qm-verified-miniapp-required');
-  return { verified, port, anchor, app };
+  const selection = context ? node?.qmSelection : env.QM_SELECTION ? JSON.parse(env.QM_SELECTION) : null;
+  if (selection && (!verified || !anchor || !['projectId','appId','accountId'].every(key => typeof selection[key] === 'string' && selection[key].trim()))) {
+    throw Error('七猫推广账号配置无效，请重新选择');
+  }
+  return { verified, port, anchor, app, selection };
 }

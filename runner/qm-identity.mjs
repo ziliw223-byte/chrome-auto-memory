@@ -44,9 +44,11 @@ export function qmAppCandidates(response, body, platform) {
   return [...candidates.values()];
 }
 
-export function qmSelectorScope(candidates, appName, accountId) {
+export function qmSelectorScope(candidates, appName, accountId, selected) {
+  if (selected) accountId = selected.accountId;
   const matches = candidates.filter(candidate => candidate.名 === appName &&
-    candidate.projectId && candidate.accounts.some(account => account.id === accountId));
+    candidate.projectId && (!selected || (candidate.projectId === selected.projectId && candidate.id === selected.appId)) &&
+    candidate.accounts.some(account => account.id === accountId));
   if (matches.length !== 1) return null;
   const [{projectId, id:appId}] = matches;
   return {projectId, appId, accountId};

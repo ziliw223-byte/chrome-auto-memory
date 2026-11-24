@@ -20,7 +20,7 @@ const ALL = args.includes('--all');
 const PAIRS = (() => { const i = process.argv.indexOf('--pairs'); if (i < 0) return null; try { const v = JSON.parse(process.argv[i + 1] || '[]'); return Array.isArray(v) ? v : null; } catch { return null; } })();
 const BOOKS = ALL || PAIRS ? [] : args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--pairs');
 const QM_CONTEXT = readRunContext();
-const { verified:QM_VERIFIED, port:QM_SESSION_PORT, anchor:QM_EXPECTED_ANCHOR, app:QM_SELECTED_APP } = qmVerifiedScope(process.env, QM_CONTEXT);
+const { verified:QM_VERIFIED, port:QM_SESSION_PORT, anchor:QM_EXPECTED_ANCHOR, app:QM_SELECTED_APP, selection:QM_SELECTION } = qmVerifiedScope(process.env, QM_CONTEXT);
 if (QM_VERIFIED && (!QM_CONTEXT || ALL || !PAIRS?.length ||
     PAIRS.some(pair => !/^\d+$/.test(String(pair?.fg || ''))))) throw Error('qm-verified-link-explicit-fg-required');
 const CFG = QM_VERIFIED ? {} : JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
@@ -54,6 +54,9 @@ if (!fs.existsSync(envPath)) { console.error('缺 tmp/qm-env.json，先跑 qm-en
 const ENV = JSON.parse(fs.readFileSync(envPath, 'utf8'));
 const scopeKeys = ['projectId', 'appId', 'accountId'];
 if (QM_VERIFIED && (Number(ENV.port) !== Number(PORT) || ENV.miniProgram !== QM_SELECTED_APP ||
+    ENV.loginAnchor !== QM_EXPECTED_ANCHOR ||
+    ENV.selectorPlatform !== (process.env.QM_PLATFORM || '抖音小程序') ||
+    (QM_SELECTION ? !scopeKeys.every(key => ENV[key] === QM_SELECTION[key]) : ENV.accountId !== QM_EXPECTED_ANCHOR) ||
     !scopeKeys.every(key => ENV[key]))) throw Error('qm-verified-link-scope-mismatch');
 
 // ── 导航到推广链接列表 ──

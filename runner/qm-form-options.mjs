@@ -143,8 +143,8 @@ function observeFormLists(ctx) {
   return lists;
 }
 
-export async function readQmFormOptions(port, scope, anchor) {
-  if (!anchor || String(scope.accountId) !== anchor || !scope.appId || !scope.projectId) throw Error('七猫当前账号或小程序范围不符，请重新验证');
+export async function readQmFormOptions(port, scope, anchor, verifiedTarget = anchor) {
+  if (!anchor || !verifiedTarget || String(scope.accountId) !== verifiedTarget || !scope.appId || !scope.projectId) throw Error('七猫当前账号或小程序范围不符，请重新验证');
   const url = new URL('/backend/book-manage/book-content/index', QM_IDENTITY_ORIGIN);
   for (const key of ['appId','projectId','accountId']) url.searchParams.set(key, scope[key]);
   const control = 'http://127.0.0.1:' + port + '/json/';

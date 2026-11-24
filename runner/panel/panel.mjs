@@ -1278,7 +1278,10 @@ async function accSetProbePlat(plat, miniapp, account = 'B', opts = {}) {
     if (plat === '番茄') mpEnv.FQ_APP_NAME = mp;
     else if (plat === '知乎') mpEnv.ZH_APP = mp;
     else if (plat === '掌阅') mpEnv.GAIA_APP = mp;
-    else if (plat === '七猫') mpEnv.QM_APP = mp;
+    else if (plat === '七猫') {
+      mpEnv.QM_APP = mp;
+      if (opts.qmSelection) mpEnv.QM_SELECTION = JSON.stringify(opts.qmSelection);
+    }
     else if (plat === '宜阅') mpEnv.YY_APP = mp;
     else if (plat === '凤凰网') {mpEnv.FH_APP = mp;if(opts.fhScope)mpEnv.FH_SCOPE=JSON.stringify(opts.fhScope);const anchor=lg0.identities?.[0]||opts.idAnchor;if(anchor)mpEnv.FH_ID_ANCHOR=String(anchor);}
   }
@@ -6138,7 +6141,7 @@ const server = http.createServer((req, res) => {
           if (!accSetPlatforms(account).includes(plat)) return send(res, 400, JSON.stringify({ error: 'bad-plat', plats: ACC_SET_PLATS }), MIME['.json']);
           const kind = body.kind === 'miniapp' ? 'miniapp' : body.kind === 'acct' ? 'acct' : 'tpl';
           const storedRoute = ['七猫', '凤凰网', '掌阅'].includes(plat) ? bSetOf(String(body.bid || ''), account)?.route : undefined;
-          const probeOpts = { bid: body.bid, route: storedRoute || body.route, sessionKey:body.sessionKey, fhScope: body.fhScope, slot: body.slot, loginAccount: body.loginAccount, idAnchor: body.idAnchor, loginAccounts: body.loginAccounts, loginPassword: body.loginPassword, loginPasswords: body.loginPasswords }; // 点众小程序 A/B 分开刷新；其它探针零变化
+          const probeOpts = { bid: body.bid, route: storedRoute || body.route, sessionKey:body.sessionKey, fhScope: body.fhScope, qmSelection: body.qmSelection, slot: body.slot, loginAccount: body.loginAccount, idAnchor: body.idAnchor, loginAccounts: body.loginAccounts, loginPassword: body.loginPassword, loginPasswords: body.loginPasswords }; // 点众小程序 A/B 分开刷新；其它探针零变化
           for (const [key, record] of LOGIN_TEST_SESSIONS) if (record.plat === plat) {
             LOGIN_TEST_USES.set(key, (LOGIN_TEST_USES.get(key) || 0) + 1); sessionUses.push(key);
             if (!CUSTOMER_PANEL && record.ownerDraft !== body.ownerDraft && !record.shared) { record.shared = true; LOGIN_TEST_SESSIONS.flush(); }

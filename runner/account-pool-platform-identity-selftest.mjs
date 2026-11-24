@@ -64,6 +64,12 @@ check('same-name Douyin app uses its own account options',()=>{
   assert.deepEqual(dy.candidates,[{名:'样例阅读',id:'dy-200',projectId:'reader_paid_dyminiapp',accounts:[{id:'303',name:'Qimao07'}]}]);
   assert.equal(qmSelectorScope(dy.candidates,'样例阅读','101'),null);
 });
+check('selected target can differ from login identity but must belong to the chosen app and platform',()=>{
+  const target = {projectId:'reader_paid_dyminiapp',appId:'dy-200',accountId:'303'};
+  assert.deepEqual(qmSelectorScope(dy.candidates,'样例阅读','101',target),target);
+  assert.equal(qmSelectorScope(wx.candidates,'样例阅读','101',target),null);
+  assert.equal(qmSelectorScope(dy.candidates,'样例阅读','101',{...target,accountId:'101'}),null);
+});
 const optimizerSelector = JSON.stringify({code:200,data:{role:2,project_list:projectList,optimizer_option:[{value:'101'}]}});
 const optimizer = await readQmIdentity(qmFixture({selector:optimizerSelector}).ctx,{expectedId:'101',appPlatform:'抖音小程序',timeoutMs:50});
 check('optimizer role draws accounts from optimizer_option',()=>assert.deepEqual(

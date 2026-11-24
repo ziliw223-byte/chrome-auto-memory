@@ -12,7 +12,7 @@ import { bSetLoginCred } from './acc-sets.mjs'; // 2026-11-15 P2 掉登自愈：
 const formProbe = process.env.QM_LIST_FORM === '1';
 if (formProbe && (!process.env.L1_PROBE_SESSION || !process.env.QM_PORT || !process.env.QM_APP)) throw Error('请先登录七猫并选择小程序');
 const QM_CONTEXT = readRunContext();
-const { verified:QM_VERIFIED, port:QM_SESSION_PORT, anchor:QM_EXPECTED_ANCHOR, app:QM_SELECTED_APP } = qmVerifiedScope(process.env, QM_CONTEXT);
+const { verified:QM_VERIFIED, port:QM_SESSION_PORT, anchor:QM_EXPECTED_ANCHOR, app:QM_SELECTED_APP, selection:QM_SELECTION } = qmVerifiedScope(process.env, QM_CONTEXT);
 const CFG = QM_VERIFIED ? {} : JSON.parse(fs.readFileSync(new URL('./' + cfgName('config-qimao.json'), import.meta.url))); // ACCOUNT=B → config-qimao-b.json
 const PORT = QM_SESSION_PORT || String(CFG.port || 9230);
 
@@ -241,7 +241,7 @@ async function finishFormProbe(scope) {
   const {readQmFormOptions} = await import('./qm-form-options.mjs');
   let result;
   try {
-    result = await readQmFormOptions(+PORT, scope, verifiedIdentity.accountId);
+    result = await readQmFormOptions(+PORT, scope, verifiedIdentity.accountId, QM_SELECTION?.accountId || verifiedIdentity.accountId);
   } catch (error) {
     const note = String(error.message);
     const message = /^(七猫|当前小程序|推广后|已看到页面变化|点击推广后)/.test(note) ? note : '读取七猫候选页面时连接中断，请重新刷新';
@@ -259,10 +259,7 @@ if (QM_LIST_APP) {
   });
   await new Promise(resolve => process.stdout.write(JSON.stringify({
     小程序平台: result.appPlatform,
-    小程序: result.candidates.map(({名,id,accounts}) => {
-      const account = accounts.find(option => option.id === result.accountId);
-      return {名,id,qmAccount:account ? account.name || account.id : ''};
-    }),
+    小程序: result.candidates.map(({名,id,projectId,accounts}) => ({名,id,projectId,accounts})),
     登录身份: { 账号: result.accountId },
   }) + '\n', resolve));
   process.exit(0);
@@ -275,9 +272,9 @@ if (QM_LIST_APP) {
 if (QM_VERIFIED || (process.env.QM_SELECT !== 'click' && process.env.QM_RESET !== '1')) {
   let ej = null;
   if (QM_VERIFIED) {
-    const scope = qmSelectorScope(verifiedIdentity.candidates, WANT_APP, verifiedIdentity.accountId);
+    const scope = qmSelectorScope(verifiedIdentity.candidates, WANT_APP, verifiedIdentity.accountId, QM_SELECTION);
     if (!scope) {
-      const message = `七猫「${WANT_PLATFORM}／${WANT_APP}」下未找到唯一匹配的已验证账号`;
+      const message = `七猫「${WANT_PLATFORM}／${WANT_APP}」下找不到有效的推广账号，请刷新小程序并选择推广账号`;
       await new Promise(resolve => process.stderr.write((formProbe ? 'QM_FORM_ERROR ' : '') + message + '\n', resolve));
       process.exit(4);
     }
@@ -305,7 +302,7 @@ if (QM_VERIFIED || (process.env.QM_SELECT !== 'click' && process.env.QM_RESET !=
     }
     if (ok) {
       const env = { platform: 'qimao', port: +PORT, projectId: ej.projectId, appId: ej.appId, accountId: ej.accountId, group: CFG.group || '', miniProgram: WANT_APP, url: String(snap.href), updatedAt: new Date().toISOString() };
-      if (QM_VERIFIED) env.selectorPlatform = WANT_PLATFORM;
+      if (QM_VERIFIED) Object.assign(env, {selectorPlatform: WANT_PLATFORM, loginAnchor: verifiedIdentity.accountId});
       if (formProbe) await finishFormProbe(env);
       fs.writeFileSync(new URL('./tmp/' + qmEnvFile(), import.meta.url), JSON.stringify(env, null, 1));
       console.error(`[H1] 直航校验过（菜单解锁+URL 保参+回显「${(snap.sels || []).filter(Boolean).join('｜')}」，${Date.now() - t0}ms）→ 零点击完成`);

@@ -928,6 +928,11 @@ if (process.env.CL_UI !== '1') {
       const api=await import('./cl-submit-api.mjs');
       const detail=await api.readRecoveryStrategy(PORT,sid,{...expected,createdAt:recovery.createdAt,updatedAt:recovery.updatedAt});sid=String(detail.strategyId);const cfg=detail.configAreaData;
       if(detail.strategyName!==expected.strategyName || (!expected.legacy&&strategyFingerprint(cfg)!==expected.fingerprint) || String(cfg.namingRule?.projectName||'')!==expected.namingCode) stop('恢复策略配置已变化，未重新保存或提交',4);
+      const materialOrgId = process.env.CL_MATERIAL_ORG_ID;
+      if (process.env.CL_RECOVERY_ACTION === 'submit-resume' && materialOrgId &&
+          (cfg.creativeConfig?.uploadTarget !== 'ebp' || String(cfg.creativeConfig?.ebpAdvertiserId || '') !== materialOrgId)) {
+        stop('恢复策略的素材组织与原选择不符，未提交', 4);
+      }
       if(expected.legacy){
         const row=recovery.input.row;
         if(String(cfg.microLink?.autoPath||'')!==row.page || String(cfg.microLink?.autoParams||'')!==row.params)stop('历史策略启动契约与原L1不符，仅待核对',4);
@@ -984,6 +989,9 @@ if (process.env.CL_UI !== '1') {
     extractExactIds(__clRaw, det); // 2026-11-03：ZERO_RW 下 product_id 直取自模板 detail，大数经 raw 保真（原仅 getProductList 调用点修精度）
     const cfg = det.configAreaData;
     if (!cfg) throw new Error('detail 无 configAreaData');
+    if (process.env.CL_MATERIAL_ORG_ID) {
+      cfg.creativeConfig = { ...cfg.creativeConfig, uploadTarget:'ebp', ebpAdvertiserId:process.env.CL_MATERIAL_ORG_ID };
+    }
     if (B_SET) assertTemplateStructure(det, TPL_NAME, { wholePromotionLink: B_SET.route === 'wechat' });
     mark('detail');
     // 1b. 小程序（2026-10-24 作者令改：传参+跑手改写，且**只能用升级版资产的小程序**）

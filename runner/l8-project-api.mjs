@@ -4,6 +4,29 @@ import { buildMaterialEntry } from './cl-submit-api.mjs';
 import { searchLocalGroups, carouselLookup } from './cl-carousel.mjs';
 import { materialSearchBody } from './cl-material-query.mjs';
 
+export async function listMaterialOrganizations(post, keyword = '') {
+  const organizations = new Map();
+  const seenPages = new Set();
+  const pageSize = 50;
+  let received = 0;
+  for (let page = 1; ; page++) {
+    const data = await post('/Toutiao/Advertiser/getEbpList', {keyword,page,page_size:pageSize});
+    if (!Array.isArray(data?.list)) throw Error('创量未返回素材组织列表');
+    const pageKey = JSON.stringify(data.list.map(row => String(row.advertiser_id ?? '')));
+    if (seenPages.has(pageKey)) throw Error('创量素材组织分页未推进，请重新加载');
+    seenPages.add(pageKey);
+    for (const row of data.list) {
+      const id = String(row.advertiser_id ?? '');
+      if (!/^\d+$/.test(id) || ['PLATFORM_ROLE_ENTERPRISE_BP_OPERATOR', 'PLATFORM_ROLE_ENTERPRISE_BP_CUSTOM'].includes(row.account_role) || row.disabled) continue;
+      organizations.set(id, {id,name:String(row.advertiser_nick || row.advertiser_name || row.name || id)});
+    }
+    received += data.list.length;
+    const total = data.page_info?.total_count;
+    if (!data.list.length || (Number.isFinite(Number(total)) && total != null ? received >= Number(total) : data.list.length < pageSize)) break;
+  }
+  return [...organizations.values()];
+}
+
 export async function openProjectApi(snapshot,login,request=fetch) {
   const {post}=await openClHttp(snapshot,login,request);
   const query=body=>post('/Toutiao/OcProjectPanel/getList',body);

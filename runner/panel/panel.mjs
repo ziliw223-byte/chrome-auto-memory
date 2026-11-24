@@ -37,7 +37,8 @@ import path from 'node:path';
 import { manualReplayTasks, confirmedReplayRound, mediaIds, selectedPool, readPoolHistory, mediaHistory, readMediaRecords, planMediaTargets, covers } from '../l8-media-pool.mjs';
 import { receiptBook, findFollowProjects, remainingProjects, appendJournal } from '../l8-project-material.mjs';
 import { appendFollowMaterials } from '../l8-ad-assets.mjs';
-import { openProjectApi } from '../l8-project-api.mjs';
+import { listMaterialOrganizations, openProjectApi } from '../l8-project-api.mjs';
+import { openClHttp } from '../cl-http.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -2479,6 +2480,14 @@ async function l4Run(v, opt) {
     try { directSession=clSnapshotFor(customSet); }
     catch (error) { return {ok:false,error:'material-session-unavailable',note:error.message}; }
   }
+  if (opt.materialOrgId && opt.recoveryAction !== 'reconcile') {
+    try {
+      if (!directSession || !/^\d+$/.test(opt.materialOrgId)) throw Error('素材组织或创量会话无效');
+      const {post} = await openClHttp(directSession.snapshot, directSession.login);
+      const candidates = await listMaterialOrganizations(post, opt.materialOrgId);
+      if (!candidates.some(row => row.id === opt.materialOrgId)) throw Error('所选素材组织无上传权限，请重新加载组织列表');
+    } catch (error) { return {ok:false,error:'material-org-invalid',note:error.message}; }
+  }
   // 1) 端口保活（拉不起来=不带病跑；同样在分配前）
   const ep = path.join(PROJECT_ROOT, 'runner', 'ensure-port.mjs');
   if (!directSession && fs.existsSync(ep)) {
@@ -2546,6 +2555,7 @@ async function l4Run(v, opt) {
   const isCNb = (acc === 'C' || acc === 'A' || cust) && v.chain === 'nb';   // 2026-11-09 客户机 NB 分库同 C 口径（machine assets nbLibId/nbLibName 供数）；2026-11-10 作者令 A·NB 接入库段 → A 并入分库口径（cfg.nbLibId=智擎版-汪自立-抖小）
   const base = {
     CL_L4_ZERO_DEDUP: windowsCustomer ? '1' : '0',
+    CL_MATERIAL_ORG_ID: opt.materialOrgId || '',
     CL_SCHEDULED_AT: opt.scheduledAt || '',
     CL_FOLLOW_ADVERTISERS:v.l8Follow?.advertiserIds ? JSON.stringify(v.l8Follow.advertiserIds) : '',
     CL_RECOVERY_ACTION:'',CL_RECOVERY_ID:'',CL_SUBMIT: '0', CL_SUBMIT_GO: '0', CL_MAT_KIND: v.matKind || 'ordinary', CL_MAT_GROUP_IDS:'', CL_MAT_GROUP_NAMES:'', CL_MAT_IDS: '', CL_MAT_NAMES: '', // Do not inherit a previous process-level submission intention.
@@ -3250,9 +3260,10 @@ const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-fo
 
 function recoveryOptions(body,acc) {
   const fixedAwemeId = windowsCustomer && body.autoSubmit === true ? String(body.fixedAwemeId || '').trim() : '';
+  const materialOrgId = windowsCustomer && body.autoSubmit === true ? String(body.materialOrgId || '').trim() : '';
   const c=body.accSetContext;
   const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','instanceId','cid','digest','executionDigest','route','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
-  return {acc,...(fixedAwemeId && {fixedAwemeId}),...(body.scheduledAt !== undefined ? {scheduledAt:body.scheduledAt} : {}),confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
+  return {acc,...(fixedAwemeId && {fixedAwemeId}),...(materialOrgId && {materialOrgId}),...(body.scheduledAt !== undefined ? {scheduledAt:body.scheduledAt} : {}),confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
 }
 async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGroups=null}={}) {
   let row=record;
@@ -6937,26 +6948,36 @@ const server = http.createServer((req, res) => {
     req.on('end',()=>{let body;try{body=JSON.parse(raw);}catch{return send(res,400,JSON.stringify({ok:false,error:'bad-json'}),MIME['.json']);}
       l4Gate(()=>recoverL4(body)).then(result=>send(res,200,JSON.stringify(result),MIME['.json'])).catch(()=>send(res,200,JSON.stringify({ok:false,error:'recovery-failed',note:'恢复未通过，原记录保留'}),MIME['.json']));});return;
   }
-  if (req.method === 'POST' && url.pathname === '/api/l4/awemes') {
+  if (req.method === 'POST' && ['/api/l4/awemes','/api/l4/material-organizations'].includes(url.pathname)) {
+    const materialOrganizations = url.pathname === '/api/l4/material-organizations';
     let raw = '';
     req.on('data', chunk => { raw += chunk; if (raw.length > 1e5) req.destroy(); });
-    req.on('end', () => {
+    req.on('end', async () => {
       const reply = (status, data) => send(res, status, JSON.stringify(data), MIME['.json']);
       try {
-        if (!windowsCustomer || !businessAllowed()) return reply(403, {ok:false,note:'当前版本未开放抖音号选择'});
+        if (!windowsCustomer || !businessAllowed()) return reply(403, {ok:false,note:'当前版本未开放此投放选项'});
         const {scopes} = JSON.parse(raw);
         if (!Array.isArray(scopes) || !scopes.length) throw Error('请先从 L1 发送待投放书目');
         let common;
+        const orgLists = new Map();
         for (const {acc, chain, platform, accSet, accSetContext} of scopes) {
           if (!L4_ACC().includes(acc)) throw Error('当前账号不在本机投放范围内');
           const entry = deliveryCidEntry(bSetOf(accSet, acc, chain), accSetContext?.cid);
           if (!entry || entry.builtin) throw Error('当前行缺少已验证的投放账户档');
           assertExecutionContext(entry, accSetContext, {id:accSet,acc,chain,platform:L1_PLATS[platform]?.name || ''}, {requireIngest:false});
-          const rows = eligibleAwemes(entry.awemeBindings, entry.pool.map(row => row.id));
+          let rows;
+          if (materialOrganizations) {
+            const {key,snapshot,login} = clSnapshotFor(entry);
+            if (!orgLists.has(key)) {
+              const {post} = await openClHttp(snapshot, login);
+              orgLists.set(key, await listMaterialOrganizations(post));
+            }
+            rows = orgLists.get(key);
+          } else rows = eligibleAwemes(entry.awemeBindings, entry.pool.map(row => row.id));
           const ids = new Set(rows.map(row => row.id));
           common = common ? common.filter(row => ids.has(row.id)) : rows;
         }
-        return reply(200, {ok:true,awemes:common.map(({id,name}) => ({id,name}))});
+        return reply(200, {ok:true,[materialOrganizations ? 'organizations' : 'awemes']:common.map(({id,name}) => ({id,name}))});
       } catch (error) {
         return reply(400, {ok:false,note:error.message});
       }

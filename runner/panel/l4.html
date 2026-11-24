@@ -558,6 +558,10 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
       <select id="submitAweme"><option value="">轮换</option></select>
     </label>
     <button data-ad-submit data-aweme-choice type="button" class="mini" id="loadSubmitAwemes">加载抖音号</button>
+    <label data-ad-submit data-aweme-choice>素材组织
+      <select id="submitMaterialOrg"><option value="">跟随模板</option></select>
+    </label>
+    <button data-ad-submit data-aweme-choice type="button" class="mini" id="loadMaterialOrgs">加载素材组织</button>
     <label data-ad-submit id="submitModeField" hidden>提交方式
       <select id="submitMode"><option value="now">立即提交</option><option value="scheduled">定时提交</option></select>
     </label>
@@ -1520,32 +1524,36 @@ $('#btnHalt').addEventListener('click', async () => {   // 急停（2026-11-09�
 
 /* ── 生成策略：分片并行 POST /api/l4（2026-11-06 作者令 L1「开5个」→ 每批 5 本并发；
      成功行出表、失败行留表待裁决；判止只停「继续派发」，在途行结果照收入表）── */
-async function submitAwemesFor(rows) {
+async function loadScopedSubmitChoices(rows, endpoint, key) {
   const scopes = [...new Map(rows.map(row => {
     const scope = materialScope(row);
     return [JSON.stringify(scope), scope];
   })).values()];
-  const result = await matApi('/api/l4/awemes', {scopes}, {});
-  if (!result.ok) throw Error(result.note || '加载投放账户抖音号失败');
-  return result.awemes;
+  const result = await matApi(endpoint, {scopes}, {});
+  if (!result.ok) throw Error(result.note || '加载投放选项失败');
+  return result[key];
 }
 
-$('#loadSubmitAwemes').addEventListener('click', async event => {
-  const button = event.currentTarget;
-  button.disabled = true;
-  try {
-    const rows = qrows.filter(row => !queuedDispatchRows.has(row) && (!row._queueState || row._queueState === 'pending'));
-    const awemes = await submitAwemesFor(rows);
-    const select = $('#submitAweme'), previous = select.value;
-    select.replaceChildren(new Option('轮换', ''), ...awemes.map(({name,id}) => new Option(name + ' · ' + id, id)));
-    if (awemes.some(row => row.id === previous)) select.value = previous;
-    $('#msg').textContent = awemes.length ? `已加载 ${awemes.length} 个可用于当前待投放书目的抖音号` : '当前待投放书目没有共同授权的抖音号，可使用轮换';
-  } catch (error) {
-    $('#msg').textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
-});
+function bindSubmitChoices(buttonSelector, selectSelector, endpoint, key, label, defaultLabel) {
+  $(buttonSelector).addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const rows = qrows.filter(row => !queuedDispatchRows.has(row) && (!row._queueState || row._queueState === 'pending'));
+      const choices = await loadScopedSubmitChoices(rows, endpoint, key);
+      const select = $(selectSelector), previous = select.value;
+      select.replaceChildren(new Option(defaultLabel, ''), ...choices.map(({name,id}) => new Option(name + ' · ' + id, id)));
+      if (choices.some(row => row.id === previous)) select.value = previous;
+      $('#msg').textContent = choices.length ? `已加载 ${choices.length} 个可用于当前待投放书目的${label}` : `当前待投放书目没有共同授权的${label}`;
+    } catch (error) {
+      $('#msg').textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+bindSubmitChoices('#loadSubmitAwemes', '#submitAweme', '/api/l4/awemes', 'awemes', '抖音号', '轮换');
+bindSubmitChoices('#loadMaterialOrgs', '#submitMaterialOrg', '/api/l4/material-organizations', 'organizations', '素材组织', '跟随模板');
 
 async function dispatchRows(targets = qrows, {single=false} = {}) {
   if (running && (!single || stopFlag)) return;
@@ -1556,6 +1564,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   const confirmReal = $('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除（恒真存单路）
   const autoSubmit = !document.documentElement.hasAttribute('data-submit-disabled') && $('#autoSubmit').checked; // One explicit intention for the entire batch.
   const fixedAwemeId = autoSubmit && document.documentElement.hasAttribute('data-l4-aweme-choice') ? $('#submitAweme').value : '';
+  const materialOrgId = autoSubmit && document.documentElement.hasAttribute('data-l4-aweme-choice') ? $('#submitMaterialOrg').value : '';
   updateScheduleFields();
   const scheduled = autoSubmit && $('#submitMode').value === 'scheduled';
   if (scheduled && !$('#scheduleTime').reportValidity()) return;
@@ -1570,7 +1579,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   const selectedRoute = route();
   for (const row of rows) {
     queuedDispatchRows.add(row);
-    dispatchQueue.push({row, confirmReal, autoSubmit, fixedAwemeId, scheduledAt, selectedRoute,
+    dispatchQueue.push({row, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute,
       platform:row.plat || plat(), chain:row.chain || chain(), account:row.acc || acc(), materials:materialFields(row)});
   }
   dispatchCount += rows.length;
@@ -1594,7 +1603,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   }
   const CONC = L4_CONC;
   const runOne = async job => {
-    const {row:r, confirmReal, autoSubmit, fixedAwemeId, scheduledAt, selectedRoute, platform:P, chain:C, account, materials} = job;
+    const {row:r, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute, platform:P, chain:C, account, materials} = job;
     const book = String(r.book || '').trim();
     let id;
     try { id = await L4Queue.claim({ ...r, acc:account }); }
@@ -1619,7 +1628,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
-          l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, fixedAwemeId, scheduledAt }), signal: ctl.signal });
+          l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
     } catch (err){
       inflight.delete(ctl);

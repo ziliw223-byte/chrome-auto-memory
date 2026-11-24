@@ -71,7 +71,7 @@ export function buildThin(cfg, opts = {}) {
     materialSources: cc.materialSources, aggregationDimensions: cc.aggregationDimensions,
     guideVideoMode: cc.guideVideoMode, video_hp_visibility: cc.videoHpVisibility,
     aigc_dynamic_creative_switch: 'OFF', original_video_title: cc.originalVideoTitle,
-    upload_target: cc.uploadTarget, ebp_advertiser_id: cfg.advertiserId,
+    upload_target: cc.uploadTarget, ebp_advertiser_id: cc.ebpAdvertiserId || cfg.advertiserId,
     groups: buildGroups(cfg, materials), unmatched: cc.unmatched,
   };
   const tc = cfg.titleConfig || {};

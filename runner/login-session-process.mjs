@@ -55,7 +55,7 @@ export function matchOwnedSessionProcess(rows, { profilePath, port }, platform =
   return matches.length === 1 ? matches[0] : null;
 }
 
-function completeScan(platform, spawnProcess, timeoutMs, diagnostic) {
+function completeScan(platform, spawnProcess, timeoutMs, diagnostic, { portLookup = false, pid } = {}) {
   return new Promise(resolve => {
     let child, timer, settled = false, output = '';
     const finish = (value, kill = false, details = {}) => {
@@ -66,8 +66,12 @@ function completeScan(platform, spawnProcess, timeoutMs, diagnostic) {
       resolve(value);
     };
     try {
-      child = platform === 'win32'
-        ? spawnProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(WINDOWS_SCAN, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+      const options = { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] };
+      child = portLookup
+        ? spawnProcess('netstat.exe', ['-ano', '-p', 'tcp'], options)
+        : platform === 'win32'
+        ? spawnProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+          Buffer.from(pid ? WINDOWS_SCAN.replace("Name = 'chrome.exe'", "Name = 'chrome.exe' AND ProcessId = " + pid) : WINDOWS_SCAN, 'utf16le').toString('base64')], options)
         : spawnProcess('ps', platform === 'darwin' ? ['-ww', '-eo', 'pid=,args='] : ['-eo', 'pid=,args='], { stdio: ['ignore', 'pipe', 'ignore'] });
       timer = setTimeout(() => finish(null, true, {reason:'scan-timeout'}), timeoutMs);
       child.stdout.setEncoding('utf8'); // Preserve Chinese profile names across byte chunks.
@@ -83,12 +87,30 @@ function completeScan(platform, spawnProcess, timeoutMs, diagnostic) {
   });
 }
 
-export async function findOwnedSessionProcess(record, { platform = process.platform, spawnProcess = spawn, timeoutMs = 8000, diagnostic } = {}) {
+export async function findOwnedSessionProcess(record, { platform = process.platform, spawnProcess = spawn, timeoutMs = 8000, diagnostic, preferListener = false } = {}) {
   if (!record || !canonicalProfile(record.profilePath, platform) || !Number.isInteger(record.port) || record.port < 1 || record.port > 65535 || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     if (diagnostic) diagnostic.reason = 'invalid-process-query';
     return null;
   }
-  const raw = await completeScan(platform, spawnProcess, timeoutMs, diagnostic);
+  let listenerPid;
+  if (platform === 'win32' && preferListener) {
+    const portScan = {};
+    const output = await completeScan(platform, spawnProcess, 3000, portScan, {portLookup:true});
+    const candidates = new Set((output || '').split('\n').flatMap(line => {
+      const [, local, , state, pid] = line.trim().split(/\s+/);
+      return /^TCP\s/i.test(line.trim()) && state?.toUpperCase() === 'LISTENING' &&
+        (local === '127.0.0.1:' + record.port || local === '0.0.0.0:' + record.port) &&
+        /^\d+$/.test(pid) && Number.isSafeInteger(Number(pid)) && Number(pid) > 0 ? [Number(pid)] : [];
+    }));
+    if (candidates.size > 1) {
+      if (diagnostic) Object.assign(diagnostic, {reason:'multiple-debug-port-listeners',listenerCount:candidates.size});
+      return null;
+    }
+    [listenerPid] = candidates;
+    if (diagnostic) Object.assign(diagnostic, {scanMode:listenerPid ? 'targeted' : 'full-fallback',
+      listenerPid:listenerPid || null, ...(!listenerPid && {portLookup:portScan.reason || 'listener-not-found'})});
+  }
+  const raw = await completeScan(platform, spawnProcess, timeoutMs, diagnostic, {pid:listenerPid});
   if (raw === null) return null; // Timeout, partial output and failed commands cannot prove ownership.
   let rows;
   try {
@@ -104,5 +126,5 @@ export async function findOwnedSessionProcess(record, { platform = process.platf
       return m ? [{ pid: Number(m[1]), commandLine: m[2] }] : [];
     });
   } catch { if (diagnostic) diagnostic.reason = 'scan-invalid-json'; return null; }
-  return matchOwnedSessionProcess(rows, record, platform, diagnostic);
+  return matchOwnedSessionProcess(listenerPid ? rows.filter(row => row?.pid === listenerPid) : rows, record, platform, diagnostic);
 }

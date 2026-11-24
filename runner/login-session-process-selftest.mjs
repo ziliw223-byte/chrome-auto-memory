@@ -76,6 +76,27 @@ f = fixture('203 ' + linuxRow.commandLine + '\n');
 check(await findOwnedSessionProcess(posix, { platform: 'linux', spawnProcess: f.spawnProcess }), 203, 'POSIX complete inventory parser');
 check(f.command, 'ps', 'POSIX scanner command');
 
+for (const [netstat, inventory, expected, mode] of [
+  ['TCP 127.0.0.1:36012 0.0.0.0:0 LISTENING 101', [row()], 101, 'targeted'],
+  ['TCP 127.0.0.1:36012 0.0.0.0:0 LISTENING 101', [row(102)], null, 'targeted'],
+  ['TCP 127.0.0.1:36012 0.0.0.0:0 LISTENING 101', [row(101, record.profilePath + '-other')], null, 'targeted'],
+  ['TCP 127.0.0.1:36012 127.0.0.1:51001 ESTABLISHED 101', [row()], 101, 'full-fallback'],
+  ['TCP 127.0.0.1:36012 0.0.0.0:0 LISTENING 101\nTCP 0.0.0.0:36012 0.0.0.0:0 LISTENING 102', [row()], null, undefined],
+]) {
+  const diagnostic = {}, commands = [];
+  const spawnProcess = (command, args) => {
+    commands.push({command,args});
+    return fixture(command === 'netstat.exe' ? netstat : JSON.stringify(inventory)).spawnProcess(command,args);
+  };
+  const found = await findOwnedSessionProcess(record, {platform:'win32',spawnProcess,diagnostic,preferListener:true});
+  check(found, expected, 'listener-based ownership');
+  check(diagnostic.scanMode, mode, 'scan mode: ' + mode);
+  if (mode === 'targeted') {
+    check(Buffer.from(commands[1].args.at(-1),'base64').toString('utf16le').includes('ProcessId = 101'), true, 'CIM query filters to the actual listener PID');
+  }
+  if (!mode) check(commands.length, 1, 'ambiguous listeners stop before scanning Chrome');
+}
+
 for (const [payload, options, reason] of [
   [JSON.stringify([row(101, record.profilePath, 36013)]), {}, 'profile-found-port-mismatch'],
   [JSON.stringify([row(101, record.profilePath + '-other')]), {}, 'port-found-profile-mismatch'],

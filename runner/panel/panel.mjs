@@ -345,7 +345,9 @@ async function resolveLoginTestKey(plat, slot, user, pass, account, bid) {
 }
 const loginTestAlive = async port => { try { const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1200) }); return r.ok; } catch { return false; } };
 async function loginTestProcess(record, diagnostic) {
-  return findOwnedSessionProcess({ profilePath: chromeCtl.profilePath(record.profile), port: record.port }, {diagnostic});
+  const windows = process.platform === 'win32';
+  return findOwnedSessionProcess({ profilePath: chromeCtl.profilePath(record.profile), port: record.port },
+    {diagnostic,preferListener:windows,timeoutMs:windows ? 20000 : 8000});
 }
 const ownsLoginTestProcess = async record => Number.isInteger(record.chromePid) && await loginTestProcess(record) === record.chromePid;
 // 2026-11-17 RCA：会话版本=跑手源码 hash，**每次调用现读**（补丁变化即失效；禁缓存）

@@ -796,12 +796,16 @@ const ENV_TTL = +(process.env.QM_ENV_TTL ?? 600000);
 async function ensureEnv() {
   const f = new URL('./tmp/' + qmEnvFile(), import.meta.url); // 2026-10-19 分账号文件：防 A 池×B 逐任务并行互覆
   const wantApp = QM_SELECTED_APP || process.env.QM_APP || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书 作废）
-  const currentPort = entry => !QM_VERIFIED || Number(entry.port) === Number(PORT);
+  const currentScope = entry => !QM_VERIFIED || (
+    Number(entry.port) === Number(PORT) &&
+    entry.selectorPlatform === (process.env.QM_PLATFORM || '抖音小程序') &&
+    String(entry.accountId) === QM_EXPECTED_ANCHOR
+  );
   if (ENV_TTL > 0 && fs.existsSync(f)) {
     try {
       const old = JSON.parse(fs.readFileSync(f, 'utf8'));
       const age = Date.now() - Date.parse(old.updatedAt);
-      if (currentPort(old) && old.projectId && old.appId && old.accountId && String(old.miniProgram) === String(wantApp) && age >= 0 && age < ENV_TTL) {
+      if (currentScope(old) && old.projectId && old.appId && old.accountId && String(old.miniProgram) === String(wantApp) && age >= 0 && age < ENV_TTL) {
         console.error(`[env] TTL 内复用 tmp/${qmEnvFile()}（${Math.round(age / 1000)}s < ${Math.round(ENV_TTL / 1000)}s，小程序=${old.miniProgram}）→ 跳过 qm-env`);
         return old;
       }
@@ -818,7 +822,7 @@ async function ensureEnv() {
       try {
         const old = JSON.parse(fs.readFileSync(f, 'utf8'));
         const age = Date.now() - Date.parse(old.updatedAt);
-        if (currentPort(old) && old.projectId && old.appId && old.accountId && String(old.miniProgram) === String(wantApp) && age >= 0 && age < ENV_TTL) {
+        if (currentScope(old) && old.projectId && old.appId && old.accountId && String(old.miniProgram) === String(wantApp) && age >= 0 && age < ENV_TTL) {
           console.error(`[env] 排队后双检命中 TTL 复用（${Math.round(age / 1000)}s）→ 跳过 qm-env`);
           return old;
         }
@@ -827,7 +831,7 @@ async function ensureEnv() {
     const r = spawnSync(process.execPath, [fileURLToPath(new URL('./qm-env.mjs', import.meta.url))], { stdio: 'inherit', env: process.env, timeout: 180000 });
     if (r.status !== 0) { console.error('qm-env 退出码', r.status, '停下问用户'); process.exit(r.status || 2); }
     const env = JSON.parse(fs.readFileSync(f));
-    if (!env.appId || !currentPort(env)) { console.error('qm-env 小程序或会话端口无效'); process.exit(2); }
+    if (!env.appId || !currentScope(env)) { console.error('qm-env 平台、小程序、账号或会话端口无效'); process.exit(2); }
     return env;
   } finally { releasePageLock(`qm-${PORT}`); }
 }

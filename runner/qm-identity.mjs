@@ -33,10 +33,22 @@ export function qmAppCandidates(response, body, platform) {
     if (group.children != null && !Array.isArray(group.children)) throw new Error('qm-app-selector-business-invalid');
     for (const item of group.children || []) {
       const name = String(item?.label || '').trim(), id = String(item?.value || '').trim();
-      if (id && id !== '0' && name && name !== '全部') candidates.set(id, { 名:name, id });
+      if (!id || id === '0' || !name || name === '全部') continue;
+      const options = Number(payload.data.role) === 1 ? item.children : payload.data.optimizer_option;
+      const accounts = (Array.isArray(options) ? options : options ? [options] : [])
+        .map(option => String(option?.value ?? '').trim()).filter(value => value && value !== '0');
+      candidates.set(`${code}:${id}`, { 名:name, id, projectId:code, accounts });
     }
   }
   return [...candidates.values()];
+}
+
+export function qmSelectorScope(candidates, appName, accountId) {
+  const matches = candidates.filter(candidate => candidate.名 === appName &&
+    candidate.projectId && candidate.accounts.includes(accountId));
+  if (matches.length !== 1) return null;
+  const [{projectId, id:appId}] = matches;
+  return {projectId, appId, accountId};
 }
 
 export async function readQmIdentity(ctx, { expectedId = '', appPlatform = '', timeoutMs = 8000 } = {}) {

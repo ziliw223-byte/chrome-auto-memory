@@ -3,7 +3,7 @@
 // 流程: 登录判定 → 选平台（A=微信小程序 / B=抖音小程序）→ 选小程序（A=子御读书 / B=豌豆阅读）（下拉虚拟滚动必须滚到底）→ 回读 appId/URL → 写 tmp/qm-env[-b].json（分账号，2026-10-19）
 // 退出码: 0 成功；2 页面异常；3 登录失败（停下问）；4 选择器/候选失败
 import fs from 'node:fs';
-import { readQmIdentity } from './qm-identity.mjs';
+import { readQmIdentity, qmSelectorScope } from './qm-identity.mjs';
 import { qmVerifiedScope } from './qm-run-config.mjs';
 import { readRunContext } from './acc-set-context.mjs';
 import { probeRenderer, probeRendererEx, hardRestartPort } from './cdp-heal.mjs'; // 2026-10-29 renderer 卡死自愈（batch-20261029-1525-c RCA 根治；见主流程注释）
@@ -75,7 +75,9 @@ const esc = async () => { await send('Input.dispatchKeyEvent', { type: 'rawKeyDo
 
 // ── 登录（凭据自读 config 不打印）──
 async function ensureLogin() {
-  if (QM_VERIFIED) return readQmIdentity({ ws, send, ev }, { expectedId: QM_EXPECTED_ANCHOR, ...(QM_LIST_APP && { appPlatform:WANT_PLATFORM, timeoutMs:16000 }) });
+  if (QM_VERIFIED) return readQmIdentity({ ws, send, ev }, {
+    expectedId: QM_EXPECTED_ANCHOR, appPlatform: WANT_PLATFORM, timeoutMs: 16000,
+  });
   await nav(CFG.startUrl);
   // 2026-10-31 RCA 根治（A批 t09-std + B批 t05/t09 path-fetch 共 5 任务「自动登录→登录框未找到」exit2 实锤）：
   //   原实现 nav 后 **5s 单次快照**判 /login——批启动端口齐拉 / 整机内存抖动下 SPA 重定向未完成时 href 仍停在
@@ -256,7 +258,7 @@ if (QM_LIST_APP) {
     expectedId: QM_EXPECTED_ANCHOR, appPlatform: WANT_PLATFORM, timeoutMs: 16000,
   });
   await new Promise(resolve => process.stdout.write(JSON.stringify({
-    小程序平台: result.appPlatform, 小程序: result.candidates, 登录身份: { 账号: result.accountId },
+    小程序平台: result.appPlatform, 小程序: result.candidates.map(({名,id}) => ({名,id})), 登录身份: { 账号: result.accountId },
   }) + '\n', resolve));
   process.exit(0);
 }
@@ -265,9 +267,20 @@ if (QM_LIST_APP) {
 //   故 env 三元组在位且档位匹配 → 带参直航即完成「选平台选小程序」，全程零鼠标事件（根治低内存机悬停点击卡死渲染）。
 //   覆盖位：QM_SELECT=click 强制旧点击路；QM_RESET=1（点击链路验证档）同跳过；env 缺失/miniProgram 不符=发现场景走原 pick 路。
 //   校验三件套=菜单解锁+URL 保参+回显命中（回显只作辅证，菜单+URL 为主判据）；15s 条件轮询（低内存机宽 cap）。
-if (process.env.QM_SELECT !== 'click' && process.env.QM_RESET !== '1') {
+if (QM_VERIFIED || (process.env.QM_SELECT !== 'click' && process.env.QM_RESET !== '1')) {
   let ej = null;
-  try { ej = JSON.parse(fs.readFileSync(new URL('./tmp/' + qmEnvFile(), import.meta.url), 'utf8')); } catch {}
+  if (QM_VERIFIED) {
+    const scope = qmSelectorScope(verifiedIdentity.candidates, WANT_APP, verifiedIdentity.accountId);
+    if (!scope) {
+      const message = `七猫「${WANT_PLATFORM}／${WANT_APP}」下未找到唯一匹配的已验证账号`;
+      await new Promise(resolve => process.stderr.write((formProbe ? 'QM_FORM_ERROR ' : '') + message + '\n', resolve));
+      process.exit(4);
+    }
+    ej = { ...scope, miniProgram: WANT_APP };
+    if (formProbe) await finishFormProbe(ej);
+  } else {
+    try { ej = JSON.parse(fs.readFileSync(new URL('./tmp/' + qmEnvFile(), import.meta.url), 'utf8')); } catch {}
+  }
   if (ej && ej.appId && ej.projectId && ej.accountId && ej.miniProgram === WANT_APP) {
     console.error(`[H1] env 三元组在位（${ej.miniProgram}）→ 带参直航，零点击`);
     await nav(`https://new-media-fx.qimao.com/backend/data-statistic/summary-data?projectId=${encodeURIComponent(ej.projectId)}&appId=${encodeURIComponent(ej.appId)}&accountId=${encodeURIComponent(ej.accountId)}`);
@@ -279,19 +292,25 @@ if (process.env.QM_SELECT !== 'click' && process.env.QM_RESET !== '1') {
         const menu = ((document.querySelector('aside,[class*=aside]') || {}).innerText || '');
         return { href: location.href, sels, unlocked: menu.includes('链接管理') && menu.includes('推广链接') };
       })()`);
-      const urlOk = String(snap && snap.href || '').includes(`appId=${ej.appId}`);
+      const params = snap?.href ? new URL(snap.href).searchParams : null;
+      const urlOk = ['projectId', 'appId', 'accountId'].every(key => params?.get(key) === String(ej[key]));
       const echoOk = !!(snap && snap.sels || []).some(x => x.includes(WANT_PLATFORM)) && !!(snap && snap.sels || []).some(x => x.includes(WANT_APP));
       if (snap && !snap.err && snap.unlocked && urlOk && echoOk) { ok = true; break; }
       await sleep(500);
     }
     if (ok) {
       const env = { platform: 'qimao', port: +PORT, projectId: ej.projectId, appId: ej.appId, accountId: ej.accountId, group: CFG.group || '', miniProgram: WANT_APP, url: String(snap.href), updatedAt: new Date().toISOString() };
+      if (QM_VERIFIED) env.selectorPlatform = WANT_PLATFORM;
       if (formProbe) await finishFormProbe(env);
       fs.writeFileSync(new URL('./tmp/' + qmEnvFile(), import.meta.url), JSON.stringify(env, null, 1));
       console.error(`[H1] 直航校验过（菜单解锁+URL 保参+回显「${(snap.sels || []).filter(Boolean).join('｜')}」，${Date.now() - t0}ms）→ 零点击完成`);
       console.error(JSON.stringify(env, null, 1));   // 走 stderr 禁污染 stdout（同尾段口径）
       console.error(`✅ 环境识别完成（H1 直航路） → tmp/${qmEnvFile()}`);
       process.exit(0);
+    }
+    if (QM_VERIFIED) {
+      console.error('七猫页面未应用已验证的平台、小程序和账号');
+      process.exit(4);
     }
     console.error(`[H1] 直航校验 15s 未过 → 回落点击路；[ENV-DUMP] ` + JSON.stringify(snap).slice(0, 400));
   } else {

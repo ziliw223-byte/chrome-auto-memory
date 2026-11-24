@@ -2915,7 +2915,12 @@ $('#l1DeliverySystems').addEventListener('click', async event => {
   deliveryAction = true;
   button.dataset.inFlight = '1';
   button.disabled = true;
-  try { if (await prepareDeliveryDraft()) await afSysTest(button); }
+  try {
+    if (await prepareDeliveryDraft()) await afSysTest(button);
+    else if (button.hasAttribute('data-cl-manual')) $('#l1DeliveryStatus').textContent = '请先选择已保存的投放账户，等待当前操作结束后再打开创量登录窗口。';
+  } catch (error) {
+    $('#l1DeliveryStatus').textContent = '打开登录窗口失败：' + String(error.message || error).slice(0, 120);
+  }
   finally {
     delete button.dataset.inFlight;
     deliveryAction = false;
@@ -3787,7 +3792,7 @@ refresh();
      const field=document.createElement('div');field.className='suite-account-field';controls=document.createElement('div');controls.className='suite-field-controls';fields.append(field);field.append(node,controls);
     }else if(controls)controls.append(node);
    });
-   fields.querySelectorAll('.suite-account-field').forEach((field,i)=>{const label=field.querySelector('.acc-lab');label.id='suite-account-label-'+i;field.querySelectorAll('input:not([type=radio]),select').forEach(input=>input.setAttribute('aria-labelledby',label.id))});
+   fields.querySelectorAll('.suite-account-field').forEach((field,i)=>{const label=field.querySelector('.acc-lab');if(!label.id)label.id='suite-account-label-'+i;field.querySelectorAll('input:not([type=radio]),select').forEach(input=>input.setAttribute('aria-labelledby',label.id))});
   }
   const labelDynamicFields=()=>{
    document.querySelectorAll('#afClTpls input[data-cltpl]').forEach(input=>input.setAttribute('aria-label',input.dataset.cltpl+'创量策略模板'));

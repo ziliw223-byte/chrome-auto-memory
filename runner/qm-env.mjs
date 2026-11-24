@@ -131,7 +131,7 @@ async function ensureLogin() {
 // ── 选择器 idx 现值 ──
 // 2026-11-09 修（文海燕机「菜单未解锁」实锤）：原取整棵 .ant-select innerText（含全部选项文本）→ 目标词恒命中
 //   =假阳性放行（实际仍停「全部」→ 菜单不解锁 exit 4）；改只读实选值 .ant-select-selection-item（无则回落原值）
-const selText = async idx => String(await ev(`(() => { const s = [...document.querySelectorAll('.ant-select')].filter(x=>x.getBoundingClientRect().width>0)[${idx}]; if (!s) return '(无)'; const it = s.querySelector('.ant-select-selection-item'); return ((it && it.innerText) || s.innerText || '').replace(/\\s+/g,' ').trim(); })()`));
+const selText = async (idx, strict = false) => String(await ev(`(() => { const s = [...document.querySelectorAll('.ant-select')].filter(x=>x.getBoundingClientRect().width>0)[${idx}]; if (!s) return '(无)'; const it = s.querySelector('.ant-select-selection-item'); return ((it && it.innerText) || (${strict} ? '' : s.innerText) || '').replace(/\\s+/g,' ').trim(); })()`));
 // ── 选择器 idx 坐标（null=未挂载）──
 const selBox = async idx => await q(`(() => { const s = [...document.querySelectorAll('.ant-select')].filter(x=>x.getBoundingClientRect().width>0)[${idx}]; if (!s) return null; const r = s.getBoundingClientRect(); return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+r.height/2)}; })()`);
 
@@ -144,9 +144,10 @@ async function findItem(want) {
 
 // ── 选择器点选：打开 → 候选里滚到目标（虚拟滚动）→ 真实鼠标点 ──
 async function pick(idx, want) {
+  const matches = text => idx === 0 ? text.trim() === want : text.includes(want);
   for (let att = 1; att <= 3; att++) {
-    const cur = await selText(idx);
-    if (cur.includes(want)) { console.error(`  选择器${idx} 已是「${cur}」`); return true; }
+    const cur = await selText(idx, idx === 0);
+    if (matches(cur)) { console.error(`  选择器${idx} 已是「${cur}」`); return true; }
     await esc();
     // 2026-10-27 修（batch-20261027-1453 t1《山水不相逢》exit4 实锤）：原实现点名即查坐标、查不到连败 3 次
     //   秒退「选择器0 不存在」——env 重跑场景页面 antd 挂载慢（重载后 ~10s 级）时假阴性必死。
@@ -204,13 +205,13 @@ async function pick(idx, want) {
     //   点后强校验**实选值**（selText 已改读 .ant-select-selection-item），未变更回落 DOM el.click()（React 合成事件同效）
     if (hit.x > -20 && hit.y > -20) await clickAt(hit.x, hit.y);
     let got = '';
-    for (let i = 0; i < 5; i++) { await sleep(500); got = await selText(idx); if (got.includes(want)) break; }
-    if (!got.includes(want)) {
+    for (let i = 0; i < 5; i++) { await sleep(500); got = await selText(idx, idx === 0); if (matches(got)) break; }
+    if (!matches(got)) {
       const dom = await ev(`(() => { const items = [...document.querySelectorAll('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option, .ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item')].filter(x=>x.getBoundingClientRect().width>0); const el = items.find(x => (x.innerText||'').replace(/\\s+/g,'').includes(${JSON.stringify(want)})); if (!el) return 'no-el'; const fire=t=>el.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window})); fire('mousedown'); fire('mouseup'); fire('click'); return 'clicked'; })()`);
       console.error(`  鼠标点后实选未变更 → DOM 点兜底（${dom}）`);
-      for (let i = 0; i < 5; i++) { await sleep(500); got = await selText(idx); if (got.includes(want)) break; }
+      for (let i = 0; i < 5; i++) { await sleep(500); got = await selText(idx, idx === 0); if (matches(got)) break; }
     }
-    if (got.includes(want)) { console.error(`  选择器${idx} 实选=「${got}」`); return true; }
+    if (matches(got)) { console.error(`  选择器${idx} 实选=「${got}」`); return true; }
     console.error(`  第${att}次点后实选仍「${got}」不含「${want}」`);
   }
   return false;
@@ -310,8 +311,13 @@ if (QM_LIST_APP) {
   }
   if (!await pick(0, WANT_PLATFORM)) { console.error(`[LIST_APP] 平台选择失败「${WANT_PLATFORM}」`); process.exit(4); }
   const names = await listAll(1);
+  const selectedPlatform = await selText(0, true);
+  if (selectedPlatform !== WANT_PLATFORM) {
+    console.error(`[LIST_APP] 平台分组复核失败：期望「${WANT_PLATFORM}」，实选「${selectedPlatform}」`);
+    process.exit(4);
+  }
   if (!names.length) { console.error('[LIST_APP] 小程序候选为空 → 停问（下拉未渲染/列表空）'); process.exit(4); }
-  console.log(JSON.stringify({ 小程序: names.map(n => ({ 名: n, id: '' })), 登录身份: { 账号: identity.accountId } }));
+  console.log(JSON.stringify({ 小程序平台: selectedPlatform, 小程序: names.map(n => ({ 名: n, id: '' })), 登录身份: { 账号: identity.accountId } }));
   process.exit(0);
 }
 // ── 2026-11-13 H1 主路·零点击直航（雷霆机 qm-h1/qm-h1b 两发零写入探针实证）──────────────

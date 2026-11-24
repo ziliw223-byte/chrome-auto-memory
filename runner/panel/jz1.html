@@ -1788,7 +1788,7 @@ document.addEventListener('input', event => {
   if (event.target.matches?.('input[data-cred="七猫"], #afId')) invalidateQmMini();
 });
 document.addEventListener('change', event => {
-  if (event.target.matches?.('#chainSel, input[name="afChain"], input[data-cred="七猫"]')) invalidateQmMini();
+  if (event.target.matches?.('#chainSel, #afRoute, input[name="afChain"], input[data-cred="七猫"]')) invalidateQmMini();
 });
 async function afProbeMp(plat, btn) {
   if (plat !== '七猫') return fetchMiniCandidates(plat, btn);
@@ -1797,7 +1797,8 @@ async function afProbeMp(plat, btn) {
   const draft = AF_DRAFT, owner = AF_OWNER, node = draft.plats?.七猫, tier = chainSelEl().value;
   if (!node) return;
   const {account,password,sessionKey} = node;
-  const matches = () => AF_DRAFT === draft && AF_OWNER === owner && chainSelEl().value === tier &&
+  const route = draft.route;
+  const matches = () => AF_DRAFT === draft && AF_OWNER === owner && chainSelEl().value === tier && AF_DRAFT.route === route &&
     AF_DRAFT.plats?.七猫?.account === account && AF_DRAFT.plats.七猫.password === password &&
     AF_DRAFT.plats.七猫.sessionKey === sessionKey;
   if (qmMiniRequest?.matches()) return qmMiniRequest.promise;
@@ -1825,9 +1826,16 @@ async function fetchMiniCandidates(plat, btn, current){ // v3 小程序候选探
     if (current) afCollectIntoDraft();
     if (!r.ok) { afInvalidateSession(plat, r); m = q(); if (m) m.textContent = ' ✗ ' + afAccountFailureMessage(r, '探针失败', plat).slice(0, 200); return; }
     AF_MP_CAND[plat] = r.miniapp || [];
+    if (plat === '七猫' && r.appPlatform && ndP.miniapp && !AF_MP_CAND[plat].some(option => option.名 === ndP.miniapp)) {
+      const node = AF_DRAFT.plats[plat];
+      delete node.miniapp;
+      delete node.callback;
+      delete node.recharge;
+      delete AF_CAND[plat];
+    }
     if (r.anchor != null && AF_DRAFT.plats && AF_DRAFT.plats[plat]) AF_DRAFT.plats[plat].idAnchor = r.anchor; // 首验锚回存草稿（随「保存」落档）
     renderPlatEditors();
-    m = q(); if (m) m.textContent = (AF_MP_CAND[plat].length ? ` ✓ ${AF_MP_CAND[plat].length} 个候选` : '当前账户暂无可选项') + (r.anchor != null ? '（已锚定登录身份，保存档落盘）' : '');
+    m = q(); if (m) m.textContent = (r.appPlatform ? ` ${r.appPlatform} · ` : ' ') + (AF_MP_CAND[plat].length ? `✓ ${AF_MP_CAND[plat].length} 个候选` : '当前账户暂无可选项') + (r.anchor != null ? '（已锚定登录身份，保存档落盘）' : '');
   } catch (e) { if (e.code === 'stale-draft' || (current && !current())) return; m = q(); if (m) m.textContent = ' ✗ ' + e; }
   finally { if (btn) btn.disabled = false; }
 }

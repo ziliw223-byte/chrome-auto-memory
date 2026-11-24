@@ -58,6 +58,19 @@ for (const [i, plat] of ['七猫', '掌阅', '知乎', '番茄', '宜阅', '边�
   dead.add(41000 + i);
   check((await api.accSetProbeMiniapp(plat, 'B', opts)).error === 'login-test-required', plat + ': closed session rejected');
 }
+add('七猫', '', opts.loginAccount, opts.loginPassword, 41200);
+context.paramsProbeMiniapp = async (plat, env) => {
+  calls.push({ plat, env });
+  return { cands:[{名:'fixture-wechat'}], whoami:'fixture-identity', appPlatform:env.QM_PLATFORM };
+};
+const wx = await api.accSetProbeMiniapp('七猫','B',{...opts,route:'wechat'});
+check(wx.ok && wx.appPlatform==='微信小程序' && wx.miniapp[0].名==='fixture-wechat','七猫微链路 uses the WeChat platform and verifies the echoed group');
+const dy = await api.accSetProbeMiniapp('七猫','B',{...opts,route:'douyin'});
+check(dy.ok && dy.appPlatform==='抖音小程序','七猫抖链路 keeps the Douyin group');
+context.paramsProbeMiniapp = async () => ({ cands:[{名:'fixture-douyin'}], whoami:'fixture-identity', appPlatform:'抖音小程序' });
+const wrong = await api.accSetProbeMiniapp('七猫','B',{...opts,route:'wechat'});
+check(!wrong.ok && wrong.error==='qm-app-platform-mismatch' && !wrong.miniapp,'七猫 rejects mismatched platform candidates');
+context.paramsProbeMiniapp = async (plat, env) => { calls.push({ plat, env }); return { cands:[{名:'fixture-new-app'}], whoami:'fixture-identity' }; };
 const dz = { loginAccounts: { A: 'fixture-slot-A', B: 'fixture-slot-B' }, loginPasswords: { A: 'fixture-pass-A', B: 'fixture-pass-B' } };
 for (const [i, slot] of ['A', 'B'].entries()) add('点众', slot, dz.loginAccounts[slot], dz.loginPasswords[slot], 41100 + i);
 let r = await api.accSetProbePlat('点众', '', 'B', dz);

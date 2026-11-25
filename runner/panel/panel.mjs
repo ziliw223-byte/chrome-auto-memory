@@ -3341,7 +3341,7 @@ async function runWithOrange(v,opt,record,retrySeed) {
     if (request) request.state='orange-seed';
     state = await ensureOrangeSeed({id,seedKey:seed.key,promotionLink:v.promoteLink,needsPage:ids.length>0,
       list:options=>{checkStop();return listSeedSites(get,seed.advertiser,options);},
-      checkStop,startSync:()=>startSeedSiteSync(post,seed.advertiser),
+      checkStop,startSync:taskId=>startSeedSiteSync(post,seed.advertiser,taskId,checkStop),
       syncStatus:batch_id=>post('/Toutiao/Tools/getTaskResult',{batch_id}),
       onAttempt:(attempt,limit)=>{if(request) request.pageAttempt=attempt+'/'+limit;},
       onAccepted:taskId=>{seedTaskId=taskId;if(request) {request.state='orange-page';request.seedTaskId=taskId;}},

@@ -40,7 +40,7 @@ try {
   assert.equal(store.read(slow.id).taskId,'12');
   assert.equal((await run({...slow,list:async()=>ids,read:async id=>new Set([id===site?link:'other'])})).page.id,site);
   assert.equal(sent,2);
-  // Use the real pagination path: an empty page with a stale total used to end the whole book on attempt one.
+  // Both the baseline and each retry must use the first page even when total is stale.
   for (const publishOnFifth of [true,false]) {
     const bookId=orangeScope(['five attempts',publishOnFifth]), attempts=[], refreshes=[], waits=[];
     let submitted=0,syncs=0,polls=0;
@@ -48,21 +48,27 @@ try {
       submit:async()=>{submitted++;return {submitState:{status:'accepted',taskId:'35'}};},
       onAttempt:(n,max)=>{assert.equal(max,5);attempts.push(n);},
       list:options=>listSeedSites(async(route,params)=>{
+        assert.equal(params.page,1);
         if (!submitted) return {list:[],total:0};
         refreshes.push(params.refresh_task);
         return {list:publishOnFifth && attempts.length===5?[{site_id:site}]:[],total:1};
       },'11',options),
-      startSync:()=>startSeedSiteSync(async(route,body)=>{
+      startSync:taskId=>startSeedSiteSync(async(route,body)=>{
+        if (route==='/Toutiao/OcTask/copy') {
+          assert.deepEqual(body,{id:'35'});
+          const config={external_action:'AD_CONVERT_TYPE_PAY'};
+          return {commit_config:publishOnFifth ? JSON.stringify(config) : {form_config:config}};
+        }
         syncs++;
         assert.equal(route,'/Toutiao/Tools/syncAssetsTaskCommonByManual');
-        assert.deepEqual(body,{advertiser_ids:['11'],type:'orange_site_sync',params:{external_action:'',search:''}});
+        assert.deepEqual(body,{advertiser_ids:['11'],type:'orange_site_sync',params:{external_action:'AD_CONVERT_TYPE_PAY',search:''}});
         return {batch_id:'b-42'};
-      },'11'),
+      },'11',taskId),
       syncStatus:async id=>{assert.equal(id,'b-42');polls++;return {processing:polls===1?['11']:[],error:[]};},
       wait:async ms=>waits.push(ms)};
     if (publishOnFifth) assert.equal((await run(five)).page.id,site);
     else {
-      await assert.rejects(run(five),/查页 5\/5 次.*已读 0，接口总数 1/);
+      await assert.rejects(run(five),/查页 5\/5 次.*第一页尚未查到/);
       assert.equal(store.read(bookId).taskId,'35');
       const resumed=await run({...five,onAttempt:n=>assert.equal(n,1),list:async()=>new Map([[site,page(site)]])});
       assert.equal(resumed.page.id,site);
@@ -71,12 +77,20 @@ try {
     assert.deepEqual(waits,[15000,15000,15000,15000]);
     assert.equal(syncs,1);assert.equal(polls,2);assert.equal(submitted,1);
   }
-  const paginated=[];
-  await listSeedSites(async(route,p)=>{
-    paginated.push(p.refresh_task);
-    return {list:[{site_id:p.page===1?site:other}],total:0,page_info:{total_number:2}};
-  },'11',{refresh:true});
-  assert.deepEqual(paginated,[1,0]);
+  for (const [count,total] of [[71,70],[100,300]]) {
+    const oldSites=Array.from({length:count-1},(_,i)=>String(500+i));
+    const calls=[];
+    const sites=await listSeedSites(async(route,p)=>{
+      calls.push([p.page,p.refresh_task]);
+      return {list:[site,...oldSites].map(site_id=>({site_id})),total};
+    },'11',{refresh:true});
+    assert.deepEqual(calls,[[1,1]]);
+    const found=await matchNewSite(sites,oldSites,link,async id=>{assert.equal(id,site);return new Set([link]);});
+    assert.equal(found.id,site);
+  }
+  await assert.rejects(startSeedSiteSync(async route=>{
+    assert.equal(route,'/Toutiao/OcTask/copy');return {commit_config:{}};
+  },'11','35'),/未回显优化目标/);
   const delayedStore = openRecoveryStore(path.join(dir,'publish-delay'));
   let publishes=0, reads=0;
   const actualPage = {...page(site),site_url:'https://www.chengzijianzhan.com/tetris/page/'+other+'/'};
@@ -169,5 +183,5 @@ try {
   fixtures.ensureOrangeSeed=input=>workflow({...input,read:request.read,rounds:1});
   await runFor(changed);
   assert.deepEqual(dispatches.slice(before).map(x=>x.stage),['seed','target']);
-  console.log('OK 首投受理即查页、单账户同步、五轮分页/恢复、并发和重启只首投一次、延迟/歧义、整链、逐项目落地页与媒体账户');
+  console.log('OK 首投受理即查页、单账户同步、五轮只查第一页/恢复、并发和重启只首投一次、延迟/歧义、整链、逐项目落地页与媒体账户');
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }

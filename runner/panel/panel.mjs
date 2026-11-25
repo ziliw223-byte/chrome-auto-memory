@@ -3374,8 +3374,10 @@ async function runWithOrange(v,opt,record,retrySeed) {
   const fresh = L4_RECOVERY.read(record.id);
   fresh.orangeTarget=plan;
   L4_RECOVERY.write(fresh);
+  const request = l4Requests.get(opt.clientRunId);
+  if (request) request.state = 'orange-target-ready';
   const result=await l4RunGated(v,{...opt,orangePlan:plan});
-  return {...result,note:'首投任务 '+state.taskId+' · 橙子页 '+state.page.id+' · '+(result.note||'')};
+  return {...result,orangePageReady:true,note:'首投任务 '+state.taskId+' · 橙子页 '+state.page.id+' · '+(result.note||'')};
 }
 
 function recoveryOptions(body,acc) {

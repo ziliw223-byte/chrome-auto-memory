@@ -151,7 +151,11 @@ export function orangeCoordinator(store) {
     try { return await run; } finally { if (active.get(id)===run) active.delete(id); }
   }
   return async function ensure({id,seedKey,promotionLink,needsPage,list,submit,read,onAccepted,onAttempt,startSync,syncStatus,checkStop=()=>{},wait=ms=>new Promise(r=>setTimeout(r,ms)),rounds=8}) {
-    return locked(id,async state=>{
+    // Pinned pages are immutable. Each target can verify its link concurrently.
+    // Only the creation and discovery path writes state and needs the per-book lock.
+    let pinned;
+    try { pinned=store.read(id); } catch (error) { if (error.code!=='ENOENT') throw error; }
+    async function prepare(state) {
       if (state && state.seedKey!==seedKey) throw Error('此推广链接已有首投记录，请选回原首投 CID');
       if (!state) {
         state = {id,seedKey,baseline:[...(await list()).keys()]};
@@ -209,6 +213,7 @@ export function orangeCoordinator(store) {
         }
       }
       return state;
-    });
+    }
+    return pinned?.taskId && pinned.page ? prepare(pinned) : locked(id,prepare);
   };
 }

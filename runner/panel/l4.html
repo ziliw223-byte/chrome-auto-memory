@@ -868,6 +868,7 @@ async function pollL4Progress(){
       if (row._pageAttempt === attempt && row._liveState === state && JSON.stringify(row.prog || null) === JSON.stringify(next)) continue;
       row._pageAttempt = attempt;
       row._liveState = state;
+      if (state === 'orange-target-ready') wakeDispatchWorkers();
       row.prog = next;
       changed = true;
     }
@@ -883,7 +884,7 @@ function awaitingOrangePage(receipt) {
 function recoveryControl(r, i){
   if (!r._queueState || r._queueState === 'pending') return '';
   if (r._queueState === 'running' && (r._liveState || r._requestPending)) {
-    const label = r._liveState === 'queued' ? '排队中' : r._liveState === 'preparing' ? '准备执行' : r._liveState === 'orange-seed' ? '准备单账户首投' : r._liveState === 'orange-page' ? '首投已受理 · 查找橙子页 '+(r._pageAttempt || '') : '等待后端确认';
+    const label = r._liveState === 'queued' ? '排队中' : r._liveState === 'preparing' ? '准备执行' : r._liveState === 'orange-seed' ? '准备单账户首投' : r._liveState === 'orange-page' ? '首投已受理 · 查找橙子页 '+(r._pageAttempt || '') : r._liveState === 'orange-target-ready' ? '橙子页已核对 · 目标 CID 复投中' : '等待后端确认';
     return r.prog ? '' : `<span class="tag">${label}</span>`;
   }
   if (r._queueState === 'running' && r.prog && !r.prog.failed) return '';
@@ -1860,6 +1861,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
           l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
+      job.orangePageReady = j?.orangePageReady === true;
     } catch (err){
       inflight.delete(ctl);
       failN++;
@@ -1908,16 +1910,18 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
     }
     loadState();   // 组合账动过 → 刷余量条
   };
-  let active = 0, currentBook = '', activeCids = 0, firstCidFinished = false, deferredCids = 0;
+  let active = 0, currentBook = '', activeCids = 0, pageReady = false, pageLeader = null, deferredCids = 0;
   function nextJob() {
     // Keep ownership while any CID is in flight or another queued CID belongs to this book.
     if (currentBook && !activeCids && !dispatchQueue.some(job => job.orangeBook === currentBook)) currentBook = '';
+    if (pageLeader?.row._liveState === 'orange-target-ready') pageReady = true;
     const index = dispatchQueue.findIndex(job => !job.orangeBook || !currentBook ||
-      (job.orangeBook === currentBook && firstCidFinished));
+      (job.orangeBook === currentBook && (pageReady || !activeCids)));
     if (index < 0) return;
     const [job] = dispatchQueue.splice(index,1);
     if (job.orangeBook) {
-      if (!currentBook) { currentBook = job.orangeBook; firstCidFinished = false; }
+      if (!currentBook) { currentBook = job.orangeBook; pageReady = false; }
+      if (!pageReady) pageLeader = job;
       activeCids++;
     }
     return job;
@@ -1938,7 +1942,10 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
         active--;
         if (job.orangeBook) {
           activeCids--;
-          firstCidFinished = true;
+          if (pageLeader === job) {
+            if (job.orangePageReady) pageReady = true;
+            pageLeader = null;
+          }
           // All remaining CIDs depend on this seed/page. Leave unclaimed rows ready for recovery.
           if (['orange-seed-pending','orange-page-pending'].includes(job.row._receipt?.error)) {
             for (let i=dispatchQueue.length-1;i>=0;i--) {

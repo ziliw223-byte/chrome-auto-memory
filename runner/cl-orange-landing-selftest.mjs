@@ -29,6 +29,12 @@ try {
     read:async()=>new Set([link]),wait:async()=>{waits++;}};
   const [first,second]=await Promise.all([run(request),run(request)]);
   assert.equal(first.page.id,site);assert.deepEqual(second,first);assert.equal(sent,1);assert.equal(waits,1);
+  // Hold one target's read open. Another target must reach the same page independently.
+  const hold=Promise.withResolvers(), entered=Promise.withResolvers();
+  const slowTarget=run({...request,read:async()=>{entered.resolve();await hold.promise;return new Set([link]);}});
+  await entered.promise;
+  assert.equal((await run(request)).page.id,site);
+  hold.resolve();await slowTarget;
   await orangeCoordinator(openRecoveryStore(dir))(request);assert.equal(sent,1);
   await assert.rejects(run({...request,seedKey:'other'}),/原首投/);
   await assert.rejects(run({...request,read:async()=>new Set(['different'])}),/链接已变化/);
@@ -160,7 +166,15 @@ try {
   const opt={acc:'A',accSet:'bid-1',orangeWorkflow:true,orangeSeedChoice:'cid-1/s/11',autoSubmit:true,accSetContext:{cid:'cid-2'}};
   const book={book:'test',chain:'std',platform:'zh',platCN:'知乎',promoteLink:link};
   const runFor=async options=>runRow(book,options,records.create({row:book,opt:options}),false);
-  assert.equal((await runFor(opt)).ok,true);
+  const live={};
+  fixtures.l4Requests.set('first',live);
+  const targetRun=fixtures.l4RunGated;
+  fixtures.l4RunGated=async(v,options)=>{
+    assert.equal(live.state,'orange-target-ready');
+    return targetRun(v,options);
+  };
+  assert.equal((await runFor({...opt,clientRunId:'first'})).orangePageReady,true);
+  fixtures.l4RunGated=targetRun;
   assert.deepEqual(dispatches.map(x=>[x.stage,...x.advertisers]),[['seed','11'],['target','22']]);
   assert.equal(dispatches[1].page.id,site);
   const seedOnly=await runFor({...opt,accSetContext:{cid:'cid-1'}});

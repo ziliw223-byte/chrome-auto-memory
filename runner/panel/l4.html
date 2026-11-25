@@ -866,6 +866,10 @@ async function pollL4Progress(){
   finally { progPending = false; }
 }
 
+function awaitingOrangePage(receipt) {
+  return receipt?.error === 'orange-page-pending' ||
+    (receipt?.error === 'orange-seed-pending' && /无法读取橙子页面的微信跳转配置|首投任务 \d+ 已受理/.test(receipt.note || ''));
+}
 function recoveryControl(r, i){
   if (!r._queueState || r._queueState === 'pending') return '';
   if (r._queueState === 'running' && (r._liveState || r._requestPending)) {
@@ -876,9 +880,10 @@ function recoveryControl(r, i){
   const action = r._queueState === 'running' ? 'reconcile' : r._recovery?.action;
   if (action === 'none' && r._receipt?.submitState?.reason !== 'duplicate-blocked') return '<span class="tag">已核对完成，请刷新</span>';
   if (document.documentElement.hasAttribute('data-submit-disabled') && (action === 'submit-resume' || (action === 'create-retry' && r._receipt?.autoSubmit))) return '';
-  const label = action === 'create-retry' ? (r._receipt?.autoSubmit ? '重试提交' : '重试保存') : action === 'submit-resume' ? '继续提交' : '核对结果';
+  const pagePending = awaitingOrangePage(r._receipt);
+  const label = action === 'create-retry' && pagePending ? '继续查页并提交' : action === 'create-retry' ? (r._receipt?.autoSubmit ? '重试提交' : '重试保存') : action === 'submit-resume' ? '继续提交' : '核对结果';
   const state = r._receipt?.saveState || r._recovery?.saveState;
-  const save = r._receipt?.autoSubmit && state === 'not-sent' ? '提交待核对' : ['saved','verified'].includes(state) ? '策略已保存' : state === 'not-sent' ? '策略未保存' : '保存结果待核对';
+  const save = pagePending ? '首投已受理 · 目标待提交' : r._receipt?.autoSubmit && state === 'not-sent' ? '提交待核对' : ['saved','verified'].includes(state) ? '策略已保存' : state === 'not-sent' ? '策略未保存' : '保存结果待核对';
   return `<span class="tag">${esc(save)}</span> <button type="button" class="mini q-recover" data-i="${i}"${running || r._recovering ? ' disabled' : ''}>${r._recovering ? '恢复中…' : label}</button>`;
 }
 const expandedQueueDetails = new WeakSet();
@@ -1005,7 +1010,7 @@ async function recoverL4Row(row){
           accSet:row.accSet || '',accSetContext:row.accSetContext || null,strategyId:row._receipt?.strategyId || '',
           autoSubmit:row._receipt?.autoSubmit } } : {}) }) });
     const result = await response.json();
-    receipt = { ...(row._receipt || {}), ...result, runId:claim.id, acc:row.acc || acc(), accSet:row.accSet || '',
+    receipt = { ...(row._receipt || {}), ...result, error:result.error, exitCode:result.exitCode, httpStatus:response.status, runId:claim.id, acc:row.acc || acc(), accSet:row.accSet || '',
       book:row.book, platform:row.plat, chain:row.chain, at:new Date().toISOString(), status:result.ok === true ? 'ok' : 'fail',
       recovery:result.recovery || row._recovery, note:result.note || result.error || (result.ok ? '恢复完成' : '结果待核对') };
   } catch (error) {
@@ -1497,7 +1502,8 @@ const cp = (v, label) => v ? `<span class="val" title="${esc(v)}">${esc(v)}</spa
 let storeRecs = [], ridSeq = 0;
 function storeRowHTML(rec){
   const appointment = typeof rec.scheduledAt === 'string' && rec.scheduledAt.replace('T',' ');
-  const submitLabel = appointment && ['accepted','verified'].includes(rec.submitState?.status)
+  const pagePending = awaitingOrangePage(rec);
+  const submitLabel = pagePending ? '目标账户尚未提交，可从原行继续查页' : appointment && ['accepted','verified'].includes(rec.submitState?.status)
     ? '创量已受理预约 · ' + appointment + ' 北京时间 · 任务 ' + rec.submitState.taskId
     : appointment && (rec.timeout || rec.recovery?.action === 'reconcile' || ['unknown','pending'].includes(rec.submitState?.status))
     ? '预约结果待核对 · ' + appointment + ' 北京时间'
@@ -1517,7 +1523,7 @@ function storeRowHTML(rec){
       <td>${rec.rotateAcc ? cp(rec.rotateAcc) : `<span class="dim">—</span>`}</td>
       <td>${rec.strategyName ? cp(rec.strategyName) : `<span class="dim">—</span>`}</td>
       <td>${rec.strategyId ? cp(rec.strategyId, '复制') : `<span class="dim">—</span>`}</td>
-      <td><span class="st-bad">${['saved','verified'].includes(rec.saveState) ? '策略已存 · 后续未完成' : rec.saveState === 'not-sent' ? '策略未保存' : '保存结果待核对'}${rec.exitCode != null ? ` · exit ${rec.exitCode}` : ''}</span>
+      <td><span class="st-bad">${pagePending ? '首投已受理'+(rec.seedTaskId?' · '+esc(rec.seedTaskId):'') : ['saved','verified'].includes(rec.saveState) ? '策略已存 · 后续未完成' : rec.saveState === 'not-sent' ? '策略未保存' : '保存结果待核对'}${rec.exitCode != null && !(pagePending && rec.exitCode===200) ? ` · exit ${esc(rec.exitCode)}` : ''}</span>
         ${rec.timeout ? '<span class="tag bad">超时被杀</span>' : ''}<div class="dim">${esc(submitLabel)}</div>
         ${rec.ms ? `<span class="tag">${(rec.ms / 1000).toFixed(1)}s</span>` : ''}
         ${rec.note ? `<div class="dim" style="font-size:11px">${esc(rec.note)}</div>` : ''}${det}</td>
@@ -1849,12 +1855,12 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
     inflight.delete(ctl);
     if (status === 400){
       failN++;
-      appendRun({ ...j, book, platform:P, chain:C, status:'fail', exitCode:status, note:`参数被拒 ${j.error || ''}：${j.note || ''}` });
+      appendRun({ ...j, book, platform:P, chain:C, status:'fail', httpStatus:status, note:`参数被拒 ${j.error || ''}：${j.note || ''}` });
       return;
     }
     if (!j || j.ok === false && !j.combo){
       failN++;
-      appendRun({ ...j, book, platform:P, chain:C, status:'fail', exitCode:status, note:`被拒：${(j && j.error) || ''} ${(j && j.note) || ''}` });
+      appendRun({ ...j, book, platform:P, chain:C, status:'fail', httpStatus:status, note:`被拒：${(j && j.error) || ''} ${(j && j.note) || ''}` });
       if (j && ['ensure-port-failed','script-missing','run-disabled','confirm-required','combo-exit4'].includes(j.error)) { abort = j.note || j.error; }
       return;
     }

@@ -1746,7 +1746,9 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
     if (!Array.isArray(cidIds) || !cidIds.length || cidIds.some(id => typeof id !== 'string') || new Set(cidIds).size !== cidIds.length) {
       return { ok:false, error:'cid-required', note:'请至少选择一个已核验的 CID' };
     }
-    for (const id of cidIds) {
+    const targets = selectedEntry?.route==='wechat' ? cidIds.filter(id=>id!==selectedEntry.orangeSeedCid) : cidIds;
+    if (!targets.length) return {ok:false,error:'cid-target-required',note:'首投 CID 由 L4 自动使用，请选择复用橙子页的目标 CID'};
+    for (const id of targets) {
       const entry = deliveryCidEntry(selectedEntry, id);
       if (!entry) return { ok:false, error:'cid-stale', note:'CID 不属于当前 BID 或登录账号已变更，请重新核验' };
       activeCids.push(makeRunContext(entry, { id:l1Set, acc, chain:ch, platform:spec.name }).public);
@@ -3332,14 +3334,14 @@ async function runWithOrange(v,opt,record,retrySeed) {
   const childKey = 'orange-seed-'+id;
   const generation = orangeStopGeneration;
   const checkStop = () => { if (generation!==orangeStopGeneration) throw Error('已急停，可从原行恢复'); };
-  let state;
+  let state, seedTaskId;
   try {
     const {get} = await openClHttp(snapshot,login);
     const request=l4Requests.get(opt.clientRunId);
     if (request) request.state='orange-seed';
     state = await ensureOrangeSeed({id,seedKey:seed.key,promotionLink:v.promoteLink,needsPage:ids.length>0,
       list:()=>{checkStop();return listSeedSites(get,seed.advertiser);},
-      onAccepted:taskId=>{if(request) {request.state='orange-page';request.seedTaskId=taskId;}},
+      onAccepted:taskId=>{seedTaskId=taskId;if(request) {request.state='orange-page';request.seedTaskId=taskId;}},
       submit:async()=>{
         checkStop();
         const context = makeRunContext(entry,{acc:opt.acc,id:parent.id,chain:v.chain,platform:v.platCN}).public;
@@ -3357,7 +3359,10 @@ async function runWithOrange(v,opt,record,retrySeed) {
         return durableL4Run(v,seedOpt,{clientRunId:childKey,record:previous});
       }});
     checkStop();
-  } catch (error) { return {ok:false,error:'orange-seed-pending',note:error.message,saveState:'not-sent'}; }
+  } catch (error) {
+    return {ok:false,error:seedTaskId?'orange-page-pending':'orange-seed-pending',seedTaskId,
+      autoSubmit:true,note:error.message,saveState:'not-sent'};
+  }
   if (!ids.length) {
     return {ok:true,autoSubmit:true,taskId:state.taskId,submitState:makeSubmitState('accepted',{taskId:state.taskId,reason:'accepted'}),
       saveState:'not-sent',note:'首投已受理，任务 '+state.taskId+'；本行仅含首投账户'};

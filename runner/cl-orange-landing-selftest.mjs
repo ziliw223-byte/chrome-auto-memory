@@ -40,6 +40,23 @@ try {
   assert.equal(store.read(slow.id).taskId,'12');
   assert.equal((await run({...slow,list:async()=>ids,read:async id=>new Set([id===site?link:'other'])})).page.id,site);
   assert.equal(sent,2);
+  const delayedStore = openRecoveryStore(path.join(dir,'publish-delay'));
+  let publishes=0, reads=0;
+  const actualPage = {...page(site),site_url:'https://www.chengzijianzhan.com/tetris/page/'+other+'/'};
+  const delayedRequest={...request,id:orangeScope(['publish-delay']),
+    list:async()=>publishes?new Map([[site,actualPage]]):new Map(),
+    submit:async()=>{publishes++;return {submitState:{status:'accepted',taskId:'21'}};},
+    read:async id=>{assert.equal(id,other);if (++reads<3) throw Error('无法读取橙子页面的微信跳转配置');return new Set([link]);}};
+  const delayed=orangeCoordinator(delayedStore);
+  await assert.rejects(delayed({...delayedRequest,rounds:1}),/21 已受理.*暂未能核验/);
+  assert.equal((await orangeCoordinator(delayedStore)(delayedRequest)).page.site_url,actualPage.site_url);
+  reads=0;
+  await delayed(delayedRequest);
+  assert.equal(reads,3);assert.equal(publishes,1);
+  await assert.rejects(matchNewSite(ids,[],link,async id=>{
+    if (id===other) throw Error('暂不可读');
+    return new Set([link]);
+  }),/暂未能核验/);
   const html='window.__data=JSON.parse('+JSON.stringify(JSON.stringify({book:{wechatAppletData:{gamePath:link}}}))+')';
   assert.deepEqual([...pageGamePaths(html)],[link]);
   assert.throws(()=>pageGamePaths('<title>'+link+'</title>'));
@@ -59,6 +76,23 @@ try {
   preview.commit_ad_data.payload.projects[0].landing_page_config.selected_pages=[page(other)];
   assert.throws(()=>check(),/未回显/);
   const source=fs.readFileSync(new URL('./panel/panel.mjs',import.meta.url),'utf8');
+  const l1=fs.readFileSync(new URL('./panel/jz1.html',import.meta.url),'utf8');
+  const chosen=vm.runInNewContext(l1.slice(l1.indexOf('const cidSelections ='),l1.indexOf('function renderOrangeSeedSetting'))+
+    ';(tier,ids)=>{cidSelections.set(tier.id,new Set(ids));return chosenCids(tier).map(g=>g.id)}');
+  const sample={id:'bid-1',route:'wechat',orangeSeedCid:'cid-1',cids:[{id:'cid-1'},{id:'cid-2'}]};
+  assert.deepEqual([...chosen(sample,['cid-1','cid-2'])],['cid-2']);
+  assert.equal(chosen(sample,['cid-1']).length,0);
+  assert.deepEqual([...chosen({...sample,route:'douyin'},['cid-1','cid-2'])],['cid-1','cid-2']);
+  const l4=fs.readFileSync(new URL('./panel/l4.html',import.meta.url),'utf8');
+  const recoverControl=vm.runInNewContext(l4.slice(l4.indexOf('function awaitingOrangePage('),l4.indexOf('const expandedQueueDetails'))+
+    ';recoveryControl',{running:false,esc:String,document:{documentElement:{hasAttribute:()=>false}}});
+  for (const receipt of [
+    {error:'orange-page-pending',seedTaskId:'21'},
+    {error:'orange-seed-pending',note:'被拒：无法读取橙子页面的微信跳转配置',exitCode:200}
+  ]) {
+    const html=recoverControl({_queueState:'blocked',_receipt:receipt,_recovery:{action:'create-retry'}},0);
+    assert.match(html,/继续查页并提交/);assert.match(html,/首投已受理/);
+  }
   const parent={id:'bid-1',route:'wechat',instanceId:'instance',cids:[{id:'cid-1'},{id:'cid-2'}]};
   const groups={'cid-1':{cid:'cid-1',cidIdentity:'s',pool:[{id:'11'}]},'cid-2':{cid:'cid-2',cidIdentity:'t',pool:[{id:'11'},{id:'22'}]}};
   const records=openRecoveryStore(path.join(dir,'targets')), workflow=orangeCoordinator(openRecoveryStore(path.join(dir,'workflow')));
@@ -87,5 +121,16 @@ try {
   book.book='another'; fixtures.listSeedSites=async()=>sent===3?new Map():new Map([[other,page(other)]]);
   await runFor(changed);
   assert.deepEqual([...dispatches.at(-2).advertisers],['33']);assert.equal(dispatches.at(-1).page.id,other);
+  // A durable accepted seed and a temporarily unreadable page never dispatch target accounts.
+  const before=dispatches.length;
+  book.book='unpublished page';
+  fixtures.listSeedSites=async()=>dispatches.length===before?new Map():new Map([[other,page(other)]]);
+  fixtures.ensureOrangeSeed=input=>workflow({...input,read:async()=>{throw Error('未发布');},rounds:1});
+  const pending=await runFor(changed);
+  assert.equal(pending.seedTaskId,'15');assert.equal(pending.error,'orange-page-pending');
+  assert.equal(pending.saveState,'not-sent');assert.equal(dispatches.length,before+1);
+  fixtures.ensureOrangeSeed=input=>workflow({...input,read:request.read,rounds:1});
+  await runFor(changed);
+  assert.deepEqual(dispatches.slice(before).map(x=>x.stage),['seed','target']);
   console.log('OK 首投受理即查页、并发和重启只首投一次、延迟/歧义、整链、逐项目落地页与媒体账户');
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }

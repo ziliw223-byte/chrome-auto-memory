@@ -2924,9 +2924,12 @@ function availableCids(tier) {
   return (tier?.cids || []).filter(group => group.clAccount === tier.loginSystems?.cl?.account &&
     group.oceanAccount === tier.loginSystems?.ocean?.account);
 }
+function targetCids(tier) {
+  return availableCids(tier).filter(group => tier.route !== 'wechat' || group.id !== tier.orangeSeedCid);
+}
 function chosenCids(tier) {
   const selected = cidSelections.get(tier?.instanceId || tier?.id);
-  return availableCids(tier).filter(group => selected?.has(group.id));
+  return targetCids(tier).filter(group => selected?.has(group.id));
 }
 function renderOrangeSeedSetting(tier) {
   const field=$('#orangeSeedSettings'), enabled=CUSTOMER_PANEL && tier?.route==='wechat';
@@ -2966,9 +2969,12 @@ function renderCidControls(tier) {
   if (!CUSTOMER_PANEL || !tier) return;
   $('#btnCidSettings').disabled = !tier.cids?.length && (!tier.loginSystems?.cl?.account || !tier.loginSystems?.ocean?.account);
   const selected = new Set(chosenCids(tier).map(group => group.id));
-  $('#cidChoices').innerHTML = availableCids(tier).map(group =>
+  const targets = targetCids(tier);
+  $('#cidChoices').innerHTML = targets.map(group =>
     `<label class="ck"><input type="checkbox" value="${esc(group.id)}"${selected.has(group.id) ? ' checked' : ''}> ${esc(group.id)} · ${group.pool.length} 户</label>`).join('');
-  $('#cidStatus').textContent = availableCids(tier).length ? '选择投放账户组' : '请先登录巨量和创量，再核验投放账户组。';
+  $('#cidStatus').textContent = tier.route==='wechat' && tier.orangeSeedCid
+    ? (targets.length ? '选择复用橙子页的目标 CID' : '请在「后续投放设置」添加复用橙子页的目标 CID')
+    : targets.length ? '选择投放账户组' : '请先登录巨量和创量，再核验投放账户组。';
 }
 $('#cidChoices').addEventListener('change', () => {
   const tier = currentDeliveryTier();

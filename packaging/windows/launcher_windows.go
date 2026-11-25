@@ -23,6 +23,8 @@ import (
 //go:embed payload.zip
 var payload []byte
 
+var packageVersion string // Supplied by build.py from the embedded application commit.
+
 const homeURL = "http://127.0.0.1:19223"
 
 var kernel = syscall.NewLazyDLL("kernel32.dll")
@@ -67,6 +69,14 @@ func install(root string) error {
 	return nil
 }
 
+func existingMenu(root string) string {
+	installed, err := os.ReadFile(filepath.Join(root, "VERSION"))
+	if err == nil && packageVersion != "" && string(bytes.TrimSpace(installed)) == packageVersion {
+		return "工作台已在运行。\n\n是：打开网页\n否：退出工作台\n取消：保持运行"
+	}
+	return "已运行的工作台与这个 EXE 的版本不同或版本尚未确认。\n\n是：打开当前运行的工作台网页\n否：退出当前工作台（退出后再次双击这个 EXE 即可切换）\n取消：保持运行"
+}
+
 func run() error {
 	local := os.Getenv("LOCALAPPDATA")
 	if local == "" {
@@ -87,7 +97,7 @@ func run() error {
 	}
 	defer syscall.CloseHandle(syscall.Handle(event))
 	if existing {
-		switch message("工作台已在运行。\n\n是：打开网页\n否：退出工作台\n取消：保持运行", 0x23) {
+		switch message(existingMenu(root), 0x23) {
 		case 6:
 			if !waitReady(3*time.Second, 0) {
 				return errors.New("已有工作台未通过新版授权协议检查，请先退出旧版")

@@ -94,7 +94,7 @@ def main():
             bundle.writestr("VERSION", ref+"\n")
         (work/"launcher_windows.go").write_bytes(git("show", ref+":packaging/windows/launcher_windows.go"))
         exe = work/"跑书工作台.exe"
-        subprocess.run(["go","build","-trimpath","-ldflags=-s -w -H=windowsgui","-o",str(exe),"launcher_windows.go"],
+        subprocess.run(["go","build","-trimpath",f"-ldflags=-s -w -H=windowsgui -X main.packageVersion={ref}","-o",str(exe),"launcher_windows.go"],
                        cwd=work, env={**os.environ,"GOOS":"windows","GOARCH":"amd64","CGO_ENABLED":"0"},check=True)
         out = args.output.resolve()
         out.mkdir(parents=True, exist_ok=True)

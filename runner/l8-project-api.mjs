@@ -33,7 +33,7 @@ export function createMaterialBatchSession(open = openProjectApi) {
   const sessions = new Map();
   return (bid, batchId, {key,snapshot,login}) => {
     const scope = JSON.stringify([snapshot.servedAccount,bid]);
-    const identity = JSON.stringify([batchId,key,snapshot.sessionVersion,snapshot.identity,snapshot.authFingerprint]);
+    const identity = JSON.stringify([batchId,key,snapshot.sessionVersion,snapshot.identity,snapshot.authFingerprint,snapshot.createdAt]);
     let session = sessions.get(scope);
     if (session?.identity !== identity) {
       clearTimeout(session?.timer);
@@ -42,6 +42,39 @@ export function createMaterialBatchSession(open = openProjectApi) {
       session.timer = setTimeout(() => sessions.delete(scope),60000).unref();
     } else session.timer.refresh();
     return session.api;
+  };
+}
+
+export function isMaterialLoginExpired(error) {
+  return error?.clHttpStatus === 401 || [-10001, -10002].includes(error?.clBusinessCode);
+}
+
+export function createMaterialBatchRecovery() {
+  const batches = new Map(), active = new Map(), accountQueues = new Map();
+  return (account, key, batchId, renew) => {
+    const batchKey = JSON.stringify([key, batchId]);
+    const previous = batches.get(batchKey);
+    if (previous) {
+      previous.timer?.refresh();
+      return previous.promise;
+    }
+    let promise = active.get(key);
+    if (!promise) {
+      const tail = accountQueues.get(account);
+      promise = (tail ?? Promise.resolve()).then(renew);
+      const settled = promise.then(() => {}, () => {});
+      active.set(key, promise);
+      accountQueues.set(account, settled);
+      settled.then(() => {
+        if (active.get(key) === promise) active.delete(key);
+        if (accountQueues.get(account) === settled) accountQueues.delete(account);
+      });
+    }
+    const attempt = {promise};
+    batches.set(batchKey, attempt);
+    const expire = () => { attempt.timer = setTimeout(() => batches.delete(batchKey), 30 * 60 * 1000).unref(); };
+    promise.then(expire, expire);
+    return promise;
   };
 }
 

@@ -37,7 +37,7 @@ import path from 'node:path';
 import { manualReplayTasks, confirmedReplayRound, mediaIds, selectedPool, readPoolHistory, mediaHistory, readMediaRecords, planMediaTargets, covers } from '../l8-media-pool.mjs';
 import { receiptBook, findFollowProjects, remainingProjects, appendJournal } from '../l8-project-material.mjs';
 import { appendFollowMaterials } from '../l8-ad-assets.mjs';
-import { createMaterialBatchSession, listMaterialOrganizations, openProjectApi } from '../l8-project-api.mjs';
+import { createMaterialBatchRecovery, createMaterialBatchSession, isMaterialLoginExpired, listMaterialOrganizations, openProjectApi } from '../l8-project-api.mjs';
 import { orangeScope, orangeCoordinator, listSeedSites, seedSiteReader, startSeedSiteSync } from '../cl-orange-landing.mjs';
 import { openClHttp } from '../cl-http.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
@@ -391,6 +391,24 @@ function retireLegacyAutomatic(key,old,scope) {
     const lease=acquireLease('port:'+old.port,{purpose:'retire-old-auto-session'});if(!lease)return;
     try{if(await ownsLoginTestProcess(old)){await chromeCtl.killPort(old.port);if(!(await loginTestAlive(old.port)))removeLoginTestProfile(old.profile);}}finally{releaseLease(lease)}
   });
+}
+async function publishAutomaticLogin(key, worker, plat, account, slot, credentials, authenticated, ownerDraft = '') {
+  const record = {
+    servedAccount:account, plat, slot, port:worker.port, profile:worker.profile, chromePid:worker.chromePid,
+    mode:'automatic', form:'headless', ...authenticated.receipt, sessionVersion:getCurrentSessionVersion(),
+    createdAt:Date.now(), ownerDraft, loginAccount:credentials.account,
+  };
+  const checked = await verifiedLoginTestSession(record);
+  if (!checked.ok) return checked;
+  const snapshot = await ACCOUNT_SESSIONS.capture(worker);
+  writeBrowserSnapshot(PROJECT_ROOT,key,{
+    ...snapshot, key, platform:plat, servedAccount:account, sessionVersion:record.sessionVersion,
+    identity:record.identity, authFingerprint:record.authFingerprint, createdAt:record.createdAt,
+  });
+  worker.loadedKey = key;
+  LOGIN_TEST_SESSIONS.set(key,record);
+  refreshSessionReferences(account);
+  return checked;
 }
 function refreshSessionReferences(account) {
   const entries=bSetsList(account,'std').concat(bSetsList(account,'nb'));
@@ -2972,6 +2990,54 @@ function clSnapshotFor(entry) {
   return {key,snapshot,login};
 }
 const materialBatchSession = createMaterialBatchSession();
+const materialBatchRecovery = createMaterialBatchRecovery();
+async function runMaterialBatch(entry, batchId, search) {
+  const credentials = {account:String(entry.sysCred?.cl?.account || '').trim(),password:String(entry.sysCred?.cl?.password || '')};
+  if (!credentials.account || !credentials.password) throw Error('本档缺创量账号或密码，无法自动登录');
+  const key = loginTestKey('创量','',credentials.account,credentials.password,entry.acc);
+  const recover = failedSnapshot => materialBatchRecovery(entry.acc, key, batchId, async () => {
+    // The HTTP search has no port dependency. Release the shared browser before handing off the snapshot.
+    const scope = {account:entry.acc,kind:'l4-material-login',ports:new Map(),releases:[]};
+    try {
+      let current;
+      try { current = clSnapshotFor(entry); } catch { /* Missing or stale receipt needs recovery. */ }
+      if (current && (!failedSnapshot || current.snapshot.createdAt !== failedSnapshot.createdAt)) return current;
+      const old = LOGIN_TEST_SESSIONS.get(key);
+      if (old) {
+        if (old.closing || old.plat !== '创量' || old.servedAccount !== entry.acc) throw Error('session-owner-mismatch');
+        await ACCOUNT_SESSIONS.load(key,credentials,scope,{force:!!failedSnapshot});
+        retireLegacyAutomatic(key,old,scope);
+      } else {
+        const worker = await ACCOUNT_SESSIONS.workerFor('创量',entry.acc,'',scope);
+        worker.loadedKey = '';
+        const auth = await ACCOUNT_SESSIONS.authenticate(worker,'创量',credentials,'');
+        if (!auth.ok) throw Error(auth.error);
+        const checked = await publishAutomaticLogin(key,worker,'创量',entry.acc,'',credentials,auth);
+        if (!checked.ok) throw Error(checked.reason);
+      }
+      return clSnapshotFor(entry);
+    } catch (error) {
+      const reason = diagnosticReason({error:error.message});
+      console.error(`[l4-material-login] acc=${entry.acc} bid=${entry.id} reason=${reason}`);
+      throw Error(`本档创量自动登录失败（${reason}）`);
+    } finally {
+      for (const release of scope.releases.reverse()) {
+        try { await release(); } catch { /* The existing worker reconciler checks retained workers. */ }
+      }
+    }
+  });
+  const run = async session => search(await materialBatchSession(entry.id,batchId,session));
+  let session;
+  try { session = clSnapshotFor(entry); }
+  catch { return run(await recover()); }
+  try { return await run(session); }
+  catch (error) {
+    if (!isMaterialLoginExpired(error)) throw error;
+    const refreshed = await recover(session.snapshot);
+    if (refreshed.snapshot.createdAt === session.snapshot.createdAt) throw error;
+    return run(refreshed);
+  }
+}
 async function l8ProjectApi(entry) {
   const {snapshot,login}=clSnapshotFor(entry);
   return openProjectApi(snapshot,login);
@@ -6240,10 +6306,8 @@ const server = http.createServer((req, res) => {
               return send(res,200,JSON.stringify({ok:false,error:authenticated.error,stage:authenticated.stage,exitCode:authenticated.exitCode,signal:authenticated.signal,timeout:authenticated.timeout,note:cleanupFailed?'自动登录未通过，共享执行位清理失败':'自动登录未通过'}),MIME['.json']);
             }
             const parsed=authenticated.parsed;
-            record={servedAccount:account,plat,slot:ltSlot,port:worker.port,profile:worker.profile,chromePid:worker.chromePid,mode:'automatic',form:'headless',...authenticated.receipt,sessionVersion:getCurrentSessionVersion(),createdAt:Date.now(),ownerDraft:String(body.ownerDraft||''),loginAccount:ltUser};
-            const checked=await verifiedLoginTestSession(record);if(!checked.ok)return send(res,200,JSON.stringify({ok:false,error:checked.reason}),MIME['.json']);
-            const snapshot=await ACCOUNT_SESSIONS.capture(worker);writeBrowserSnapshot(PROJECT_ROOT,sessionKey,{...snapshot,key:sessionKey,platform:plat,servedAccount:account,sessionVersion:record.sessionVersion,identity:record.identity,authFingerprint:record.authFingerprint,createdAt:record.createdAt});
-            worker.loadedKey=sessionKey;LOGIN_TEST_SESSIONS.set(sessionKey,record);refreshSessionReferences(account);
+            const checked=await publishAutomaticLogin(sessionKey,worker,plat,account,ltSlot,{account:ltUser,password:ltPass},authenticated,String(body.ownerDraft||''));
+            if(!checked.ok)return send(res,200,JSON.stringify({ok:false,error:checked.reason}),MIME['.json']);
             await drainWorkReleases(); releaseProbeLock();
             return send(res,200,JSON.stringify({ok:true,plat,test:{...parsed,form:'headless'}}),MIME['.json']);
           }
@@ -7156,7 +7220,12 @@ const server = http.createServer((req, res) => {
           } catch (error) { return fail('acc-set-context-invalid', error.message); }
           const book=typeof body.l8FollowBook==='string'?body.l8FollowBook.trim():'';
           if (entry && !entry.builtin) {
-            const api = batchId ? await materialBatchSession(entry.id,batchId,clSnapshotFor(entry)) : await l8ProjectApi(entry);
+            if (batchId) {
+              const result = await runMaterialBatch(entry,batchId,api =>
+                api.material(kw,body.matKind,mode,mode==='group' ? String(body.book || '') : kw,true));
+              return body.matKind==='carousel' ? {...result,matKind:'carousel'} : result;
+            }
+            const api = await l8ProjectApi(entry);
             if (mode==='check' && book) {
               if (book.length>150) return fail('bad-book','跟投书名过长');
               return checkFollowMaterial(api,{acc:accM,accSet,chain,platform:body.platform},book,kw,body.matKind);

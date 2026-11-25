@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createMaterialBatchSession,openProjectApi} from './l8-project-api.mjs';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import {createMaterialBatchRecovery,createMaterialBatchSession,isMaterialLoginExpired,openProjectApi} from './l8-project-api.mjs';
 import {appendPayload,findFollowProjects} from './l8-project-material.mjs';
 
 const snapshot={origin:'https://cl.mobgi.com',local:{login_user:JSON.stringify({user_id:'2',email:'fixture'})},
@@ -28,7 +30,127 @@ test('concurrent reads share only the validated BID, batch and login generation'
   assert.equal(await session('bid-4','batch-1',verified),2);
   assert.equal(await session('bid-3','batch-2',verified),3);
   assert.equal(await session('bid-3','batch-2',{...verified,snapshot:{...verified.snapshot,authFingerprint:'new'}}),4);
+  assert.equal(await session('bid-3','batch-2',{...verified,
+    snapshot:{...verified.snapshot,authFingerprint:'new',createdAt:2}}),5);
   assert.equal(await first,1);
+});
+
+test('material login recovery shares concurrent work, caches failure per batch and serializes the shared account worker',async()=>{
+  const recover = createMaterialBatchRecovery();
+  const events = [];
+  let reject;
+  const waiting = new Promise((_resolve, fail) => { reject = fail; });
+  const first = recover('A','key-a','batch-1',async()=>{
+    events.push('login-a');
+    return waiting;
+  });
+  assert.equal(recover('A','key-a','batch-1',()=>assert.fail('same batch repeated login')),first);
+  assert.equal(recover('A','key-a','batch-2',()=>assert.fail('concurrent identity repeated login')),first);
+  const second = recover('A','key-b','batch-1',async()=>events.push('login-b'));
+  await recover('B','key-c','batch-1',async()=>events.push('login-c'));
+  assert.deepEqual(events,['login-a','login-c']);
+  reject(Error('login refused'));
+  await assert.rejects(first,/login refused/);
+  await second;
+  assert.equal(recover('A','key-a','batch-2',()=>assert.fail('failed login repeated')),first);
+  await recover('A','key-a','batch-3',async()=>events.push('login-a again'));
+  assert.deepEqual(events,['login-a','login-c','login-b','login-a again']);
+});
+
+test('only explicit HTTP or business login errors request material session recovery',async()=>{
+  for (const [response, expected] of [
+    [new Response('',{status:401}),true],
+    [new Response('',{status:403}),false],
+    [Response.json({code:-10001}),true],
+    [Response.json({code:-10002}),true],
+    [Response.json({code:42,message:'登录超时'}),false],
+  ]) {
+    await assert.rejects(openProjectApi(snapshot,'fixture',async()=>response),error=>isMaterialLoginExpired(error)===expected);
+  }
+});
+
+test('panel batch uses approved credentials once for missing or expired login and leaves other errors alone',async()=>{
+  const panel = readFileSync(new URL('./panel/panel.mjs',import.meta.url),'utf8');
+  const start = panel.indexOf('const materialBatchSession = createMaterialBatchSession();');
+  const end = panel.indexOf('async function l8ProjectApi(entry)',start);
+  assert.ok(start>=0 && end>start);
+  const entry = {id:'bid-3',acc:'A',sysCred:{cl:{account:'fixture',password:'fixture-pass'}}};
+  const oldRecord = {plat:'创量',servedAccount:'A'};
+  for (const scenario of ['healthy','missing','stale','remote-expired','remote-forbidden','wrong-owner','login-failed']) {
+    const events = [];
+    const records = new Map();
+    if (scenario !== 'missing' && scenario !== 'login-failed') {
+      records.set('credential-key',scenario === 'wrong-owner' ? {...oldRecord,servedAccount:'B'} : oldRecord);
+    }
+    let generation = ['healthy','remote-expired','remote-forbidden'].includes(scenario) ? 1 : 0;
+    const box = vm.createContext({
+      createMaterialBatchRecovery, isMaterialLoginExpired, LOGIN_TEST_SESSIONS:records,
+      console:{error:()=>{}}, diagnosticReason:result=>result.error,
+      loginTestKey:(platform,slot,login,pass,account)=>{
+        assert.deepEqual([platform,slot,login,pass,account],['创量','','fixture','fixture-pass','A']);
+        return 'credential-key';
+      },
+      clSnapshotFor:configured=>{
+        assert.equal(configured,entry);
+        if (!generation) throw Error('snapshot unavailable');
+        return {key:'credential-key',login:'fixture',snapshot:{createdAt:generation}};
+      },
+      createMaterialBatchSession:()=>async(_bid,_batch,current)=>{
+        events.push('api:'+current.snapshot.createdAt);
+        return current.snapshot.createdAt;
+      },
+      ACCOUNT_SESSIONS:{
+        load:async(key,node,scope,{force})=>{
+          assert.equal(key,'credential-key');
+          assert.equal(node.account,entry.sysCred.cl.account);
+          assert.equal(node.password,entry.sysCred.cl.password);
+          events.push('load:'+force);
+          scope.releases.push(()=>events.push('release'));
+          generation = 2;
+        },
+        workerFor:async(platform,account,_slot,scope)=>{
+          assert.deepEqual([platform,account],['创量','A']);
+          scope.releases.push(()=>events.push('release'));
+          return {};
+        },
+        authenticate:async(_worker,platform,node)=>{
+          assert.equal(platform,'创量');
+          assert.equal(node.account,entry.sysCred.cl.account);
+          events.push('login');
+          return scenario === 'login-failed' ? {ok:false,error:'credentials-rejected'} : {ok:true};
+        },
+      },
+      retireLegacyAutomatic:()=>{},
+      publishAutomaticLogin:async()=>{generation=2;return {ok:true};},
+    });
+    vm.runInContext(panel.slice(start,end),box);
+    const search = async current => {
+      if (current === 1 && scenario === 'remote-expired') throw Object.assign(Error('expired'),{clBusinessCode:-10002});
+      if (scenario === 'remote-forbidden') throw Object.assign(Error('forbidden'),{clHttpStatus:403});
+      return current;
+    };
+    const run = () => box.runMaterialBatch(entry,'batch-id',search);
+    if (scenario === 'wrong-owner') {
+      await assert.rejects(run(),/session-owner-mismatch/);
+      assert.deepEqual(events,[]);
+    } else if (scenario === 'login-failed') {
+      await assert.rejects(run(),/credentials-rejected/);
+      await assert.rejects(run(),/credentials-rejected/);
+      assert.deepEqual(events,['login','release']);
+    } else if (scenario === 'remote-forbidden') {
+      await assert.rejects(run(),/forbidden/);
+      assert.deepEqual(events,['api:1']);
+    } else {
+      const expected = {
+        healthy:['api:1'],
+        missing:['login','release','api:2'],
+        stale:['load:false','release','api:2'],
+        'remote-expired':['api:1','load:true','release','api:2'],
+      };
+      assert.equal(await run(),scenario === 'healthy' ? 1 : 2);
+      assert.deepEqual(events,expected[scenario]);
+    }
+  }
 });
 
 test('batch book lookup reads every page for videos, carousels and local groups',async()=>{

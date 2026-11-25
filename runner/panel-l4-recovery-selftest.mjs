@@ -49,6 +49,30 @@ async function page({reply,networkFailure=false}={}){
  return {dom,w,requests,$:s=>w.document.querySelector(s)};
 }
 const wait=async fn=>{for(let i=0;i<120;i++){if(await fn())return;await new Promise(r=>setTimeout(r,5));}throw Error('UI fixture timeout');};
+async function orangeSeedControls() {
+ const {window:w}=new JSDOM(html,{url:'http://fixture.invalid',runScripts:'outside-only'});
+ const d=w.document, $=s=>d.querySelector(s);
+ d.documentElement.setAttribute('data-l4-aweme-choice','');
+ w.indexedDB=new IDBFactory();w.setInterval=()=>1;
+ let response={sets:[]};
+ w.fetch=async url=>url==='/api/l4/orange-seeds'
+   ? {ok:!response.note,json:async()=>response} : {ok:true,json:async()=>({ok:true,accs:['A']})};
+ w.eval(queueCode);w.eval(main.replace(/\nboot\(\)\.then\(pollL4Progress\);\s*setInterval\(pollL4Progress, 2000\);\s*$/,''));
+ const button=$('#refreshOrangeSeeds'),status=$('#orangeSeedStatus'),group=button.closest('[role="group"]');
+ const refresh=async()=>{button.click();await wait(()=>!button.disabled)};
+ await wait(()=>!button.disabled);
+ check(group.getAttribute('aria-label')==='微链路首投 CID' && w.getComputedStyle(group).display!=='none' && status.textContent.includes('暂无微链路投放账户'),'empty list keeps visible control');
+ const set={acc:'A',id:'bid-1',instance:'fixture',choices:[]};
+ response={sets:[set]};await refresh();
+ check($('#orangeSeeds select').disabled && status.textContent.includes('后续投放设置'),'empty CID list gives instructions');
+ set.choices=[{cid:'cid-2',advertiser:'123',key:'cid-2/test/123'}];await refresh();
+ const select=$('#orangeSeeds select');select.value=set.choices[0].key;select.dispatchEvent(new w.Event('change'));await refresh();
+ check($('#orangeSeeds select').value===set.choices[0].key && !status.textContent,'eligible CID can be selected and restored without L1 queue');
+ response={note:'工作台授权待验证'};await refresh();
+ check(status.textContent===response.note && !$('#orangeSeeds select') && !button.disabled,'failure shows reason and allows refresh');
+ w.close();
+}
+await orangeSeedControls();
 let p=await page({reply:{ok:false,saveState:'verified',strategyId:'123',recovery:{id:'server-ui',action:'submit-resume'},note:'submit pending'}});
 check(p.$('.q-recover').textContent==='重试保存','UI exposes server action');p.$('.q-recover').click();await new Promise(setImmediate);
 check(!p.requests.length&&p.$('#msg').textContent.includes('勾选'),'recovery requires confirmation');

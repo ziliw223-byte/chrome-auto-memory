@@ -6977,7 +6977,8 @@ const server = http.createServer((req, res) => {
   // 2026-11-14 作者令清理：/api/l4/accpools（cid 双池状态展示）随 cid 定制整体移除——L4 不设池选择/池展示，池只认 L1 行载荷
   // 2026-11-10 L4 进度条：只读快照接口（l4.html 2s 轮询渲染跑中行走格进度条）——纯展示，不改任何状态
   if (req.method === 'GET' && url.pathname === '/api/l4/orange-seeds') {
-    const sets = windowsCustomer && businessAllowed() ? L4_ACC().flatMap(acc=>['std','nb'].flatMap(chain=>
+    if (!businessAllowed()) return send(res,403,JSON.stringify(lockedResult()),MIME['.json']);
+    const sets = windowsCustomer ? L4_ACC().flatMap(acc=>['std','nb'].flatMap(chain=>
       bSetsList(acc,chain).filter(entry=>entry.route==='wechat').map(entry=>({
         acc,id:entry.id,instance:poolInstance(entry),choices:seedChoices(entry)
       })))) : [];

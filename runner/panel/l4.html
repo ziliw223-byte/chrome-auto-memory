@@ -562,7 +562,6 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
       <select id="submitMaterialOrg"><option value="">跟随模板</option></select>
     </label>
     <button data-ad-submit data-aweme-choice type="button" class="mini" id="loadMaterialOrgs">加载素材组织</button>
-    <span id="orangeSeeds" data-ad-submit></span>
     <label data-ad-submit id="submitModeField" hidden>提交方式
       <select id="submitMode"><option value="now">立即提交</option><option value="scheduled">定时提交</option></select>
     </label>
@@ -573,6 +572,12 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <button id="btnPause" class="primary" hidden>暂停</button>
     <button id="btnStop" class="mini" hidden>收工</button>
     <button id="btnHalt" class="mini" hidden>急停</button>
+  </div>
+  <div class="bar" data-ad-submit data-aweme-choice role="group" aria-label="微链路首投 CID">
+    <span class="acc-lab">微链路首投 CID</span>
+    <span id="orangeSeeds"></span>
+    <button type="button" class="mini" id="refreshOrangeSeeds">刷新 CID</button>
+    <span class="hint" id="orangeSeedStatus" role="status">正在读取投放账户…</span>
   </div>
   <!-- 2026-11-14 作者令清理：C 侧 cid-1/cid-2 账户池定制板块整体移除，与客户机对齐（C 回退 cid-1 原配置缺省） -->
 
@@ -1738,27 +1743,39 @@ function orangeChoice(row) {
 }
 async function loadOrangeSeeds() {
   if (!document.documentElement.hasAttribute('data-l4-aweme-choice')) return;
-  const host = $('#orangeSeeds');
+  const host = $('#orangeSeeds'), status = $('#orangeSeedStatus'), refresh = $('#refreshOrangeSeeds');
+  if (refresh.disabled) return;
+  refresh.disabled = true;
+  status.textContent = '正在读取投放账户…';
   try {
     const response = await fetch('/api/l4/orange-seeds',{cache:'no-store'});
-    if (!response.ok) throw Error();
-    const {sets} = await response.json();
+    const {sets,note} = await response.json();
+    if (!response.ok || !Array.isArray(sets)) throw Error(note || '读取失败，请点击「刷新 CID」重试');
     const nodes = [];
     orangeSets.clear();
     for (const set of sets) {
       const key = orangeKey(set.acc,set.id,set.instance);
       orangeSets.set(key,set);
       const label = document.createElement('label'), select = document.createElement('select');
-      label.append(set.id+' 微链路首投 CID ',select);
-      select.add(new Option(set.choices.length?'选择单账户 CID':'请先配置单账户 CID',''));
+      label.append(set.acc+' · '+set.id+' ',select);
+      select.setAttribute('aria-label',set.acc+' '+set.id+' 微链路首投 CID');
+      select.disabled = !set.choices.length;
+      select.add(new Option(set.choices.length?'选择单账户 CID':'暂无已核验的单账户 CID',''));
       for (const choice of set.choices) select.add(new Option(choice.cid+' · '+choice.advertiser,choice.key));
       select.value = localStorage.getItem(key) || '';
       select.onchange = () => localStorage.setItem(key,select.value);
       nodes.push(label);
     }
     host.replaceChildren(...nodes);
-  } catch { host.textContent='微链路首投 CID 加载失败，请刷新页面'; }
+    status.textContent = !sets.length ? '暂无微链路投放账户，请在「投放账户」中选择微链路并保存。'
+      : sets.some(set=>!set.choices.length) ? '缺少候选的档位，请到 L1「后续投放设置」保存仅含一个媒体账户的 CID，再点「刷新 CID」。' : '';
+  } catch (error) {
+    host.replaceChildren();
+    orangeSets.clear();
+    status.textContent = error.message || '读取失败，请点击「刷新 CID」重试';
+  } finally { refresh.disabled = false; }
 }
+$('#refreshOrangeSeeds').addEventListener('click',loadOrangeSeeds);
 loadOrangeSeeds();
 window.addEventListener('focus',loadOrangeSeeds);
 

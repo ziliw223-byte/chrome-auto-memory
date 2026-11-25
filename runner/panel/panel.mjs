@@ -38,6 +38,7 @@ import { manualReplayTasks, confirmedReplayRound, mediaIds, selectedPool, readPo
 import { receiptBook, findFollowProjects, remainingProjects, appendJournal } from '../l8-project-material.mjs';
 import { appendFollowMaterials } from '../l8-ad-assets.mjs';
 import { createMaterialBatchSession, listMaterialOrganizations, openProjectApi } from '../l8-project-api.mjs';
+import { orangeScope, orangeCoordinator, listSeedSites } from '../cl-orange-landing.mjs';
 import { openClHttp } from '../cl-http.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
 import { spawn } from 'node:child_process';
@@ -2539,7 +2540,7 @@ async function l4Run(v, opt) {
     if (!plannedAdvertiser) return {ok:false,error:'account-pool-empty',note:'当前档的 NB 广告账户池已用尽'};
   }
   const cf = useSetLib ? l4LedgerScope({acc,chain:v.chain,set:accSet}, combo,
-    plannedAdvertiser ? [plannedAdvertiser] : v.l8Follow?.advertiserIds, cid ? _bsPre : undefined).combo : cfBase;
+    plannedAdvertiser ? [plannedAdvertiser] : opt.orangePlan?.advertisers || v.l8Follow?.advertiserIds, cid ? _bsPre : undefined).combo : cfBase;
   const recoveryRecord=opt.recoveryAction ? openRecoveryStore().read(opt.recoveryId) : null;
   const recoveringSaved=!!recoveryRecord;
   if(recoveringSaved && (route!=='zy'||(!recoveryRecord.prepared?.legacy&&(!recoveryRecord.resource||recoveryRecord.resource.ledger!==cf.ledger)))) return {ok:false,error:'recovery-scope-changed',saveState:recoveryRecord.result?.saveState||'unknown',strategyId:recoveryRecord.result?.strategyId||'',note:'恢复账本/路线不符，未重新保存或提交'};
@@ -2579,7 +2580,9 @@ async function l4Run(v, opt) {
     CL_L4_ZERO_DEDUP: windowsCustomer ? '1' : '0',
     CL_MATERIAL_ORG_ID: opt.materialOrgId || '',
     CL_SCHEDULED_AT: opt.scheduledAt || '',
-    CL_FOLLOW_ADVERTISERS:v.l8Follow?.advertiserIds ? JSON.stringify(v.l8Follow.advertiserIds) : '',
+    CL_ORANGE_STAGE:opt.orangePlan?.stage || '',
+    CL_ORANGE_PAGE:JSON.stringify(opt.orangePlan?.page || null),
+    CL_FOLLOW_ADVERTISERS:opt.orangePlan ? JSON.stringify(opt.orangePlan.advertisers) : v.l8Follow?.advertiserIds ? JSON.stringify(v.l8Follow.advertiserIds) : '',
     CL_RECOVERY_ACTION:'',CL_RECOVERY_ID:'',CL_SUBMIT: '0', CL_SUBMIT_GO: '0', CL_MAT_KIND: v.matKind || 'ordinary', CL_MAT_GROUP_IDS:'', CL_MAT_GROUP_NAMES:'', CL_MAT_IDS: '', CL_MAT_NAMES: '', // Do not inherit a previous process-level submission intention.
     CL_HTTP_SESSION_KEY:directSession?.key || '', CL_HTTP_SESSION_VERSION:directSession?.snapshot.sessionVersion || '',
     ACCOUNT: acc, CL_LINK: LINK, CL_BOOK_FULL: v.book, CL_SAVE_NETRETRY: '0', // 网页版写请求未知态零运行内重发。
@@ -3281,12 +3284,80 @@ const L8_AUTO = openAutoFollow(path.join(PROJECT_ROOT,'runner','tmp','l8-auto-fo
   },
 });
 
+const ensureOrangeSeed = orangeCoordinator(openRecoveryStore(path.join(PROJECT_ROOT,'runner/tmp/orange-seeds')));
+let orangeStopGeneration = 0;
+function seedChoices(parent) {
+  return (parent.cids || []).flatMap(group => {
+    const entry = deliveryCidEntry(parent,group.id);
+    if (!entry?.cidIdentity || entry.pool?.length !== 1) return [];
+    const advertiser = String(entry.pool[0].id);
+    return [{cid:group.id, advertiser, key:[group.id,entry.cidIdentity,advertiser].join('/')}];
+  });
+}
+
+async function runWithOrange(v,opt,record,retrySeed) {
+  const existing = record.orangeTarget || opt.orangeSeedPlan;
+  if (existing) return l4RunGated(v,{...opt,orangePlan:existing});
+  if (!opt.orangeWorkflow || !v.promoteLink || !opt.autoSubmit || opt.recoveryAction) return l4RunGated(v,opt);
+  const checked = await l4Run(v,{...opt,preflightOnly:true});
+  if (!checked.ok) return checked;
+  const parent = bSetOf(opt.accSet,opt.acc,v.chain);
+  const target = deliveryCidEntry(parent,opt.accSetContext?.cid);
+  const seed = seedChoices(parent).find(choice=>choice.key===opt.orangeSeedChoice);
+  if (!target?.cid || !seed) return {ok:false,error:'orange-seed-invalid',note:'请在 L4 选择当前投放账户下已核验的单账户首投 CID'};
+  const ids = mediaIds((v.l8Follow?.advertiserIds ? selectedPool(target.pool,v.l8Follow.advertiserIds) : target.pool).map(row=>row.id)).filter(id=>id!==seed.advertiser);
+  const entry = deliveryCidEntry(parent,seed.cid);
+  let session;
+  try { session=clSnapshotFor(entry); } catch (error) { return {ok:false,error:'orange-session-unavailable',note:error.message}; }
+  const {snapshot,login} = session;
+  const id = orangeScope([opt.acc,poolInstance(parent),parent.id,v.chain,v.platform,login,v.promoteLink]);
+  const childKey = 'orange-seed-'+id;
+  const generation = orangeStopGeneration;
+  const checkStop = () => { if (generation!==orangeStopGeneration) throw Error('已急停，可从原行恢复'); };
+  let state;
+  try {
+    const {get} = await openClHttp(snapshot,login);
+    const request=l4Requests.get(opt.clientRunId);
+    if (request) request.state='orange-seed';
+    state = await ensureOrangeSeed({id,seedKey:seed.key,promotionLink:v.promoteLink,needsPage:ids.length>0,
+      list:()=>{checkStop();return listSeedSites(get,seed.advertiser);},
+      onAccepted:taskId=>{if(request) {request.state='orange-page';request.seedTaskId=taskId;}},
+      submit:async()=>{
+        checkStop();
+        const context = makeRunContext(entry,{acc:opt.acc,id:parent.id,chain:v.chain,platform:v.platCN}).public;
+        const seedOpt = {...opt,accSetContext:context,accSetDigest:context.digest,orangeSeedPlan:{stage:'seed',advertisers:[seed.advertiser]}};
+        const previous = L4_RECOVERY.findClient(childKey);
+        if (previous && previous.status!=='ready') {
+          if (previous.result?.ok) return previous.result;
+          const action = recoveryAction(previous.result);
+          if (previous.prepared?.direct && (action==='reconcile' || previous.status==='running'))
+            return recoverL4({recoveryId:previous.id,action:'reconcile',confirmReal:true});
+          if (retrySeed && action==='create-retry' && previous.status==='settled')
+            return durableL4Run(v,seedOpt,{record:previous});
+          return previous.result;
+        }
+        return durableL4Run(v,seedOpt,{clientRunId:childKey,record:previous});
+      }});
+    checkStop();
+  } catch (error) { return {ok:false,error:'orange-seed-pending',note:error.message,saveState:'not-sent'}; }
+  if (!ids.length) {
+    return {ok:true,autoSubmit:true,taskId:state.taskId,submitState:makeSubmitState('accepted',{taskId:state.taskId,reason:'accepted'}),
+      saveState:'not-sent',note:'首投已受理，任务 '+state.taskId+'；本行仅含首投账户'};
+  }
+  const plan = {stage:'target',advertisers:ids,page:state.page,seedTaskId:state.taskId};
+  const fresh = L4_RECOVERY.read(record.id);
+  fresh.orangeTarget=plan;
+  L4_RECOVERY.write(fresh);
+  const result=await l4RunGated(v,{...opt,orangePlan:plan});
+  return {...result,note:'首投任务 '+state.taskId+' · 橙子页 '+state.page.id+' · '+(result.note||'')};
+}
+
 function recoveryOptions(body,acc) {
   const fixedAwemeId = windowsCustomer && body.autoSubmit === true ? String(body.fixedAwemeId || '').trim() : '';
   const materialOrgId = windowsCustomer && body.autoSubmit === true ? String(body.materialOrgId || '').trim() : '';
   const c=body.accSetContext;
   const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','instanceId','cid','digest','executionDigest','route','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
-  return {acc,...(fixedAwemeId && {fixedAwemeId}),...(materialOrgId && {materialOrgId}),...(body.scheduledAt !== undefined ? {scheduledAt:body.scheduledAt} : {}),confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
+  return {acc,...(windowsCustomer && body.autoSubmit===true && c?.route==='wechat' && {orangeWorkflow:true,orangeSeedChoice:String(body.orangeSeedChoice||'').slice(0,130)}),...(fixedAwemeId && {fixedAwemeId}),...(materialOrgId && {materialOrgId}),...(body.scheduledAt !== undefined ? {scheduledAt:body.scheduledAt} : {}),confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
 }
 async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGroups=null}={}) {
   let row=record;
@@ -3307,7 +3378,10 @@ async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGro
       }
       L4_RECOVERY.start(row,retryGroups);
       let result;
-      try { result=await l4RunGated(v,{...opt,recoveryId:row.id,clientRunId:row.clientRunId,...(action?{recoveryAction:action}:{})}); }
+      try {
+        const execution={...opt,recoveryId:row.id,clientRunId:row.clientRunId,...(action?{recoveryAction:action}:{})};
+        result=opt.orangeWorkflow ? await runWithOrange(v,execution,row,!!record) : await l4RunGated(v,execution);
+      }
       catch(error) {const persisted=L4_RECOVERY.read(row.id);result={...persisted.result,ok:false,error:'l4-crash',note:'执行异常，保存事实待核对',saveState:persisted.result?.saveState||'unknown',strategyId:persisted.result?.strategyId||'',autoSubmit:opt.autoSubmit};}
       if(!result.saveState&&!action)result={...result,saveState:'not-sent',autoSubmit:opt.autoSubmit};
       if(action&&!result.saveState)result={...L4_RECOVERY.read(row.id).result,...result,ok:false,autoSubmit:opt.autoSubmit};
@@ -3386,6 +3460,12 @@ async function recoverL4(body) {
   if(!L4_ACC().includes(record.input.opt.acc))return {ok:false,error:'account-not-served',note:'恢复记录不属于本机服务账号'};
   if(body.confirmReal!==true)return {ok:false,error:'confirm-required',note:'请先勾选执行确认',recovery:L4_RECOVERY.view(record)};
   if(L4_RECOVERY_ACTIVE.has(record.id))return {ok:false,error:'recovery-busy',note:'原请求仍在执行，未重复派发',recovery:L4_RECOVERY.view(record)};
+  if (record.status==='running' && record.input.opt.orangeWorkflow && !record.input.opt.orangeSeedPlan && !record.resource && !record.prepared) {
+    let release;
+    try { release=L4_RECOVERY.claim(record.id);L4_RECOVERY.settle(record,{ok:false,saveState:'not-sent',note:'首投进度已保留，本行可以继续'}); }
+    catch {return {ok:false,error:'recovery-busy',note:'原请求仍在执行'};}
+    finally {release?.();}
+  }
   if(record.result?.ok)return {...record.result,recovery:L4_RECOVERY.view(record)};
   const requested=String(body.action||'reconcile');
   const expected=recoveryAction(record.result);
@@ -5772,6 +5852,7 @@ const server = http.createServer((req, res) => {
   if (l5l6Route(req, res, url)) return;   // 2026-11-09 L5/L6 素材流水线路由（单入口安全包装）
   if (req.method === 'POST' && url.pathname === '/api/run') return handleRun(req, res);
   if (req.method === 'POST' && url.pathname === '/api/stop') {
+    orangeStopGeneration++;
     l1StopGeneration++;
     for (const c of live) { try { c.kill('SIGTERM'); } catch {} }   // 2026-11-09 多路并行：全杀（原单 current）
     live.clear();
@@ -6895,6 +6976,13 @@ const server = http.createServer((req, res) => {
   }
   // 2026-11-14 作者令清理：/api/l4/accpools（cid 双池状态展示）随 cid 定制整体移除——L4 不设池选择/池展示，池只认 L1 行载荷
   // 2026-11-10 L4 进度条：只读快照接口（l4.html 2s 轮询渲染跑中行走格进度条）——纯展示，不改任何状态
+  if (req.method === 'GET' && url.pathname === '/api/l4/orange-seeds') {
+    const sets = windowsCustomer && businessAllowed() ? L4_ACC().flatMap(acc=>['std','nb'].flatMap(chain=>
+      bSetsList(acc,chain).filter(entry=>entry.route==='wechat').map(entry=>({
+        acc,id:entry.id,instance:poolInstance(entry),choices:seedChoices(entry)
+      })))) : [];
+    return send(res,200,JSON.stringify({sets}),MIME['.json']);
+  }
   if (req.method === 'GET' && url.pathname === '/api/l4/progress') {
     const accQ = String(url.searchParams.get('acc') || L4_ACC()[0] || 'A').toUpperCase();
     const acc = ['A', 'B', 'C'].includes(accQ) ? accQ : 'A';
@@ -7123,6 +7211,9 @@ const server = http.createServer((req, res) => {
       const chk = l4Validate(body.row || {});
       if (chk.error) return send(res, 400, JSON.stringify({ error: chk.error, note: chk.note }), MIME['.json']);
       const clientRunId = String(body.clientRunId || '');
+      if (clientRunId.startsWith('orange-seed-')) return send(res,400,JSON.stringify({error:'invalid-client-run-id'}),MIME['.json']);
+      if (windowsCustomer && chk.v.promoteLink && body.autoSubmit===true && (!body.orangeSeedChoice || body.accSetContext?.route!=='wechat'))
+        return send(res,400,JSON.stringify({error:'orange-seed-required',note:'请先在 L4 选择本档的微链路首投 CID'}),MIME['.json']);
       const request = { clientRunId, acc, state: 'queued' };
       const track = clientRunId && !l4Requests.has(clientRunId);
       if (track) l4Requests.set(clientRunId, request);

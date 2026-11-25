@@ -1,0 +1,152 @@
+import {createHash} from 'node:crypto';
+
+const numeric = value => /^[1-9]\d*$/.test(String(value ?? ''));
+const siteId = page => String(page?.landing_page_id || page?.site_id || page?.id || '');
+export function orangeScope(parts) {
+  const hex = createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20,32)].join('-');
+}
+export async function listSeedSites(get, advertiser) {
+  if (!numeric(advertiser)) throw Error('首投媒体账户 ID 无效');
+  const sites = new Map();
+  for (let page = 1; ; page++) {
+    const data = await get('/Toutiao/Site/getSiteListByMediaAccount', {
+      page, page_size:100, advertiser_ids:[advertiser], company:'', keyword:'', search_field:'name',
+      search_type:'like', search_keyword:'', refresh_task:0, external_action:'', landing_type:'',
+      is_use_filter:0, is_need_filter_external_action:true, is_quick_select:false,
+    });
+    if (!Array.isArray(data?.list)) throw Error('橙子页面列表缺失');
+    for (const item of data.list) {
+      const id = siteId(item);
+      if (!numeric(id) || sites.has(id)) throw Error('橙子页面列表正在变化，请重新核对');
+      const name = String(item.landing_page_name || item.site_name || item.name || id);
+      sites.set(id, {id, landing_page_id:id, site_id:String(item.site_id || id), name, landing_page_name:name,
+        site_url:item.site_url || item.url || item.external_url || 'https://www.chengzijianzhan.com/tetris/page/'+id+'/'});
+    }
+    const total = data.total ?? data.page_info?.total_number ?? data.page_info?.total_count;
+    if (total != null && sites.size === Number(total) || total == null && data.list.length < 100) return sites;
+    if (!data.list.length || page >= 1000) throw Error('橙子页面列表不完整');
+  }
+}
+export function pageGamePaths(html) {
+  const match = /window\.__data\s*=\s*JSON\.parse\(\s*("(?:\\.|[^"\\])*")\s*[,)]/.exec(html);
+  if (!match) throw Error('无法读取橙子页面的微信跳转配置');
+  const paths = new Set();
+  JSON.parse(JSON.parse(match[1]), (key,value) => {
+    if (key === 'wechatAppletData' && value?.gamePath) paths.add(value.gamePath);
+    return value;
+  });
+  return paths;
+}
+export async function readGamePaths(id) {
+  if (!numeric(id)) throw Error('橙子页面 ID 无效');
+  const response = await fetch('https://www.chengzijianzhan.com/tetris/page/'+id+'/?tag=pc_iframe',
+    {signal:AbortSignal.timeout(15000),redirect:'error'});
+  if (!response.ok) throw Error('橙子页面暂不可读（HTTP '+response.status+'）');
+  return pageGamePaths(await response.text());
+}
+export async function matchNewSite(sites, baseline, promotionLink, read = readGamePaths) {
+  const old = new Set(baseline), matches = [];
+  for (const [id,page] of sites) {
+    if (old.has(id)) continue;
+    const paths = await read(id);
+    if (paths.size === 1 && paths.has(promotionLink)) matches.push(page);
+  }
+  if (matches.length > 1) throw Error('多个新增橙子页面命中同一推广链接，请核对页面 '+matches.map(siteId).join('、'));
+  return matches[0];
+}
+export function configureOrange(cfg, stage, advertisers, page) {
+  const actual = (cfg.selectAccountList || []).map(a => String(a.advertiser_id)).sort();
+  if (!actual.length || JSON.stringify(actual)!==JSON.stringify([...advertisers].sort())) throw Error('橙子投放账户范围变化');
+  if (stage === 'seed') {
+    if (actual.length !== 1 || cfg.landingPage?.source !== 'template' || !cfg.landingPage?.selectedTemplate)
+      throw Error('首投须为单个媒体账户，策略模板须选用创量落地页模板');
+  } else {
+    if (stage !== 'target' || !numeric(siteId(page))) throw Error('缺少已核对的橙子落地页');
+    cfg.landingPage = {source:'orange',configMode:'uniform',selectedPages:[page],accountPageMap:{},
+      selectedTemplate:null,manualLinks:[],accountManualLinkList:[]};
+  }
+}
+function hasSelectedSite(doc,page) {
+  const id = siteId(page), lp = doc?.landing_page_config;
+  if (!numeric(id)) return false;
+  const configured = lp && lp.source==='orange' && lp.config_mode==='uniform' &&
+    lp.selected_pages?.length===1 && siteId(lp.selected_pages[0])===id && !Object.keys(lp.account_page_map || {}).length;
+  if (lp && !configured) return false;
+  const materials=doc?.project_materials || {};
+  const urls=[...(materials.web_url_material_list || []),...(materials.external_url_material_list || [])]
+    .map(row=>typeof row==='string' ? row : row.web_url || row.external_url || row.url || row.site_url);
+  if (urls.length) return urls.every(raw=>{
+    try {
+      const url=new URL(raw);
+      return url.protocol==='https:' && ['chengzijianzhan.com','www.chengzijianzhan.com'].includes(url.hostname) &&
+        url.pathname.replace(/\/$/,'')==='/tetris/page/'+id;
+    } catch { return false; }
+  });
+  return Boolean(configured);
+}
+export function assertOrangePreview(preview, stage, advertisers, page, advertiserMap) {
+  function check(projects, accountOf, docOf) {
+    if (!Array.isArray(projects) || projects.length!==advertisers.length) throw Error('橙子预览项目数量与账户数不符');
+    const seen = new Set();
+    for (const project of projects) {
+      const account = String(advertiserMap?.[String(accountOf(project))] || ''), doc = docOf(project);
+      if (seen.has(account) || !advertisers.includes(account)) throw Error('橙子预览媒体账户不符');
+      seen.add(account);
+      if (stage === 'seed') continue;
+      if (!hasSelectedSite(doc,page))
+        throw Error('媒体账户 '+account+' 未回显已核对的橙子落地页 '+siteId(page));
+    }
+  }
+  check(preview?.preview_area?.projectsByAccount?.flatMap(group=>group.projects),p=>p.accountId,p=>p.doc);
+  check(preview?.commit_ad_data?.payload?.projects,p=>Object.keys(p.native_anchor_config?.micro_game_paths || {})[0],p=>p);
+}
+
+// Serialize only the shared seed. Target runners still use their normal account leases.
+export function orangeCoordinator(store) {
+  const active = new Map();
+  async function locked(id, operation) {
+    while (active.has(id)) await active.get(id).catch(()=>{});
+    const run = (async () => {
+      const release = store.claim(id);
+      try {
+        let state;
+        try { state = store.read(id); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        return await operation(state);
+      } finally { release(); }
+    })();
+    active.set(id,run);
+    try { return await run; } finally { if (active.get(id)===run) active.delete(id); }
+  }
+  return async function ensure({id,seedKey,promotionLink,needsPage,list,submit,read,onAccepted,wait=ms=>new Promise(r=>setTimeout(r,ms)),rounds=25}) {
+    return locked(id,async state=>{
+      if (state && state.seedKey!==seedKey) throw Error('此推广链接已有首投记录，请选回原首投 CID');
+      if (!state) {
+        state = {id,seedKey,baseline:[...(await list()).keys()]};
+        store.write(state);
+      }
+      if (!state.taskId) {
+        const result = await submit();
+        const taskId = String(result.submitState?.taskId || result.taskId || '');
+        if (!['accepted','verified'].includes(result.submitState?.status) || !numeric(taskId))
+          throw Error('首投未取得受理回执：'+(result.note || result.error || '请核对首投记录'));
+        state.taskId = taskId;
+        store.write(state);
+      }
+      onAccepted?.(state.taskId);
+      if (needsPage && state.page) {
+        const paths=await (read || readGamePaths)(siteId(state.page));
+        if (paths.size!==1 || !paths.has(promotionLink)) throw Error('已记录的橙子页推广链接已变化，请核对页面 '+siteId(state.page));
+      }
+      if (needsPage && !state.page) {
+        for (let round=0;round<rounds;round++) {
+          const page = await matchNewSite(await list(),state.baseline,promotionLink,read);
+          if (page) { state.page=page;delete state.baseline;store.write(state);break; }
+          if (round+1<rounds) await wait(5000);
+        }
+        if (!state.page) throw Error('首投任务 '+state.taskId+' 已受理，橙子列表尚未查到匹配页面。点击本行重试可接着查页');
+      }
+      return state;
+    });
+  };
+}

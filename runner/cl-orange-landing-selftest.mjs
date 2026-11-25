@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import {mediaIds,selectedPool} from './l8-media-pool.mjs';
+import {openRecoveryStore} from './l4-recovery-store.mjs';
+import {openClHttp} from './cl-http.mjs';
+import {assertOrangePreview,configureOrange,listSeedSites,matchNewSite,orangeCoordinator,orangeScope,pageGamePaths} from './cl-orange-landing.mjs';
+
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'orange-seed-test-'));
+try {
+  const store=openRecoveryStore(dir), run=orangeCoordinator(store);
+  const id=orangeScope(['fixture','book']), link='pages/book?id=1&link_id=2', site='7710000000000000001';
+  const old=String(BigInt(site)-1n), other=String(BigInt(site)+1n);
+  const page=id=>({id,landing_page_id:id,site_id:id});
+  let sent=0, calls=0, waits=0;
+  const api=await openClHttp({origin:'https://cl.mobgi.com',local:{login_user:JSON.stringify({email:'fixture',user_id:1})},cookies:[]},'fixture',async(raw,options)=>{
+    if (options.method==='POST') {assert.equal(new URL(raw).pathname,'/User/AdminUser/getMainUserInfo');return Response.json({code:0,data:{}});}
+    const url=new URL(raw);
+    assert.equal(url.pathname,'/Toutiao/Site/getSiteListByMediaAccount');
+    assert.deepEqual(url.searchParams.getAll('advertiser_ids[]'),['11']);
+    calls++;
+    const sites=calls<3?[old]:[old,site];
+    return new Response('{"code":0,"data":{"list":['+sites.map(id=>'{"site_id":'+id+'}').join(',')+'],"total":'+sites.length+'}}');
+  });
+  const request={id,seedKey:'cid-1/identity/11',promotionLink:link,needsPage:true,
+    list:()=>listSeedSites(api.get,'11'),submit:async()=>{sent++;return {submitState:{status:'accepted',taskId:'12'}};},
+    read:async()=>new Set([link]),wait:async()=>{waits++;}};
+  const [first,second]=await Promise.all([run(request),run(request)]);
+  assert.equal(first.page.id,site);assert.deepEqual(second,first);assert.equal(sent,1);assert.equal(waits,1);
+  await orangeCoordinator(openRecoveryStore(dir))(request);assert.equal(sent,1);
+  await assert.rejects(run({...request,seedKey:'other'}),/原首投/);
+  await assert.rejects(run({...request,read:async()=>new Set(['different'])}),/链接已变化/);
+  const ids=new Map([site,other].map(id=>[id,page(id)]));
+  await assert.rejects(matchNewSite(ids,[],link,request.read),/多个新增/);
+  assert.equal(await matchNewSite(ids,[site,other],link,request.read),undefined);
+  const slow={...request,id:orangeScope(['delayed']),list:async()=>new Map(),rounds:1};
+  await assert.rejects(run(slow),/已受理/);
+  assert.equal(store.read(slow.id).taskId,'12');
+  assert.equal((await run({...slow,list:async()=>ids,read:async id=>new Set([id===site?link:'other'])})).page.id,site);
+  assert.equal(sent,2);
+  const html='window.__data=JSON.parse('+JSON.stringify(JSON.stringify({book:{wechatAppletData:{gamePath:link}}}))+')';
+  assert.deepEqual([...pageGamePaths(html)],[link]);
+  assert.throws(()=>pageGamePaths('<title>'+link+'</title>'));
+  const cfg={selectAccountList:[{advertiser_id:'10'}],landingPage:{source:'template',selectedTemplate:{id:1}}};
+  configureOrange(cfg,'seed',['10']);assert.throws(()=>configureOrange(cfg,'seed',['10','11']));
+  configureOrange(cfg,'target',['10'],page(site));
+  assert.deepEqual(cfg.landingPage.selectedPages,[page(site)]);
+  const doc={landing_page_config:{source:'orange',config_mode:'uniform',selected_pages:[page(site)]},
+    native_anchor_config:{micro_game_paths:{100:link}}};
+  const preview={preview_area:{projectsByAccount:[{projects:[{accountId:'100',doc}]}]},commit_ad_data:{payload:{projects:[structuredClone(doc)]}}};
+  const check=(accounts=['10'])=>assertOrangePreview(preview,'target',accounts,page(site),{'100':'10'});
+  check();
+  assert.throws(()=>check(['11']),/账户/);
+  delete doc.landing_page_config;
+  doc.project_materials={web_url_material_list:[{web_url:'https://www.chengzijianzhan.com/tetris/page/'+site+'/'}]};
+  check();
+  preview.commit_ad_data.payload.projects[0].landing_page_config.selected_pages=[page(other)];
+  assert.throws(()=>check(),/未回显/);
+  const source=fs.readFileSync(new URL('./panel/panel.mjs',import.meta.url),'utf8');
+  const parent={id:'bid-1',route:'wechat',instanceId:'instance',cids:[{id:'cid-1'},{id:'cid-2'}]};
+  const groups={'cid-1':{cid:'cid-1',cidIdentity:'s',pool:[{id:'11'}]},'cid-2':{cid:'cid-2',cidIdentity:'t',pool:[{id:'11'},{id:'22'}]}};
+  const records=openRecoveryStore(path.join(dir,'targets')), workflow=orangeCoordinator(openRecoveryStore(path.join(dir,'workflow')));
+  const dispatches=[];
+  const fixtures={orangeStopGeneration:0,bSetOf:()=>parent,deliveryCidEntry:(_,cid)=>groups[cid],mediaIds,selectedPool,
+    orangeScope,poolInstance:p=>p.instanceId,clSnapshotFor:()=>({snapshot:{},login:'fixture'}),openClHttp:async()=>({get:api.get}),
+    listSeedSites:async()=>sent===2?new Map():new Map([[site,page(site)]]),makeRunContext:entry=>({public:{cid:entry.cid,digest:'test'}}),
+    l4Requests:new Map(),L4_RECOVERY:records,l4Run:async()=>({ok:true}),makeSubmitState:(status,props)=>({status,...props}),
+    ensureOrangeSeed:input=>workflow({...input,read:request.read,wait:async()=>{}}),
+    durableL4Run:async(v,opt)=>{sent++;dispatches.push(opt.orangeSeedPlan);return {ok:true,submitState:{status:'accepted',taskId:'15'}};},
+    l4RunGated:async(v,opt)=>{dispatches.push(opt.orangePlan);return {ok:true};}};
+  const runRow=vm.runInNewContext(source.slice(source.indexOf('function seedChoices('),source.indexOf('function recoveryOptions('))+';runWithOrange',fixtures);
+  const opt={acc:'A',accSet:'bid-1',orangeWorkflow:true,orangeSeedChoice:'cid-1/s/11',autoSubmit:true,accSetContext:{cid:'cid-2'}};
+  const book={book:'test',chain:'std',platform:'zh',platCN:'知乎',promoteLink:link};
+  const runFor=async options=>runRow(book,options,records.create({row:book,opt:options}),false);
+  assert.equal((await runFor(opt)).ok,true);
+  assert.deepEqual(dispatches.map(x=>[x.stage,...x.advertisers]),[['seed','11'],['target','22']]);
+  assert.equal(dispatches[1].page.id,site);
+  const seedOnly=await runFor({...opt,accSetContext:{cid:'cid-1'}});
+  assert.equal(seedOnly.taskId,'15');assert.equal(dispatches.length,2);
+  console.log('OK 首投受理即查页、并发和重启只首投一次、延迟/歧义、整链、逐项目落地页与媒体账户');
+} finally { fs.rmSync(dir,{recursive:true,force:true}); }

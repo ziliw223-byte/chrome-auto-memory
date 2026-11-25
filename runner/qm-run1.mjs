@@ -100,20 +100,6 @@ let NAME = BOOK ? chanName(BOOK) : ''; // A=抖小-汪自立-书名 / B=抖小-�
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // 2026-11-05 提速：条件等待缺省开（QM_COND_WAIT=0 → 下方固定 sleep 全回原样）
 const COND_WAIT = process.env.QM_COND_WAIT !== '0';
-// 2026-11-05 提速：waitReady(谓词, cap, interval, label)——谓词为真立即继续；cap 内未就绪则按原时长兜底继续（等价旧行为）并打一行提示
-const waitReady = async (pred, cap, interval, label) => {
-  const t0 = Date.now();
-  while (Date.now() - t0 < cap) {
-    let ok = false;
-    try { ok = !!(await pred()); } catch (e) { ok = false; }
-    if (ok) return true;
-    const left = cap - (Date.now() - t0);
-    if (left <= 0) break;
-    await sleep(Math.min(interval, left));
-  }
-  console.error(`[提速] ${label}：${cap}ms 内未就绪 → 按原时长兜底继续`);
-  return false;
-};
 let MARK = null, DIFF = null, TOTAL = null, FIRST_PAID = null, TPL_USED = null;  // 标号判定结果（章节明细页算出）
 
 // ── CDP ──
@@ -634,12 +620,8 @@ async function apiCreate(bookId) {
     const cr = await apiPost('/api/promotion/create', payload);
     if (cr.code === 200) {
       console.error(`✅ 建链(纯API POST) 成功：「${name}」（${n ? `重名自动补 _${n}` : '首次命中'}，${Date.now() - t0}ms）｜响应: ${JSON.stringify(cr.data !== undefined ? cr.data : cr).slice(0, 220)}`);
-      // 2026-11-05 提速：建链后固定 1.5s → 条件等待（谓词=promotion/list 已见本链名，同回查接口同字段 promotion_name 精确匹配；API 路自补 _N 且平台按名 400 判重→落库名=提交名）；QM_COND_WAIT=0 回原样
-      if (COND_WAIT) await waitReady(async () => {
-        const lr = await apiGet(`/api/promotion/list?page=1&page_size=50`, `&start_time=${FIND_START}&end_time=${FIND_END}`);
-        return !!(((lr.data && lr.data.list) || []).find(r => (r.promotion_name || '') === name));
-      }, 1500, 300, '建链落库(promotion/list)');
-      else await sleep(1500);
+      // 推广列表可能晚于建链响应更新，由 apiFindLink 统一等待并核对新增 ID。
+      if (!COND_WAIT) await sleep(1500);
       return name;
     }
     const msg = JSON.stringify(cr);
@@ -661,15 +643,17 @@ const FIND_END = _fqDate(new Date());
 let PROMOTE_URL = '';
 async function apiFindLink(env, bookId, submittedName, before) {
   const previousIds = new Set(before.map(row => String(row.promotion_id)));
-  const attempts = submittedName ? 4 : 1;
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    if (attempt) await sleep(750);
+  const deadline = Date.now() + 15000;
+  do {
     const rows = await qmPromoMine(env, bookId);
     if (!submittedName) return rows.length ? promotionFields(rows[0]) : null;
     const added = rows.filter(row => row.promotion_name === submittedName && !previousIds.has(String(row.promotion_id)));
     if (added.length > 1) throw Error('七猫回查发现多个新增推广 ID，无法确定本次结果');
     if (added.length === 1) return promotionFields(added[0]);
-  }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await sleep(Math.min(750, remaining));
+  } while (Date.now() < deadline);
   return null;
 }
 function promotionFields(m) {

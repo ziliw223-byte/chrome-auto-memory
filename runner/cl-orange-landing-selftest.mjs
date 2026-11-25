@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import {mediaIds,selectedPool} from './l8-media-pool.mjs';
 import {openRecoveryStore,recoveryAction,isProvenPreSubmitFailure} from './l4-recovery-store.mjs';
 import {openClHttp} from './cl-http.mjs';
-import {assertOrangePreview,configureOrange,listSeedSites,startSeedSiteSync,matchNewSite,orangeCoordinator,orangeScope,pageGamePaths} from './cl-orange-landing.mjs';
+import {assertOrangePreview,configureOrange,listSeedSites,seedSiteReader,startSeedSiteSync,matchNewSite,orangeCoordinator,orangeScope,pageGamePaths} from './cl-orange-landing.mjs';
 
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'orange-seed-test-'));
 try {
@@ -114,6 +114,34 @@ try {
     if (id===other) throw Error('暂不可读');
     return new Set([link]);
   }),/暂未能核验/);
+  // The detail API uses the internal account ID and public site ID, not the advertiser or selector ID.
+  const wrongLink='pages/book?id=1&link_id=3';
+  let accountReads=0, publicReads=0;
+  const postAccount=async(route,body)=>{
+    accountReads++;
+    assert.equal(route,'/Media/Account/getList');assert.equal(body.search_keyword,'11');
+    return [{advertiser_id:'11',media_account_id:'700',advertiser_nick:'seed'}];
+  };
+  let detail;
+  const reader=seedSiteReader(async(route,params)=>{
+    assert.equal(route,'/Toutiao/Site/read');assert.deepEqual(params,{site_id:other,media_account_id:'700'});
+    return detail;
+  },postAccount,'11',async id=>{assert.equal(id,other);publicReads++;return new Set([link]);});
+  const applet=game_path=>({name:'XrWechatApplet',game_path});
+  const candidates=new Map([[site,actualPage]]);
+  const lookup=()=>matchNewSite(candidates,[],link,reader);
+  detail={id:other,bricks:[{name:'XrPicture',game_path:wrongLink},applet(link)]};
+  assert.equal((await lookup()).id,site);
+  for (const links of [[wrongLink],[wrongLink,link]]) {
+    detail.bricks=links.map(applet);assert.equal(await lookup(),undefined);
+  }
+  detail.id=site;
+  await assert.rejects(lookup(),/建站 ID/);
+  assert.equal(publicReads,0);
+  detail={id:other,bricks:[applet('')]};
+  assert.equal((await lookup()).id,site);assert.equal(publicReads,1);assert.equal(accountReads,1);
+  const offline=seedSiteReader(async()=>{throw Error('timeout');},postAccount,'11',async()=>new Set([wrongLink]));
+  assert.equal(await matchNewSite(candidates,[],link,offline),undefined);
   const html='window.__data=JSON.parse('+JSON.stringify(JSON.stringify({book:{wechatAppletData:{gamePath:link}}}))+')';
   assert.deepEqual([...pageGamePaths(html)],[link]);
   assert.throws(()=>pageGamePaths('<title>'+link+'</title>'));
@@ -156,10 +184,12 @@ try {
   parent.sysCred={cl:{account:'fixture'}};
   const dispatches=[];
   const fixtures={recoveryAction,isProvenPreSubmitFailure,orangeStore:openRecoveryStore(path.join(dir,'workflow')),orangeStopGeneration:0,bSetOf:()=>parent,deliveryCidEntry:(_,cid)=>groups[cid],mediaIds,selectedPool,
-    orangeScope,poolInstance:p=>p.instanceId,clSnapshotFor:()=>({snapshot:{},login:'fixture'}),openClHttp:async()=>({get:api.get}),
+    orangeScope,poolInstance:p=>p.instanceId,clSnapshotFor:()=>({snapshot:{},login:'fixture'}),openClHttp:async()=>({post:async(_route,body)=>[{advertiser_id:body.search_keyword,media_account_id:'700',advertiser_nick:'seed'}],get:async(route,params)=>{
+      assert.equal(route,'/Toutiao/Site/read');return {id:params.site_id,bricks:[applet(link)]};}}),
+    seedSiteReader:(...args)=>seedSiteReader(...args,()=>assert.fail('unexpected public page fallback')),
     startSeedSiteSync:async()=>null,listSeedSites:async()=>sent===2?new Map():new Map([[site,page(site)]]),makeRunContext:entry=>({public:{cid:entry.cid,digest:'test'}}),
     l4Requests:new Map(),L4_RECOVERY:records,l4Run:async()=>({ok:true}),makeSubmitState:(status,props)=>({status,...props}),
-    ensureOrangeSeed:input=>workflow({...input,read:request.read,wait:async()=>{}}),
+    ensureOrangeSeed:input=>workflow({...input,wait:async()=>{}}),
     durableL4Run:async(v,opt)=>{sent++;dispatches.push(opt.orangeSeedPlan);return {ok:true,submitState:{status:'accepted',taskId:'15'}};},
     l4RunGated:async(v,opt)=>{dispatches.push(opt.orangePlan);return {ok:true};}};
   const runRow=vm.runInNewContext(source.slice(source.indexOf('function seedChoices('),source.indexOf('function recoveryOptions('))+';runWithOrange',fixtures);

@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {loadL4Accounts} from './acc-set-probe-core.mjs';
 
 const numeric = value => /^[1-9]\d*$/.test(String(value ?? ''));
 const siteId = page => String(page?.landing_page_id || page?.site_id || page?.id || '');
@@ -68,6 +69,32 @@ export async function readGamePaths(id) {
   if (!response.ok) throw Error('橙子页面暂不可读（HTTP '+response.status+'）');
   return pageGamePaths(await response.text());
 }
+// Scope the internal account ID to this seed and authenticated session, including recovery reads.
+export function seedSiteReader(get, post, advertiser, readPublic = readGamePaths) {
+  let mediaAccountId;
+  return async function read(id) {
+    let detail;
+    try {
+      if (!mediaAccountId) {
+        const [account] = await loadL4Accounts([advertiser], post);
+        if (!numeric(account.media_account_id)) throw Error('创量内部媒体账户 ID 无效');
+        mediaAccountId = String(account.media_account_id);
+      }
+      detail = await get('/Toutiao/Site/read', {site_id:id, media_account_id:mediaAccountId});
+    } catch {
+      return readPublic(id);
+    }
+    if (detail?.id != null && String(detail.id) !== id) throw Error('创量回显的建站 ID 与候选页不一致');
+    if (String(detail?.id) === id && Array.isArray(detail.bricks)) {
+      const applets = detail.bricks.filter(brick => brick?.name === 'XrWechatApplet');
+      if (applets.length && applets.every(brick => typeof brick.game_path === 'string' && brick.game_path.trim())) {
+        return new Set(applets.map(brick => brick.game_path));
+      }
+    }
+    return readPublic(id);
+  };
+}
+
 async function readSite(page, read) {
   const id = publicSiteId(page);
   try { return await read(id); }

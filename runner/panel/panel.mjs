@@ -38,7 +38,7 @@ import { manualReplayTasks, confirmedReplayRound, mediaIds, selectedPool, readPo
 import { receiptBook, findFollowProjects, remainingProjects, appendJournal } from '../l8-project-material.mjs';
 import { appendFollowMaterials } from '../l8-ad-assets.mjs';
 import { createMaterialBatchSession, listMaterialOrganizations, openProjectApi } from '../l8-project-api.mjs';
-import { orangeScope, orangeCoordinator, listSeedSites, startSeedSiteSync } from '../cl-orange-landing.mjs';
+import { orangeScope, orangeCoordinator, listSeedSites, seedSiteReader, startSeedSiteSync } from '../cl-orange-landing.mjs';
 import { openClHttp } from '../cl-http.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
 import { spawn } from 'node:child_process';
@@ -3349,6 +3349,7 @@ async function runWithOrange(v,opt,record,retrySeed) {
     if (request) request.state='orange-seed';
     state = await ensureOrangeSeed({id,seedKey:seed.key,promotionLink:v.promoteLink,needsPage:ids.length>0,
       list:options=>{checkStop();return listSeedSites(get,seed.advertiser,options);},
+      read:seedSiteReader(get,post,seed.advertiser),
       checkStop,startSync:taskId=>startSeedSiteSync(post,seed.advertiser,taskId,checkStop),
       syncStatus:batch_id=>post('/Toutiao/Tools/getTaskResult',{batch_id}),
       onAttempt:(attempt,limit)=>{if(request) request.pageAttempt=attempt+'/'+limit;},

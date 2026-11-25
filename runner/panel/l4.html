@@ -546,12 +546,6 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
   </div>
   <!-- 2026-11-16 作者令③：平台默认单选删除——平台恒由 L1 行载荷给定 -->
   <div class="bar">
-    <span class="acc-lab">链默认</span>
-    <label class="ck acc"><input type="radio" name="chain" value="std" checked> 常规</label>
-    <label class="ck acc"><input type="radio" name="chain" value="nb"> NB</label>
-    <span class="acc-lab">路</span>
-    <label class="ck acc" title="2026-11-14 作者令：建策略时显式选路，不再由链/账号隐式分派；链由 L1 行载荷给定"><input type="radio" name="route" value="zy" checked> 智擎</label>
-    <label class="ck acc" title="旧版=标准版策略面（cl-std-nb）；仅 B 账号可用"><input type="radio" name="route" value="legacy"> 旧版</label>
     <label class="ck"><input type="checkbox" id="confirm"> 我确认执行（写操作）</label>
     <label class="ck" data-ad-submit title="使用本批各行选定的素材直接提交广告"><input type="checkbox" id="autoSubmit"> 直接提交广告</label>
     <label data-ad-submit data-aweme-choice>抖音号
@@ -632,10 +626,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const PLAT_NAMES = { jz:'九州', dz:'点众', qm:'七猫', zh:'知乎', fq:'番茄', sw:'边锋', ga:'掌阅', fh:'凤凰网', yy:'宜阅' };
 const CHAIN_NAMES = { std:'常规', nb:'NB' };   // 2026-11-14 路从链标签拆出（链由 L1 行给定；路=页面级单选）
-const ROUTE_NAMES = { zy:'智擎', legacy:'旧版' };
-function route(){ return (document.querySelector('input[name=route]:checked') || { value: 'zy' }).value; }  // 缺省智擎
+function route(){ return 'zy'; }
 function plat(){ return (document.querySelector('input[name=plat]:checked') || {value:'jz'}).value; }
-function chain(){ return (document.querySelector('input[name=chain]:checked') || {value:'std'}).value; }
+function chain(){ return 'std'; }
 function acc(){ return (document.querySelector('input[name=acc]:checked') || {value:'A'}).value; }
 /* 本机 panel 服务的账号集（state 回执 accs 下发；缺省 ['A']——服务端锁机，选不了的账号会被 400 account-not-served 拒） */
 let L4_ACCS = ['A'];
@@ -691,23 +684,12 @@ function syncAccRadios(){
   $('#accWrap').innerHTML = set.map(a =>
     `<label class="ck acc"><input type="radio" name="acc" value="${a}" ${a === cur ? 'checked' : ''}> <span data-account-name="${a}">${esc(customerAccountLabels ? a : ACC_LABELS[a] || a)}</span></label>`).join('');
   syncCustomerAccountNames();
-  syncChainForAcc();
-}
-/* 2026-11-09 C·NB 解禁（design §5.1）：C·NB 走智擎 cl-run4（CL_VARIANT=NB），不经 CL_STD_NB →
-   原「CL_STD_NB 缺 C 未接线→nb 置灰」作废，nb 恒可选；2026-11-10 作者令「纳入」掌阅 → C·NB 七平台全通。
-   有入库回执（jz1 送L4 带来）=商品行直选；手工行按 CL_BOOK_FULL 在 NB 库精确找书（design §6），同名 ≥2 行停问列候选 */
-function syncChainForAcc(){
-  const nb = document.querySelector('input[name=chain][value="nb"]');
-  if (!nb) return;
-  nb.disabled = false;
-  nb.closest('label').style.opacity = '';
-  nb.closest('label').title = 'NB 链：jz1 送L4 带入库回执直选商品行；手工行按书名在本机 NB 库精确找书（同名 ≥2 行停问列候选）';   // 2026-11-19 作者令：C 专属提示统一为各账号同一套文案（原 C 单列「鹏市新-王伟-超超小」库名差异删除）
 }
 document.addEventListener('delivery-account-selected', () => refreshState());
-function refreshState(){ $('#state').textContent = `L4 · ${$('#deliveryAccountSelect').selectedOptions[0]?.dataset.operator || '投放账户未选'} · ${CHAIN_NAMES[chain()]} · ${ROUTE_NAMES[route()]}`;   // 2026-11-16 作者令③：平台输入删除（平台恒随 L1 行载荷）
+function refreshState(){ $('#state').textContent = `L4 · ${$('#deliveryAccountSelect').selectedOptions[0]?.dataset.operator || '投放账户未选'}`;   // 2026-11-16 作者令③：平台输入删除（平台恒随 L1 行载荷）
   const ra = $('#btnResetAcc');   // 2026-11-16 放行 A（后端 panel.mjs /api/l4/reset-axis 自 2026-11-10 作者令「A侧账户也照样轮换」已放行 A；原前端只 C/客户机 → A 侧机器按钮恒灰）；B 仍置灰（后端 accSkip）
   const isAC = acc() === 'A' || acc() === 'C', isCust = !!STATE_CUSTOMER;   // 2026-11-19 作者令：C 与 A 同一机制同一文案（原「A 侧/C 侧」分叉=区别对待 C，删）
-  ra.disabled = !qrows.some(row => (row.chain || chain()) === 'nb') && chain() !== 'nb';
+  ra.disabled = !qrows.some(row => row.chain === 'nb');
   ra.title = isAC ? '本机账户已发集清空（w-1 重新起发，历史 .bak 备份）'
     : isCust ? `客户机（${STATE_CUSTOMER}）账户已发集清空（表序 #1 重新起发，历史 .bak 备份）`
       : '按当前NB行的账号、链和档重置独立账户池；混档时请用对应余量行按钮';
@@ -781,12 +763,6 @@ async function loadStateMetadata(){
       instancesByAccount.set(j.acc, j.instances);
       if (j.cidNames) cidNamesByAccount.set(j.acc,j.cidNames);
       renderStore();
-    }
-    const legacy = document.querySelector('input[name=route][value="legacy"]');
-    if (legacy && Array.isArray(j.l4Routes)) {
-      legacy.disabled = !j.l4Routes.includes('legacy');
-      legacy.closest('label').title = legacy.disabled ? '本机账号使用智擎；旧版策略服务未在此账号开通' : '本机账号可使用旧版策略服务';
-      if (legacy.disabled && legacy.checked) document.querySelector('input[name=route][value="zy"]').checked = true;
     }
     refreshState();   // 客户身份联动「重置账户」置灰/放行（refreshState 函数声明提升）
     /* 账号名称客户化（2026-11-09 作者令「一阶段账号名称得改」；品牌兰宇科技不动）：accLabels 下发本机账号名（account.json HOLDER → machine.json customer 兜底）；作者机=原值零变化 */
@@ -1986,8 +1962,7 @@ $('#scheduleTime').addEventListener('input', updateScheduleFields);
 // 2026-11-16 作者令⑥：零写入预演 checkbox 及其监听整体删除
 document.addEventListener('change', e => {
   const r = e.target;
-  if (!r || !r.matches || !r.matches('input[name=plat], input[name=chain], input[name=acc], input[name=route]')) return; // 2026-11-14 +路单选（切路刷新状态行/队列）
-  if (r.name === 'acc') { syncChainForAcc(); }
+  if (!r?.matches?.('input[name=acc]')) return;
   refreshState(); renderQueue(); refresh();
   loadState();   // 换账号 → 重读该账号余量条
 });   // 2026-11-08：改事件委托（账号单选按服务集动态重渲后原 forEach 绑定失效）
@@ -2206,7 +2181,7 @@ setInterval(pollL4Progress, 2000);
   };syncAccountView();
   new MutationObserver(syncAccountView).observe(document.getElementById('accWrap'),{childList:true,subtree:true});
   new MutationObserver(syncAccountView).observe(manager,{attributes:true,attributeFilter:['hidden']});
-  document.addEventListener('change',e=>{if(e.target.matches('input[name=acc],input[name=chain]'))syncAccountView()});
+  document.addEventListener('change',e=>{if(e.target.matches('input[name=acc]'))syncAccountView()});
  }
 
  // Tables keep their columns at narrow widths; the work area itself stays on screen.

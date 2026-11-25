@@ -100,15 +100,17 @@ async function readSite(page, read) {
   try { return await read(id); }
   catch (error) { throw new PageReadPending('橙子页 '+id+' 暂未能核验：'+error.message); }
 }
-export async function matchNewSite(sites, baseline, promotionLink, read = readGamePaths) {
+export async function matchNewSite(sites, baseline, promotionLink, read = readGamePaths, onCandidate = () => {}) {
   const old = new Set(baseline), matches = [];
   let pending;
   for (const [id,page] of sites) {
     if (old.has(id)) continue;
     let paths;
     try { paths = await readSite(page,read); }
-    catch (error) { pending = error; continue; }
-    if (paths.size === 1 && paths.has(promotionLink)) matches.push(page);
+    catch (error) { onCandidate(id, 'unreadable'); pending = error; continue; }
+    const matched = paths.size === 1 && paths.has(promotionLink);
+    onCandidate(id, matched ? 'matched' : paths.size === 0 ? 'no-wechat-path' : 'different-path');
+    if (matched) matches.push(page);
   }
   if (matches.length > 1) throw Error('多个新增橙子页面命中同一推广链接，请核对页面 '+matches.map(siteId).join('、'));
   if (pending) throw pending;
@@ -177,7 +179,7 @@ export function orangeCoordinator(store) {
     active.set(id,run);
     try { return await run; } finally { if (active.get(id)===run) active.delete(id); }
   }
-  return async function ensure({id,seedKey,promotionLink,needsPage,list,submit,read,onAccepted,onAttempt,startSync,syncStatus,checkStop=()=>{},wait=ms=>new Promise(r=>setTimeout(r,ms)),rounds=8}) {
+  return async function ensure({id,seedKey,promotionLink,needsPage,list,submit,read,onAccepted,onAttempt,startSync,syncStatus,onDiagnostic=()=>{},checkStop=()=>{},wait=ms=>new Promise(r=>setTimeout(r,ms)),rounds=8}) {
     // Pinned pages are immutable. Each target can verify its link concurrently.
     // Only the creation and discovery path writes state and needs the per-book lock.
     let pinned;
@@ -211,6 +213,12 @@ export function orangeCoordinator(store) {
           if (syncId && syncStatus) {
             try {
               const status = await syncStatus(syncId);
+              onDiagnostic('sync-status', {round:round+1, syncId:String(syncId),
+                processing:status?.processing?.length || 0, errors:status?.error?.length || 0,
+                accounts:Array.isArray(status?.error) ? status.error.slice(0,10).map(item => ({
+                  id:[item?.advertiser_id,item?.account_id,item?.media_account_id,item].find(numeric),
+                  code:[item?.error_code,item?.code,item?.errorCode].find(code => /^-?\d+$/.test(String(code ?? ''))),
+                })) : []});
               if (!status?.processing?.length) {
                 syncNote=status?.error?.length ? '同步返回账户错误' : '';
                 syncId=null;
@@ -227,7 +235,10 @@ export function orangeCoordinator(store) {
               if (paths.size) break;
               reason = '橙子页 '+publicSiteId(state.page)+' 尚未回显微信跳转配置';
             } else {
-              const page = await matchNewSite(await list({refresh:round>0}),state.baseline,promotionLink,read);
+              const sites = await list({refresh:round>0});
+              onDiagnostic('page-list', {round:round+1, count:sites.size, baselineCount:state.baseline.length});
+              const page = await matchNewSite(sites,state.baseline,promotionLink,read,
+                (id,result)=>onDiagnostic('page-candidate',{round:round+1,id,result}));
               if (page) { state.page=page;delete state.baseline;store.write(state);break; }
             }
           } catch (error) {
@@ -239,7 +250,10 @@ export function orangeCoordinator(store) {
             throw Error('首投任务 '+state.taskId+' 已受理，查页 '+rounds+'/'+rounds+' 次：'+reason+(syncNote?'（'+syncNote+'）':'')+'。可从原行继续查页');
           if (round===0 && !state.page && startSync) {
             checkStop();
-            try { syncId=await startSync(state.taskId); }
+            try {
+              syncId=await startSync(state.taskId);
+              onDiagnostic('sync-started',{syncId:String(syncId)});
+            }
             catch (error) { syncNote='同步未确认：'+error.message; }
           }
           await wait(15000);

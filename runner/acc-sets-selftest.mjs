@@ -305,6 +305,19 @@ try {
     const second = saveCid([one]);
     assert.deepEqual(second.cids.map(group=>group.id),['cid-1','cid-2']);
     assert.deepEqual(second.pool,base.pool);
+    const remove = (ids, revision) => sets.accSetsSave({id:base.id,acc:base.acc},
+      {deleteCids:ids,expectedRevision:revision,customer:true});
+    assert.throws(() => remove(['cid-2'], first.revision), /revision-conflict/);
+    assert.throws(() => remove(['cid-1','cid-99'], second.revision), /CID 列表已变化/);
+    remove(['cid-2'], second.revision);
+    const third = saveCid([two]);
+    assert.deepEqual(third.cids.map(group=>group.id), ['cid-1','cid-3']);
+    assert.equal(third.cids[0].identity, first.cids[0].identity);
+    remove(['cid-1','cid-3'], third.revision);
+    const fourth = saveCid([one,two]);
+    assert.deepEqual(fourth.cids.map(group=>group.id), ['cid-4']);
+    assert.notEqual(fourth.cids[0].identity, first.cids[0].identity);
+    assert.deepEqual(fourth.pool, base.pool);
     assert.throws(() => saveCid(Array.from({length:51},(_,i)=>({id:String(100000+i),name:'Advertiser '+i}))),/50/);
   });
   check('last NB tier can be deleted, retires its ID and leaves other accounts intact', () => {

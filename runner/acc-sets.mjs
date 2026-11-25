@@ -571,7 +571,7 @@ function normalizeLoginPlatforms(input, acc, chain) {
   }));
 }
 /** 写盘（写前重读磁盘最新→校验→增量合并→原子写） */
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, logoutZh = false, customer = false } = {}) {
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, deleteCids, logoutZh = false, customer = false } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -591,6 +591,16 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     // Older accounts store credentials only in plats. Keep the pair for the next login.
     if (!previous.loginPlatforms?.知乎) plats.知乎 = { account:pair.account, password:pair.password };
     d.sets[d.sets.indexOf(previous)] = { ...previous, plats, zhLoginScope:randomUUID(), revision:randomUUID() };
+  } else if (deleteCids !== undefined) {
+    const previous = all.find(row => row.id === e?.id);
+    if (!customer || !previous || previous.builtin) throw Error('请选择当前投放账户');
+    if (!Array.isArray(deleteCids) || !deleteCids.length) throw Error('请选择要删除的 CID');
+    const groups = previous.cids || [];
+    const selected = new Set(deleteCids);
+    const remaining = groups.filter(group => !selected.has(group.id));
+    if (groups.length - remaining.length !== selected.size) throw Error('CID 列表已变化，请刷新后重新选择');
+    const lastCidNumber = Math.max(previous.lastCidNumber || 0, ...groups.map(group => Number(group.id.slice(4))));
+    d.sets[d.sets.indexOf(previous)] = { ...previous, cids:remaining, lastCidNumber, revision:randomUUID() };
   } else if (cidOnly) {
     const previous = all.find(row => row.id === e?.id);
     if (!previous || e.acc !== acc) throw Error('投放账户不存在');
@@ -599,7 +609,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const key = poolKey(e.pool);
     const groups = previous.cids || [];
     const existing = groups.find(group => poolKey(group.pool) === key);
-    const id = existing?.id || 'cid-' + (Math.max(0, ...groups.map(group => Number(group.id.slice(4)))) + 1);
+    const id = existing?.id || 'cid-' + (Math.max(previous.lastCidNumber || 0, ...groups.map(group => Number(group.id.slice(4)))) + 1);
     const group = { id, identity: existing?.identity || randomUUID(), pool: e.pool, awemeBindings:e.awemeBindings,
       clAccount:previous.loginSystems?.cl?.account, oceanAccount:previous.loginSystems?.ocean?.account };
     if (!group.clAccount || !group.oceanAccount) throw Error('请先保存巨量与创量的登录账号');
@@ -711,6 +721,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const vp = validatePlats(e.plats, acc, e.chain, true); if (vp) throw new Error(vp);
     e = { ...e };
     delete e.deliveryPreset;
+    delete e.lastCidNumber;
+    if (previous?.lastCidNumber) e.lastCidNumber = previous.lastCidNumber;
     delete e.cids;
     if (previous?.cids) e.cids = previous.cids;
     if (previous?.pendingLibId !== undefined && e.libId !== previous.pendingLibId) {

@@ -5845,7 +5845,7 @@ const server = http.createServer((req, res) => {
       portLeases._scope = requestWork;
       const cleanupCandidates = [...LOGIN_TEST_SESSIONS].filter(([, record]) => body.ownerDraft && record.ownerDraft === body.ownerDraft);
       try {
-        if (['save', 'save-credentials', 'save-platform', 'save-cid', 'delete', 'renew-lib', 'logout-zh'].includes(op)) {
+        if (['save', 'save-credentials', 'save-platform', 'save-cid', 'delete-cids', 'delete', 'renew-lib', 'logout-zh'].includes(op)) {
           const entryId = String(body.entry?.id || body.id || '');
           assertAccSetRevision(entryId, account, ['save', 'save-credentials', 'save-platform', 'save-cid'].includes(op) ? body.entry?.revision : body.revision);
           if (live.size || current || l4Busy.size || L1C.active) throw new Error('panel-running：存在在途任务，本次未登录、未探针、未保存');
@@ -5898,6 +5898,12 @@ const server = http.createServer((req, res) => {
             } catch { cleanupPending = true; }
           }
           return send(res,200,JSON.stringify({ok:true,cleanupPending,sets:bSetsList(account,'std'),nbSets:bSetsList(account,'nb')}),MIME['.json']);
+        }
+        if (op === 'delete-cids') {
+          if (!(windowsCustomer || CUSTOMER_PANEL)) throw Error('此操作仅在客户版开放');
+          if (!Array.isArray(body.cidIds)) throw Error('请选择要删除的 CID');
+          accSetsSave({id:body.id, acc:account}, {deleteCids:body.cidIds, customer:true, expectedRevision:body.revision});
+          return send(res, 200, JSON.stringify({ok:true, sets:bSetsList(account,'std'), nbSets:bSetsList(account,'nb')}), MIME['.json']);
         }
         if (op === 'save-cid') {
           if (!(windowsCustomer || CUSTOMER_PANEL)) throw Error('此操作仅在客户版开放');

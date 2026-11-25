@@ -3589,7 +3589,8 @@ async function sendToL4Inner(rows){
     return;
   }
   // 2026-11-10 收尾改二选一（作者令）：有失败不秒跳 l4.html，失败留左表+抉择按钮；无失败在 l4Finish 内照旧直跳
-  l4Finish(finalRows, failedRows, ingFails, statStr);
+  const ready = new Set(finalRows);
+  l4Finish(use.filter(row => ready.has(row)), failedRows, ingFails, statStr);
 }
 function storeRowHTML(rec){
   const del = `<button class="mini" data-rid-del="${rec.rid}" title="清空本行">✕</button>`;

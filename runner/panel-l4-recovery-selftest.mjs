@@ -89,6 +89,29 @@ await orangeSeedControls();
  check($('#orangeSeedInput').value==='cid-3' && $('#orangeSeedMessage').textContent.includes('123456789'),'L1 displays assigned single-account CID after save');
  w.renderOrangeSeedSetting({...tier,route:'douyin'});check($('#orangeSeedSettings').hidden,'Douyin field stays hidden');w.close();
 }
+{
+ const {w,dom}=await page({});
+ const records=[
+  {...row('z-first'),book:'甲书',plat:'yy',ingest:{productId:'11'},accSetContext:{cid:'cid-1'}},
+  {...row('m-other'),book:'乙书'},
+  {...row('a-second'),book:'甲书',plat:'fh',accSetContext:{cid:'cid-2'}},
+ ];
+ await w.L4Queue.enqueue(records);
+ const late={...row('x-late'),book:'甲书',chain:'nb',accSetContext:{cid:'cid-3'}};
+ await w.L4Queue.enqueue([late]);
+ for(let i=0;i<2;i++) {
+  await w.fixtureRead('boot()');
+  const visible=Array.from(w.fixtureRead('qrows'),r=>r.deliveryId).filter(id=>id!=='fixture-ui-failed');
+  assert.deepEqual(visible,[records[0].deliveryId,records[2].deliveryId,late.deliveryId,records[1].deliveryId]);
+  const names=Array.from(w.document.querySelectorAll('#qrows .q-book-name'),cell=>cell.firstChild.textContent.trim());
+  assert.deepEqual(names.filter(name=>name!=='ui-failed'),['甲书','甲书','甲书','乙书']);checks++;
+ }
+ const legacy=records.map(r=>({row:r,state:'pending',at:1}));
+ const grouped=w.fixtureRead('waitingRowsByBook')(legacy,['A']);
+ assert.deepEqual(Array.from(grouped,r=>r.row.deliveryId),[records[0].deliveryId,records[2].deliveryId,records[1].deliveryId]);
+ await new Promise(setImmediate); // boot also refreshes status in the background.
+ dom.window.close();
+}
 let p=await page({reply:{ok:false,saveState:'verified',strategyId:'123',recovery:{id:'server-ui',action:'submit-resume'},note:'submit pending'}});
 check(p.$('.q-recover').textContent==='重试保存','UI exposes server action');p.$('.q-recover').click();await new Promise(setImmediate);
 check(!p.requests.length&&p.$('#msg').textContent.includes('勾选'),'recovery requires confirmation');

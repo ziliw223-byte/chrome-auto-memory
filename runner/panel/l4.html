@@ -2035,6 +2035,18 @@ async function attachL8Materials(row) {
   }
 }
 
+function waitingRowsByBook(records, accounts) {
+  const visible = records.filter(r => accounts.includes(r.row.acc || 'A') && !['done','discarded'].includes(r.state));
+  visible.sort((a,b) => (a.at || 0)-(b.at || 0) || (a.batchIndex ?? -1)-(b.batchIndex ?? -1));
+  const groups = new Map();
+  for (const record of visible) {
+    const title = String(record.row.book || '').trim();
+    if (!groups.has(title)) groups.set(title,[]);
+    groups.get(title).push(record);
+  }
+  return [...groups.values()].flat();
+}
+
 async function boot(){
   loadL4Pool().catch(error => { $('#l4Pool').title = error.message; }).finally(refresh);
   await loadState();
@@ -2048,7 +2060,7 @@ async function boot(){
       if (!inbox.skippedAcc && localStorage.getItem('l4-inbox') === pendingRaw) localStorage.removeItem('l4-inbox');
     }
     const records = await L4Queue.rows();
-    qrows = records.filter(x => L4_ACCS.includes(x.row.acc || 'A') && !['done','discarded'].includes(x.state)).map(x => ({ ...x.row, _queueKey: x.key, _queueState: x.state, _clientRunId:x.runId, _receipt:x.receipt, _recovery:x.recovery || x.receipt?.recovery }));
+    qrows = waitingRowsByBook(records,L4_ACCS).map(x => ({ ...x.row, _queueKey: x.key, _queueState: x.state, _clientRunId:x.runId, _receipt:x.receipt, _recovery:x.recovery || x.receipt?.recovery }));
     for (const rec of await L4Queue.history()) if (L4_ACCS.includes(rec.acc || 'A')) appendStore(rec);
   } catch (error) { $('#msg').textContent = '收件未完成，原件保留：' + String(error); return; }
   const followRows = qrows.filter(row => row.l8Follow && !row.matIds?.length && row._queueState === 'pending');

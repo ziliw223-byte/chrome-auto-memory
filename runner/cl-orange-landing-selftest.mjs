@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import {mediaIds,selectedPool} from './l8-media-pool.mjs';
 import {openRecoveryStore,recoveryAction,isProvenPreSubmitFailure} from './l4-recovery-store.mjs';
 import {openClHttp} from './cl-http.mjs';
-import {assertOrangePreview,configureOrange,listSeedSites,seedSiteReader,startSeedSiteSync,matchNewSite,orangeCoordinator,orangeScope,pageGamePaths} from './cl-orange-landing.mjs';
+import {assertOrangePreview,configureOrange,listSeedSites,readSeedTask,seedSiteReader,startSeedSiteSync,matchNewSite,orangeCoordinator,orangeScope,pageGamePaths} from './cl-orange-landing.mjs';
 
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'orange-seed-test-'));
 try {
@@ -41,6 +41,23 @@ try {
   const ids=new Map([site,other].map(id=>[id,page(id)]));
   await assert.rejects(matchNewSite(ids,[],link,request.read),/多个新增/);
   assert.equal(await matchNewSite(ids,[site,other],link,request.read),undefined);
+  const task = await readSeedTask(async (route, body) => {
+    assert.equal(route, '/Toutiao/OcTask/copy');
+    assert.equal(body.id, '12');
+    return {commit_config:JSON.stringify({form_config:{external_action:'fixture-goal',
+      landing_page_config:{selected_template:{template_name:'橙😀页模板'}}}})};
+  }, '12');
+  assert.deepEqual(task, {goal:'fixture-goal',keyword:'橙😀页'});
+  const filtered = await listSeedSites(async (_route, params) => {
+    assert.equal(params.search_keyword, '橙😀页');
+    assert.equal(params.keyword, '橙😀页');
+    assert.equal(params.refresh_task, params.page === 1 ? 1 : 0);
+    return {total:101,list:params.page === 1
+      ? Array.from({length:100}, (_, i) => page(String(i+100)))
+      : [page(site)]};
+  }, '11', {keyword:task.keyword,refresh:true});
+  assert.equal(filtered.size, 101);
+  assert.equal((await matchNewSite(filtered, [], link, async id=>new Set([id===site ? link : 'different']))).id, site);
   const slow={...request,id:orangeScope(['delayed']),list:async()=>new Map(),rounds:1};
   await assert.rejects(run(slow),/已受理/);
   assert.equal(store.read(slow.id).taskId,'12');
@@ -74,7 +91,7 @@ try {
       wait:async ms=>waits.push(ms)};
     if (publishOnLastAttempt) assert.equal((await run(lookup)).page.id,site);
     else {
-      await assert.rejects(run(lookup),/查页 8\/8 次.*第一页尚未查到/);
+      await assert.rejects(run(lookup),/查页 8\/8 次.*列表尚未查到/);
       assert.equal(store.read(bookId).taskId,'35');
       const resumed=await run({...lookup,onAttempt:n=>assert.equal(n,1),list:async()=>new Map([[site,page(site)]])});
       assert.equal(resumed.page.id,site);

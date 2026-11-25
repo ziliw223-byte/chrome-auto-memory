@@ -1766,6 +1766,12 @@ $('#refreshOrangeSeeds').addEventListener('click',loadOrangeSeeds);
 loadOrangeSeeds();
 window.addEventListener('focus',loadOrangeSeeds);
 
+function orangeDispatchBook(job) {
+  const {row,account,platform,chain,autoSubmit} = job;
+  if (!autoSubmit || row.accSetContext?.route !== 'wechat') return '';
+  return JSON.stringify([account,row.accSet,row.accSetContext.instanceId,platform,chain,row.book.trim(),row.promoteLink]);
+}
+
 async function dispatchRows(targets = qrows, {single=false} = {}) {
   if (running && (!single || stopFlag)) return;
   if (!$('#confirm').checked) { $('#msg').textContent = '请先勾选「我确认执行」'; return; }
@@ -1791,8 +1797,10 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
 
   for (const row of rows) {
     queuedDispatchRows.add(row);
-    dispatchQueue.push({row, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute,
-      platform:row.plat || plat(), chain:row.chain || chain(), account:row.acc || acc(), materials:materialFields(row)});
+    const job = {row, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute,
+      platform:row.plat || plat(), chain:row.chain || chain(), account:row.acc || acc(), materials:materialFields(row)};
+    job.orangeBook = orangeDispatchBook(job);
+    dispatchQueue.push(job);
   }
   dispatchCount += rows.length;
   if (running) {
@@ -1830,7 +1838,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
     renderQueue();
     const appendRun = receipt => { const record = { acc:account, accSet: r.accSet || '', accSetContext: r.accSetContext || null, route:selectedRoute, autoSubmit, scheduledAt, materialCount: (r.matIds || []).length + (r.matGroupIds || []).length, runId: id, at: new Date().toISOString(), ...receipt }; appendStore(record); r._receipt = record; r._recovery = record.recovery; };
     execN++;
-    $('#msg').textContent = `执行 ${execN}/${dispatchCount} · ${PLAT_NAMES[P]} · ${CHAIN_NAMES[C]} · 《${book}》（并行 ${CONC} 本 · 单本最长 10 分钟）`;
+    $('#msg').textContent = `执行 ${execN}/${dispatchCount} · ${PLAT_NAMES[P]} · ${CHAIN_NAMES[C]} · 《${book}》（${job.orangeBook ? '按书投放 · '+r.accSetContext.cid : '并行 '+CONC+' 项'}）`;
     try {
     let status = 0, j = null;
     const ctl = new AbortController(); inflight.add(ctl);   // 急停兜底：在途请求可被统一 abort
@@ -1890,21 +1898,47 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
     }
     loadState();   // 组合账动过 → 刷余量条
   };
-  let active = 0;
+  let active = 0, currentBook = '', activeCids = 0, firstCidFinished = false, deferredCids = 0;
+  function nextJob() {
+    // Keep ownership while any CID is in flight or another queued CID belongs to this book.
+    if (currentBook && !activeCids && !dispatchQueue.some(job => job.orangeBook === currentBook)) currentBook = '';
+    const index = dispatchQueue.findIndex(job => !job.orangeBook || !currentBook ||
+      (job.orangeBook === currentBook && firstCidFinished));
+    if (index < 0) return;
+    const [job] = dispatchQueue.splice(index,1);
+    if (job.orangeBook) {
+      if (!currentBook) { currentBook = job.orangeBook; firstCidFinished = false; }
+      activeCids++;
+    }
+    return job;
+  }
   await Promise.all(Array.from({ length: CONC }, async () => {
     for (;;) {
       if (abort || stopFlag) return;
-      if (paused || (!dispatchQueue.length && active)) {
+      const job = paused ? null : nextJob();
+      if (!job) {
+        if (!active && !dispatchQueue.length) return;
         await new Promise(resolve => dispatchWaiters.add(resolve));
         continue;
       }
-      const job = dispatchQueue.shift();
-      if (!job) return;
       active++;
       try { await runOne(job); }
       catch (error) { abort = '派发队列异常：' + String(error); }
       finally {
         active--;
+        if (job.orangeBook) {
+          activeCids--;
+          firstCidFinished = true;
+          // All remaining CIDs depend on this seed/page. Leave unclaimed rows ready for recovery.
+          if (['orange-seed-pending','orange-page-pending'].includes(job.row._receipt?.error)) {
+            for (let i=dispatchQueue.length-1;i>=0;i--) {
+              if (dispatchQueue[i].orangeBook !== currentBook) continue;
+              queuedDispatchRows.delete(dispatchQueue[i].row);
+              dispatchQueue.splice(i,1);
+              deferredCids++;
+            }
+          }
+        }
         queuedDispatchRows.delete(job.row);
         wakeDispatchWorkers();
       }
@@ -1918,6 +1952,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   running = false; paused = false; stopFlag = false; hardStop = false;
   renderQueue(); refresh();
   let tail = `完成 · 成功 ${okN}/${attempted}` + (failN ? ` · 失败 ${failN}` : '');
+  if (deferredCids) tail += ` · ${deferredCids} 个目标 CID 等待本书首投或查页恢复，已留在待发表格`;
   if (abort) tail = `${abort}（${tail}）`;
   else if (halted) tail = `已急停 · 在途跑手已杀（可能半程写入，重跑前须按 12h 同名防重核对）· 剩 ${Math.max(0, attempted - execN)} 本未跑留在表格（${tail}）`;
   else if (stopped) tail = `已收工 · 剩 ${Math.max(0, attempted - execN)} 本未跑留在表格（${tail}）`;

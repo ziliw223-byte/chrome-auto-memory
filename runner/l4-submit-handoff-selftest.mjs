@@ -29,7 +29,7 @@ const runner=read('./cl-run4.mjs');
 const wrapper=between(runner,'const runSubmitChain = async (','const stop =').replace("const { submitChainApi } = await import('./cl-submit-api.mjs');",'const submitChainApi = fixtureSubmit;');
 async function runWrapper({requested=true,matIds='123',result,error}={}){
  const logs=[];let exitCode=0,calls=0;
- const box={submitState,submitFailure,process:{env:{CL_SUBMIT:requested?'1':'0',CL_MAT_IDS:matIds},stdout:{write:(s,fn)=>fn()},exit:code=>{exitCode=code;}},console:{log:line=>logs.push(line),error(){}},PORT:1234,BOOK:'fixture-book',BOOK_FULL:'fixture-book',NAME_CODE:'fixture-nc',VARIANT:'常规',PLATFORM:'宜阅',acc:()=> 'A',ws:{close(){}},fixtureSubmit:async()=>{calls++;if(error)throw error;return result;}};
+ const box={submitState,submitFailure,B_SET:null,process:{env:{CL_SUBMIT:requested?'1':'0',CL_MAT_IDS:matIds},stdout:{write:(s,fn)=>fn()},exit:code=>{exitCode=code;}},console:{log:line=>logs.push(line),error(){}},PORT:1234,BOOK:'fixture-book',BOOK_FULL:'fixture-book',NAME_CODE:'fixture-nc',VARIANT:'常规',PLATFORM:'宜阅',acc:()=> 'A',ws:{close(){}},fixtureSubmit:async()=>{calls++;if(error)throw error;return result;}};
  vm.createContext(box);await vm.runInContext(wrapper+';runSubmitChain({strategyId:123});',box);
  return {fact:parseSubmitState({stdout:logs.join('\n'),exitCode},{requested}),logs,exitCode,calls};
 }
@@ -138,6 +138,49 @@ await ui({missing:true});await ui();await ui({scheduled:true});
  });
  releases[1]();releases[2]();
  await firstDispatch;
+ // Exercise the live dispatch loop with interleaved books, a late single CID and out-of-order receipts.
+ const wechat=(book,cid,scope=book)=>({...row,deliveryId:scope+'-'+cid,book,accSet:'bid-3',matIds:[123],
+   promoteLink:'pages/read?book='+scope,accSetContext:{instanceId:'bid-instance',cid,route:'wechat'}});
+ const books=[wechat('A','cid-1'),wechat('B','cid-1'),wechat('A','cid-2'),wechat('A','cid-3'),wechat('B','cid-2')];
+ const late=wechat('A','cid-4'), differentLink=wechat('A','cid-5','new-link');
+ const all=[...books,late,differentLink];
+ await w.L4Queue.enqueue(all);
+ w.fixtureRun('qrows.push(...'+JSON.stringify(all)+');renderQueue()');
+ const events=[],pending=new Map();
+ w.fetch=async(url,opt)=>{
+  if(url!=='/api/l4')return fallback(url,opt);
+  const data=JSON.parse(opt.body), key=data.row.book+' '+data.accSetContext.cid;
+  events.push(key);
+  return new Promise(resolve=>pending.set(key,(result={ok:true,taskId:'123',submitState:{status:'accepted',taskId:'123'}})=>resolve(responses(result))));
+ };
+ const fetchPool=w.fetch;
+ w.fetch=(url,opt)=>url==='/api/l4/pool'?Promise.resolve(responses({ok:true,size:3,capacity:3})):fetchPool(url,opt);
+ w.document.querySelector('#autoSubmit').checked=true;
+ const sendIds=(records,single=false)=>w.fixtureRun('dispatchRows(qrows.filter(r=>'+JSON.stringify(records.map(r=>r.deliveryId))+'.includes(r.deliveryId)),{single:'+single+'})');
+ const batch=sendIds([...books,differentLink]);
+ await until(()=>pending.has('A cid-1'));
+ await sendIds([late],true);
+ assert.deepEqual(events,['A cid-1']);
+ pending.get('A cid-1')();
+ await until(()=>events.length===4);
+ assert.deepEqual([...events.slice(1)].sort(),['A cid-2','A cid-3','A cid-4']);
+ pending.get('A cid-4')();pending.get('A cid-2')();
+ await until(()=>!w.fixtureRun("qrows.some(r=>r.book==='A' && r.accSetContext.cid==='cid-2')"));
+ assert(!pending.has('B cid-1'));
+ pending.get('A cid-3')();
+ await until(()=>pending.has('B cid-1'));
+ assert(!pending.has('A cid-5'));
+ pending.get('B cid-1')({ok:false,error:'orange-page-pending',seedTaskId:'124',saveState:'not-sent'});
+ await until(()=>pending.has('A cid-5'));
+ pending.get('A cid-5')();
+ await batch;
+ check('all same-link CIDs settle before next book, pending page defers siblings and same title with another link is independent',()=>{
+  assert.deepEqual(events.slice(4),['B cid-1','A cid-5']);
+  assert(w.document.querySelector('#msg').textContent.includes('1 个目标 CID'));
+ });
+ const queuedBooks=await w.L4Queue.rows();
+ assert.equal(queuedBooks.find(r=>r.row.deliveryId==='B-cid-2').state,'pending');
+ assert.equal(queuedBooks.find(r=>r.row.deliveryId==='B-cid-1').receipt.seedTaskId,'124');
  const blank=[...multiple.slice(0,2)].map((r,i)=>({...r,book:'no assets',deliveryId:'empty-'+i}));
  await w.L4Queue.enqueue(blank);
  w.fixtureRun('qrows.push(...'+JSON.stringify(blank)+');renderQueue()');

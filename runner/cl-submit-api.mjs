@@ -43,6 +43,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireLease, releaseLease } from './operation-lease.mjs';
+import { assertOrangePreview } from './cl-orange-landing.mjs';
 import { buildRuntimeFixture, assertPreviewLaunch, assertWechatPreviewLaunch } from './cl-runtime-fixture.mjs';
 import { assertMediaEcho, covers, mediaHistory, readPoolHistory, readMediaRecords, checkMediaSend, reconcileMediaHistory } from './l8-media-pool.mjs';
 import { accSetsRead } from './acc-sets.mjs';
@@ -569,7 +570,8 @@ export async function requestPreview(ev, body) {
   const maxAttempts = 3;
   for (let attempt = 1; ; attempt++) {
     const raw = await inPagePost(ev, EP.preview, body, { envelopeFamily: true });
-    const response = JSON.parse(raw);
+    const response = JSON.parse(raw,(key,value,context)=>
+      ['landing_page_id','site_id','id'].includes(key) && Number.isInteger(value) && !Number.isSafeInteger(value) ? context.source : value);
     if (response?.code === 0 && !response.__err) return response;
     const message = String(response?.message || response?.__err || '');
     const temporary = !response?.__err && response?.code === -1
@@ -792,6 +794,8 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
 
     if (wholePromotionLink) assertWechatPreviewLaunch(preResp, fx.promotionLink);
     else if (go || (autoPath != null && autoParams != null)) assertPreviewLaunch(preResp, autoPath, autoParams);
+    const orange = record?.orangeTarget || record?.input.opt.orangeSeedPlan;
+    if (orange) assertOrangePreview(preResp, orange.stage, orange.advertisers, orange.page, thinTpl.advertiser_ids);
     const fixedAwemeId = record?.input.opt.fixedAwemeId;
     if (fixedAwemeId && flatRows(preResp).some(row => String(row.douyinId ?? '') !== fixedAwemeId)) {
       throw fail('创量预览存在未使用所选抖音号的项目，禁止提交', 4);
@@ -800,7 +804,7 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
     // ③ checkUnique（只读）
     const dedupe = expectedIds || !zeroDedup ? buildDedupe(thinTpl, preResp) : null;
     if(expectedIds){
-      assertMediaEcho(source.input.row.l8Follow?.advertiserIds || expectedIds,expectedIds,
+      assertMediaEcho(orange?.advertisers || source.input.row.l8Follow?.advertiserIds || expectedIds,expectedIds,
         dedupe.dedupe_projects.map(p=>p.advertiser_id),Object.values(fatTpl.advertiser_ids));
     }
     if (!zeroDedup) {

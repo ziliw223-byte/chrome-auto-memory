@@ -59,6 +59,8 @@ export function mediaHistory({records,appends=[],history,account,ignoreId,chain=
   for(const r of records){
     const {opt,row}=r.input || {};
     if ((ignoreId && r.id===ignoreId) || opt?.acc!==account || row?.chain!==chain || !opt.autoSubmit) continue;
+    // The coordinator has no media submission until the target runner prepares its exact accounts.
+    if (opt.orangeSeedChoice && !opt.orangeSeedPlan && !r.prepared && !r.resource) continue;
     const result=r.result||{}, status=result.submitState?.status;
     // Older runners can omit the submit receipt when they exit during preparation.
     // A settled init failure with a released (or unallocated) slot never reached submit.
@@ -67,7 +69,7 @@ export function mediaHistory({records,appends=[],history,account,ignoreId,chain=
     const accepted=submitted && /^[1-9]\d*$/.test(String(result.submitState?.taskId || result.taskId || ''));
     if (!submitted && !(r.status==='running' || ['pending','unknown'].includes(status) || result.saveState==='unknown')) continue;
     const fact={...scope(opt.accSet,r.createdAt,opt.accSetContext?.executionDigest,
-      r.prepared?.advertiserIds || row.l8Follow?.advertiserIds || resolveAdvertisers?.(r)),accepted,replayRound:opt.replayRound,recordIds:(row.matNames||[]).map(n=>row.l8Follow?.recordIds?.[n]).filter(Boolean),names:row.matNames||[],at:r.updatedAt,nc:row.nc,requestId:r.id};
+      r.prepared?.advertiserIds || r.orangeTarget?.advertisers || opt.orangeSeedPlan?.advertisers || row.l8Follow?.advertiserIds || resolveAdvertisers?.(r)),accepted,replayRound:opt.replayRound,recordIds:(row.matNames||[]).map(n=>row.l8Follow?.recordIds?.[n]).filter(Boolean),names:row.matNames||[],at:r.updatedAt,nc:row.nc,requestId:r.id};
     fact.taskId = String(result.submitState?.taskId || result.taskId || '');
     add(receiptBook(row),row.platform,fact);
     if(row.book!==receiptBook(row))add(row.book,row.platform,fact);

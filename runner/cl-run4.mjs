@@ -65,6 +65,7 @@ import { mediaIds, selectedPool } from './l8-media-pool.mjs';
 import { spawnSync } from 'node:child_process';
 import { createSaveState } from './l4-save-state.mjs';
 import { openRecoveryStore, strategyFingerprint } from './l4-recovery-store.mjs';
+import { configureOrange } from './cl-orange-landing.mjs';
 import { buildRuntimeFixture } from './cl-runtime-fixture.mjs';
 import { submitState, submitFailure } from './l4-submit-state.mjs';
 import { resolveTemplate, assertTemplateStructure } from './template-binding.mjs';
@@ -160,7 +161,8 @@ const B_SET = B_SET_RAW ? (
   : (() => { throw new Error(`档链不匹配停问：CL_ACC_SET=${B_SET_RAW.id} 是 ${B_SET_RAW.chain} 档，但 CL_VARIANT=${VARIANT}——panel 注入错链，禁回落`); })()
 ) : null;
 const requestedAdvertisers = process.env.CL_FOLLOW_ADVERTISERS ? mediaIds(JSON.parse(process.env.CL_FOLLOW_ADVERTISERS)) : null;
-if(requestedAdvertisers && B_SET?.chain!=='std') throw Error('所选媒体账户只支持常规账户档');
+const orangeStage = process.env.CL_ORANGE_STAGE;
+if(requestedAdvertisers && B_SET?.chain!=='std' && !(orangeStage && B_SET?.route==='wechat' && B_SET.cid)) throw Error('所选媒体账户只支持常规账户档');
 const STD_ROTATE_B = !!(B_SET && (B_SET.chain === 'std' || B_SET.cid));
 const NB_ROT_B = !!(B_SET && B_SET.chain === 'nb' && !B_SET.cid);
 // 2026-11-14 作者令「NB链弄两个选项，一个轮换，一个复用（单账户可建多个策略）」：档 nbMode 随档定池用法——
@@ -1428,6 +1430,7 @@ if (process.env.CL_UI !== '1') {
     const hasSubmitMats = (process.env.CL_MAT_IDS || '').split(',').filter(Boolean).length || (process.env.CL_MAT_GROUP_IDS || '').replace(/^\[|\]$/g, '').split(',').filter(Boolean).length;   // 2026-11-20 P3：图文组也算提交素材
     if (process.env.CL_SUBMIT === '1' && hasSubmitMats) {
       try {
+        if (orangeStage) configureOrange(cfg, orangeStage, requestedAdvertisers, JSON.parse(process.env.CL_ORANGE_PAGE || 'null'));
         buildRuntimeFixture(cfg, { bookName: BOOK_FULL || BOOK, wholePromotionLink: B_SET?.route === 'wechat' });
         submitBookVars.config = JSON.parse(JSON.stringify(cfg));
       } catch (e) { stop(String(e.message || e), 2); }

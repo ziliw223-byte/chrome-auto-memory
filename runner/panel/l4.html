@@ -562,6 +562,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
       <select id="submitMaterialOrg"><option value="">跟随模板</option></select>
     </label>
     <button data-ad-submit data-aweme-choice type="button" class="mini" id="loadMaterialOrgs">加载素材组织</button>
+    <span id="orangeSeeds" data-ad-submit></span>
     <label data-ad-submit id="submitModeField" hidden>提交方式
       <select id="submitMode"><option value="now">立即提交</option><option value="scheduled">定时提交</option></select>
     </label>
@@ -861,7 +862,7 @@ async function pollL4Progress(){
 function recoveryControl(r, i){
   if (!r._queueState || r._queueState === 'pending') return '';
   if (r._queueState === 'running' && (r._liveState || r._requestPending)) {
-    const label = r._liveState === 'queued' ? '排队中' : r._liveState === 'preparing' ? '准备执行' : '等待后端确认';
+    const label = r._liveState === 'queued' ? '排队中' : r._liveState === 'preparing' ? '准备执行' : r._liveState === 'orange-seed' ? '准备单账户首投' : r._liveState === 'orange-page' ? '首投已受理 · 查找橙子页' : '等待后端确认';
     return r.prog ? '' : `<span class="tag">${label}</span>`;
   }
   if (r._queueState === 'running' && r.prog && !r.prog.failed) return '';
@@ -1615,6 +1616,41 @@ $('#loadMaterialOrgs').addEventListener('click', async event => {
   }
 });
 
+const orangeSets = new Map();
+const orangeKey = (acc,id,instance) => ['l4-orange-seed',acc,id,instance].join(':');
+function orangeChoice(row) {
+  const c = row.accSetContext;
+  if (!c) return '';
+  const key = orangeKey(c.acc,c.id,c.instanceId);
+  const choice = localStorage.getItem(key);
+  return orangeSets.get(key)?.choices.some(item=>item.key===choice) ? choice : '';
+}
+async function loadOrangeSeeds() {
+  if (!document.documentElement.hasAttribute('data-l4-aweme-choice')) return;
+  const host = $('#orangeSeeds');
+  try {
+    const response = await fetch('/api/l4/orange-seeds',{cache:'no-store'});
+    if (!response.ok) throw Error();
+    const {sets} = await response.json();
+    const nodes = [];
+    orangeSets.clear();
+    for (const set of sets) {
+      const key = orangeKey(set.acc,set.id,set.instance);
+      orangeSets.set(key,set);
+      const label = document.createElement('label'), select = document.createElement('select');
+      label.append(set.id+' 微链路首投 CID ',select);
+      select.add(new Option(set.choices.length?'选择单账户 CID':'请先配置单账户 CID',''));
+      for (const choice of set.choices) select.add(new Option(choice.cid+' · '+choice.advertiser,choice.key));
+      select.value = localStorage.getItem(key) || '';
+      select.onchange = () => localStorage.setItem(key,select.value);
+      nodes.push(label);
+    }
+    host.replaceChildren(...nodes);
+  } catch { host.textContent='微链路首投 CID 加载失败，请刷新页面'; }
+}
+loadOrangeSeeds();
+window.addEventListener('focus',loadOrangeSeeds);
+
 async function dispatchRows(targets = qrows, {single=false} = {}) {
   if (running && (!single || stopFlag)) return;
   if (!$('#confirm').checked) { $('#msg').textContent = '请先勾选「我确认执行」'; return; }
@@ -1637,9 +1673,13 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   //   同链重跑仍覆盖（原语义保留），异链互不删；原键只有书名不看链 → 同书先跑 NB 再跑常规会把 NB 结果行删掉
   // 每次运行追加历史，禁止按书名清除已发生事实。
   const selectedRoute = route();
+  if (autoSubmit && document.documentElement.hasAttribute('data-l4-aweme-choice')) {
+    const missing = rows.find(row=>row.promoteLink && !orangeChoice(row));
+    if (missing) { $('#msg').textContent='请先选择 '+missing.accSet+' 的微链路首投 CID'; return; }
+  }
   for (const row of rows) {
     queuedDispatchRows.add(row);
-    dispatchQueue.push({row, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute,
+    dispatchQueue.push({row, orangeSeedChoice:row.promoteLink && autoSubmit ? orangeChoice(row) : undefined, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute,
       platform:row.plat || plat(), chain:row.chain || chain(), account:row.acc || acc(), materials:materialFields(row)});
   }
   dispatchCount += rows.length;
@@ -1663,7 +1703,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   }
   const CONC = L4_CONC;
   const runOne = async job => {
-    const {row:r, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute, platform:P, chain:C, account, materials} = job;
+    const {row:r, orangeSeedChoice, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute, platform:P, chain:C, account, materials} = job;
     const book = String(r.book || '').trim();
     let id;
     try { id = await L4Queue.claim({ ...r, acc:account }); }
@@ -1688,7 +1728,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
-          l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt }), signal: ctl.signal });
+          l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, orangeSeedChoice, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
     } catch (err){
       inflight.delete(ctl);

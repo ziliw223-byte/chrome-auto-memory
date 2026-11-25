@@ -62,8 +62,9 @@ try {
   const parent={id:'bid-1',route:'wechat',instanceId:'instance',cids:[{id:'cid-1'},{id:'cid-2'}]};
   const groups={'cid-1':{cid:'cid-1',cidIdentity:'s',pool:[{id:'11'}]},'cid-2':{cid:'cid-2',cidIdentity:'t',pool:[{id:'11'},{id:'22'}]}};
   const records=openRecoveryStore(path.join(dir,'targets')), workflow=orangeCoordinator(openRecoveryStore(path.join(dir,'workflow')));
+  parent.sysCred={cl:{account:'fixture'}};
   const dispatches=[];
-  const fixtures={orangeStopGeneration:0,bSetOf:()=>parent,deliveryCidEntry:(_,cid)=>groups[cid],mediaIds,selectedPool,
+  const fixtures={orangeStore:openRecoveryStore(path.join(dir,'workflow')),orangeStopGeneration:0,bSetOf:()=>parent,deliveryCidEntry:(_,cid)=>groups[cid],mediaIds,selectedPool,
     orangeScope,poolInstance:p=>p.instanceId,clSnapshotFor:()=>({snapshot:{},login:'fixture'}),openClHttp:async()=>({get:api.get}),
     listSeedSites:async()=>sent===2?new Map():new Map([[site,page(site)]]),makeRunContext:entry=>({public:{cid:entry.cid,digest:'test'}}),
     l4Requests:new Map(),L4_RECOVERY:records,l4Run:async()=>({ok:true}),makeSubmitState:(status,props)=>({status,...props}),
@@ -79,5 +80,12 @@ try {
   assert.equal(dispatches[1].page.id,site);
   const seedOnly=await runFor({...opt,accSetContext:{cid:'cid-1'}});
   assert.equal(seedOnly.taskId,'15');assert.equal(dispatches.length,2);
+  groups['cid-3']={cid:'cid-3',cidIdentity:'new',pool:[{id:'33'}]};parent.cids.push({id:'cid-3'});
+  const changed={...opt,orangeSeedChoice:'cid-3/new/33'};
+  await runFor(changed);
+  assert.deepEqual(dispatches.at(-1).advertisers,['22']);assert.equal(sent,3);
+  book.book='another'; fixtures.listSeedSites=async()=>sent===3?new Map():new Map([[other,page(other)]]);
+  await runFor(changed);
+  assert.deepEqual([...dispatches.at(-2).advertisers],['33']);assert.equal(dispatches.at(-1).page.id,other);
   console.log('OK 首投受理即查页、并发和重启只首投一次、延迟/歧义、整链、逐项目落地页与媒体账户');
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }

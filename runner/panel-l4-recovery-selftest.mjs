@@ -62,17 +62,33 @@ async function orangeSeedControls() {
  const refresh=async()=>{button.click();await wait(()=>!button.disabled)};
  await wait(()=>!button.disabled);
  check(group.getAttribute('aria-label')==='微链路首投 CID' && w.getComputedStyle(group).display!=='none' && status.textContent.includes('暂无微链路投放账户'),'empty list keeps visible control');
- const set={acc:'A',id:'bid-1',instance:'fixture',choices:[]};
+ const set={acc:'A',id:'bid-1',instance:'fixture',seed:null};
  response={sets:[set]};await refresh();
- check($('#orangeSeeds select').disabled && status.textContent.includes('后续投放设置'),'empty CID list gives instructions');
- set.choices=[{cid:'cid-2',advertiser:'123',key:'cid-2/test/123'}];await refresh();
- const select=$('#orangeSeeds select');select.value=set.choices[0].key;select.dispatchEvent(new w.Event('change'));await refresh();
- check($('#orangeSeeds select').value===set.choices[0].key && !status.textContent,'eligible CID can be selected and restored without L1 queue');
+ check(!$('#orangeSeeds select') && status.textContent.includes('L1'),'unset preference directs user to L1');
+ set.seed={cid:'cid-2',advertiser:'123'};await refresh();
+ check(!$('#orangeSeeds select') && $('#orangeSeeds').textContent.includes('cid-2 · 123') && !status.textContent,'L4 displays the L1 setting read-only');
+ set.seed={cid:'cid-3',advertiser:'456'};await refresh();
+ check($('#orangeSeeds').textContent.includes('cid-3 · 456'),'updated L1 choice appears on refresh');
  response={note:'工作台授权待验证'};await refresh();
  check(status.textContent===response.note && !$('#orangeSeeds select') && !button.disabled,'failure shows reason and allows refresh');
  w.close();
 }
 await orangeSeedControls();
+{
+ const html=source('./panel/jz1.html'), {window:w}=new JSDOM(html,{url:'http://fixture.invalid',runScripts:'outside-only'});
+ const main=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(m=>m[1]).find(s=>s.includes('function renderOrangeSeedSetting('));
+ const $=s=>w.document.querySelector(s), tier={acc:'A',id:'bid-1',instanceId:'test',revision:'1',route:'wechat',cids:[]};
+ let request;
+ Object.assign(w,{$,CUSTOMER_PANEL:true,currentDeliveryTier:()=>tier,availableCids:t=>t.cids,renderAccSetList(){},applyTierGate(){},
+   afFetch:async(url,{body})=>{request=JSON.parse(body);Object.assign(tier,{orangeSeedCid:'cid-3',revision:'2',cids:[{id:'cid-3',pool:[{id:request.value}]}]});
+     return {json:async()=>({ok:true,sets:[tier],nbSets:[]})};}});
+ w.eval(main.slice(main.indexOf('function renderOrangeSeedSetting('),main.indexOf('function renderCidControls(')));
+ w.renderOrangeSeedSetting(tier);check(!$('#orangeSeedSettings').hidden,'L1 shows orange field for WeChat');
+ $('#orangeSeedInput').value='123456789';$('#saveOrangeSeed').click();await wait(()=>!$('#saveOrangeSeed').disabled);
+ check(request.op==='save-orange-seed' && request.entry.revision==='1' && request.value==='123456789','L1 saves the entered advertiser in the current BID');
+ check($('#orangeSeedInput').value==='cid-3' && $('#orangeSeedMessage').textContent.includes('123456789'),'L1 displays assigned single-account CID after save');
+ w.renderOrangeSeedSetting({...tier,route:'douyin'});check($('#orangeSeedSettings').hidden,'Douyin field stays hidden');w.close();
+}
 let p=await page({reply:{ok:false,saveState:'verified',strategyId:'123',recovery:{id:'server-ui',action:'submit-resume'},note:'submit pending'}});
 check(p.$('.q-recover').textContent==='重试保存','UI exposes server action');p.$('.q-recover').click();await new Promise(setImmediate);
 check(!p.requests.length&&p.$('#msg').textContent.includes('勾选'),'recovery requires confirmation');

@@ -320,6 +320,21 @@ try {
     assert.deepEqual(fourth.pool, base.pool);
     assert.throws(() => saveCid(Array.from({length:51},(_,i)=>({id:String(100000+i),name:'Advertiser '+i}))),/50/);
   });
+  check('L1 seed preference is verified, editable, retained per BID and cleared on deletion', () => {
+    const current=()=>sets.bSetOf('bid-90','A');
+    const save=(data,options)=>sets.accSetsSave({...current(),...data},{expectedRevision:current().revision,customer:true,...options});
+    save({route:'wechat',libIn:false,namingEdan:'微小'},{credentialsOnly:true});
+    const group=number=>({id:String(number),name:'seed fixture'});
+    save({pool:[group(345678)]},{cidOnly:true,setOrangeSeed:true});
+    const first=current().orangeSeedCid;
+    assert.equal(current().cids.find(item=>item.id===first).pool[0].id,'345678');
+    assert.throws(()=>save({},{orangeSeedCid:'cid-4'}),/单账户/);
+    save({pool:[group(456789)]},{cidOnly:true,setOrangeSeed:true});
+    assert.notEqual(current().orangeSeedCid,first);
+    save({},{orangeSeedCid:first});
+    assert.equal(current().orangeSeedCid,first);
+    save({},{deleteCids:[first]});assert.equal(current().orangeSeedCid,undefined);
+  });
   check('last NB tier can be deleted, retires its ID and leaves other accounts intact', () => {
     sets.accSetsSave(null,{deleteId:'nbid-1',acc:'A'});
     assert.deepEqual(sets.bSetsList('A','nb'), []);

@@ -571,7 +571,7 @@ function normalizeLoginPlatforms(input, acc, chain) {
   }));
 }
 /** 写盘（写前重读磁盘最新→校验→增量合并→原子写） */
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, deleteCids, logoutZh = false, customer = false } = {}) {
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, setOrangeSeed = false, orangeSeedCid, deleteCids, logoutZh = false, customer = false } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -591,6 +591,13 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     // Older accounts store credentials only in plats. Keep the pair for the next login.
     if (!previous.loginPlatforms?.知乎) plats.知乎 = { account:pair.account, password:pair.password };
     d.sets[d.sets.indexOf(previous)] = { ...previous, plats, zhLoginScope:randomUUID(), revision:randomUUID() };
+  } else if (orangeSeedCid !== undefined) {
+    const previous = all.find(row => row.id === e?.id);
+    const group = previous?.cids?.find(row=>row.id===orangeSeedCid);
+    if (!customer || previous?.route!=='wechat' || !group?.identity || group.pool?.length!==1 ||
+        !group.clAccount || group.clAccount!==previous.loginSystems?.cl?.account ||
+        !group.oceanAccount || group.oceanAccount!==previous.loginSystems?.ocean?.account) throw Error('请选择本档已核验的单账户 CID');
+    d.sets[d.sets.indexOf(previous)] = {...previous,orangeSeedCid:group.id,revision:randomUUID()};
   } else if (deleteCids !== undefined) {
     const previous = all.find(row => row.id === e?.id);
     if (!customer || !previous || previous.builtin) throw Error('请选择当前投放账户');
@@ -600,12 +607,15 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const remaining = groups.filter(group => !selected.has(group.id));
     if (groups.length - remaining.length !== selected.size) throw Error('CID 列表已变化，请刷新后重新选择');
     const lastCidNumber = Math.max(previous.lastCidNumber || 0, ...groups.map(group => Number(group.id.slice(4))));
-    d.sets[d.sets.indexOf(previous)] = { ...previous, cids:remaining, lastCidNumber, revision:randomUUID() };
+    const saved = { ...previous, cids:remaining, lastCidNumber, revision:randomUUID() };
+    if (selected.has(saved.orangeSeedCid)) delete saved.orangeSeedCid;
+    d.sets[d.sets.indexOf(previous)] = saved;
   } else if (cidOnly) {
     const previous = all.find(row => row.id === e?.id);
     if (!previous || e.acc !== acc) throw Error('投放账户不存在');
     const error = validatePool(e.pool);
     if (error || e.pool.length > 50) throw Error(error || '每个 CID 最多 50 个投放账户');
+    if (setOrangeSeed && (!customer || previous.route!=='wechat' || e.pool.length!==1)) throw Error('橙子首投仅支持微链路单账户 CID');
     const key = poolKey(e.pool);
     const groups = previous.cids || [];
     const existing = groups.find(group => poolKey(group.pool) === key);
@@ -614,6 +624,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
       clAccount:previous.loginSystems?.cl?.account, oceanAccount:previous.loginSystems?.ocean?.account };
     if (!group.clAccount || !group.oceanAccount) throw Error('请先保存巨量与创量的登录账号');
     d.sets[d.sets.indexOf(previous)] = { ...previous, revision:randomUUID(),
+      ...(setOrangeSeed && {orangeSeedCid:id}),
       cids:existing ? groups.map(item => item === existing ? group : item) : [...groups, group] };
   } else if (platformOnly) {
     const previous = all.find(row => row.id === e?.id);
@@ -655,6 +666,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     if (all.some(row => row.id !== e.id && (row.loginName || row.name) === loginName)) throw Error('档位显示名已使用');
     const preset = e.deliveryPreset === undefined ? previous?.deliveryPreset : normalizeDeliveryPreset(e.deliveryPreset);
     const saved = { ...(previous || shell), instanceId: previous ? poolInstance(previous) : randomUUID(), loginScope: previous ? previous.loginScope || previous.id : randomUUID(), ...(preset && { deliveryPreset: preset }), chanSfx: shell.chanSfx, loginPlatforms, loginSystems, loginName, revision: randomUUID() };
+    if (previous?.loginSystems?.cl?.account !== loginSystems.cl?.account ||
+        previous?.loginSystems?.ocean?.account !== loginSystems.ocean?.account) delete saved.orangeSeedCid;
     const previousRoute = previous?.route || 'douyin';
     if (previous && e.route !== undefined && e.route !== previousRoute) {
       if (!customer) throw Error('已保存档的投放链路不可更换，请新建账户档');
@@ -723,6 +736,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     delete e.deliveryPreset;
     delete e.lastCidNumber;
     if (previous?.lastCidNumber) e.lastCidNumber = previous.lastCidNumber;
+    delete e.orangeSeedCid;
+    if (previous?.orangeSeedCid) e.orangeSeedCid = previous.orangeSeedCid;
     delete e.cids;
     if (previous?.cids) e.cids = previous.cids;
     if (previous?.pendingLibId !== undefined && e.libId !== previous.pendingLibId) {

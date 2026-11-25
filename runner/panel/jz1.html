@@ -595,6 +595,13 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
       <button type="button" class="mini" data-systest="cl">登录创量</button>
       <button type="button" class="mini" data-systest="cl" data-cl-manual hidden>打开创量登录窗口</button><span class="hint" data-loginmsg="创量" role="status"></span>
     </div>
+    <div id="orangeSeedSettings" class="bar" hidden>
+      <label for="orangeSeedInput">橙子首投 CID</label>
+      <input id="orangeSeedInput" class="inp" list="orangeSeedOptions" placeholder="单账户 CID 或媒体账户 ID" autocomplete="off">
+      <datalist id="orangeSeedOptions"></datalist>
+      <button type="button" class="mini" id="saveOrangeSeed">保存首投 CID</button>
+      <span id="orangeSeedMessage" class="hint" role="status"></span>
+    </div>
     <div id="cidControls" class="bar" hidden>
       <button type="button" class="mini" id="btnCidSettings">后续投放设置</button>
       <div id="cidChoices" class="bar" aria-label="选择投放账户组"></div>
@@ -2921,7 +2928,40 @@ function chosenCids(tier) {
   const selected = cidSelections.get(tier?.instanceId || tier?.id);
   return availableCids(tier).filter(group => selected?.has(group.id));
 }
+function renderOrangeSeedSetting(tier) {
+  const field=$('#orangeSeedSettings'), enabled=CUSTOMER_PANEL && tier?.route==='wechat';
+  field.hidden=!enabled;
+  if (!enabled) { delete field.dataset.scope; return; }
+  const scope=[tier.acc,tier.id,tier.instanceId,tier.revision].join(':');
+  if (field.dataset.scope===scope) return;
+  field.dataset.scope=scope;
+  const choices=availableCids(tier).filter(g=>g.pool?.length===1);
+  const fixed=choices.find(g=>g.id===tier.orangeSeedCid);
+  $('#orangeSeedOptions').replaceChildren(...choices.map(g=>new Option(String(g.pool[0].id),g.id)));
+  $('#orangeSeedInput').value=fixed?.id || '';
+  $('#orangeSeedMessage').textContent=fixed ? '已保存 · '+fixed.pool[0].id : '可填一个媒体账户 ID，保存时核验。';
+}
+$('#saveOrangeSeed').addEventListener('click',async()=>{
+  const tier=currentDeliveryTier(), value=$('#orangeSeedInput').value.trim();
+  const button=$('#saveOrangeSeed'), message=$('#orangeSeedMessage');
+  if (tier?.route!=='wechat') return;
+  if (!/^(?:cid-[1-9]\d*|\d{6,20})$/.test(value)) { message.textContent='请填写单账户 CID 或媒体账户 ID'; return; }
+  const scope=$('#orangeSeedSettings').dataset.scope;
+  button.disabled=true;message.textContent='正在核验并保存首投账户…';
+  try {
+    const r=await afFetch('/api/accsets',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({op:'save-orange-seed',acc:tier.acc,entry:{id:tier.id,revision:tier.revision},value})}).then(res=>res.json());
+    if (!r.ok) throw Error(r.note || r.error || '保存失败');
+    if (currentDeliveryTier()?.acc===tier.acc) {
+      B_SETS=r.sets; B_NB_SETS=r.nbSets || [];
+      cidBarKey=''; cidBarNbKey=''; renderAccSetList(); applyTierGate();
+      renderOrangeSeedSetting(currentDeliveryTier());
+    }
+  } catch(error) { if ($('#orangeSeedSettings').dataset.scope===scope) message.textContent=error.message; }
+  finally { button.disabled=false; }
+});
 function renderCidControls(tier) {
+  renderOrangeSeedSetting(tier);
   $('#cidControls').hidden = !CUSTOMER_PANEL || !tier;
   if (!CUSTOMER_PANEL || !tier) return;
   $('#btnCidSettings').disabled = !tier.cids?.length && (!tier.loginSystems?.cl?.account || !tier.loginSystems?.ocean?.account);

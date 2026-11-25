@@ -11,9 +11,10 @@ const worker={account:'A',platform:'七猫',profile:'accworker-fixture',port:319
 const credentials={account:'fixture-user',password:'fixture-secret-never-returned'};
 const hosts={点众:'admin.wqxsw.com',七猫:'new-media-fx.qimao.com',掌阅:'gaia.zhangyue.com',宜阅:'yft.onefun.net',创量:'cl.mobgi.com'};
 const contract=(platform='七猫')=>({ok:true,retained:true,port:worker.port,sessionVersion:'fixture-v1',whoami:platform==='创量'?undefined:'fixture-native',authProof:'a'.repeat(64),authFingerprint:['宜阅','创量'].includes(platform)?'':'fixture-native',verifiedHost:hosts[platform]});
+let lastExpectedId;
 let currentVersion='fixture-v1',child={exitCode:0,stdout:JSON.stringify(contract())},duringSpawn=()=>{},calls=0;
 const records=new Map();
-const runtime=createSessionRuntime({root,chrome:{},records,version:()=>currentVersion,verify:async()=>({ok:true}),spawn:async(file,args,env,budget)=>{calls++;assert.equal(path.basename(file),'cred-login-test.mjs');assert.equal(env.LOGIN_TEST_PORT,String(worker.port));assert.equal(env.LOGIN_TEST_MANAGED,'1');assert.equal(budget,450000);duringSpawn();return child;}});
+const runtime=createSessionRuntime({root,chrome:{},records,version:()=>currentVersion,verify:async()=>({ok:true}),spawn:async(file,args,env,budget)=>{calls++;assert.equal(path.basename(file),'cred-login-test.mjs');assert.equal(env.LOGIN_TEST_PORT,String(worker.port));assert.equal(env.LOGIN_TEST_MANAGED,'1');assert.equal(budget,450000);lastExpectedId=env.LOGIN_TEST_EXPECTED_ID;duringSpawn();return child;}});
 const run=async(parsed=contract(),extra={},platform='七猫')=>{currentVersion='fixture-v1';duringSpawn=()=>{};child={exitCode:0,stdout:JSON.stringify(parsed),...extra};return runtime.authenticate(worker,platform,credentials,'');};
 try {
   for(const platform of Object.keys(hosts)){const result=await run(contract(platform),{},platform);check(()=>assert.equal(result.ok,true));check(()=>assert.equal(result.receipt.verifiedHost,hosts[platform]));check(()=>assert(!JSON.stringify(result).includes(credentials.password)));}
@@ -36,7 +37,7 @@ try {
   const manager=createAccountSessionManager({records,version:()=>currentVersion,acquire:key=>({key}),release:()=>{},alive:async()=>true,owns:async()=>true,launch:async()=>worker,stop:async()=>{},capture:async()=>{captures++;return{}},restore:async()=>{},read:()=>{throw Error('fixture-no-snapshot')},write:()=>{writes++},verify:async()=>({ok:false}),authenticate:runtime.authenticate,workerRecords:new Map(),idleMs:0});
   currentVersion='fixture-v1';const scope={ports:new Map(),releases:[]};
   await assert.rejects(()=>manager.load(key,credentials,scope),/session-stale/);checks++;
-  check(()=>assert.equal(captures,0));check(()=>assert.equal(writes,0));check(()=>assert.equal(publishes,0));check(()=>assert.equal(records.get(key),record));
+  check(()=>assert.equal(lastExpectedId,record.identity));check(()=>assert.equal(captures,0));check(()=>assert.equal(writes,0));check(()=>assert.equal(publishes,0));check(()=>assert.equal(records.get(key),record));
   for(const release of scope.releases.reverse())await release();
   check(()=>assert.deepEqual(fs.readdirSync(root),[]));check(()=>assert(calls>20));
   console.log('runtime-auth-contract: '+checks+'/'+checks+' passed; actual runtime and production manager, synthetic child results, zero platform requests');

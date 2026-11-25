@@ -316,11 +316,32 @@ async function testDianzhong(ctx) {
   return { ok: true, detail: `登录成功（落点 ${land}）${bo.miniapp ? `·小程序 ${bo.miniapp}（昵称 ${bo.nick || '?'}）已带出` : (Array.isArray(bo.accts) && bo.accts.length ? '·绑定列表无该账号行（小程序未带出）' : '')}`, whoami: owner.adminId, ...bo };
 }
 
-async function testQimao(ctx) {
+async function testQimao(ctx, expectedId = '') {
   if (!CREDS.url) return { ok: false, detail: 'config 缺 startUrl' };
   await nav(ctx, CREDS.url);
   try {
-    await waitLoginRead(() => ctx.ev("(() => ({u:location.origin==='https://new-media-fx.qimao.com'&&!![...document.querySelectorAll('input')].find(x=>x.placeholder==='账号'&&x.getBoundingClientRect().width>0),p:!![...document.querySelectorAll('input')].find(x=>x.placeholder==='密码'&&x.getBoundingClientRect().width>0)}))()"), {timeoutMs:LOGIN_WAIT.formMs,deadline:LOGIN_DEADLINE,accept:v=>!!(v&&v.u&&v.p),code:'login-form-timeout'});
+    const waitForEntry = () => waitLoginRead(() => ctx.ev(`(() => {
+      if (location.origin !== 'https://new-media-fx.qimao.com') return null;
+      const dashboard = ['/backend/data-statistic/summary-data','/backend/summary-data'].includes(location.pathname);
+      const visible = label => [...document.querySelectorAll('input')].some(e => e.placeholder === label && e.getBoundingClientRect().width > 0);
+      return {dashboard, u:visible('账号'), p:visible('密码')};
+    })()`), {timeoutMs:LOGIN_WAIT.formMs,deadline:LOGIN_DEADLINE,accept:v=>!!(v && (v.dashboard || (v.u && v.p))),code:'login-form-timeout'});
+    if ((await waitForEntry()).dashboard) {
+      // Only a native ID already bound to this credential record can authorize reuse.
+      const identity = await readQmIdentity(ctx).catch(() => null);
+      if (expectedId && identity?.accountId === expectedId) {
+        return {ok:true,land:await href(ctx),whoami:expectedId,detail:'七猫后台已登录，已核对本档账号身份'};
+      }
+      if (MODE === 'dry') return {ok:false,error:'identity-verification-failed',detail:'后台会话未与本档身份核实'};
+      // On this runner's isolated worker only. A fresh login proves first-time or changed credentials.
+      await ctx.ev("if(location.origin==='https://new-media-fx.qimao.com')sessionStorage.clear()");
+      await ctx.send('Page.navigate',{url:'about:blank'});
+      await ctx.send('Storage.clearDataForOrigin',{origin:'https://new-media-fx.qimao.com',storageTypes:'all'});
+      await nav(ctx,CREDS.url);
+      if ((await waitForEntry()).dashboard) {
+        return {ok:false,error:'identity-verification-failed',detail:'七猫仍返回未核实的后台会话，请核对本档登录身份'};
+      }
+    }
   } catch (error) {
     if (error.code !== 'login-form-timeout') throw error;
     const qmPage = await waitLoginRead(() => ctx.ev(`(() => {
@@ -394,7 +415,7 @@ async function testQimao(ctx) {
     while(Date.now()<end){await sleep(1000);if(nativeRejection)break;if(!(await onLogin(ctx))){left=true;break;}}
     if(nativeRejection)return {ok:false,error:nativeRejection,detail:'七猫平台拒绝本次登录（'+nativeRejection+'）'};
     const land = left ? String(await href(ctx)) : '';
-    const identity = left ? await readQmIdentity(ctx) : null;
+    const identity = left ? await readQmIdentity(ctx, {expectedId}) : null;
     if (left) return { ok: true, land, whoami: identity.accountId, detail: `登录成功（落点 ${land}）` };
     const loginReason = await ctx.ev(`(() => {
       const classify = ${loginTextReason.toString()};
@@ -548,7 +569,7 @@ try {
   try {
     if(REUSE&&!REVERIFY_MANUAL){if(!MANAGED_WORKER)throw Error('unmanaged-port-reuse-denied');const pages=await(await fetch('http://127.0.0.1:'+PORT+'/json/list')).json();ctx.pages=pages;ctx.page=pages.find(p=>p.type==='page');await resetBrowserState(ctx);await ctx.send('Emulation.setDeviceMetricsOverride',{width:1400,height:900,deviceScaleFactor:1,mobile:false});}
     const r = MANUAL_CL ? await testManualCl(ctx) : REVERIFY_MANUAL ? await recheckManual(ctx) : PLAT === '凤凰网' ? await testPhoenix(ctx) : PLAT === '边锋' ? await testSweetystory(ctx) : PLAT === '宜阅' ? await testYiyue(ctx) : PLAT === '点众' ? await testDianzhong(ctx)
-      : PLAT === '七猫' ? await testQimao(ctx)
+      : PLAT === '七猫' ? await testQimao(ctx,process.env.LOGIN_TEST_EXPECTED_ID || '')
         : PLAT === '番茄' ? await testFanqie(ctx)
           : SYS.includes(PLAT) ? await testSysRunner()
             : await testHeal(ctx);

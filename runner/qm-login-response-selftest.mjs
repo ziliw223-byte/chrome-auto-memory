@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { LOGIN_WAIT } from './login-wait.mjs';
 const source=fs.readFileSync(new URL('./cred-login-test.mjs',import.meta.url),'utf8');
-const a=source.indexOf('async function testQimao(ctx)'),b=source.indexOf('async function testFanqie(ctx)',a);assert(a>=0&&b>a);
+const a=source.indexOf('async function testQimao('),b=source.indexOf('async function testFanqie(ctx)',a);assert(a>=0&&b>a);
 let checks=0;const check=fn=>{fn();checks++};
 const secret='fixture-password-body-token-never-output';
 async function scenario({status=200,code=400,message='账号或密码错误',url='https://new-media-fx.qimao.com/api/account/login',leave=false,emit=true,throwClick=false,throwIdentity=false,body,base64=false,domText='',alertText=''}={}) {

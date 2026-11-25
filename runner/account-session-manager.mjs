@@ -156,7 +156,7 @@ export function createAccountSessionManager({ records, version, acquire, release
     if (!valid && restoreOnly) {
       throw Object.assign(Error('login-test-required'), { stage, detail });
     }
-    if(!valid){const result=await authenticate(worker,record.plat,credentials,record.slot||'',onAuthentication);if(!result.ok)throw Object.assign(Error(result.error||'automatic-login-failed'),{stage:result.stage,exitCode:result.exitCode,signal:result.signal,timeout:result.timeout===true});Object.assign(fresh,result.receipt,{sessionVersion:version(),createdAt:Date.now()});if(record.identity && fresh.identity!==record.identity)throw Error('account-mismatch')}
+    if(!valid){const result=await authenticate(worker,record.plat,credentials,record.slot||'',onAuthentication,record.identity);if(!result.ok)throw Object.assign(Error(result.error||'automatic-login-failed'),{stage:result.stage,exitCode:result.exitCode,signal:result.signal,timeout:result.timeout===true});Object.assign(fresh,result.receipt,{sessionVersion:version(),createdAt:Date.now()});if(record.identity && fresh.identity!==record.identity)throw Error('account-mismatch')}
     fresh.sessionVersion=version();fresh.createdAt=Date.now();
     worker.loadedKey=key;
     const snapshot=await capture(worker);write(key,{...snapshot,key,platform:record.plat,servedAccount:record.servedAccount,sessionVersion:fresh.sessionVersion,identity:fresh.identity,authFingerprint:fresh.authFingerprint,createdAt:fresh.createdAt});

@@ -148,8 +148,8 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn,s
   };
   const capture=async w=>{const hosts={创量:'cl.mobgi.com',点众:'admin.wqxsw.com',七猫:'new-media-fx.qimao.com',掌阅:'gaia.zhangyue.com'};const ctx=await connectSessionPage(w.port,{host:hosts[w.platform]||''});try{return await captureBrowserState(ctx)}finally{ctx.close()}};
   const restore=async(w,s)=>{const ctx=await connectSessionPage(w.port);try{await restoreBrowserState(ctx,s)}finally{ctx.close()}};
-  const authenticate=async(w,platform,credentials,slot,onAuthentication)=>{
-    const result=await spawn(path.join(root,'runner/cred-login-test.mjs'),[platform,...(slot?['--slot',slot]:[])],{ACCOUNT:w.account,LOGIN_TEST_USER:credentials.account,LOGIN_TEST_PASS:credentials.password,LOGIN_TEST_KEEP:'1',LOGIN_TEST_MANAGED:'1',LOGIN_TEST_PROFILE:w.profile,LOGIN_TEST_PORT:String(w.port)},450000);
+  const authenticate=async(w,platform,credentials,slot,onAuthentication,expectedId='')=>{
+    const result=await spawn(path.join(root,'runner/cred-login-test.mjs'),[platform,...(slot?['--slot',slot]:[])],{ACCOUNT:w.account,LOGIN_TEST_EXPECTED_ID:platform==='七猫'?String(expectedId||''):'',LOGIN_TEST_USER:credentials.account,LOGIN_TEST_PASS:credentials.password,LOGIN_TEST_KEEP:'1',LOGIN_TEST_MANAGED:'1',LOGIN_TEST_PROFILE:w.profile,LOGIN_TEST_PORT:String(w.port)},450000);
     let parsed;for(const line of String(result.stdout||'').trim().split('\n').reverse()){try{parsed=JSON.parse(line);break}catch{}}
     const child={exitCode:Number.isInteger(result.exitCode)?result.exitCode:null,signal:['SIGTERM','SIGKILL','SIGABRT','SIGSEGV','SIGINT'].includes(result.signal)?result.signal:'',timeout:result.timeout===true||result.timedOut===true||result.forced===true||result.killed===true};
     const publish=(ok,error,stage=diagnosticStage(parsed||{},'auth'))=>{

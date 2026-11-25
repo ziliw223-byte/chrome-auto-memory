@@ -16,13 +16,13 @@ for(const scenario of ['layout','overlay','fonts','missing']){
 }
 // Reused workers may predate the launch-size fix: resize after reset, before login reads.
 {
- const a=source.indexOf('    if(REUSE&&!REVERIFY_MANUAL)'),b=source.indexOf('    const r = REVERIFY_MANUAL',a);assert(a>=0&&b>a);
+ const a=source.indexOf('    if(REUSE&&!REVERIFY_MANUAL)'),b=source.indexOf('    const r = ',a);assert(a>=0&&b>a);
  const calls=[],ctx={send:async(method,params)=>calls.push({method,params})};
  const scope={REUSE:true,REVERIFY_MANUAL:false,MANAGED_WORKER:true,PORT:31991,ctx,fetch:async()=>({json:async()=>[{type:'page',id:'fixture'}]}),resetBrowserState:async()=>calls.push({method:'reset'})};
  await vm.runInNewContext('(async()=>{'+source.slice(a,b)+'})()',scope);
  assert.equal(calls[0].method,'reset');checks++;assert.equal(calls[1].method,'Emulation.setDeviceMetricsOverride');checks++;assert.equal(calls[1].params.width,1400);checks++;assert.equal(calls[1].params.height,900);checks++;
 }
-const a=source.indexOf('async function testDianzhong(ctx)'),b=source.indexOf('async function testQimao(ctx)',a);
+const a=source.indexOf('async function testDianzhong(ctx)'),b=source.indexOf('async function testQimao(',a);
 for(const origin of ['https://admin.wqxsw.com','https://beian.miit.gov.cn','https://admin.wqxsw.com.evil.invalid']){
  let clicks=0,bindings=0,apiCalls=0;const scope={loginDzApi:async()=>{apiCalls++;return {ok:true,url:'https://admin.wqxsw.com/admin/index/index'}},CREDS:{url:'https://admin.wqxsw.com/admin/index/login',user:'fixture',pass:'fixture-secret'},MODE:'form',LOGIN_WAIT,LOGIN_DEADLINE:420000,nav:async()=>{},findLoginBtn:async()=>({x:10,y:10}),href:async()=>origin+'/admin/index/index',dzBindOut:async()=>{bindings++;return{}},readDzOwner:async()=>({adminId:'fixture-owner'}),waitLoginRead:async(fn,options)=>{const value=await fn();if(options.accept&&!options.accept(value))throw Error(options.code);return value;}};
  const ctx={clickAt:async()=>{clicks++},ev:async expression=>expression.includes('origin:location.origin')?{origin,path:'/admin/index/index',ready:'complete',password:false}:1};

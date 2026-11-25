@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { diagnosticReason, diagnosticStage } from './accset-diagnostics.mjs';
+import { diagnosticReason, diagnosticStage, safeQmFormPage } from './accset-diagnostics.mjs';
 import { sessionResultReady } from './probe-session-guard.mjs';
 import path from 'node:path';
 import net from 'node:net';
@@ -152,7 +152,12 @@ export function createSessionRuntime({root,chrome,records,version,verify,spawn,s
     const result=await spawn(path.join(root,'runner/cred-login-test.mjs'),[platform,...(slot?['--slot',slot]:[])],{ACCOUNT:w.account,LOGIN_TEST_USER:credentials.account,LOGIN_TEST_PASS:credentials.password,LOGIN_TEST_KEEP:'1',LOGIN_TEST_MANAGED:'1',LOGIN_TEST_PROFILE:w.profile,LOGIN_TEST_PORT:String(w.port)},450000);
     let parsed;for(const line of String(result.stdout||'').trim().split('\n').reverse()){try{parsed=JSON.parse(line);break}catch{}}
     const child={exitCode:Number.isInteger(result.exitCode)?result.exitCode:null,signal:['SIGTERM','SIGKILL','SIGABRT','SIGSEGV','SIGINT'].includes(result.signal)?result.signal:'',timeout:result.timeout===true||result.timedOut===true||result.forced===true||result.killed===true};
-    const publish=(ok,error,stage=diagnosticStage(parsed||{},'auth'))=>{const safe={ok,...child,stage,reason:ok?'ok':error,retained:ok&&parsed?.retained===true};try{onAuthentication?.(safe)}catch{}return ok?{...safe}:{...safe,error};};
+    const publish=(ok,error,stage=diagnosticStage(parsed||{},'auth'))=>{
+      const qmPage = platform==='七猫' && error==='login-form-timeout' ? safeQmFormPage(parsed?.qmPage) : undefined;
+      const safe={ok,...child,stage,...(qmPage && {qmPage}),reason:ok?'ok':error,retained:ok&&parsed?.retained===true};
+      try{onAuthentication?.(safe)}catch{}
+      return ok ? {...safe} : {...safe,error};
+    };
     if(child.timeout)return publish(false,'login-test-budget-exhausted');
     if(result.exitCode!==0||result.signal||!parsed?.ok){const reason=diagnosticReason(parsed?.ok?{error:'test-exit-failed'}:parsed||{error:'test-spawn-fail'});return publish(false,reason==='unclassified-failure'?'automatic-login-failed':reason);}
     // A child signs its own source version; never promote an older receipt to the parent's current version.

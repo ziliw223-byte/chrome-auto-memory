@@ -18,6 +18,7 @@ import { automaticSession } from './account-session-policy.mjs';
 import { captureBrowserState, resetBrowserState } from './browser-session-state.mjs';
 import { openClHttp } from './cl-http.mjs';
 import {readOceanSession} from './system-session.mjs';
+import { safeQmFormPage } from './accset-diagnostics.mjs';
 import { readQmIdentity } from './qm-identity.mjs';
 import { readDzOwner } from './dz-owner.mjs';
 import { loginDzApi } from './dz-login-api.mjs';
@@ -318,7 +319,25 @@ async function testDianzhong(ctx) {
 async function testQimao(ctx) {
   if (!CREDS.url) return { ok: false, detail: 'config 缺 startUrl' };
   await nav(ctx, CREDS.url);
-  await waitLoginRead(() => ctx.ev("(() => ({u:!![...document.querySelectorAll('input')].find(x=>x.placeholder==='账号'&&x.getBoundingClientRect().width>0),p:!![...document.querySelectorAll('input')].find(x=>x.placeholder==='密码'&&x.getBoundingClientRect().width>0)}))()"), {timeoutMs:LOGIN_WAIT.formMs,deadline:LOGIN_DEADLINE,accept:v=>!!(v&&v.u&&v.p),code:'login-form-timeout'});
+  try {
+    await waitLoginRead(() => ctx.ev("(() => ({u:location.origin==='https://new-media-fx.qimao.com'&&!![...document.querySelectorAll('input')].find(x=>x.placeholder==='账号'&&x.getBoundingClientRect().width>0),p:!![...document.querySelectorAll('input')].find(x=>x.placeholder==='密码'&&x.getBoundingClientRect().width>0)}))()"), {timeoutMs:LOGIN_WAIT.formMs,deadline:LOGIN_DEADLINE,accept:v=>!!(v&&v.u&&v.p),code:'login-form-timeout'});
+  } catch (error) {
+    if (error.code !== 'login-form-timeout') throw error;
+    const qmPage = await waitLoginRead(() => ctx.ev(`(() => {
+      const title = document.title || '';
+      const url = location;
+      const labels = [...document.querySelectorAll('input')].filter(e => e.getBoundingClientRect().width > 0);
+      return (${safeQmFormPage.toString()})({
+        host: url.protocol === 'chrome-error:' ? 'chrome-error' : url.protocol === 'about:' ? 'about' : url.hostname,
+        path: ['/backend/login','/backend/summary-data','/backend/data-statistic/summary-data','/'].includes(url.pathname) ? url.pathname : url.pathname.startsWith('/backend/') ? '/backend/…' : 'other',
+        title: /验证/.test(title) ? '验证' : /登录/.test(title) ? '登录' : /七猫/.test(title) ? '七猫' : /无法访问|无法连接|not available/i.test(title) ? '网页错误' : title ? 'other' : '空',
+        ready: document.readyState, inputs: labels.map(e => e.placeholder || e.type),
+        verificationPrompt: /验证码|安全验证|滑块|人机验证/.test(document.body?.innerText || ''),
+        hasIframe: !!document.querySelector('iframe')
+      });
+    })()`), { timeoutMs: 1800, deadline: LOGIN_DEADLINE }).catch(() => ({host:'unavailable',path:'unavailable'}));
+    return {ok:false,error:'login-form-timeout',qmPage:safeQmFormPage(qmPage)};
+  }
   if (MODE === 'dry') {
     const f = await ctx.ev(`(() => ({ u: !!([...document.querySelectorAll('input')].find(x => x.placeholder === '账号' && x.getBoundingClientRect().width > 0)), p: !!([...document.querySelectorAll('input')].find(x => x.placeholder === '密码' && x.getBoundingClientRect().width > 0)) }))()`);
     return f && f.u && f.p ? { ok: true, detail: '登录表单已发现（账号/密码 placeholder 框齐；--dry 不填不提交）' } : { ok: false, detail: `登录页没找到 账号/密码 框（inputs=${JSON.stringify(await ctx.ev(`[...document.querySelectorAll('input')].map(x=>x.placeholder).slice(0,8)`))}）` };
@@ -329,7 +348,7 @@ async function testQimao(ctx) {
       const set = (el, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'); d.set.call(el, v); el.dispatchEvent(new Event('input', {bubbles:true})); el.dispatchEvent(new Event('change', {bubbles:true})); };
       const vis = sel => [...document.querySelectorAll(sel)].find(x => x.getBoundingClientRect().width > 0);
       const u = vis('input[placeholder=账号]'), p = vis('input[placeholder=密码]');
-      if (!u || !p) return 0;
+      if (location.origin !== 'https://new-media-fx.qimao.com' || !u || !p) return 0;
       set(u, ${JSON.stringify(CREDS.user)}); set(p, ${JSON.stringify(CREDS.pass)});
       return 1;
     })()`);
@@ -631,7 +650,7 @@ try {
     if (!retained) await cleanup(true);
     if (KEEP && r.ok && !retained) { r.ok = false; r.detail = PLAT + (SYS.includes(PLAT) ? '登录会话原进程保留复核未通过，请重新测试登录' : '登录会话无头保留复核未通过，请重新测试登录'); } // 所有平台保留失败均失败，不回吐 port
 
-    out({ ok: !!r.ok, ...(typeof r.error==='string'&&/^[a-z][a-z0-9-]{0,70}$/.test(r.error)?{error:r.error}:{}), ...((r.whoami || r.yyIdentity) ? {whoami:String(r.whoami || r.yyIdentity)} : {}), port: retained ? PORT : undefined, retained, ...(retained ? { sessionVersion: SESSION_VERSION, authProof, authFingerprint, verifiedHost } : {}), form: retained ? (START_HEADED ? 'headed' : 'headless') : 'closed', detail: [r.detail, headlessNote ? `${PLAT === '创量' ? '原进程' : '无头'}会话保留失败（${headlessNote}），已尝试清理` : ''].filter(Boolean).join('；'), ...(Array.isArray(r.accts) ? { accts: r.accts, miniapp: String(r.miniapp || ''), nick: String(r.nick || '') } : {}) }); // 创量 chuangliang_session 为进程级 cookie，保留原 Chrome 进程；其余平台仍转无头
+    out({ ok: !!r.ok, ...(r.qmPage && {qmPage:r.qmPage}), ...(typeof r.error==='string'&&/^[a-z][a-z0-9-]{0,70}$/.test(r.error)?{error:r.error}:{}), ...((r.whoami || r.yyIdentity) ? {whoami:String(r.whoami || r.yyIdentity)} : {}), port: retained ? PORT : undefined, retained, ...(retained ? { sessionVersion: SESSION_VERSION, authProof, authFingerprint, verifiedHost } : {}), form: retained ? (START_HEADED ? 'headed' : 'headless') : 'closed', detail: [r.detail, headlessNote ? `${PLAT === '创量' ? '原进程' : '无头'}会话保留失败（${headlessNote}），已尝试清理` : ''].filter(Boolean).join('；'), ...(Array.isArray(r.accts) ? { accts: r.accts, miniapp: String(r.miniapp || ''), nick: String(r.nick || '') } : {}) }); // 创量 chuangliang_session 为进程级 cookie，保留原 Chrome 进程；其余平台仍转无头
     process.exit(r.ok ? 0 : 1);
   } catch (e) {
     try { ctx.ws.close(); } catch { /* 已断 */ }

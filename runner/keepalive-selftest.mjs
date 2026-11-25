@@ -5,6 +5,7 @@
 //   用法: node runner/keepalive-selftest.mjs
 import assert from 'node:assert';
 import fs from 'node:fs';
+import vm from 'node:vm';
 
 let checks = 0;
 const check = (cond, label) => { assert.ok(cond, label); checks++; };
@@ -13,6 +14,36 @@ const panel = read('./panel/panel.mjs');
 const jz1 = read('./panel/jz1.html');
 const jzs = read('./jz-session.mjs');
 const guard = read('./probe-session-guard.mjs');
+
+// A retained Ocean Engine background browser can have a live port but no page targets.
+{
+  const src = panel.slice(panel.indexOf('async function prepareVisibleBrowser'), panel.indexOf('async function reopenSavedBrowser'));
+  const record = {plat:'巨量', port:9123, profile:'fixture', form:'headless'};
+  let alive = true, owns = true, closes = 0, reopens = 0, ownerChanges = false;
+  const prepare = vm.runInNewContext(src+';prepareVisibleBrowser', {
+    ownsLoginTestProcess: async () => owns,
+    loginTestAlive: async () => alive,
+    connectSessionPage: async () => { throw Error('session-page-missing'); },
+    connectSessionBrowser: async port => {
+      assert.equal(port,record.port);
+      if (ownerChanges) owns = false;
+      return {send:async method => {assert.equal(method,'Browser.close');closes++;alive=false;}, close(){}};
+    },
+    reopenSavedBrowser: async (key,r,headed) => {
+      assert.equal(key,'original');assert.equal(r,record);assert.equal(headed,true);assert.equal(alive,false);reopens++;
+    },
+    setTimeout,
+  });
+  await prepare('original',record);
+  check(closes===1 && reopens===1, '巨量无页面时用浏览器端点关闭，再用原档有头重开');
+  alive=true;ownerChanges=true;
+  await assert.rejects(prepare('original',record), /session-process-changed/);
+  await prepare('original',record);
+  check(closes===1 && reopens===1, '连接期间进程变更或端口属于其他进程时保留现场');
+  owns=true;record.form='headed';
+  await prepare('original',record);
+  check(closes===1 && reopens===1, '已有有头窗口不重启');
+}
 
 // ── 规则1 · 保活巡检结构（panel.mjs）────────────────────────────────
 check(panel.includes('function keepAlivePass'), '1a keepAlivePass 存在');

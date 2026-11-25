@@ -8,12 +8,29 @@ export async function connectSessionPage(port, { host = '', targetId = '', timeo
   const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list', {signal:AbortSignal.timeout(timeoutMs)})).json();
   const page = pages.find(p=>p.type==='page' && (!targetId || p.id===targetId) && (!host || (()=>{try{return new URL(p.url).hostname===host}catch{return false}})()));
   if(!page)throw new Error('session-page-missing');
-  const ws=new WebSocket(page.webSocketDebuggerUrl), pending=new Map();let id=0;
+  return { ...await connectDebuggerSocket(page.webSocketDebuggerUrl, timeoutMs), page, pages };
+}
+
+// Browser.close works through the browser endpoint even when Chrome has no page targets.
+export async function connectSessionBrowser(port, timeoutMs = 10000) {
+  const origin = '127.0.0.1:' + port;
+  const reply = await fetch('http://' + origin + '/json/version', {redirect:'error', signal:AbortSignal.timeout(timeoutMs)});
+  const address = reply.ok && (await reply.json()).webSocketDebuggerUrl;
+  const endpoint = URL.canParse(address) && new URL(address);
+  if (!endpoint || endpoint.protocol !== 'ws:' || endpoint.host !== origin || !endpoint.pathname.startsWith('/devtools/browser/'))
+    throw Error('session-browser-endpoint-missing');
+  return connectDebuggerSocket(endpoint.href, timeoutMs);
+}
+
+async function connectDebuggerSocket(address, timeoutMs) {
+  const ws=new WebSocket(address), pending=new Map();let id=0;
   await new Promise((resolve,reject)=>{const t=setTimeout(()=>{ws.close();reject(Error('session-connect-timeout'))},timeoutMs);ws.onopen=()=>{clearTimeout(t);resolve()};ws.onerror=()=>{clearTimeout(t);reject(Error('session-connect-failed'))}});
   ws.onmessage=e=>{let m;try{m=JSON.parse(String(e.data))}catch{return}const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);m.error||m.result?.exceptionDetails?p.reject(Error('session-command-failed:'+p.method)):p.resolve(m.result)};
   const send=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;const timer=setTimeout(()=>{pending.delete(n);reject(Error('session-command-timeout:'+method))},timeoutMs);pending.set(n,{resolve,reject,timer,method});ws.send(JSON.stringify({id:n,method,params}))});
   const ev=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})).result?.value;
-  return {ws,send,ev,page,pages,close(){for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('session-closed'))}pending.clear();ws.close()}};
+  const disconnected=()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('session-closed'))}pending.clear()};
+  ws.onclose=disconnected;
+  return {ws,send,ev,close(){disconnected();ws.close()}};
 }
 const GAIA_ORIGIN = 'https://gaia.zhangyue.com';
 const GAIA_AUTH_SCHEMA = 'gaia-native-bearer-v1';

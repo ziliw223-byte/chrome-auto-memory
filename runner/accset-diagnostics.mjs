@@ -11,6 +11,7 @@ for (const code of ['dz-login-origin','dz-login-form-invalid','dz-login-request-
 for (const code of ['session-process-mismatch','session-version-changed','session-auth-verification-failed','connection-failed','login-form-unavailable','login-submit-unavailable','identity-verification-failed','unclassified-failure']) DETAIL_CODES.add(code);
 // 2026-11-20 RCA：会话工人 owner/registry 两码入闭合词表（面板只回闭合码，禁裸栈/裸文本）
 for (const code of ['session-worker-owner-changed','session-worker-owner-unverified','session-worker-launch-failed','session-worker-registry-changed','session-worker-registry-busy','session-worker-registry-invalid','session-worker-record-invalid','session-worker-registry-write-failed']) DETAIL_CODES.add(code);
+for (const code of ['session-page-missing','session-browser-endpoint-missing','session-connect-timeout','session-connect-failed']) DETAIL_CODES.add(code);
 const WRAPPER_CODES = new Set(['run-fail','env-fail','acc-set-rejected','probe-infra-failed']);
 for (const code of ['probe-output-unparsable','probe-ambiguous-accounts','probe-missing-accounts','probe-missing-tpls','wechat-template-path-mode','template-miniapp-missing','no-common-aweme']) DETAIL_CODES.add(code);
 for (const code of ['snapshot-file-unsafe','snapshot-permissions-timeout','snapshot-permissions-unavailable']) DETAIL_CODES.add(code);

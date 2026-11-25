@@ -29,7 +29,7 @@ import { loadAutomaticTicket, verifyAutomaticTicket } from '../automatic-l1-tick
 import { captureFhTicket, checkSavedFhTicket } from '../fh-ticket.mjs';
 import { captureZhTicket, loadZhTicket, removeZhTicket, verifyZhTicket } from '../zh-ticket.mjs';
 import { yySnapshotAuth, verifyYyTicket } from '../yy-runtime-config.mjs';
-import { captureBrowserState, connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
+import { captureBrowserState, connectSessionBrowser, connectSessionPage, readBrowserSnapshot, writeBrowserSnapshot } from '../browser-session-state.mjs';
 import {testJzSession,jzSessionKey,jzSessionFile,verifyJzSessionTicket} from '../jz-session.mjs';
 import { beginAccsetDiagnostic, diagnosticReason, diagnosticStage } from '../accset-diagnostics.mjs';
 import { sendResponseOnce } from '../http-response-once.mjs';
@@ -459,8 +459,15 @@ const KA_HOME = {
 };
 async function prepareVisibleBrowser(key, record) {
   if (record.form === 'headless' && await ownsLoginTestProcess(record)) {
-    const ctx = await connectSessionPage(record.port);
-    try { await ctx.send('Browser.close').catch(()=>{}); } finally {ctx.close();}
+    try {
+      const ctx = record.plat === '巨量' ? await connectSessionBrowser(record.port) : await connectSessionPage(record.port);
+      try {
+        if (!(await ownsLoginTestProcess(record))) throw Error('session-process-changed');
+        await ctx.send('Browser.close').catch(()=>{});
+      } finally { ctx.close(); }
+    } catch (error) {
+      if (await loginTestAlive(record.port)) throw error;
+    }
     for(let i=0;i<40 && await loginTestAlive(record.port);i++) await new Promise(r=>setTimeout(r,250));
     if(await loginTestAlive(record.port)) throw Error('session-worker-busy');
   }

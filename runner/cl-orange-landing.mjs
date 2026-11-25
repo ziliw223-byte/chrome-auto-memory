@@ -17,26 +17,36 @@ export function orangeScope(parts) {
   const hex = createHash('sha256').update(JSON.stringify(parts)).digest('hex');
   return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20,32)].join('-');
 }
-export async function listSeedSites(get, advertiser) {
+export async function startSeedSiteSync(post, advertiser) {
+  if (!numeric(advertiser)) throw Error('首投媒体账户 ID 无效');
+  const data = await post('/Toutiao/Tools/syncAssetsTaskCommonByManual', {
+    advertiser_ids:[advertiser],type:'orange_site_sync',params:{external_action:'',search:''},
+  });
+  const result = data?.data ?? data;
+  const id = data?.batch_id || data?.task_id || data?.id || result?.batch_id || result?.task_id || result?.id || result;
+  if (!['number','string'].includes(typeof id) || !String(id).trim()) throw Error('同步未返回任务号');
+  return id;
+}
+export async function listSeedSites(get, advertiser, {refresh=false}={}) {
   if (!numeric(advertiser)) throw Error('首投媒体账户 ID 无效');
   const sites = new Map();
   for (let page = 1; ; page++) {
     const data = await get('/Toutiao/Site/getSiteListByMediaAccount', {
       page, page_size:100, advertiser_ids:[advertiser], company:'', keyword:'', search_field:'name',
-      search_type:'like', search_keyword:'', refresh_task:0, external_action:'', landing_type:'',
+      search_type:'like', search_keyword:'', refresh_task:refresh && page===1 ? 1 : 0, external_action:'', landing_type:'',
       is_use_filter:0, is_need_filter_external_action:true, is_quick_select:false,
     });
-    if (!Array.isArray(data?.list)) throw Error('橙子页面列表缺失');
+    if (!Array.isArray(data?.list)) throw new PageReadPending('橙子页面列表缺失');
     for (const item of data.list) {
       const id = siteId(item);
-      if (!numeric(id) || sites.has(id)) throw Error('橙子页面列表正在变化，请重新核对');
+      if (!numeric(id) || sites.has(id)) throw new PageReadPending('橙子页面列表正在变化（第 '+page+' 页），请重新核对');
       const name = String(item.landing_page_name || item.site_name || item.name || id);
       sites.set(id, {id, landing_page_id:id, site_id:String(item.site_id || id), name, landing_page_name:name,
         site_url:item.site_url || item.url || item.external_url || 'https://www.chengzijianzhan.com/tetris/page/'+(item.site_id || id)+'/'});
     }
-    const total = data.total ?? data.page_info?.total_number ?? data.page_info?.total_count;
-    if (total != null && sites.size === Number(total) || total == null && data.list.length < 100) return sites;
-    if (!data.list.length || page >= 1000) throw Error('橙子页面列表不完整');
+    const count = [data.total,data.page_info?.total_number,data.page_info?.total_count].map(Number).find(n=>Number.isSafeInteger(n) && n>0);
+    if (count ? sites.size === count : data.list.length < 100) return sites;
+    if (!data.list.length || page >= 1000) throw new PageReadPending('橙子页面列表不完整（第 '+page+' 页，已读 '+sites.size+'，接口总数 '+(count ?? '未知')+'）');
   }
 }
 export function pageGamePaths(html) {
@@ -138,7 +148,7 @@ export function orangeCoordinator(store) {
     active.set(id,run);
     try { return await run; } finally { if (active.get(id)===run) active.delete(id); }
   }
-  return async function ensure({id,seedKey,promotionLink,needsPage,list,submit,read,onAccepted,wait=ms=>new Promise(r=>setTimeout(r,ms)),rounds=25}) {
+  return async function ensure({id,seedKey,promotionLink,needsPage,list,submit,read,onAccepted,onAttempt,startSync,syncStatus,checkStop=()=>{},wait=ms=>new Promise(r=>setTimeout(r,ms)),rounds=5}) {
     return locked(id,async state=>{
       if (state && state.seedKey!==seedKey) throw Error('此推广链接已有首投记录，请选回原首投 CID');
       if (!state) {
@@ -155,8 +165,20 @@ export function orangeCoordinator(store) {
       }
       onAccepted?.(state.taskId);
       if (needsPage) {
-        const deadline = Date.now()+120000;
+        let syncId, syncNote='';
         for (let round=0;round<rounds;round++) {
+          checkStop();
+          onAttempt?.(round+1,rounds);
+          if (syncId && syncStatus) {
+            try {
+              const status = await syncStatus(syncId);
+              if (!status?.processing?.length) {
+                syncNote=status?.error?.length ? '同步返回账户错误' : '';
+                syncId=null;
+              } else syncNote='同步任务处理中';
+            } catch { syncNote='暂未取得同步结果'; }
+            checkStop();
+          }
           let reason = '橙子列表尚未查到与本书推广链接匹配的新增页面';
           try {
             if (state.page) {
@@ -166,16 +188,22 @@ export function orangeCoordinator(store) {
               if (paths.size) break;
               reason = '橙子页 '+publicSiteId(state.page)+' 尚未回显微信跳转配置';
             } else {
-              const page = await matchNewSite(await list(),state.baseline,promotionLink,read);
+              const page = await matchNewSite(await list({refresh:round>0}),state.baseline,promotionLink,read);
               if (page) { state.page=page;delete state.baseline;store.write(state);break; }
             }
           } catch (error) {
-            if (!(error instanceof PageReadPending)) throw error;
+            if (!(error instanceof PageReadPending) && error.name!=='TimeoutError' &&
+                !/^(?:fetch failed|创量接口 HTTP (?:408|429|5\d\d))$/.test(error.message)) throw error;
             reason = error.message;
           }
-          if (round+1>=rounds || Date.now()>=deadline)
-            throw Error('首投任务 '+state.taskId+' 已受理，'+reason+'。可从原行继续查页');
-          await wait(5000);
+          if (round+1>=rounds)
+            throw Error('首投任务 '+state.taskId+' 已受理，查页 '+rounds+'/'+rounds+' 次：'+reason+(syncNote?'（'+syncNote+'）':'')+'。可从原行继续查页');
+          if (round===0 && !state.page && startSync) {
+            checkStop();
+            try { syncId=await startSync(); }
+            catch (error) { syncNote='同步未确认：'+error.message; }
+          }
+          await wait(15000);
         }
       }
       return state;

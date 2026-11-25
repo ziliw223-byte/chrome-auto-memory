@@ -38,7 +38,7 @@ import { manualReplayTasks, confirmedReplayRound, mediaIds, selectedPool, readPo
 import { receiptBook, findFollowProjects, remainingProjects, appendJournal } from '../l8-project-material.mjs';
 import { appendFollowMaterials } from '../l8-ad-assets.mjs';
 import { createMaterialBatchSession, listMaterialOrganizations, openProjectApi } from '../l8-project-api.mjs';
-import { orangeScope, orangeCoordinator, listSeedSites } from '../cl-orange-landing.mjs';
+import { orangeScope, orangeCoordinator, listSeedSites, startSeedSiteSync } from '../cl-orange-landing.mjs';
 import { openClHttp } from '../cl-http.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
 import { spawn } from 'node:child_process';
@@ -3336,11 +3336,14 @@ async function runWithOrange(v,opt,record,retrySeed) {
   const checkStop = () => { if (generation!==orangeStopGeneration) throw Error('已急停，可从原行恢复'); };
   let state, seedTaskId;
   try {
-    const {get} = await openClHttp(snapshot,login);
+    const {get,post} = await openClHttp(snapshot,login);
     const request=l4Requests.get(opt.clientRunId);
     if (request) request.state='orange-seed';
     state = await ensureOrangeSeed({id,seedKey:seed.key,promotionLink:v.promoteLink,needsPage:ids.length>0,
-      list:()=>{checkStop();return listSeedSites(get,seed.advertiser);},
+      list:options=>{checkStop();return listSeedSites(get,seed.advertiser,options);},
+      checkStop,startSync:()=>startSeedSiteSync(post,seed.advertiser),
+      syncStatus:batch_id=>post('/Toutiao/Tools/getTaskResult',{batch_id}),
+      onAttempt:(attempt,limit)=>{if(request) request.pageAttempt=attempt+'/'+limit;},
       onAccepted:taskId=>{seedTaskId=taskId;if(request) {request.state='orange-page';request.seedTaskId=taskId;}},
       submit:async()=>{
         checkStop();

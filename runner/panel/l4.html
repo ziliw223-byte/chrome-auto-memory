@@ -850,13 +850,15 @@ async function pollL4Progress(){
     const j = await (await fetch(`/api/l4/progress?acc=${account}`, { cache: 'no-store' })).json();
     if (!j?.ok || !Array.isArray(j.requests) || account !== acc()) return;
     const progress = new Map(j.rows.filter(row => row.clientRunId).map(row => [row.clientRunId, row]));
-    const requests = new Map(j.requests.map(row => [row.clientRunId, row.state]));
+    const requests = new Map(j.requests.map(row => [row.clientRunId, row]));
     let changed = false;
     for (const row of qrows) {
       if (row._queueState !== 'running' || (row.acc || account) !== account || row.prog?.failed) continue;
       const next = progress.get(row._clientRunId) || null;
-      const state = requests.get(row._clientRunId) || '';
-      if (row._liveState === state && JSON.stringify(row.prog || null) === JSON.stringify(next)) continue;
+      const request = requests.get(row._clientRunId);
+      const state = request?.state || '', attempt = request?.pageAttempt || '';
+      if (row._pageAttempt === attempt && row._liveState === state && JSON.stringify(row.prog || null) === JSON.stringify(next)) continue;
+      row._pageAttempt = attempt;
       row._liveState = state;
       row.prog = next;
       changed = true;
@@ -873,7 +875,7 @@ function awaitingOrangePage(receipt) {
 function recoveryControl(r, i){
   if (!r._queueState || r._queueState === 'pending') return '';
   if (r._queueState === 'running' && (r._liveState || r._requestPending)) {
-    const label = r._liveState === 'queued' ? '排队中' : r._liveState === 'preparing' ? '准备执行' : r._liveState === 'orange-seed' ? '准备单账户首投' : r._liveState === 'orange-page' ? '首投已受理 · 查找橙子页' : '等待后端确认';
+    const label = r._liveState === 'queued' ? '排队中' : r._liveState === 'preparing' ? '准备执行' : r._liveState === 'orange-seed' ? '准备单账户首投' : r._liveState === 'orange-page' ? '首投已受理 · 查找橙子页 '+(r._pageAttempt || '') : '等待后端确认';
     return r.prog ? '' : `<span class="tag">${label}</span>`;
   }
   if (r._queueState === 'running' && r.prog && !r.prog.failed) return '';

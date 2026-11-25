@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import {mediaIds,selectedPool} from './l8-media-pool.mjs';
 import {openRecoveryStore} from './l4-recovery-store.mjs';
 import {openClHttp} from './cl-http.mjs';
-import {assertOrangePreview,configureOrange,listSeedSites,matchNewSite,orangeCoordinator,orangeScope,pageGamePaths} from './cl-orange-landing.mjs';
+import {assertOrangePreview,configureOrange,listSeedSites,startSeedSiteSync,matchNewSite,orangeCoordinator,orangeScope,pageGamePaths} from './cl-orange-landing.mjs';
 
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'orange-seed-test-'));
 try {
@@ -40,6 +40,43 @@ try {
   assert.equal(store.read(slow.id).taskId,'12');
   assert.equal((await run({...slow,list:async()=>ids,read:async id=>new Set([id===site?link:'other'])})).page.id,site);
   assert.equal(sent,2);
+  // Use the real pagination path: an empty page with a stale total used to end the whole book on attempt one.
+  for (const publishOnFifth of [true,false]) {
+    const bookId=orangeScope(['five attempts',publishOnFifth]), attempts=[], refreshes=[], waits=[];
+    let submitted=0,syncs=0,polls=0;
+    const five={...request,id:bookId,
+      submit:async()=>{submitted++;return {submitState:{status:'accepted',taskId:'35'}};},
+      onAttempt:(n,max)=>{assert.equal(max,5);attempts.push(n);},
+      list:options=>listSeedSites(async(route,params)=>{
+        if (!submitted) return {list:[],total:0};
+        refreshes.push(params.refresh_task);
+        return {list:publishOnFifth && attempts.length===5?[{site_id:site}]:[],total:1};
+      },'11',options),
+      startSync:()=>startSeedSiteSync(async(route,body)=>{
+        syncs++;
+        assert.equal(route,'/Toutiao/Tools/syncAssetsTaskCommonByManual');
+        assert.deepEqual(body,{advertiser_ids:['11'],type:'orange_site_sync',params:{external_action:'',search:''}});
+        return {batch_id:'b-42'};
+      },'11'),
+      syncStatus:async id=>{assert.equal(id,'b-42');polls++;return {processing:polls===1?['11']:[],error:[]};},
+      wait:async ms=>waits.push(ms)};
+    if (publishOnFifth) assert.equal((await run(five)).page.id,site);
+    else {
+      await assert.rejects(run(five),/查页 5\/5 次.*已读 0，接口总数 1/);
+      assert.equal(store.read(bookId).taskId,'35');
+      const resumed=await run({...five,onAttempt:n=>assert.equal(n,1),list:async()=>new Map([[site,page(site)]])});
+      assert.equal(resumed.page.id,site);
+    }
+    assert.deepEqual(attempts,[1,2,3,4,5]);assert.deepEqual(refreshes,[0,1,1,1,1]);
+    assert.deepEqual(waits,[15000,15000,15000,15000]);
+    assert.equal(syncs,1);assert.equal(polls,2);assert.equal(submitted,1);
+  }
+  const paginated=[];
+  await listSeedSites(async(route,p)=>{
+    paginated.push(p.refresh_task);
+    return {list:[{site_id:p.page===1?site:other}],total:0,page_info:{total_number:2}};
+  },'11',{refresh:true});
+  assert.deepEqual(paginated,[1,0]);
   const delayedStore = openRecoveryStore(path.join(dir,'publish-delay'));
   let publishes=0, reads=0;
   const actualPage = {...page(site),site_url:'https://www.chengzijianzhan.com/tetris/page/'+other+'/'};
@@ -100,7 +137,7 @@ try {
   const dispatches=[];
   const fixtures={orangeStore:openRecoveryStore(path.join(dir,'workflow')),orangeStopGeneration:0,bSetOf:()=>parent,deliveryCidEntry:(_,cid)=>groups[cid],mediaIds,selectedPool,
     orangeScope,poolInstance:p=>p.instanceId,clSnapshotFor:()=>({snapshot:{},login:'fixture'}),openClHttp:async()=>({get:api.get}),
-    listSeedSites:async()=>sent===2?new Map():new Map([[site,page(site)]]),makeRunContext:entry=>({public:{cid:entry.cid,digest:'test'}}),
+    startSeedSiteSync:async()=>null,listSeedSites:async()=>sent===2?new Map():new Map([[site,page(site)]]),makeRunContext:entry=>({public:{cid:entry.cid,digest:'test'}}),
     l4Requests:new Map(),L4_RECOVERY:records,l4Run:async()=>({ok:true}),makeSubmitState:(status,props)=>({status,...props}),
     ensureOrangeSeed:input=>workflow({...input,read:request.read,wait:async()=>{}}),
     durableL4Run:async(v,opt)=>{sent++;dispatches.push(opt.orangeSeedPlan);return {ok:true,submitState:{status:'accepted',taskId:'15'}};},
@@ -132,5 +169,5 @@ try {
   fixtures.ensureOrangeSeed=input=>workflow({...input,read:request.read,rounds:1});
   await runFor(changed);
   assert.deepEqual(dispatches.slice(before).map(x=>x.stage),['seed','target']);
-  console.log('OK 首投受理即查页、并发和重启只首投一次、延迟/歧义、整链、逐项目落地页与媒体账户');
+  console.log('OK 首投受理即查页、单账户同步、五轮分页/恢复、并发和重启只首投一次、延迟/歧义、整链、逐项目落地页与媒体账户');
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }

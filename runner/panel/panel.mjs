@@ -3465,7 +3465,7 @@ async function runWithOrange(v,opt,record,retrySeed) {
 }
 
 function recoveryOptions(body,acc) {
-  const fixedAwemeId = windowsCustomer && body.autoSubmit === true ? String(body.fixedAwemeId || '').trim() : '';
+  const fixedAwemeId = windowsCustomer && body.autoSubmit === true && body.accSetContext?.route === 'wechat' ? String(body.fixedAwemeId || '').trim() : '';
   const materialOrgId = windowsCustomer && body.autoSubmit === true ? String(body.materialOrgId || '').trim() : '';
   const c=body.accSetContext;
   const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','instanceId','cid','digest','executionDigest','route','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;

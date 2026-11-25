@@ -2750,7 +2750,8 @@ async function l4Run(v, opt) {
     ledgerState = cb ? 'released' : 'not-allocated';
     const rel = cb ? combo.release(cb.key, { ledger: cf.ledger, saveState: 'not-sent' }) : null;
     const action = autoSubmit ? '提交' : '保存';
-    note = submitState.reason === 'schedule-invalid' ? '预约时间已失效，请重新选择北京时间'
+    note = diagnostic.reason === 'template-project-naming-invalid' ? `创量模板「${tplName}」缺少可用的项目命名配置，请在创量核对该模板后重试`
+      : submitState.reason === 'schedule-invalid' ? '预约时间已失效，请重新选择北京时间'
       : submitState.reason === 'duplicate-blocked' ? '本平台本 BID 同书同链已有提交，本行已拦截'
       : submitState.reason === 'unique-rejected' ? '创量提交前查重未通过，本行未发送广告提交请求，请在详情查看冲突项目'
       : `跑手未发出${action}请求（exit ${r.exitCode}）${cb ? (rel?.rewound ? '；组合已退回' : '；组合保守占用') : ''}`;

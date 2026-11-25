@@ -66,7 +66,7 @@ import { spawnSync } from 'node:child_process';
 import { createSaveState } from './l4-save-state.mjs';
 import { openRecoveryStore, strategyFingerprint } from './l4-recovery-store.mjs';
 import { configureOrange } from './cl-orange-landing.mjs';
-import { buildRuntimeFixture } from './cl-runtime-fixture.mjs';
+import { buildRuntimeFixture, projectNamingRules } from './cl-runtime-fixture.mjs';
 import { submitState, submitFailure } from './l4-submit-state.mjs';
 import { resolveTemplate, assertTemplateStructure } from './template-binding.mjs';
 import { setStrategyVariant } from './acc-set-strategy.mjs';
@@ -930,7 +930,7 @@ if (process.env.CL_UI !== '1') {
       if(!expected || !['submit-resume','reconcile'].includes(process.env.CL_RECOVERY_ACTION)) stop('恢复证据不足，仅保留待核对',4);
       const api=await import('./cl-submit-api.mjs');
       const detail=await api.readRecoveryStrategy(PORT,sid,{...expected,createdAt:recovery.createdAt,updatedAt:recovery.updatedAt});sid=String(detail.strategyId);const cfg=detail.configAreaData;
-      if(detail.strategyName!==expected.strategyName || (!expected.legacy&&strategyFingerprint(cfg)!==expected.fingerprint) || String(cfg.namingRule?.projectName||'')!==expected.namingCode) stop('恢复策略配置已变化，未重新保存或提交',4);
+      if(detail.strategyName!==expected.strategyName || (!expected.legacy&&strategyFingerprint(cfg)!==expected.fingerprint) || !projectNamingRules(cfg).every(rule => rule.projectName === expected.namingCode)) stop('恢复策略配置已变化，未重新保存或提交',4);
       const materialOrgId = process.env.CL_MATERIAL_ORG_ID;
       if (process.env.CL_RECOVERY_ACTION === 'submit-resume' && materialOrgId &&
           (cfg.creativeConfig?.uploadTarget !== 'ebp' || String(cfg.creativeConfig?.ebpAdvertiserId || '') !== materialOrgId)) {
@@ -992,6 +992,7 @@ if (process.env.CL_UI !== '1') {
     extractExactIds(__clRaw, det); // 2026-11-03：ZERO_RW 下 product_id 直取自模板 detail，大数经 raw 保真（原仅 getProductList 调用点修精度）
     const cfg = det.configAreaData;
     if (!cfg) throw new Error('detail 无 configAreaData');
+    const namingRules = projectNamingRules(cfg);
     if (process.env.CL_MATERIAL_ORG_ID) {
       cfg.creativeConfig = { ...cfg.creativeConfig, uploadTarget:'ebp', ebpAdvertiserId:process.env.CL_MATERIAL_ORG_ID };
     }
@@ -1406,14 +1407,8 @@ if (process.env.CL_UI !== '1') {
       }
     }
     // 7. 命名码（[NB+]命名码+<日期><时分秒><当日标号>）
-    cfg.namingRule.projectName = NAME_CODE;
-    // 2026-11-12 RCA 根治（B 账号 L4 命名码=模板旧码）：模板 configAreaData 还带**按账户命名配置**
-    //   namingRuleConfig.list[].projectName（allocationMethod=SAME），原样拷贝 → 每条新策略都带模板残留的
-    //   他书旧码（实测 B 侧 27 条全中招，模板 42684《常规-知乎》=《贺穗》旧码）。此处同步成本策略命名码：
-    //   只覆盖 projectName，结构字段（advertiserId/company/wildcardsId/customWildcardList/编号与截断开关）一律不动；
-    //   键缺失或 list 非数组（凤凰网形态 =[]）→ 跳过不报错；值=同一常量 NAME_CODE（NB 变体自带 NB 前缀同口径）。
-    if (cfg.namingRuleConfig && Array.isArray(cfg.namingRuleConfig.list)) {
-      for (const it of cfg.namingRuleConfig.list) it.projectName = NAME_CODE;
+    for (const rule of namingRules) rule.projectName = NAME_CODE;
+    if (Array.isArray(cfg.namingRuleConfig?.list)) {
       if (cfg.namingRuleConfig.list.some(x => (x.wildcardsId || []).length || (x.customWildcardList || []).length))
         console.error('[naming][warn] namingRuleConfig 存在通配符配置，projectName 已覆盖但通配符原样保留，请人工复核');
       console.error(`[naming][nrc] ${JSON.stringify(cfg.namingRuleConfig.list.map(x => x.projectName))}`);
@@ -1437,7 +1432,7 @@ if (process.env.CL_UI !== '1') {
     }
     if(process.env.CL_RECOVERY_ID) {
       const store=openRecoveryStore(),record=store.read(process.env.CL_RECOVERY_ID);
-      record.prepared={...(STD_ROTATE_B ? {advertiserIds:mediaIds(cfg.selectAccountList.map(r=>r.advertiser_id))} : {}),fingerprint:strategyFingerprint(cfg),strategyName:finalName,namingCode:String(cfg.namingRule?.projectName||''),direct:process.env.CL_SUBMIT==='1'};
+      record.prepared={...(STD_ROTATE_B ? {advertiserIds:mediaIds(cfg.selectAccountList.map(r=>r.advertiser_id))} : {}),fingerprint:strategyFingerprint(cfg),strategyName:finalName,namingCode:NAME_CODE,direct:process.env.CL_SUBMIT==='1'};
       store.write(record); // Persist proof before any save request; failure stops before saving.
     }
     const payload = { strategyId: '', strategyName: finalName, strategyDescribe: det.strategyDescribe || '', configAreaData: cfg };

@@ -17,6 +17,7 @@ export function l4Diagnostic(child = {}, receipt = {}) {
   else if (/缺路径参数值|缺启动页面|启动页面须|启动参数含换行/.test(raw)) reason = 'launch-missing';
   else if (child.exitCode === 9 && /同名策略已存在|同名策略在防重窗内/.test(raw)) reason = 'duplicate-blocked';
   else if (/身份不符|account-mismatch|identity.mismatch|当前登录[^\n]*不匹配/.test(raw)) reason = 'identity-rejected';
+  else if (raw.includes('template-project-naming-invalid')) reason = 'template-project-naming-invalid';
   else if (/模板策略未找到|template-binding|template-list-incomplete|模板[^\n]*(?:不匹配|缺|拒绝)/.test(raw)) reason = 'template-rejected';
   else if (/ECONNREFUSED|ECONNRESET|fetch failed|cdp-send-timeout|WebSocket|CDP.*(?:失败|timeout)/i.test(raw)) reason = 'connection-failed';
   else if (['saved', 'verified'].includes(saveState) && /自动提交|提交广告|submit-chain|cl-submit|submit-failed/i.test(raw)) reason = 'submit-failed';

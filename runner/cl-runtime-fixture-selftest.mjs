@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
-import { buildRuntimeFixture, assertPreviewLaunch } from './cl-runtime-fixture.mjs';
+import { buildRuntimeFixture, assertPreviewLaunch, projectNamingRules } from './cl-runtime-fixture.mjs';
 import { submitState, submitFailure, parseSubmitState } from './l4-submit-state.mjs';
 import { safeParse, applyBookVars, envelope, buildDedupe, buildSubmitBody, repairProductIdPrecision, buildMaterialEntry } from './cl-submit-api.mjs';
 const read = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -82,6 +82,22 @@ const partial=await run({dry:false,go:true,taskMode:'partial'});check('finish 49
 const statusUnknown=await run({dry:false,go:true,taskMode:'status-unknown'});check('numeric task status alone never proves complete success',()=>{assert.equal(statusUnknown.error.exit,7);assert.equal(statusUnknown.error.taskId,123456);});
 const bad=config(1);delete bad.titleConfig.titlePackage;const invalid=await run({cfg:bad});check('actual chain invalid config refuses network',()=>{assert.match(invalid.error.message,/submit-config-invalid/);assert.deepEqual(invalid.calls,[]);});
 const runner=read('./cl-run4.mjs');const preSave=cut(runner,'    const hasSubmitMats =',"    const payload = { strategyId: ''");
+const nameBlock=cut(runner,'    for (const rule of namingRules)','    // 2026-11-17 五变量');
+for (const shape of ['scalar','list','both']) check('orange seed project name: '+shape,()=>{
+  const cfg=config(1), name='【本书命名码】<日期><时分秒><当日标号>';
+  if (shape==='list') delete cfg.namingRule;
+  if (shape==='scalar') delete cfg.namingRuleConfig;
+  else cfg.namingRuleConfig.list[0].wildcardsId=[42];
+  cfg.nativeAnchor={microGamePathSource:'manual',microGamePathMode:'by_product',microGamePathProductMap:{'101|0':'pages/book?id=42'}};
+  vm.runInNewContext(nameBlock,{cfg,namingRules:projectNamingRules(cfg),NAME_CODE:name,console:{error(){}}});
+  assert.equal(buildRuntimeFixture(cfg,{wholePromotionLink:true}).thin.naming_rule.account_data['101'].project_name,name);
+  if (shape!=='list') assert.equal(cfg.namingRule.projectName,name);
+  if (shape!=='scalar') assert.deepEqual(cfg.namingRuleConfig.list[0].wildcardsId,[42]);
+  assert.equal(Object.hasOwn(cfg,'namingRule'),shape!=='list');
+});
+for (const cfg of [{},{namingRuleConfig:{list:[]}},{namingRuleConfig:{list:[null]}}]) {
+  check('missing or malformed template naming',()=>assert.throws(()=>projectNamingRules(cfg),/template-project-naming-invalid/));
+}
 for(const valid of [true,false]){const cfg=config(1);if(!valid)delete cfg.titleConfig.titlePackage;const bookVars={};let stopped=false;try{vm.runInNewContext(preSave,{process:{env:{CL_SUBMIT:'1',CL_MAT_IDS:'123'}},cfg,orangeStage:'',B_SET:null,BOOK:'fixture',BOOK_FULL:'fixture',submitBookVars:bookVars,buildRuntimeFixture,stop:()=>{stopped=true;throw Error('stopped');}});}catch(e){if(e.message!=='stopped')throw e;}check('actual pre-save validation '+valid,()=>{assert.equal(stopped,!valid);if(valid){assert(bookVars.config);assert.notEqual(bookVars.config,cfg);}else assert.equal(bookVars.config,undefined);});}
 // Exercise the actual post-save wrapper without a platform or strategy write.
 let submitArgs, exitCode, closedAfterFailure=0;

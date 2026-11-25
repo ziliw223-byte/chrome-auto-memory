@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import {projectNamingRules} from './cl-runtime-fixture.mjs';
 import {openRecoveryStore,recoveryAction,strategyFingerprint} from './l4-recovery-store.mjs';
 import {submitJournal} from './l4-submit-journal.mjs';
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'l4-recovery-test-'));
@@ -13,7 +14,7 @@ try{
  for(const [fact,action] of [[{},'reconcile'],[{saveState:'not-sent'},'create-retry'],[{saveState:'unknown'},'reconcile'],[{saveState:'verified',strategyId:'123',autoSubmit:true,submitState:{status:'failed'}},'submit-resume'],[{saveState:'verified',strategyId:'123',autoSubmit:true,submitState:{status:'unknown'}},'reconcile'],[{ok:true},'none']])check(action,()=>assert.equal(recoveryAction(fact),action));
  const store=openRecoveryStore(path.join(tmp,'recovery'));
  let row=store.create({row:{book:'fixture',page:'pages/fixture',params:'x=1'},opt:{acc:'A'},clientRunId:'client-fixture'});
- check('file permissions',()=>assert.equal(fs.statSync(path.join(tmp,'recovery',row.id+'.json')).mode&0o777,0o600));
+ if(process.platform!=='win32') check('POSIX file permissions',()=>assert.equal(fs.statSync(path.join(tmp,'recovery',row.id+'.json')).mode&0o777,0o600));
  check('client recovery',()=>assert.equal(store.findClient('client-fixture').id,row.id));
  const release=store.claim(row.id);check('single claimant',()=>assert.throws(()=>store.claim(row.id),/busy/));release();
  store.start(row);let concurrent=store.read(row.id);concurrent.prepared={fingerprint:'fixture'};store.write(concurrent);store.settle(row,{saveState:'not-sent',ok:false});check('settle preserves newer prepared proof',()=>assert.equal(store.read(row.id).prepared.fingerprint,'fixture'));
@@ -100,9 +101,10 @@ try{
  const branchCode=cl.slice(from,to).replace("const api=await import('./cl-submit-api.mjs');","const api=fixtureApi;");
  for(const action of ['submit-resume','reconcile']){
    const cfg={selectedProducts:[{product_id:'222'}],selectedAwemes:[{aweme_id:'333'}],namingRule:{projectName:'fixture-name'},microLink:{autoPath:'pages/fixture',autoParams:'x=1'}};
+   if(action==='submit-resume'){cfg.namingRuleConfig={list:[cfg.namingRule]};delete cfg.namingRule;}
    const rec={prepared:{fingerprint:strategyFingerprint(cfg),strategyName:'fixture-strategy',namingCode:'fixture-name'},result:{saveState:'verified',strategyId:'123'},input:{row:{page:'pages/fixture',params:'x=1'},opt:{autoSubmit:true}},createdAt:Date.now()};
    let submitCalls=0,reconcileCalls=0,saves=0,exit;
-   const context={process:{env:{CL_RECOVERY_ACTION:action,CL_RECOVERY_ID:'fixture',L1_CHAIN:'std'},stdout:{write:(s,fn)=>fn()},exit:code=>{exit=code;throw Error('fixture-exit');}},openRecoveryStore:()=>({read:()=>rec,write(){}}),strategyFingerprint,PORT:9225,BOOK:'fixture',BOOK_FULL:'fixture',acc:()=> 'A',ws:{close(){}},console:{log(){}},stop:()=>{throw Error('unexpected-stop');},reportSaveState:()=>{saves++;},submitState:(status,rest)=>({status,...rest}),runSubmitChain:async()=>{submitCalls++;},fixtureApi:{readRecoveryStrategy:async()=>({strategyId:'123',strategyName:'fixture-strategy',configAreaData:cfg}),reconcileSubmitApi:async()=>{reconcileCalls++;return {ok:false,taskId:'',unknown:true};}}};
+   const context={process:{env:{CL_RECOVERY_ACTION:action,CL_RECOVERY_ID:'fixture',L1_CHAIN:'std'},stdout:{write:(s,fn)=>fn()},exit:code=>{exit=code;throw Error('fixture-exit');}},openRecoveryStore:()=>({read:()=>rec,write(){}}),projectNamingRules,strategyFingerprint,PORT:9225,BOOK:'fixture',BOOK_FULL:'fixture',acc:()=> 'A',ws:{close(){}},console:{log(){}},stop:()=>{throw Error('unexpected-stop');},reportSaveState:()=>{saves++;},submitState:(status,rest)=>({status,...rest}),runSubmitChain:async()=>{submitCalls++;},fixtureApi:{readRecoveryStrategy:async()=>({strategyId:'123',strategyName:'fixture-strategy',configAreaData:cfg}),reconcileSubmitApi:async()=>{reconcileCalls++;return {ok:false,taskId:'',unknown:true};}}};
    vm.createContext(context);try{await vm.runInContext('(async()=>{'+branchCode+'})()',context);}catch(error){assert.equal(error.message,'fixture-exit');}
    check('actual '+action+' only uses saved strategy',()=>{assert.equal(saves,1);assert.equal(submitCalls,action==='submit-resume'?1:0);assert.equal(reconcileCalls,action==='reconcile'?1:0);assert.equal(exit,action==='reconcile'?6:0);});
  }

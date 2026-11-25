@@ -150,7 +150,7 @@ export function orangeCoordinator(store) {
     active.set(id,run);
     try { return await run; } finally { if (active.get(id)===run) active.delete(id); }
   }
-  return async function ensure({id,seedKey,promotionLink,needsPage,list,submit,read,onAccepted,onAttempt,startSync,syncStatus,checkStop=()=>{},wait=ms=>new Promise(r=>setTimeout(r,ms)),rounds=5}) {
+  return async function ensure({id,seedKey,promotionLink,needsPage,list,submit,read,onAccepted,onAttempt,startSync,syncStatus,checkStop=()=>{},wait=ms=>new Promise(r=>setTimeout(r,ms)),rounds=8}) {
     return locked(id,async state=>{
       if (state && state.seedKey!==seedKey) throw Error('此推广链接已有首投记录，请选回原首投 CID');
       if (!state) {

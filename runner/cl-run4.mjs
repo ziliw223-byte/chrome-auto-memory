@@ -61,6 +61,7 @@
 //   6. 弹窗「确定」后常残留，再关一次；摘要回读为准
 //   7. 行文本取 textContent；zsh 双引号内 $ 会被 shell 展开，Vue 表达式走脚本文件
 
+import { loadL4Accounts, verifyL4Aweme } from './acc-set-probe-core.mjs';
 import { mediaIds, selectedPool } from './l8-media-pool.mjs';
 import { spawnSync } from 'node:child_process';
 import { createSaveState } from './l4-save-state.mjs';
@@ -723,15 +724,16 @@ const clFetch = async (p, body, opt = {}) => {
   //   网络级 3 连发仍全超时 → L4 灭。修=支持 opt.timeoutMs 单调用覆盖；慢读接口（getIesAccountSearch）
   //   传 90s，CDP send 缺省同步 90s→120s 保证 send 超时 > 页内超时（页内先炸进既有重试）。
   const FETCH_TIMEOUT = +(opt.timeoutMs || process.env.CL_FETCH_TIMEOUT || 30000);
+  const mediaLookup = ['/Toutiao/Tools/getIesAccountSearch','/Media/Account/getList'].includes(p);
   const expr = `(async () => {
     const ls = JSON.parse(localStorage.getItem('login_user') || '{}');
-    const headers = { 'client-user': String(ls.user_id || ''), 'ff-request-id': String(Date.now()), 'Content-Type': 'application/json' };
+    const headers = { 'client-user': String(ls.user_id || ''), 'ff-request-id': ${mediaLookup} ? Date.now() + crypto.randomUUID().replace(/-/g, '') + 'ff' : String(Date.now()), 'Content-Type': 'application/json' };
     const tok = localStorage.getItem('qf_token'); if (tok) headers['Qf-Access-Token'] = tok;
     try {
       const r = await fetch(${JSON.stringify('https://cli1.mobgi.com' + p)}, { method: 'POST', headers, credentials: 'include', body: ${JSON.stringify(JSON.stringify(body))}, signal: AbortSignal.timeout(${FETCH_TIMEOUT}) });
       const t = await r.text(); let j; try {
-        const preciseIds = ${Boolean(process.env.CL_BOUND_AWEME_ID && ['/Toutiao/Tools/getIesAccountSearch','/Media/Account/getList'].includes(p))};
-        j = JSON.parse(preciseIds ? t.replace(/"(advertiser_id|aweme_id)"\\s*:\\s*(\\d{15,})/g, '"$1":"$2"') : t);
+        const preciseIds = ${mediaLookup};
+        j = JSON.parse(preciseIds ? t.replace(/"(advertiser_id|media_account_id|aweme_id)"\\s*:\\s*(\\d{15,})/g, '"$1":"$2"') : t);
       } catch { j = t.slice(0, 400); }
       return JSON.stringify({ http: r.status, body: j, raw: t.slice(0, 500000) });
     } catch (e) { return JSON.stringify({ err: String(e) }); }
@@ -763,7 +765,9 @@ const clFetch = async (p, body, opt = {}) => {
       if (http) {
         try {
           const raw=await http.rawPost(p,JSON.stringify(body),{ms:FETCH_TIMEOUT});
-          rr={body:J(raw),raw:raw.slice(0,500000)};
+          const parsed = mediaLookup ? JSON.parse(raw, (key, value, context) =>
+            Number.isInteger(value) && !Number.isSafeInteger(value) ? context.source : value) : J(raw);
+          rr={body:parsed,raw:raw.slice(0,500000)};
         } catch (error) {rr={err:error.message};}
       } else rr=J(await ev(expr));
       if (rr && !rr.err) break;
@@ -1261,27 +1265,8 @@ if (process.env.CL_UI !== '1') {
       const wantIds = want.map(x => String(x.id));
       if (new Set(wantIds).size !== wantIds.length) throw new Error(`${STD_SET_ID} 账户池前${N} 有重复 id——停问作者`);
       console.log(`  [常规换套] ${STD_SET_ID} 池表序前${N}: ${want[0].name}..${want[N - 1].name}（模板原账户 ${tplAcc} 不用）`);
-      // 取行=「选择媒体账户」弹窗同数据源（Media/Account/getList）：分页拉全 → 缺的逐 id 精确搜兜底
-      const glCall = (pg, kw) => clFetch('/Media/Account/getList', {
-        companys: [], advertiser_type: 1, advertiser_status: 1, grant_type: '2', media_project_id: '',
-        media_type: 'toutiao', page: pg, page_size: 100, total_count: 0, order_field: 'company', order_type: 'asc',
-        service_ids: [], search_field: 'advertiser_id', search_keyword: String(kw || ''), search_type: 'like',
-        'Not-Reset-MediaAccount-Conn': true,
-      });
-      const rowsOf2 = x => (Array.isArray(x) ? x : ((x && (x.list || x.rows || x.data)) || []));
-      const amap = new Map();
-      for (let pg = 1; pg <= 30 && !wantIds.every(id => amap.has(id)); pg++) {
-        const rs = rowsOf2(await glCall(pg, ''));
-        for (const x of rs) amap.set(String(x.advertiser_id), x);
-        if (!rs.length || rs.length < 100) break;
-      }
-      for (const id of wantIds.filter(x => !amap.has(x))) {          // 兜底：逐 id 精确搜
-        const hit = rowsOf2(await glCall(1, id)).filter(x => String(x.advertiser_id) === id);
-        if (hit.length === 1) amap.set(id, hit[0]);
-      }
-      const missing = wantIds.filter(id => !amap.has(id));
-      if (missing.length) throw new Error(`${STD_SET_ID} 前${N} 有 ${missing.length} 个账户在创量取不到行（${missing.slice(0, 5).join(',')}…）——停问作者，禁猜禁回落模板账户`);
-      const rows50 = wantIds.map(id => amap.get(id));                 // 按池表序（保序注入）
+      console.error(`正在按 ID 匹配 ${N} 个媒体账户`);
+      const rows50 = await loadL4Accounts(wantIds, clFetch);
       cfg.selectAccountList = rows50;
       sel = rows50; accIds = wantIds;
       STD2 = { n: N, first: want[0].name, last: want[N - 1].name, ids: wantIds, tplAcc };
@@ -1298,16 +1283,9 @@ if (process.env.CL_UI !== '1') {
     const rowsOf = x => (Array.isArray(x) ? x : ((x && x.list) || (x && x.data) || []));
     const boundId = process.env.CL_BOUND_AWEME_ID;
     if (boundId) {
-      // Confirm this same ID on each intended advertiser, even if a bulk search returns a union.
-      dySel = [];
-      for (const id of accIds) {
-        const rows = rowsOf(await iesQ(1, [String(id)]));
-        const hit = rows.find(row => String(row.aweme_id) === boundId &&
-          (row.advertiser_id == null || String(row.advertiser_id) === String(id)));
-        if (!hit) throw Error('所分配的抖音号已不在广告账户 ' + id + ' 的授权清单，请重新保存投放设置');
-        if (!dySel.length) dySel.push(hit);
-      }
-      if (!dySel?.length || !accIds.length) throw Error('广告账户没有已核验的抖音号');
+      console.error(`正在核验抖音号授权 0/${accIds.length}`);
+      dySel = [await verifyL4Aweme(accIds, boundId, clFetch,
+        (done, total) => console.error(`已核验抖音号授权 ${done}/${total}`))];
     } else {
       const matchesTarget = row => DOUYIN.includes(row.aweme_name);
       let dyRows = rowsOf(await iesQ(0));

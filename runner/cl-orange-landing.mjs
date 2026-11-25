@@ -162,7 +162,13 @@ export function orangeCoordinator(store) {
         store.write(state);
       }
       if (!state.taskId) {
-        const result = await submit();
+        const result = await submit(state.seedAttemptKey, async key => {
+          const baseline = [...(await list()).keys()];
+          checkStop();
+          state.baseline = baseline;
+          state.seedAttemptKey = key;
+          store.write(state); // Persist the lookup key before the replacement runner can submit.
+        });
         const taskId = String(result.submitState?.taskId || result.taskId || '');
         if (!['accepted','verified'].includes(result.submitState?.status) || !numeric(taskId))
           throw Error('首投未取得受理回执：'+(result.note || result.error || '请核对首投记录'));

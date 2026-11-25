@@ -53,7 +53,7 @@ import { RedisDown } from '../redis-client.mjs';
 import { l4Diagnostic } from '../l4-diagnostics.mjs';
 import { scheduleError, parseSubmitState, submitState as makeSubmitState } from '../l4-submit-state.mjs';
 import { directSubmitJournal, legacyDirectSubmissions } from '../l4-submit-journal.mjs';
-import { openRecoveryStore, recoveryAction } from '../l4-recovery-store.mjs';
+import { openRecoveryStore, recoveryAction, isProvenPreSubmitFailure } from '../l4-recovery-store.mjs';
 import { resolveL4LedgerScope } from '../l4-ledger-scope.mjs';
 import { computePublicSourceBuild } from '../public-source-build.mjs';
 import { setStrategyVariant } from '../acc-set-strategy.mjs';
@@ -3346,21 +3346,30 @@ async function runWithOrange(v,opt,record,retrySeed) {
       syncStatus:batch_id=>post('/Toutiao/Tools/getTaskResult',{batch_id}),
       onAttempt:(attempt,limit)=>{if(request) request.pageAttempt=attempt+'/'+limit;},
       onAccepted:taskId=>{seedTaskId=taskId;if(request) {request.state='orange-page';request.seedTaskId=taskId;}},
-      submit:async()=>{
+      submit:async(attemptKey,beginAttempt)=>{
         checkStop();
         const context = makeRunContext(entry,{acc:opt.acc,id:parent.id,chain:v.chain,platform:v.platCN}).public;
         const seedOpt = {...opt,accSetContext:context,accSetDigest:context.digest,orangeSeedPlan:{stage:'seed',advertisers:[seed.advertiser]}};
-        const previous = L4_RECOVERY.findClient(childKey);
+        const currentKey = attemptKey || childKey;
+        const previous = L4_RECOVERY.findClient(currentKey);
         if (previous && previous.status!=='ready') {
           if (previous.result?.ok) return previous.result;
           const action = recoveryAction(previous.result);
           if (previous.prepared?.direct && (action==='reconcile' || previous.status==='running'))
             return recoverL4({recoveryId:previous.id,action:'reconcile',confirmReal:true});
+          // A new row may start one fresh attempt after an earlier proven pre-submit failure.
+          // Another row already waiting when that failure occurred shares its result.
+          if (!retrySeed && previous.status==='settled' && isProvenPreSubmitFailure(previous.result) &&
+              record.createdAt > previous.updatedAt) {
+            const nextKey = childKey+'-'+record.id;
+            await beginAttempt(nextKey);
+            return durableL4Run(v,seedOpt,{clientRunId:nextKey});
+          }
           if (retrySeed && action==='create-retry' && previous.status==='settled')
             return durableL4Run(v,seedOpt,{record:previous});
           return previous.result;
         }
-        return durableL4Run(v,seedOpt,{clientRunId:childKey,record:previous});
+        return durableL4Run(v,seedOpt,{clientRunId:currentKey,record:previous});
       }});
     checkStop();
   } catch (error) {

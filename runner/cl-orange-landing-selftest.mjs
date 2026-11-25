@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import {mediaIds,selectedPool} from './l8-media-pool.mjs';
-import {openRecoveryStore} from './l4-recovery-store.mjs';
+import {openRecoveryStore,recoveryAction,isProvenPreSubmitFailure} from './l4-recovery-store.mjs';
 import {openClHttp} from './cl-http.mjs';
 import {assertOrangePreview,configureOrange,listSeedSites,startSeedSiteSync,matchNewSite,orangeCoordinator,orangeScope,pageGamePaths} from './cl-orange-landing.mjs';
 
@@ -155,7 +155,7 @@ try {
   const records=openRecoveryStore(path.join(dir,'targets')), workflow=orangeCoordinator(openRecoveryStore(path.join(dir,'workflow')));
   parent.sysCred={cl:{account:'fixture'}};
   const dispatches=[];
-  const fixtures={orangeStore:openRecoveryStore(path.join(dir,'workflow')),orangeStopGeneration:0,bSetOf:()=>parent,deliveryCidEntry:(_,cid)=>groups[cid],mediaIds,selectedPool,
+  const fixtures={recoveryAction,isProvenPreSubmitFailure,orangeStore:openRecoveryStore(path.join(dir,'workflow')),orangeStopGeneration:0,bSetOf:()=>parent,deliveryCidEntry:(_,cid)=>groups[cid],mediaIds,selectedPool,
     orangeScope,poolInstance:p=>p.instanceId,clSnapshotFor:()=>({snapshot:{},login:'fixture'}),openClHttp:async()=>({get:api.get}),
     startSeedSiteSync:async()=>null,listSeedSites:async()=>sent===2?new Map():new Map([[site,page(site)]]),makeRunContext:entry=>({public:{cid:entry.cid,digest:'test'}}),
     l4Requests:new Map(),L4_RECOVERY:records,l4Run:async()=>({ok:true}),makeSubmitState:(status,props)=>({status,...props}),
@@ -197,5 +197,39 @@ try {
   fixtures.ensureOrangeSeed=input=>workflow({...input,read:request.read,rounds:1});
   await runFor(changed);
   assert.deepEqual(dispatches.slice(before).map(x=>x.stage),['seed','target']);
+  // Re-adding a book after an unsent seed must use the new row's settings and keep the old receipt.
+  const failed={ok:false,saveState:'not-sent',saveStage:'init',timeout:false,ledger:'released',
+    exitCode:1,autoSubmit:true,submitState:{status:'unknown',reason:'receipt-missing'}};
+  const attempts=[];
+  let seedResult=failed;
+  book.book='fresh queue row';
+  fixtures.durableL4Run=async(v,options,{clientRunId})=>{
+    const child=records.create({row:v,opt:options,clientRunId});
+    attempts.push(child);
+    records.settle(child,seedResult);
+    return seedResult;
+  };
+  fixtures.listSeedSites=async()=>attempts.length>=2?new Map([[site,page(site)]]):new Map();
+  const alreadyQueued=records.create({row:book,opt});
+  assert.equal((await runFor(opt)).error,'orange-seed-pending');
+  assert.equal((await runRow(book,opt,alreadyQueued,false)).error,'orange-seed-pending');
+  assert.equal(attempts.length,1);
+  const freshRow=()=>({...records.create({row:book,opt}),createdAt:attempts[0].updatedAt+1});
+  const originalKey=attempts[0].clientRunId;
+  assert.match(originalKey,/^orange-seed-/);
+  // With inconclusive evidence even a newly added row must not start another seed.
+  records.settle(attempts[0],{...failed,saveState:'unknown'});
+  assert.equal((await runRow(book,opt,freshRow(),false)).error,'orange-seed-pending');
+  assert.equal(attempts.length,1);
+  records.settle(attempts[0],failed);
+  book.matIds=['new-material'];
+  seedResult={ok:true,submitState:{status:'accepted',taskId:'46'}};
+  const freshResults=await Promise.all([freshRow(),freshRow()].map(row=>runRow(book,opt,row,false)));
+  assert.ok(freshResults.every(result=>result.orangePageReady));
+  assert.equal(attempts.length,2);
+  assert.notEqual(attempts[1].clientRunId,originalKey);
+  assert.deepEqual(attempts[1].input.row.matIds,['new-material']);
+  assert.deepEqual(records.findClient(originalKey).result,failed);
+  assert.equal(dispatches.at(-1).seedTaskId,'46');
   console.log('OK 首投受理即查页、单账户同步、八轮只查第一页/恢复、并发和重启只首投一次、延迟/歧义、整链、逐项目落地页与媒体账户');
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }

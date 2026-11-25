@@ -32,7 +32,7 @@ async function page(saved = [], strictHandoff = false, bookView = false, initial
   w.setInterval = () => 0;
   if (stalledRestore) {
     const timeout = w.setTimeout.bind(w);
-    w.setTimeout = (action, delay) => timeout(action, delay === 6000 ? 40 : delay);
+    w.setTimeout = (action, delay) => timeout(action, [6000,30000].includes(delay) ? 40 : delay);
   }
   w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   saved.forEach(([key, value]) => w.localStorage.setItem(key, value));
@@ -65,9 +65,13 @@ async function page(saved = [], strictHandoff = false, bookView = false, initial
     if (String(url).startsWith('/api/l1/auth/status')) value = { auth_status:'EXPIRED', can_run:false };
     if (body?.op === 'save-cid') {
       const prior = initialSets.find(set => set.id === body.entry.id);
-      const cid = {id:'cid-1',pool:body.entry.pool,clAccount:prior.loginSystems.cl.account,oceanAccount:prior.loginSystems.ocean.account};
+      const cid = {id:'cid-1',name:body.entry.cidName,pool:body.entry.pool,clAccount:prior.loginSystems.cl.account,oceanAccount:prior.loginSystems.ocean.account};
       initialSets = initialSets.map(set => set === prior ? {...prior,cids:[cid],revision:'fixture-cid-save'} : set);
       value = {ok:true, sets:initialSets, nbSets:[]};
+    }
+    if (body?.op === 'rename-cid') {
+      initialSets=initialSets.map(set=>set.id===body.id ? {...set,revision:'renamed',cids:set.cids.map(g=>g.id===body.cid?{...g,name:body.name}:g)} : set);
+      value={ok:true,sets:initialSets,nbSets:[]};
     }
     if (body?.op === 'save-platform' && saveOK) {
       const prior = initialSets.find(set => set.id === body.entry.id);
@@ -94,6 +98,7 @@ try {
     }
   });
   assert(!accountPage.w.document.getElementById('afId').disabled);
+  accountPage.change('#afRoute','douyin');
   accountPage.input('#afId', 'bid-25');
   accountPage.input('#afSfx', '-custom25');
   accountPage.input('#afLoginName', '七猫主账号');
@@ -130,6 +135,7 @@ try {
   });
   reopened.w.document.getElementById('btnCidSettings').click();
   reopened.input('#cidAccounts','123456\n234567');
+  reopened.input('#cidNewName','首投组');
   reopened.w.document.getElementById('cidSave').click();
   await tick();
   await reopened.w.authRefreshAll();
@@ -149,6 +155,16 @@ try {
     assert.equal(d.getElementById('platBar').dataset.tierOn,'1');
     assert.equal(d.querySelector('.plat-cell[data-p=qm] .auth-lamp button').textContent,'平台参数');
   });
+  reopened.w.document.getElementById('btnCidSettings').click();
+  reopened.input('.cid-edit-name','微大一组');
+  reopened.w.document.querySelector('[data-rename-cid]').click();
+  await tick();
+  checked('renaming the chosen CID preserves selection and shows its new name',()=>{
+    assert.equal(reopened.requests.find(r=>r.body?.op==='save-cid').body.entry.cidName,'首投组');
+    const choice=reopened.w.document.querySelector('#cidChoices input:checked');
+    assert.equal(choice.value,'cid-1');assert.match(choice.parentElement.textContent,/微大一组/);
+  });
+  reopened.w.document.getElementById('cidDialog').close();
   reopened.w.showTierDialog('delivery','策略模板与商品库校验');
   checked('customer template dialog hides the legacy advertiser input and its help',()=>{
     const doc = reopened.w.document;

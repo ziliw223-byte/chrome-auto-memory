@@ -764,6 +764,13 @@ function nbxNote(j){
   return ` · <b>NB轮换剔 ${nbx.length}</b> → 轮 <b>${eff}</b> <span class="dim" title="${esc(nbx.join('、'))}">〔${nbx.join('、')}〕</span>`;
 }
 const instancesByAccount = new Map();
+const cidNamesByAccount = new Map();
+function cidLabel(row) {
+  const ctx=row.accSetContext, cid=ctx?.cid;
+  if (!cid) return '';
+  const name=cidNamesByAccount.get(row.acc || 'A')?.[ctx.instanceId]?.[cid] ?? ctx.cidName;
+  return name ? name+'（'+cid+'）' : cid;
+}
 let STATE_CUSTOMER = '';   // 2026-11-10 三客户机接入：state 回执 customer（machine.json 客户名）→「重置账户」按钮放行判据
 async function loadStateMetadata(){
   try {
@@ -772,6 +779,7 @@ async function loadStateMetadata(){
     if (j.tierOperatorNames && j.acc) tierOperatorNames[j.acc] = j.tierOperatorNames;
     if (j.ok && j.instances) {
       instancesByAccount.set(j.acc, j.instances);
+      if (j.cidNames) cidNamesByAccount.set(j.acc,j.cidNames);
       renderStore();
     }
     const legacy = document.querySelector('input[name=route][value="legacy"]');
@@ -927,7 +935,7 @@ function renderQueue(){
       const batch = batchMaterialResults.get(r);
       return `<tr>
       <td class="q-no">${i + 1}</td>
-      <td class="q-book-name">${esc(r.book)}${r.accSetContext?.cid ? ` <span class="tag">${esc(r.accSet)} / ${esc(r.accSetContext.cid)}</span>` : ''}</td>
+      <td class="q-book-name">${esc(r.book)}${r.accSetContext?.cid ? ` <span class="tag">${esc(r.accSet)} / ${esc(cidLabel(r))}</span>` : ''}</td>
       <td><span class="tag">${esc(PLAT_NAMES[r.plat] || r.plat)}</span></td>
       <td><span class="tag">${esc(CHAIN_NAMES[r.chain || chain()] || r.chain)}</span></td>
       <td><div class="cellbox">${r.ingest ? `<span class="tag" title="C·NB 入库回执 · 鹏市新-王伟-超超小 3485980577367850 · 商品行 ${esc(String(r.ingest.productId || ''))}">入库${r.ingest.reused ? '·复用' : ''}</span>` : ''}
@@ -1513,7 +1521,7 @@ function storeRowHTML(rec){
   const del = `<button class="mini" data-rid-del="${rec.rid}" title="清空本行">✕</button>`;
   const instances = instancesByAccount.get(rec.acc);
   const removed = instances && rec.accSetContext && instances[rec.accSet] !== (rec.accSetContext.instanceId || 'legacy:' + rec.accSet);
-  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'}${removed ? '（原档位已删除）' : ''} · ${PLAT_NAMES[rec.platform] || rec.platform} · ${CHAIN_NAMES[rec.chain] || rec.chain}${rec.saveState ? ' · ' + rec.saveState : ''}`;
+  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'}${rec.accSetContext?.cid ? ' / '+cidLabel(rec) : ''}${removed ? '（原档位已删除）' : ''} · ${PLAT_NAMES[rec.platform] || rec.platform} · ${CHAIN_NAMES[rec.chain] || rec.chain}${rec.saveState ? ' · ' + rec.saveState : ''}`;
   if (rec.status === 'fail'){
     const det = rec.stderrTail ? ` <button class="mini" data-det="${rec.rid}">详情</button>` : '';
     const detRow = rec.stderrTail
@@ -1753,7 +1761,7 @@ async function loadOrangeSeeds() {
     if (!response.ok || !Array.isArray(sets)) throw Error(note || '读取失败，请点击「刷新 CID」重试');
     const nodes = sets.map(set=>{
       const label=document.createElement('span');
-      label.textContent=set.acc+' · '+set.id+'：'+(set.seed ? set.seed.cid+' · '+set.seed.advertiser : '尚未在 L1 设置');
+      label.textContent=set.acc+' · '+set.id+'：'+(set.seed ? [set.seed.name,set.seed.cid,set.seed.advertiser].filter(Boolean).join(' · ') : '尚未在 L1 设置');
       return label;
     });
     host.replaceChildren(...nodes);
@@ -1840,7 +1848,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
     renderQueue();
     const appendRun = receipt => { const record = { acc:account, accSet: r.accSet || '', accSetContext: r.accSetContext || null, route:selectedRoute, autoSubmit, scheduledAt, materialCount: (r.matIds || []).length + (r.matGroupIds || []).length, runId: id, at: new Date().toISOString(), ...receipt }; appendStore(record); r._receipt = record; r._recovery = record.recovery; };
     execN++;
-    $('#msg').textContent = `执行 ${execN}/${dispatchCount} · ${PLAT_NAMES[P]} · ${CHAIN_NAMES[C]} · 《${book}》（${job.orangeBook ? '按书投放 · '+r.accSetContext.cid : '并行 '+CONC+' 项'}）`;
+    $('#msg').textContent = `执行 ${execN}/${dispatchCount} · ${PLAT_NAMES[P]} · ${CHAIN_NAMES[C]} · 《${book}》（${job.orangeBook ? '按书投放 · '+cidLabel(r) : '并行 '+CONC+' 项'}）`;
     try {
     let status = 0, j = null;
     const ctl = new AbortController(); inflight.add(ctl);   // 急停兜底：在途请求可被统一 abort

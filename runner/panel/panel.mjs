@@ -3294,7 +3294,7 @@ function seedChoices(parent) {
     const entry = deliveryCidEntry(parent,group.id);
     if (!entry?.cidIdentity || entry.pool?.length !== 1) return [];
     const advertiser = String(entry.pool[0].id);
-    return [{cid:group.id, advertiser, key:[group.id,entry.cidIdentity,advertiser].join('/')}];
+    return [{cid:group.id, name:group.name || '', advertiser, key:[group.id,entry.cidIdentity,advertiser].join('/')}];
   });
 }
 
@@ -5961,7 +5961,7 @@ const server = http.createServer((req, res) => {
       portLeases._scope = requestWork;
       const cleanupCandidates = [...LOGIN_TEST_SESSIONS].filter(([, record]) => body.ownerDraft && record.ownerDraft === body.ownerDraft);
       try {
-        if (['save', 'save-credentials', 'save-platform', 'save-cid', 'save-orange-seed', 'delete-cids', 'delete', 'renew-lib', 'logout-zh'].includes(op)) {
+        if (['save', 'save-credentials', 'save-platform', 'save-cid', 'save-orange-seed', 'rename-cid', 'delete-cids', 'delete', 'renew-lib', 'logout-zh'].includes(op)) {
           const entryId = String(body.entry?.id || body.id || '');
           assertAccSetRevision(entryId, account, ['save', 'save-credentials', 'save-platform', 'save-cid', 'save-orange-seed'].includes(op) ? body.entry?.revision : body.revision);
           if (live.size || current || l4Busy.size || L1C.active) throw new Error('panel-running：存在在途任务，本次未登录、未探针、未保存');
@@ -6015,6 +6015,12 @@ const server = http.createServer((req, res) => {
           }
           return send(res,200,JSON.stringify({ok:true,cleanupPending,sets:bSetsList(account,'std'),nbSets:bSetsList(account,'nb')}),MIME['.json']);
         }
+        if (op === 'rename-cid') {
+          if (!(windowsCustomer || CUSTOMER_PANEL)) throw Error('此操作仅在客户版开放');
+          if (typeof body.cid!=='string' || !body.cid) throw Error('请选择已有 CID');
+          accSetsSave({id:body.id,acc:account,cidName:body.name},{renameCid:body.cid,customer:true,expectedRevision:body.revision});
+          return send(res,200,JSON.stringify({ok:true,sets:bSetsList(account,'std'),nbSets:bSetsList(account,'nb')}),MIME['.json']);
+        }
         if (op === 'delete-cids') {
           if (!(windowsCustomer || CUSTOMER_PANEL)) throw Error('此操作仅在客户版开放');
           if (!Array.isArray(body.cidIds)) throw Error('请选择要删除的 CID');
@@ -6052,7 +6058,7 @@ const server = http.createServer((req, res) => {
           const probe = await accSetSaveProbes(candidate, portLeases, login, true, null, diagnostic);
           if (!probe.ok) return send(res, 200, JSON.stringify(probe), MIME['.json']);
           diagnostic.stage('save');
-          accSetsSave(candidate, { expectedRevision:request.revision, cidOnly:true, setOrangeSeed, customer:true });
+          accSetsSave({...candidate,cidName:request.cidName}, { expectedRevision:request.revision, cidOnly:true, setOrangeSeed, customer:true });
           return send(res, 200, JSON.stringify({ ok:true, sets:bSetsList(account,'std'), nbSets:bSetsList(account,'nb') }), MIME['.json']);
         }
         if (op === 'save-credentials') {
@@ -7072,9 +7078,11 @@ const server = http.createServer((req, res) => {
       try {
         const entries = ['std','nb'].flatMap(chain => bSetsList(input.acc, chain));
         const instances = Object.fromEntries(entries.map(entry => [entry.id, poolInstance(entry)]));
+        const cidNames = Object.fromEntries(entries.map(entry=>[poolInstance(entry),
+          Object.fromEntries((entry.cids || []).map(group=>[group.id,group.name || '']))]));
         const tierOperatorNames = Object.fromEntries(entries.filter(entry => entry.deliveryPreset?.operatorName)
           .map(entry => [entry.chain + ':' + entry.id, entry.deliveryPreset.operatorName]));
-        return send(res, 200, JSON.stringify({ ok:true, ...l4LedgerMetadata(input.acc), instances, tierOperatorNames, combo:false,
+        return send(res, 200, JSON.stringify({ ok:true, ...l4LedgerMetadata(input.acc), instances, cidNames, tierOperatorNames, combo:false,
           note:'从 L1 送入带账户档的记录后查看组合与账户池余量' }), MIME['.json']);
       } catch (error) {
         return send(res, 200, JSON.stringify(l4LedgerFailure(error)), MIME['.json']);

@@ -106,6 +106,8 @@ await orangeSeedControls();
   const names=Array.from(w.document.querySelectorAll('#qrows .q-book-name'),cell=>cell.firstChild.textContent.trim());
   assert.deepEqual(names.filter(name=>name!=='ui-failed'),['甲书','甲书','甲书','乙书']);checks++;
  }
+ w.fixtureRead("cidNamesByAccount.set('A',{fixture:{'cid-1':'微大投放组'}});qrows.find(r=>r.deliveryId==='fixture-z-first').accSetContext.instanceId='fixture';renderQueue()");
+ check(w.document.querySelector('#qrows').textContent.includes('微大投放组（cid-1）'),'existing queued CID resolves the latest name for its BID instance');
  const legacy=records.map(r=>({row:r,state:'pending',at:1}));
  const grouped=w.fixtureRead('waitingRowsByBook')(legacy,['A']);
  assert.deepEqual(Array.from(grouped,r=>r.row.deliveryId),[records[0].deliveryId,records[2].deliveryId,records[1].deliveryId]);

@@ -610,6 +610,8 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
   </section>
   <dialog id="cidDialog" aria-labelledby="cidTitle">
     <h2 id="cidTitle">后续投放设置</h2>
+    <label class="field-label" for="cidNewName">CID 名称（选填）</label>
+    <input id="cidNewName" maxlength="32" placeholder="例如：凤凰微大">
     <label class="field-label" for="cidAccounts">投放账户 ID（每行一个，最多 50 个）</label>
     <textarea id="cidAccounts" rows="6" placeholder="请输入投放账户 ID"></textarea>
     <div class="bar">
@@ -617,7 +619,7 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
       <form method="dialog"><button type="submit">关闭</button></form>
     </div>
     <fieldset id="cidCleanup" hidden>
-      <legend>清理已保存的 CID</legend>
+      <legend>管理已保存的 CID</legend>
       <div id="cidDeleteChoices"></div>
       <button type="button" id="cidDelete" disabled>删除所选 CID</button>
     </fieldset>
@@ -2920,6 +2922,7 @@ async function initializeL1Platform(code, entry, alreadyVerified, button, state)
   }
 }
 const cidSelections = new Map();
+function cidDisplay(id,name) { return name ? name+'（'+id+'）' : id; }
 function availableCids(tier) {
   return (tier?.cids || []).filter(group => group.clAccount === tier.loginSystems?.cl?.account &&
     group.oceanAccount === tier.loginSystems?.ocean?.account);
@@ -2940,9 +2943,9 @@ function renderOrangeSeedSetting(tier) {
   field.dataset.scope=scope;
   const choices=availableCids(tier).filter(g=>g.pool?.length===1);
   const fixed=choices.find(g=>g.id===tier.orangeSeedCid);
-  $('#orangeSeedOptions').replaceChildren(...choices.map(g=>new Option(String(g.pool[0].id),g.id)));
+  $('#orangeSeedOptions').replaceChildren(...choices.map(g=>new Option([g.name,g.pool[0].id].filter(Boolean).join(' · '),g.id)));
   $('#orangeSeedInput').value=fixed?.id || '';
-  $('#orangeSeedMessage').textContent=fixed ? '已保存 · '+fixed.pool[0].id : '可填一个媒体账户 ID，保存时核验。';
+  $('#orangeSeedMessage').textContent=fixed ? '已保存 · '+[fixed.name,fixed.pool[0].id].filter(Boolean).join(' · ') : '可填一个媒体账户 ID，保存时核验。';
 }
 $('#saveOrangeSeed').addEventListener('click',async()=>{
   const tier=currentDeliveryTier(), value=$('#orangeSeedInput').value.trim();
@@ -2971,7 +2974,7 @@ function renderCidControls(tier) {
   const selected = new Set(chosenCids(tier).map(group => group.id));
   const targets = targetCids(tier);
   $('#cidChoices').innerHTML = targets.map(group =>
-    `<label class="ck"><input type="checkbox" value="${esc(group.id)}"${selected.has(group.id) ? ' checked' : ''}> ${esc(group.id)} · ${group.pool.length} 户</label>`).join('');
+    `<label class="ck"><input type="checkbox" value="${esc(group.id)}"${selected.has(group.id) ? ' checked' : ''}> ${esc(cidDisplay(group.id,group.name))} · ${group.pool.length} 户</label>`).join('');
   $('#cidStatus').textContent = tier.route==='wechat' && tier.orangeSeedCid
     ? (targets.length ? '选择复用橙子页的目标 CID' : '请在「后续投放设置」添加复用橙子页的目标 CID')
     : targets.length ? '选择投放账户组' : '请先登录巨量和创量，再核验投放账户组。';
@@ -3016,15 +3019,37 @@ $('#cidDelete').addEventListener('click', async () => {
   } catch (error) { message.textContent = String(error.message || error); }
   finally { updateCidEditorButtons(false); }
 });
+$('#cidDeleteChoices').addEventListener('click', async event => {
+  const button=event.target.closest('[data-rename-cid]');
+  const tier=cidEditorTier;
+  if (!button || !tier || $('#cidCleanup').disabled) return;
+  const name=button.parentElement.querySelector('.cid-edit-name').value.trim();
+  const cid=button.dataset.renameCid;
+  updateCidEditorButtons(true);
+  try {
+    const result=await afFetch('/api/accsets',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({op:'rename-cid',acc:tier.acc,id:tier.id,revision:tier.revision,cid,name})}).then(res=>res.json());
+    if (!result.ok) throw Error(result.note || result.error || '名称保存失败');
+    B_SETS=result.sets; B_NB_SETS=result.nbSets || [];
+    cidEditorTier=[...B_SETS,...B_NB_SETS].find(entry=>entry.id===tier.id && entry.acc===tier.acc);
+    cidBarKey=''; cidBarNbKey='';
+    renderCidBar(); renderCidBarNb(); applyTierGate();
+    $('#cidMessage').textContent='已保存 · '+cidDisplay(cid,name);
+  } catch (error) { $('#cidMessage').textContent=error.message || String(error); }
+  finally { updateCidEditorButtons(false); }
+});
 $('#btnCidSettings').addEventListener('click', () => {
   cidEditorTier = currentDeliveryTier();
   if (!cidEditorTier) return;
   $('#cidMessage').textContent = '';
+  $('#cidNewName').value = '';
   $('#cidAccounts').value = !cidEditorTier.cids?.length ? (cidEditorTier.pool || []).map(row => row.id).join('\n') : '';
   const groups = cidEditorTier.cids || [];
   $('#cidCleanup').hidden = !groups.length;
   $('#cidDeleteChoices').innerHTML = groups.map(group =>
-    `<label class="ck"><input type="checkbox" value="${esc(group.id)}"> ${esc(group.id)} · ${group.pool.length} 户</label>`).join('');
+    `<div class="bar"><label class="ck"><input type="checkbox" value="${esc(group.id)}"> ${esc(group.id)} · ${group.pool.length} 户</label>
+      <input class="cid-edit-name" maxlength="32" value="${esc(group.name || '')}" aria-label="${esc(group.id)} 名称" placeholder="CID 名称">
+      <button type="button" data-rename-cid="${esc(group.id)}">保存名称</button></div>`).join('');
   updateCidEditorButtons(false);
   $('#cidDialog').showModal();
 });
@@ -3040,7 +3065,7 @@ $('#cidSave').addEventListener('click', async () => {
   message.textContent = '正在核验投放账户…';
   try {
     const result = await afFetch('/api/accsets', {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({op:'save-cid', entry:{id:tier.id, revision:tier.revision, pool:ids.map(id => ({id}))}})}).then(response => response.json());
+      body:JSON.stringify({op:'save-cid', entry:{id:tier.id, revision:tier.revision, cidName:$('#cidNewName').value.trim(), pool:ids.map(id => ({id}))}})}).then(response => response.json());
     if (!result.ok) { message.textContent = result.note || result.error || '核验失败'; return; }
     B_SETS = result.sets; B_NB_SETS = result.nbSets || [];
     const saved = currentDeliveryTier();
@@ -3597,7 +3622,7 @@ function storeRowHTML(rec){
   const sets = rec.chain === 'nb' ? B_NB_SETS : B_SETS;
   const removed = sets && rec.accSetContext && rec.acc === ACC_SET_ACCOUNT &&
     !sets.some(set => rowMatchesSet({accSet:rec.accSet, instanceId:rec.accSetContext.instanceId}, set));
-  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'}${rec.cidContexts?.length ? ' / ' + rec.cidContexts.map(item => item.cid).join('、') : ''}${removed ? '（原档位已删除）' : ''} · ${PLAT_NAMES[rec.plat] || rec.plat} · ${CHAIN_NAMES[rec.chain] || rec.chain}`;
+  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'}${rec.cidContexts?.length ? ' / ' + rec.cidContexts.map(item => cidDisplay(item.cid,item.cidName)).join('、') : ''}${removed ? '（原档位已删除）' : ''} · ${PLAT_NAMES[rec.plat] || rec.plat} · ${CHAIN_NAMES[rec.chain] || rec.chain}`;
   if (rec.status === 'running'){
     // 2026-11-09 仓库进度条：跑中行=进度条按跑手 [stage] 阶段走格 + 当前阶段名 + 最新日志行（轮询刷新）
     const STAGES = ['启动', '登录', '搜书', '备参', '建链', '回查'];

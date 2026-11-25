@@ -571,7 +571,11 @@ function normalizeLoginPlatforms(input, acc, chain) {
   }));
 }
 /** 写盘（写前重读磁盘最新→校验→增量合并→原子写） */
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, setOrangeSeed = false, orangeSeedCid, deleteCids, logoutZh = false, customer = false } = {}) {
+function cidDisplayName(value) {
+  if (typeof value !== 'string' || value.trim().length > 32 || /[\u0000-\u001f\u007f]/u.test(value)) throw Error('CID 名称限 32 个字符，请使用单行文字');
+  return value.trim();
+}
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, setOrangeSeed = false, orangeSeedCid, renameCid, deleteCids, logoutZh = false, customer = false } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -598,6 +602,12 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
         !group.clAccount || group.clAccount!==previous.loginSystems?.cl?.account ||
         !group.oceanAccount || group.oceanAccount!==previous.loginSystems?.ocean?.account) throw Error('请选择本档已核验的单账户 CID');
     d.sets[d.sets.indexOf(previous)] = {...previous,orangeSeedCid:group.id,revision:randomUUID()};
+  } else if (renameCid !== undefined) {
+    const previous = all.find(row=>row.id===e.id);
+    const group = previous?.cids?.find(item=>item.id===renameCid);
+    if (!customer || !group) throw Error('CID 列表已变化，请重新选择');
+    group.name = cidDisplayName(e.cidName);
+    previous.revision = randomUUID();
   } else if (deleteCids !== undefined) {
     const previous = all.find(row => row.id === e?.id);
     if (!customer || !previous || previous.builtin) throw Error('请选择当前投放账户');
@@ -620,7 +630,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const groups = previous.cids || [];
     const existing = groups.find(group => poolKey(group.pool) === key);
     const id = existing?.id || 'cid-' + (Math.max(previous.lastCidNumber || 0, ...groups.map(group => Number(group.id.slice(4)))) + 1);
-    const group = { id, identity: existing?.identity || randomUUID(), pool: e.pool, awemeBindings:e.awemeBindings,
+    const name = e.cidName === undefined ? existing?.name : cidDisplayName(e.cidName) || existing?.name;
+    const group = { id, ...(name && {name}), identity: existing?.identity || randomUUID(), pool: e.pool, awemeBindings:e.awemeBindings,
       clAccount:previous.loginSystems?.cl?.account, oceanAccount:previous.loginSystems?.ocean?.account };
     if (!group.clAccount || !group.oceanAccount) throw Error('请先保存巨量与创量的登录账号');
     d.sets[d.sets.indexOf(previous)] = { ...previous, revision:randomUUID(),

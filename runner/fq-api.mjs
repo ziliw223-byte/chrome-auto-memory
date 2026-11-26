@@ -18,16 +18,17 @@
 //   FQ_BEGIN/FQ_END=        时间窗，缺省=三天内 today-2~today（作者令 2026-10-15「时间窗口应该在三天之内」）
 //   FQ_GENDER=女频 FQ_FIRST_PAID=1 FQ_MARK=2   固定口径（作者令 2026-10-15）
 //   防重复（作者令 2026-10-16「番茄改成12个小时内不能重复建链接」，判据经作者定点）：
-//     同账号同书 fq-handoff-<账号>-<书名>.json 已存在 且 写入距今 <12h → exit 7 阻断；≥12h 放行可重跑
+//     同账号同书 fq-handoff-<账号>-<书名>.json 已存在 且 写入距今 <30min → exit 7 阻断；≥30min 放行可重跑
 //     （2026-10-16 作者定调「番茄账号都是独立的」→ handoff 按 A/B 账号分键，互不干扰）
-//     （本跑手零写入不建链，此为拦截护栏，防同书 12h 内重复走链 → 下游重复商品/重复策略）
+//     （本跑手零写入不建链，此为拦截护栏，防同书 30min 内重复走链 → 下游重复商品/重复策略）
 // 退出码: 0 成功 / 2 连接·页面·采集异常 / 3 未登录 / 4 多条命中待裁决 /
 //         5 未命中（时间窗内无推广链） / 6 应用清单里没有目标应用 /
-//         7 防重复：同书 12 小时内已跑过（12h 内不能重复建链接）
+//         7 防重复：同书 30 分钟内已跑过（30min 内不能重复建链接）
 // stdout: 单行中文契约 JSON（进度日志全在 stderr，禁混）
 // ─────────────────────────────────────────────────────────────────────────────
 import { platformPage } from './login-window-tab.mjs';
 import fs from 'node:fs';
+import { L1_DUP_WIN_MS } from './l1dup.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ncBook } from './nc.mjs';
@@ -63,18 +64,18 @@ const TMP = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tmp');
 
 console.error(`审题: 书=《${BOOK || '(枚举档·不查书)'}》 端口=${PORT} 应用=${APP_NAME} 必含=${OPERATOR} 时间窗=${BEGIN}~${END}${PROMO_ID_ARG ? ` 指定推广ID=${PROMO_ID_ARG}` : ''}${LIST_TPL ? ' 【只读枚举档 FQ_LIST_TPL=1】' : '（零写入档：一阶段纯采集）'}`);
 
-// ── 0) 防重复：同书 12 小时内不能重复建链接（作者令 2026-10-16；判据经作者定点＝同书 handoff 已跑过）──
-// 本跑手零写入不建链 → 做成拦截护栏：handoff 存在且写入距今 <12h 即阻断，防同书 12h 内重复走链
-// （放最前：在开小号标签/导航之前拦，零副作用；12h 窗口外重跑放行）
+// ── 0) 防重复：同书 30 分钟内不能重复建链接（作者令 2026-10-16；判据经作者定点＝同书 handoff 已跑过）──
+// 本跑手零写入不建链 → 做成拦截护栏：handoff 存在且写入距今 <30min 即阻断，防同书 30min 内重复走链
+// （放最前：在开小号标签/导航之前拦，零副作用；30min 窗口外重跑放行）
 {
   const hfPrev = path.join(TMP, `fq-handoff-${acc()}-${BOOK}.json`); // 2026-10-16 按账号分键
   if (fs.existsSync(hfPrev)) {
     const ageMs = Date.now() - fs.statSync(hfPrev).mtimeMs;
     const ageH = ageMs / 3600e3;
-    if (ageMs < 12 * 3600e3) {
-      await die(7, `防重复：《${BOOK}》距上次跑仅 ${ageH.toFixed(1)} 小时（<12h），12 小时内不能重复建链接 → 阻断\n  已有产物: ${hfPrev}\n  超过 12 小时后重跑即放行；确需立刻放行请作者明令删该 handoff`);
+    if (ageMs < L1_DUP_WIN_MS) {
+      await die(7, `防重复：《${BOOK}》距上次跑仅 ${ageH.toFixed(1)} 小时（<30min），30 分钟内不能重复建链接 → 阻断\n  已有产物: ${hfPrev}\n  超过 30 分钟后重跑即放行；确需立刻放行请作者明令删该 handoff`);
     }
-    console.error(`  防重复: 上次 handoff 距今 ${ageH.toFixed(1)}h ≥12h → 放行`);
+    console.error(`  防重复: 上次 handoff 距今 ${ageH.toFixed(1)}h ≥30min → 放行`);
   }
 }
 

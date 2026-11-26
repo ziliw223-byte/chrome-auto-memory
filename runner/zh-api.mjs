@@ -21,7 +21,7 @@ import { loginHeal } from './login-heal.mjs'; // 2026-11-08 登录态自愈·自
 import { bSetLoginCred, bSetActive, bSetPlatNode } from './acc-sets.mjs';
 import { readRunContext, resolveZhAsset, pickSetOption } from './acc-set-context.mjs'; // 2026-11-15 P2 掉登自愈：档账号密码（两值齐）覆盖 login-heal 的 config 凭据（作者裁定2/6；缺=回落 config 零变化）
 import { l1Callback, l1Recharge, l1Miniapp, l1AppType } from './l1-params.mjs'; // 2026-11-02 三参数真源；l1AppType=资产类型链级分档（同日 A std 切抖音小程序）
-import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗
+import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 30min 统一防重窗
 import { acquirePageLock, releasePageLock } from './page-lock.mjs'; // 2026-11-09 多路并行·回落锁（页内通道互斥）
 assertDNotRunning('zh-api'); // D 未回填 → exit 4（禁用 A 的 WANT_CALLBACK/WANT_TPL 跑 D）
 import { loadZhTicket, zhTicketRequest } from './zh-ticket.mjs';
@@ -444,20 +444,20 @@ if (WANT1) {
   } else {
     console.error('[stage] create');
     // 前置查重：防重复建行
-    // ── 2026-11-02 作者令·L1 12h 统一防重窗（真源 runner/l1dup.mjs）──────────
+    // ── 2026-11-02 作者令·L1 30min 统一防重窗（真源 runner/l1dup.mjs）──────────
     //   同 ad_link_name（链名含 E 段：std=抖大/抖小、nb=抖超超小〔2026-11-05 改名，原抖汐作废〕 → NB/常规分键互不相通）
-    //   **最新一条**（created_at 倒序）<12h → 复用吐契约；≥12h → 放行重建（旧链保留，行会累积）。
+    //   **最新一条**（created_at 倒序）<30min → 复用吐契约；≥30min → 放行重建（旧链保留，行会累积）。
     //   原「同名 >1 条 exit 4」废除——重建一次后同名必 ≥2 条，留着=首次重建后永久停问。
     const before = await api(`/api/km-agent/ad-links?ad_link_name=${encodeURIComponent(LINK_NAME)}&offset=0&limit=20`);
     const pre = (before.json?.data || []).filter(x => x.ad_link_name === LINK_NAME)
       .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
     const row = pre[0];
     const preFresh = row ? l1ShouldReuse(row.created_at) : false;
-    if (row && !preFresh) console.error(`[12h窗] 同名链接 ${pre.length} 条，最新 ${row.ad_link_id} 创建=${row.created_at}（≥12h）→ 按 2026-11-02 统一口径重建（旧链保留）`);
+    if (row && !preFresh) console.error(`[30min窗] 同名链接 ${pre.length} 条，最新 ${row.ad_link_id} 创建=${row.created_at}（≥30min）→ 按 2026-11-02 统一口径重建（旧链保留）`);
     if (row && preFresh) {
-      // 已有同名链接（<12h）：不判死，回读复用（幂等；2026-10-14 作者令接链后需支持续跑）
-      if (pre.length > 1) console.error(`[12h窗] 同名链接 ${pre.length} 条 → 取最新 ${row.ad_link_id}（${row.created_at}）复用（多条=历史重建累积，旧「>1 条停问」2026-11-02 废除）`);
-      console.error(`已有同名链接 ${row.ad_link_id}（${row.created_at}，<12h），复用（幂等，不重复建行）`);
+      // 已有同名链接（<30min）：不判死，回读复用（幂等；2026-10-14 作者令接链后需支持续跑）
+      if (pre.length > 1) console.error(`[30min窗] 同名链接 ${pre.length} 条 → 取最新 ${row.ad_link_id}（${row.created_at}）复用（多条=历史重建累积，旧「>1 条停问」2026-11-02 废除）`);
+      console.error(`已有同名链接 ${row.ad_link_id}（${row.created_at}，<30min），复用（幂等，不重复建行）`);
       HO = {
         bookName: BOOK, workId: String(W.work_id), sectionId: String(SECTION_ID),
         chapterTotal: W.section_count, wordCount: W.word_count,
@@ -502,7 +502,7 @@ if (WANT1) {
       console.error('[stage] verify');
       let hit = null;
       // 2026-10-24 扩窗：8×8s≈64s 仍等不到列表索引（batch-20261024-2006《弹幕之外》创建成功回 id 但 64s 内回查未命中实证）→ 20×8s=160s
-      // 2026-11-02：同名多行（12h 窗外重建后旧链并存）→ 取 created_at 最新一条裁决，废除「>1 行 exit 4」（否则重建后必停问）
+      // 2026-11-02：同名多行（30min 窗外重建后旧链并存）→ 取 created_at 最新一条裁决，废除「>1 行 exit 4」（否则重建后必停问）
       for (let i = 0; i < 20; i++) {
         const after = await api(`/api/km-agent/ad-links?ad_link_name=${encodeURIComponent(LINK_NAME)}&offset=0&limit=20`);
         const rows = (after.json?.data || []).filter(x => x.ad_link_name === LINK_NAME && String(x.work_id) === String(W.work_id))

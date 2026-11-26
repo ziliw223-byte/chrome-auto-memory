@@ -37,7 +37,7 @@ import { isB, isC, holder, chanName, nc, portOf, acc, l1NbTplOf, assertDNotRunni
 import { l1Callback, l1Recharge, l1Miniapp } from './l1-params.mjs'; // 2026-11-02 三参数真源
 assertDNotRunning('sw-api'); // D 未回填 → exit 4（禁用 A 的 WANT_PAY_TPL/WANT_CB_TPL 跑 D）
 import { ncBook } from './nc.mjs';
-import { l1ShouldReuse, l1DupTsMs } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗
+import { l1ShouldReuse, l1DupTsMs } from './l1dup.mjs'; // 2026-11-02 作者令·L1 30min 统一防重窗
 import { acquirePageLock, releasePageLock } from './page-lock.mjs'; // 2026-11-09 多路并行·回落锁（页内通道互斥）
 
 const CFG_FILE = 'config-sweety.json';
@@ -486,20 +486,20 @@ async function findLink() {
 
 let pre = null;
 try { pre = await findLink(); } catch (e) { console.error('预检回查异常: ' + String(e && e.message || e)); }
-// ── 2026-11-02 作者令·L1 12h 统一防重窗（真源 runner/l1dup.mjs）────────────
+// ── 2026-11-02 作者令·L1 30min 统一防重窗（真源 runner/l1dup.mjs）────────────
 //   同 linkName+bookId（链名含 E 段：std=微大/抖小、nb=抖超超小 → NB/常规分键互不相通）
-//   最新一条 <12h → 复用；≥12h → 放行重建（旧链保留）；createdAt 不可解析 → 保守复用。
+//   最新一条 <30min → 复用；≥30min → 放行重建（旧链保留）；createdAt 不可解析 → 保守复用。
 const preFresh = pre ? l1ShouldReuse(pre.createdAt) : false;
-if (pre && !preFresh) console.error(`[12h窗] 预检命中既有链接但已超 12h（createdAt=${pre.createdAt}）→ 按 2026-11-02 统一口径重建（旧链保留）`);
+if (pre && !preFresh) console.error(`[30min窗] 预检命中既有链接但已超 30min（createdAt=${pre.createdAt}）→ 按 2026-11-02 统一口径重建（旧链保留）`);
 if (pre && preFresh) {
-  console.error(`[12h窗] 预检命中既有链接（createdAt=${pre.createdAt}，<12h），复用不重建: linkId=${pre.id}（linkName=${LINK_NAME} bookId=${BOOKID}）`);
+  console.error(`[30min窗] 预检命中既有链接（createdAt=${pre.createdAt}，<30min），复用不重建: linkId=${pre.id}（linkName=${LINK_NAME} bookId=${BOOKID}）`);
 } else {
   const r = await api('POST', '/api/distribution/v1/ad/link', PAYLOAD);
   if (r.status === 401) { console.error('创建 401：登录态失效'); process.exit(3); }
   if (r.status !== 200) { console.error(`创建接口非 200: status=${r.status} resp=${r.raw || ''}`); process.exit(6); }
   if (r.json && r.json.status === 2) {
     console.error(`创建被拦截（status=2）：该账户已关联本书链接，needRemoveAdList=${JSON.stringify(r.json.needRemoveAdList || [])}`);
-    console.error('  ⚠️ 若这是 12h 窗外重建触发（平台疑不放行同名第二条）→ 呈报作者裁决（禁换路救、禁删旧链自作主张）'); process.exit(6);
+    console.error('  ⚠️ 若这是 30min 窗外重建触发（平台疑不放行同名第二条）→ 呈报作者裁决（禁换路救、禁删旧链自作主张）'); process.exit(6);
   }
   console.error(`创建接口已返回（status=200），响应体=${JSON.stringify(r.json).slice(0, 200)}；成败待回查裁决`);
 }

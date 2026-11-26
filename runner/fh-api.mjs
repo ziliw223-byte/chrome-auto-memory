@@ -4,7 +4,7 @@
 // 用法：node runner/fh-api.mjs "<书名>" [std|nb]
 //   L1_CHAIN=std|nb   链（缺省 std）；nb 换 NB 充值/回传模版与备注前缀（真源 config-fh.json tpl）
 //   FH_SUBMIT=1       **真建链**（缺省=零写入：只搜书/验模版/查重/打印 payload，绝不 POST save.do）
-//   FH_FORCE=1        跳过 12h 同名防重窗强制新建（缺省：同书同备注 <12h 复用吐契约、≥12h 重建）
+//   FH_FORCE=1        跳过 30min 同名防重窗强制新建（缺省：同书同备注 <30min 复用吐契约、≥30min 重建）
 //   FH_MARK=<n>       标号缺省 1（平台无付费章字段，同九州 JZ_MARK 口径）
 //   FH_BOOK_ID=<id>   钉选书籍ID（跳过按名检索）
 //   FH_PORT=9298      CDP 端口缺省
@@ -20,6 +20,7 @@ import { readRunContext } from './acc-set-context.mjs';
 import { readBrowserSnapshot } from './browser-session-state.mjs';
 import { platformPage } from './login-window-tab.mjs';
 import fs from 'node:fs';
+import { L1_DUP_WIN_MS } from './l1dup.mjs';
 import { bSetOf } from './acc-sets.mjs';
 import { holder, edan } from './account.mjs';
 import { fhReadSession, fhPickApp, fhScopeError, fhScopeKey } from './fh-session.mjs';
@@ -55,7 +56,6 @@ const E_STD = fhSet ? String(fhSet.edan || '') : edan(PLAT);
 const E_NB = '抖超超小';
 const E = CHAIN === 'nb' ? E_NB : E_STD;
 const PF = process.env.FH_PF || '中短';
-const DEDUP_MS = 12 * 3600 * 1000;
 const die = (code,msg)=>{console.error(msg);process.exit(code);};
 const log = (...args)=>console.error('[fh]',...args);
 const flushExit = async(code=0)=>{await new Promise(r=>process.stdout.write('',r));process.exit(code);};
@@ -241,7 +241,7 @@ if (formInfo.opts.ded && !formInfo.opts.ded.includes(String(tpl.deduction_templa
   die(4, `回传扣量模版未命中: 要 ${tpl.deduction_template_id}(${tpl.deduct_name})，候选=${formInfo.opts.ded.filter(v => v).join(',')}`);
 log(`模版 ok: 充值=${tpl.short_template_id}/${tpl.short_name} 回传=${tpl.deduction_template_id}/${tpl.deduct_name}`);
 
-// ── 4. 同名预检 + 12h 防重窗（统一口径：最新一条 <12h 复用吐契约、≥12h 重建）────────────
+// ── 4. 同名预检 + 30min 防重窗（统一口径：最新一条 <30min 复用吐契约、≥30min 重建）────────────
 const RULE_THS = null; // 表头在回查里现取
 const queryRules = async () => {
   const r = await readTable('put/rule/list.do', { is_iaa: '', bookName: '', bookId: String(bookId), utm: '', remark: http ? REMARK : '' });
@@ -288,12 +288,12 @@ const found = pickLatest(before, REMARK);
 const previousIds = http ? new Set(before.rows.map(row => row[cellIdx(before.ths, 'ID', row.length)])) : null;
 if (found && !FORCE) {
   const age = Date.now() - found.atMs;
-  if ((http && !Number.isFinite(found.atMs)) || (Number.isFinite(found.atMs) && age < DEDUP_MS && (http || age >= 0))) {
+  if ((http && !Number.isFinite(found.atMs)) || (Number.isFinite(found.atMs) && age < L1_DUP_WIN_MS && (http || age >= 0))) {
     log(`复用同名推广记录：lid=${found.lid} 创建于 ${found.atMs ? new Date(found.atMs).toISOString() : '时间不可解析，保守复用'}`);
     console.log(JSON.stringify(contractOf(found)));
     await flushExit(0);
   }
-  log(`同名最新一条 ${age >= 0 ? Math.round(age / 3600000) + 'h' : '时间不可解析'} ≥12h → 放行重建`);
+  log(`同名最新一条 ${age >= 0 ? Math.round(age / 3600000) + 'h' : '时间不可解析'} ≥30min → 放行重建`);
 }
 if (found) log(`同名行已存在（lid=${found.lid}）但 ${FORCE ? 'FH_FORCE=1' : '超窗'}`);
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 点众第一阶段·单本全流程（2026-10-07 教学固化；口径见 memories/点众平台.md）
 // 用法: node runner/dz-run1.mjs "书名" [A|B]   （账号可选，默认 A→未命中自动 B）
-// 2026-11-03 作者令·出链即停（缺省单链·中短槽优先）：order=A(中短)→B(超短)，任一槽出链（新建回查命中或 <12h 复用）
+// 2026-11-03 作者令·出链即停（缺省单链·中短槽优先）：order=A(中短)→B(超短)，任一槽出链（新建回查命中或 <30min 复用）
 //   即 break 不再跑下一槽；槽A 无书才兜底跑槽B；异常照旧即停呈报（禁换路）。DZ_TWO_SLOTS=1 逃生恢复双槽都建
 //   （推翻 2026-10-16「1347+1355 都建」双槽令；V3 同步生效=单链，网关取尾段歧义随之消失）
 // 流程: 登录判定→书库搜书(精确取行,男女频/章节数)→详情页找首个付费￥→算标号→表单填口径→确定→推广列表回查 FG+推广链接→一条链连跑:
@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url'; // 2026-10-19 跨平台 codemod 补
 import { ncBook } from './nc.mjs';
 import { cfgName, dzCfgName, chanName, chanPrefix, holder, edan, l1NbTplOf, isB, isC, isT1, acc, assertDNotRunning, chanSfx } from './account.mjs'; // A/B 双账号 2026-10-16；TIER 档位 2026-10-21；isC=三账号 2026-10-23；D 未就绪守卫 2026-10-23；acc=账号轴真源（2026-11-05 契约「账号」键改用它，原误填槽位字母）；chanSfx=2026-11-13 C·cid-2 链名/handoff 尾标
 import { l1Callback, l1Recharge, l1Deploy } from './l1-params.mjs'; // 2026-11-02 三参数真源（点众 L1 无小程序字段）
-import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗
+import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 30min 统一防重窗
 import { bSetLoginCred, bSetActive } from './acc-sets.mjs'; // 档账号密码与点众收费配置
 import { acquirePageLock, releasePageLock } from './page-lock.mjs'; // 2026-11-09 多路并行·回落锁（页内通道互斥）
 import { lookup as dnsLookup } from 'node:dns/promises'; // 2026-11-10 RCA B1-1：网络级失败诊断取 DNS 解析（只读，3s 上限，禁写盘禁落凭据）
@@ -1741,14 +1741,14 @@ for (const acct of order) {
     break;                                      // 2026-11-03 出链即停：本槽已出链 → 下一槽不跑
   }
   // 建链前查重（2026-10-16 作者令双账号建链后新增防呆）：该槽已有同渠道名链 → 复用不重建，防重复建链
-  // ── 2026-11-02 作者令·L1 12h 统一防重窗（真源 runner/l1dup.mjs）────────────
+  // ── 2026-11-02 作者令·L1 30min 统一防重窗（真源 runner/l1dup.mjs）────────────
   //   同渠道名（链名含 E 段：std=抖大/抖小、nb=抖超超小〔2026-11-05 E段改名，原抖汐/超超小作废〕 → NB/常规分键互不相通；findFG 按 sort=id desc 取最新）
-  //   <12h → 复用吐契约；≥12h → 放行重建（旧链保留）；时间=row.utime 不可解析 → 保守复用。
+  //   <30min → 复用吐契约；≥30min → 放行重建（旧链保留）；时间=row.utime 不可解析 → 保守复用。
   const _tPre = Date.now(); const pre = await findFG(NAME, '', process.env.DZ_FG_PRE_ATT ? +process.env.DZ_FG_PRE_ATT : 1); console.error(`[计时] 槽${acct} 建链前查重 ${((Date.now() - _tPre) / 1000).toFixed(1)}s`);   // 2026-11-05 提速：查重只查 1 次（历史链早已索引，原 5 轮×3s=12s 白烧）；DZ_FG_PRE_ATT=5 回退旧行为
   const preFresh = pre ? l1ShouldReuse(pre.create) : false;
-  if (pre && !preFresh) console.error(`[${acct}] 槽位 ${SLOT_DIGITS[acct]} 已有同名链 FG=${pre.fg}（${pre.create}）已超 12h 窗 → 按 2026-11-02 统一口径重建（旧链保留）`);
+  if (pre && !preFresh) console.error(`[${acct}] 槽位 ${SLOT_DIGITS[acct]} 已有同名链 FG=${pre.fg}（${pre.create}）已超 30min 窗 → 按 2026-11-02 统一口径重建（旧链保留）`);
   if (preFresh) {
-    console.error(`[${acct}] 槽位 ${SLOT_DIGITS[acct]} 已有同名链 FG=${pre.fg}（${pre.create}，<12h）→ 复用不重建`);
+    console.error(`[${acct}] 槽位 ${SLOT_DIGITS[acct]} 已有同名链 FG=${pre.fg}（${pre.create}，<30min）→ 复用不重建`);
     // 2026-10-19 作者令「先修跑手再补跑」：原复用分支只吐链接字段，缺 首个付费章/标号/命名码 →
     //   网关 L2 报 l1:no-params、L4 候选筛掉（须 namingCode）→ 全链断。现补算章节口径后再吐契约：
     //   bookId 取自复用链（promoteUrl 指向的书即标号所依）；按名搜书只为取男女频，行 id 与链 bookId 一致才采信。
@@ -1789,7 +1789,7 @@ for (const acct of order) {
     console.log(JSON.stringify({ 书名: BOOK, 账号: acc(), 槽位键: acct, 槽位: SLOT_DIGITS[acct], 书籍id: bookIdRe, ...(gender ? { 男女频: gender } : {}), 章节数: chapters, 首个付费章: firstPaid, 差值: diff, 标号: mark, 渠道名称: NAME, 推广ID: pre.fg, 推广链接: pre.link, 启动页面: pre.launchPage, 启动参数: pre.launchParams, 回传规则: pre.rule, 充值模板: pre.tpl, 命名码: `【T${holder()}-B${ncBook(BOOK)}-P点众-PF中短-E${edan()}-FG${pre.fg}】`, 创建: pre.create, 复用: true }, null, 1));
     slotT();
     if (TWO_SLOTS) continue;
-    break;                                 // 2026-11-03 出链即停：<12h 复用也算出链 → 下一槽不跑
+    break;                                 // 2026-11-03 出链即停：<30min 复用也算出链 → 下一槽不跑
   }
   console.error('[stage] search');
   const _tS = Date.now(); let sr = await searchBook(); console.error(`[计时] 槽${acct} 搜书 ${((Date.now() - _tS) / 1000).toFixed(1)}s`);

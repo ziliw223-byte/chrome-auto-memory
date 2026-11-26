@@ -16,7 +16,7 @@ import { readBrowserSnapshot } from './browser-session-state.mjs';
 import { yySnapshotAuth, yyRuntimeConfig, yyValidatePoolCandidates } from './yy-runtime-config.mjs';
 import { createHash } from 'node:crypto';
 import { yyDouyinLaunch, yyWechatLaunch } from './yy-launch.mjs';
-import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗（页内注入段用同款内联实现，见 2.4）
+import { L1_DUP_WIN_MS, l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 30min 统一防重窗（页内注入段用同款内联实现，见 2.4）
 // 2026-11-17 恢复 L1：A/B 常规原配置与自建账户池共用跑手；NB 保持关闭。
 // 2026-11-19 作者令（机器C 宜阅接入续·授权「探针 + 选档建链都放」）——C 放开两档：
 //   ① 只读探针 `YY_POOL_PROBE=1`（拉回传/充值/小程序候选，供用户刷新使用；零写入）
@@ -268,17 +268,17 @@ async function nodeMain(t0, verifiedAuth = null) {
   out.chapters = { total: total_ch, pay, diff, mark };
   console.error('[yy-node] 章节OK 总' + total_ch + '/付' + pay + '/差' + diff + '→标号' + mark);
 
-  // 2.4 查重 → 2026-11-02 作者令·L1 12h 统一防重窗（真源 runner/l1dup.mjs；原「同备注同日去重 dup-link-today exit 1」废除）
+  // 2.4 查重 → 2026-11-02 作者令·L1 30min 统一防重窗（真源 runner/l1dup.mjs；原「同备注同日去重 dup-link-today exit 1」废除）
   //   同备注（链名含 E 段 → NB/常规分键互不相通）最新一条（link/list 按创建时间倒序 → sameRemark[0]）：
-  //   <12h → 自动接管复用（原 YY_RESUME 手动接管语义缺省化）；≥12h → 放行重建新链；时间不可解析 → 保守复用。
+  //   <30min → 自动接管复用（原 YY_RESUME 手动接管语义缺省化）；≥30min → 放行重建新链；时间不可解析 → 保守复用。
   const remark = YREMARK || (isB() ? `${edan('yiyue')}+${holder()}+{book}` : (CFG.remarkTemplate || `${edan('yiyue')}+${holder()}+{book}`)).replace('{book}', BOOK);
   const ll = await call('GET', '/tenant/link/list?limit=20&page=1&book_name=' + encodeURIComponent(row.book_name));
   if (ll.err) return { fatal: 'api', detail: 'link/list ' + ll.err };
   const sameRemark = (ll.data?.list || []).filter(x => x.remark === remark);
   const yyNewest = sameRemark[0] || null;
   const yyAutoReuse = !RESUME && !!yyNewest && l1ShouldReuse(yyNewest.created_at);
-  if (yyAutoReuse) console.error(`[12h窗] 同备注链接 ${yyNewest.id}（${yyNewest.created_at}，<12h）→ 自动接管复用（原同日停问 2026-11-02 废除）`);
-  else if (yyNewest && !RESUME) console.error(`[12h窗] 同备注最新链接 ${yyNewest.id}（${yyNewest.created_at}，≥12h）→ 按 2026-11-02 统一口径重建新链`);
+  if (yyAutoReuse) console.error(`[30min窗] 同备注链接 ${yyNewest.id}（${yyNewest.created_at}，<30min）→ 自动接管复用（原同日停问 2026-11-02 废除）`);
+  else if (yyNewest && !RESUME) console.error(`[30min窗] 同备注最新链接 ${yyNewest.id}（${yyNewest.created_at}，≥30min）→ 按 2026-11-02 统一口径重建新链`);
   out.remark = remark;
 
   // 2.5 零写入冒烟分叉
@@ -293,13 +293,13 @@ async function nodeMain(t0, verifiedAuth = null) {
   // 2.6 真提交闸门
   if (!CONFIRM && !!CFG.stopBeforeConfirm) return { fatal: 'no-confirm', detail: '未提交（缺 --confirm 且 stopBeforeConfirm=true）', chapters: out.chapters };
 
-  // 2.7 生成推广链接（RESUME=接管最近一条同备注链接，不新建；12h 窗内自动接管同义，2026-11-02）——自此起失败绝不回落（防重复建链）
+  // 2.7 生成推广链接（RESUME=接管最近一条同备注链接，不新建；30min 窗内自动接管同义，2026-11-02）——自此起失败绝不回落（防重复建链）
   let linkId = null;
   if (RESUME || yyAutoReuse) {
     if (!sameRemark.length) return { fatal: 'no-resume-target', detail: '无同备注链接可接管（book_name=' + row.book_name + '）' };
     linkId = sameRemark[0].id;
     out.linkId = linkId;
-    console.error(`${RESUME ? '续跑接管' : '[12h窗] 自动接管复用'} link_id=${linkId} created=${sameRemark[0].created_at}`);
+    console.error(`${RESUME ? '续跑接管' : '[30min窗] 自动接管复用'} link_id=${linkId} created=${sameRemark[0].created_at}`);
   } else {
     const launchMedia = MEDIA_MAP[String(CFG.media)];
     if (!launchMedia) return { fatal: 'cfg', detail: '未知媒体: ' + String(CFG.media) };
@@ -591,18 +591,18 @@ async function main() {
       out.chapters = { total: total_ch, pay, diff, mark };
       log('章节OK 总' + total_ch + '/付' + pay + '/差' + diff + '→标号' + mark);
 
-      // 2.4 查重 → 2026-11-02 作者令·L1 12h 统一防重窗（真源 runner/l1dup.mjs；原「同备注同日去重 dup-link-today exit 1」废除）
-      //   同备注最新一条 <12h → 自动接管复用；≥12h → 放行重建新链；时间不可解析 → 保守复用（页内同款内联实现）
+      // 2.4 查重 → 2026-11-02 作者令·L1 30min 统一防重窗（真源 runner/l1dup.mjs；原「同备注同日去重 dup-link-today exit 1」废除）
+      //   同备注最新一条 <30min → 自动接管复用；≥30min → 放行重建新链；时间不可解析 → 保守复用（页内同款内联实现）
       // 2026-10-17 作者令「宜阅定口径用微小/改微小」：B 档备注忽略 config-b 旧模板，E 段走例外表 edan('yiyue')=微小；A 档仍走 config 原模板零扰动
       const remark = ${JSON.stringify(YREMARK)} || (${isB()} ? ${JSON.stringify(`${edan('yiyue')}+${holder()}+{book}`)} : (${JSON.stringify(CFG.remarkTemplate)} || ${JSON.stringify(`${edan('yiyue')}+${holder()}+{book}`)})).replace('{book}', ${JSON.stringify(BOOK)});
       const ll = await call('GET', '/tenant/link/list?limit=20&page=1&book_name=' + encodeURIComponent(row.book_name));
       if (ll.err) return { fatal: 'api', detail: 'link/list ' + ll.err };
       const sameRemark = (ll.data?.list || []).filter(x => x.remark === remark);
-      const within12h = ts => { const t = Date.parse(String(ts || '')); return !isFinite(t) ? true : (Date.now() - t) < 43200000; };
+      const withinDupWindow = ts => { const t = Date.parse(String(ts || '')); return !isFinite(t) ? true : (Date.now() - t) < ${L1_DUP_WIN_MS}; };
       const yyNewest = sameRemark[0] || null; // link/list 已按创建时间倒序
-      const yyAutoReuse = !${RESUME} && !!yyNewest && within12h(yyNewest.created_at);
-      if (yyAutoReuse) log('[12h窗] 同备注链接 ' + yyNewest.id + '（' + yyNewest.created_at + '，<12h）→ 自动接管复用（原同日停问 2026-11-02 废除）');
-      else if (yyNewest && !${RESUME}) log('[12h窗] 同备注最新链接 ' + yyNewest.id + '（' + yyNewest.created_at + '，≥12h）→ 按 2026-11-02 统一口径重建新链');
+      const yyAutoReuse = !${RESUME} && !!yyNewest && withinDupWindow(yyNewest.created_at);
+      if (yyAutoReuse) log('[30min窗] 同备注链接 ' + yyNewest.id + '（' + yyNewest.created_at + '，<30min）→ 自动接管复用（原同日停问 2026-11-02 废除）');
+      else if (yyNewest && !${RESUME}) log('[30min窗] 同备注最新链接 ' + yyNewest.id + '（' + yyNewest.created_at + '，≥30min）→ 按 2026-11-02 统一口径重建新链');
       out.remark = remark;
 
       // 2.5 零写入冒烟分叉（停在生成链接前；标号记录照写，同 run.mjs 口径）
@@ -614,13 +614,13 @@ async function main() {
       // 2.6 真提交闸门（同 run.mjs：--confirm 或 config.stopBeforeConfirm=false）
       if (!(${CONFIRM}) && ${!!CFG.stopBeforeConfirm}) return { fatal: 'no-confirm', detail: '未提交（缺 --confirm 且 stopBeforeConfirm=true）', chapters: out.chapters };
 
-      // 2.7 生成推广链接（RESUME / 12h 窗自动接管 = 接管最近一条同备注链接，不新建）
+      // 2.7 生成推广链接（RESUME / 30min 窗自动接管 = 接管最近一条同备注链接，不新建）
       let linkId = null;
       if (${RESUME} || yyAutoReuse) {
         if (!sameRemark.length) return { fatal: 'no-resume-target', detail: '无同备注链接可接管（book_name=' + row.book_name + '）' };
         linkId = sameRemark[0].id; // link/list 已按创建时间倒序
         out.linkId = linkId;
-        log((${RESUME} ? '续跑接管' : '[12h窗] 自动接管复用') + ' link_id=' + linkId + ' created=' + sameRemark[0].created_at);
+        log((${RESUME} ? '续跑接管' : '[30min窗] 自动接管复用') + ' link_id=' + linkId + ' created=' + sameRemark[0].created_at);
       } else {
         const launchMedia = ${JSON.stringify(MEDIA_MAP[String(CFG.media)]) || 'undefined'};
         if (!launchMedia) return { fatal: 'cfg', detail: '未知媒体: ' + ${JSON.stringify(CFG.media)} };

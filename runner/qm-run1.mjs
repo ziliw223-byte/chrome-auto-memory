@@ -32,7 +32,7 @@ import { probeRenderer, probeRendererEx, hardRestartPort } from './cdp-heal.mjs'
 import { ncBook } from './nc.mjs';
 import { holder, edan, chanName, cfgName, portOf, isB, isC, isT1, acc, qmEnvFile, miniappOf, l1NbTplOf, assertDNotRunning, chanSfx } from './account.mjs'; // A/B 双账号 2026-10-16；qmEnvFile=分账号环境文件 2026-10-19；2026-10-20 三账号 C；isT1/miniappOf=档位轴 2026-10-21；D 守卫 2026-10-23；chanSfx=2026-11-13 C·cid-2 尾标
 import { l1Callback, l1Recharge, l1Deploy, l1Chain } from './l1-params.mjs'; // l1Chain=账户档定价
-import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗
+import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 30min 统一防重窗
 import { acquirePageLock, releasePageLock } from './page-lock.mjs'; // 2026-11-09 多路并行·回落锁（页内通道互斥）
 assertDNotRunning('qm-run1'); // D 未回填 → exit 4（禁用 A 的 POSTBACK/tplUsed/PRICE 跑 D）
 // 2026-11-09 纯ID行档（作者令「单行只输入id → 默认走id搜索」）：书名可空但必须给 QM_BOOK_ID → API 搜书段按ID反查书名
@@ -666,7 +666,7 @@ function promotionFields(m) {
   console.error(`[API] 回查命中: ${m.promotion_id}｜${m.promotion_name}｜回传=${m.postback_rule_name}｜充值=${m.panel_name}(${m.panel_group_id})`);
   return [String(m.promotion_id), m.promotion_name, String(m.postback_rule_name || ''), String(m.panel_name || ''), String(m.promotion_url || '')];
 }
-// ── promotion/list 取同名行（回查 + 12h 预检共用；2026-11-02 从 apiFindLink 抽出）──
+// ── promotion/list 取同名行（回查 + 30min 预检共用；2026-11-02 从 apiFindLink 抽出）──
 //   近 90 天按书名查全，再精确匹配书籍 ID 和渠道名（含平台补号），按创建时间倒序返回。
 async function qmPromoMine(env, bookId) {
   if (process.env.QM_API_FIND_NAV === '1') {
@@ -1257,7 +1257,7 @@ const reuse = before.length > 0 && l1ShouldReuse(before[0].create_time);
 let submittedName;
 if (reuse) {
   await apiChaptersOpts(bookId);
-  console.error('[12h窗] 复用同书同名记录 FG=' + before[0].promotion_id);
+  console.error('[30min窗] 复用同书同名记录 FG=' + before[0].promotion_id);
 } else {
   if (!NO_SUBMIT) { if (API_MODE) await apiModifyPrice(apiBook); else await modifyPrice(); }
   console.error('[stage] create');

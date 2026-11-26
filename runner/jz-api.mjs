@@ -393,9 +393,9 @@ if ((dup.data || []).length) die(4, `广告ID ${AD_ID} 已存在（碰撞，重�
 //   ⚠️ 背景：/admin/put/link/create 成功返回 code=201，首版判据误判 exit 3，链接其实已落库；
 //      若无此闸，重跑必产生重复链接（九州无链接名唯一约束）。JZ_FORCE=1 可强制新建。
 //   ⚠️ ad_name 过滤在服务端不生效（实测回 total=1475 全量），故本地再按 ad_name+book_uid 精确匹配。
-// ── 2026-11-02 作者令·L1 12h 统一防重窗（真源 runner/l1dup.mjs）────────────
+// ── 2026-11-02 作者令·L1 30min 统一防重窗（真源 runner/l1dup.mjs）────────────
 //   行无独立时间字段 → 取 ad_id 头 10 位 Unix 秒（ad_id=<Unix秒><4随机字母>，建链时刻即生成）：
-//     同名链**最新一条** <12h → 复用吐契约；≥12h → 放行重建（旧链保留）；时间不可解析 → 保守复用。
+//     同名链**最新一条** <30min → 复用吐契约；≥30min → 放行重建（旧链保留）；时间不可解析 → 保守复用。
 //   NB/常规：ad_name 含 E 段（std=抖大/抖小、nb=抖超超小〔2026-11-05 改名，原抖汐/超超小作废〕）→ 分键天然互不相通。
 const existing = await call('/admin/put/link/index', { token: TOKEN, body: { page: 1, page_size: 500, ad_name: AD_NAME } });
 const cands = (existing.data || []).filter(x => x.ad_name === AD_NAME && x.book_uid === uuid)
@@ -404,12 +404,12 @@ const SAME = cands[0] || null;
 const SAME_TS = SAME ? l1AdIdTsMs(SAME.ad_id) : null;
 const FORCE_JZ = /^(1|true|yes)$/i.test(process.env.JZ_FORCE || '');
 const ageTxt = t => { const h = l1AgeH(t); return h == null ? '时间未知' : `${h.toFixed(1)}h 前`; };
-if (SAME && cands.length > 1) log(`[12h窗] 同名链共 ${cands.length} 条，取最新 ad_id=${SAME.ad_id}`);
+if (SAME && cands.length > 1) log(`[30min窗] 同名链共 ${cands.length} 条，取最新 ad_id=${SAME.ad_id}`);
 if (SAME && !FORCE_JZ && l1ShouldReuse(SAME_TS)) {
-  log(`[12h窗] 同名链接已存在 link_id=${SAME.link_id} ad_id=${SAME.ad_id}（${ageTxt(SAME_TS)}${l1AgeH(SAME_TS) == null ? '' : '，<12h'}）—— 复用，跳过创建（JZ_FORCE=1 可强制新建）`);
+  log(`[30min窗] 同名链接已存在 link_id=${SAME.link_id} ad_id=${SAME.ad_id}（${ageTxt(SAME_TS)}${l1AgeH(SAME_TS) == null ? '' : '，<30min'}）—— 复用，跳过创建（JZ_FORCE=1 可强制新建）`);
   emit(SAME, B);
 } else {
-  if (SAME) log(`[12h窗] 同名链接最新 ad_id=${SAME.ad_id}（${ageTxt(SAME_TS)}）→ ${FORCE_JZ ? 'JZ_FORCE=1 强制重建' : '≥12h 按 2026-11-02 统一口径重建'}（旧链保留，绝不删链）`);
+  if (SAME) log(`[30min窗] 同名链接最新 ad_id=${SAME.ad_id}（${ageTxt(SAME_TS)}）→ ${FORCE_JZ ? 'JZ_FORCE=1 强制重建' : '≥30min 按 2026-11-02 统一口径重建'}（旧链保留，绝不删链）`);
 
 if (NO_SUBMIT) {
   log('[冒烟] JZ_NO_SUBMIT=1 —— 跳过创建，零写入。以下为将要 POST 的 payload：');

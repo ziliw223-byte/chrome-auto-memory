@@ -63,7 +63,7 @@ try {
   assert.equal(store.read(slow.id).taskId,'12');
   assert.equal((await run({...slow,list:async()=>ids,read:async id=>new Set([id===site?link:'other'])})).page.id,site);
   assert.equal(sent,2);
-  // Both the baseline and each retry must use the first page even when total is stale.
+  // Check eight rounds, refresh and continuation with an empty or short first page.
   for (const publishOnLastAttempt of [true,false]) {
     const bookId=orangeScope(['eight attempts',publishOnLastAttempt]), attempts=[], refreshes=[], waits=[];
     let submitted=0,syncs=0,polls=0;
@@ -100,14 +100,15 @@ try {
     assert.deepEqual(waits,Array(7).fill(15000));
     assert.equal(syncs,1);assert.equal(polls,2);assert.equal(submitted,1);
   }
-  for (const [count,total] of [[71,70],[100,300]]) {
+  for (const [count,total] of [[71,70],[101,101]]) {
     const oldSites=Array.from({length:count-1},(_,i)=>String(500+i));
     const calls=[];
     const sites=await listSeedSites(async(route,p)=>{
       calls.push([p.page,p.refresh_task]);
-      return {list:[site,...oldSites].map(site_id=>({site_id})),total};
+      const ids = count === 101 ? (p.page === 1 ? oldSites : [site]) : [site,...oldSites];
+      return {list:ids.map(site_id=>({site_id})),total};
     },'11',{refresh:true});
-    assert.deepEqual(calls,[[1,1]]);
+    assert.deepEqual(calls,count === 101 ? [[1,1],[2,0]] : [[1,1]]);
     const found=await matchNewSite(sites,oldSites,link,async id=>{assert.equal(id,site);return new Set([link]);});
     assert.equal(found.id,site);
   }
@@ -278,5 +279,5 @@ try {
   assert.deepEqual(attempts[1].input.row.matIds,['new-material']);
   assert.deepEqual(records.findClient(originalKey).result,failed);
   assert.equal(dispatches.at(-1).seedTaskId,'46');
-  console.log('OK 首投受理即查页、单账户同步、八轮只查第一页/恢复、并发和重启只首投一次、延迟/歧义、整链、逐项目落地页与媒体账户');
+  console.log('OK 首投受理即查页、单账户同步、八轮查页/恢复及第二页命中、并发和重启只首投一次、延迟/歧义、整链、逐项目落地页与媒体账户');
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }

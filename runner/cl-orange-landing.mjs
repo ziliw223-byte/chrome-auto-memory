@@ -32,7 +32,7 @@ export async function startSeedSiteSync(post, advertiser, taskId, checkStop=()=>
   if (!numeric(advertiser) || !numeric(taskId)) throw Error('首投账户或任务 ID 无效');
   // The task-detail drawer reads commit_config and passes its external_action to orange_site_sync.
   const {goal} = await readTask(taskId);
-  if (typeof goal !== 'string' || !goal.trim()) throw Error('首投任务未回显优化目标，本轮仅刷新第一页');
+  if (typeof goal !== 'string' || !goal.trim()) throw Error('首投任务未回显优化目标，本轮仅刷新并查列表');
   checkStop();
   const data = await post('/Toutiao/Tools/syncAssetsTaskCommonByManual', {
     advertiser_ids:[advertiser],type:'orange_site_sync',params:{external_action:goal.trim(),search:''},
@@ -62,9 +62,9 @@ export async function listSeedSites(get, advertiser, {refresh=false,keyword=''}=
         site_url:item.site_url || item.url || item.external_url || 'https://www.chengzijianzhan.com/tetris/page/'+(item.site_id || id)+'/'});
     }
     const total = Number(data.total ?? data.page_info?.total_count);
-    if (!keyword || data.list.length < pageSize || (Number.isSafeInteger(total) && sites.size >= total)) return sites;
+    if (data.list.length < pageSize || (Number.isSafeInteger(total) && total >= sites.size && sites.size === total)) return sites;
   }
-  throw new PageReadPending('橙子页名称筛选结果超过 20 页，无法确认唯一页面');
+  throw new PageReadPending('橙子页查到 20 页仍未完成，无法确认唯一页面');
 }
 export function pageGamePaths(html) {
   const match = /window\.__data\s*=\s*JSON\.parse\(\s*("(?:\\.|[^"\\])*")\s*[,)]/.exec(html);
@@ -255,8 +255,14 @@ export function orangeCoordinator(store) {
             } else {
               const sites = await list({refresh:round>0,keyword});
               onDiagnostic('page-list', {round:round+1, count:sites.size, baselineCount:state.baseline.length, nameFiltered:!!keyword});
-              const page = await matchNewSite(sites,state.baseline,promotionLink,read,
-                (id,result)=>onDiagnostic('page-candidate',{round:round+1,id,result}));
+              const report = (id,result)=>onDiagnostic('page-candidate',{round:round+1,id,result});
+              let page = await matchNewSite(sites,state.baseline,promotionLink,read,report);
+              if (!page && keyword) {
+                checkStop();
+                const allSites = await list({refresh:false});
+                onDiagnostic('page-list-fallback',{round:round+1,count:allSites.size});
+                page = await matchNewSite(allSites,state.baseline,promotionLink,read,report);
+              }
               if (page) { state.page=page;delete state.baseline;store.write(state);break; }
             }
           } catch (error) {

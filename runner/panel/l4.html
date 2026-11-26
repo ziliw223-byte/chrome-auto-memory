@@ -7,7 +7,7 @@
 <link rel="icon" href="atelier/assets/lanyu-mark.jpeg">
 <style>
 html[data-submit-disabled] [data-ad-submit] { display: none; }
-html:not([data-l4-aweme-choice]) [data-aweme-choice], [data-wechat-aweme][hidden] { display: none; }
+html:not([data-l4-aweme-choice]) [data-aweme-choice] { display: none; }
 /*ZAPLINE-CSS-START*/
 :root{
   --bg:#000000;
@@ -548,10 +548,6 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
   <div class="bar">
     <label class="ck"><input type="checkbox" id="confirm"> 我确认执行（写操作）</label>
     <label class="ck" data-ad-submit title="使用本批各行选定的素材直接提交广告"><input type="checkbox" id="autoSubmit"> 直接提交广告</label>
-    <label data-ad-submit data-aweme-choice data-wechat-aweme hidden>微链路抖音号
-      <select id="submitAweme"><option value="">轮换</option></select>
-    </label>
-    <button data-ad-submit data-aweme-choice data-wechat-aweme hidden type="button" class="mini" id="loadSubmitAwemes">加载抖音号</button>
     <label data-ad-submit data-aweme-choice>素材组织
       <select id="submitMaterialOrg"><option value="">跟随模板</option></select>
     </label>
@@ -883,10 +879,6 @@ function canSearchRow(row) {
 function renderQueue(){
   const tb = $('#qrows');
   $('#batchMatSearch').disabled = batchSearching || !qrows.some(canSearchRow);
-  const hasWechatRows = qrows.some(row => row.accSetContext?.route === 'wechat');
-  $('#submitAweme').closest('label').hidden = !hasWechatRows;
-  $('#loadSubmitAwemes').hidden = !hasWechatRows;
-  if (!hasWechatRows) $('#submitAweme').value = '';
   if (!qrows.length){
     tb.innerHTML = `<tr><td colspan="5" class="q-empty">尚无待发书 · 到「一阶段参数出片」页在成功行点「送L4」（本页已删手工输入，2026-11-16 作者令③）</td></tr>`;
   } else {
@@ -1682,7 +1674,6 @@ function bindSubmitChoices(buttonSelector, selectSelector, endpoint, key, label,
     }
   });
 }
-bindSubmitChoices('#loadSubmitAwemes', '#submitAweme', '/api/l4/awemes', 'awemes', '抖音号', '轮换');
 
 const materialOrgPreferenceKey = 'l4.materialOrganization';
 const materialOrgSelect = $('#submitMaterialOrg');
@@ -1772,7 +1763,6 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   if (!rows.length){ $('#msg').textContent = qrows.length ? '没有待创建行；失败行请使用「重试保存 / 继续提交 / 核对结果」' : '待发表格无有效书名'; return; }
   const confirmReal = $('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除（恒真存单路）
   const autoSubmit = !document.documentElement.hasAttribute('data-submit-disabled') && $('#autoSubmit').checked; // One explicit intention for the entire batch.
-  const selectedAwemeId = autoSubmit && document.documentElement.hasAttribute('data-l4-aweme-choice') ? $('#submitAweme').value : '';
   const materialOrgId = autoSubmit && document.documentElement.hasAttribute('data-l4-aweme-choice') ? $('#submitMaterialOrg').value : '';
   updateScheduleFields();
   const scheduled = autoSubmit && $('#submitMode').value === 'scheduled';
@@ -1789,8 +1779,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
 
   for (const row of rows) {
     queuedDispatchRows.add(row);
-    const fixedAwemeId = row.accSetContext?.route === 'wechat' ? selectedAwemeId : '';
-    const job = {row, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute,
+    const job = {row, confirmReal, autoSubmit, materialOrgId, scheduledAt, selectedRoute,
       platform:row.plat || plat(), chain:row.chain || chain(), account:row.acc || acc(), materials:materialFields(row)};
     job.orangeBook = orangeDispatchBook(job);
     dispatchQueue.push(job);
@@ -1816,7 +1805,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   }
   const CONC = L4_CONC;
   const runOne = async job => {
-    const {row:r, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute, platform:P, chain:C, account, materials} = job;
+    const {row:r, confirmReal, autoSubmit, materialOrgId, scheduledAt, selectedRoute, platform:P, chain:C, account, materials} = job;
     const book = String(r.book || '').trim();
     let id;
     try { id = await L4Queue.claim({ ...r, acc:account }); }
@@ -1841,7 +1830,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
-          l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt }), signal: ctl.signal });
+          l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, materialOrgId, scheduledAt }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
       job.orangePageReady = j?.orangePageReady === true;
     } catch (err){

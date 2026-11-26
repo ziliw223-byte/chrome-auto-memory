@@ -178,6 +178,21 @@ export function assertOrangePreview(preview, stage, advertisers, page, advertise
 }
 
 // Serialize only the shared seed. Target runners still use their normal account leases.
+const shanghaiHour = new Intl.DateTimeFormat('en-GB', {
+  timeZone:'Asia/Shanghai', month:'2-digit', day:'2-digit', hour:'2-digit', hourCycle:'h23',
+});
+function orangeHourKeywords(acceptedAt, now) {
+  if (!Number.isSafeInteger(acceptedAt) || acceptedAt <= 0 || acceptedAt > now) return [];
+  const hour = 3600000, start = Math.floor(acceptedAt / hour) * hour;
+  const times = [start];
+  if (acceptedAt - start < 120000) times.push(start-hour);
+  if (now >= start+hour) times.push(start+hour);
+  return times.map(time => {
+    const parts = Object.fromEntries(shanghaiHour.formatToParts(time).map(({type,value})=>[type,value]));
+    return `${parts.month}_${parts.day}_${parts.hour}:`;
+  });
+}
+
 export function orangeCoordinator(store) {
   const active = new Map();
   async function locked(id, operation) {
@@ -193,7 +208,7 @@ export function orangeCoordinator(store) {
     active.set(id,run);
     try { return await run; } finally { if (active.get(id)===run) active.delete(id); }
   }
-  return async function ensure({id,seedKey,promotionLink,needsPage,list,submit,read,onAccepted,onAttempt,startSync,syncStatus,searchKeyword,onDiagnostic=()=>{},checkStop=()=>{},wait=ms=>new Promise(r=>setTimeout(r,ms)),rounds=8}) {
+  return async function ensure({id,seedKey,promotionLink,needsPage,list,submit,read,onAccepted,onAttempt,startSync,syncStatus,searchKeyword,hourlySearch=false,now=Date.now,onDiagnostic=()=>{},checkStop=()=>{},wait=ms=>new Promise(r=>setTimeout(r,ms)),rounds=8}) {
     // Pinned pages are immutable. Each target can verify its link concurrently.
     // Only the creation and discovery path writes state and needs the per-book lock.
     let pinned;
@@ -216,6 +231,7 @@ export function orangeCoordinator(store) {
         if (!['accepted','verified'].includes(result.submitState?.status) || !numeric(taskId))
           throw Error('首投未取得受理回执：'+(result.note || result.error || '请核对首投记录'));
         state.taskId = taskId;
+        state.acceptedAt = now();
         store.write(state);
       }
       onAccepted?.(state.taskId);
@@ -253,15 +269,36 @@ export function orangeCoordinator(store) {
               if (paths.size) break;
               reason = '橙子页 '+publicSiteId(state.page)+' 尚未回显微信跳转配置';
             } else {
-              const sites = await list({refresh:round>0,keyword});
-              onDiagnostic('page-list', {round:round+1, count:sites.size, baselineCount:state.baseline.length, nameFiltered:!!keyword});
+              const hours = hourlySearch ? orangeHourKeywords(state.acceptedAt,now()) : [];
+              const inspected = new Map();
+              const readOnce = id => {
+                checkStop();
+                if (!inspected.has(id)) inspected.set(id,(read || readGamePaths)(id));
+                return inspected.get(id);
+              };
               const report = (id,result)=>onDiagnostic('page-candidate',{round:round+1,id,result});
-              let page = await matchNewSite(sites,state.baseline,promotionLink,read,report);
+              let page;
+              if (hours.length) {
+                const candidates = new Map();
+                for (const hour of hours) {
+                  checkStop();
+                  const sites = await list({refresh:round>0 && hour===hours[0],keyword:hour});
+                  for (const [id,site] of sites) candidates.set(id,site);
+                }
+                onDiagnostic('page-list-hour',{round:round+1,hours,count:candidates.size});
+                page = await matchNewSite(candidates,state.baseline,promotionLink,readOnce,report);
+              }
+              if (!page) {
+                checkStop();
+                const sites = await list({refresh:round>0 && !hours.length,keyword});
+                onDiagnostic('page-list', {round:round+1, count:sites.size, baselineCount:state.baseline.length, nameFiltered:!!keyword});
+                page = await matchNewSite(sites,state.baseline,promotionLink,readOnce,report);
+              }
               if (!page && keyword) {
                 checkStop();
                 const allSites = await list({refresh:false});
                 onDiagnostic('page-list-fallback',{round:round+1,count:allSites.size});
-                page = await matchNewSite(allSites,state.baseline,promotionLink,read,report);
+                page = await matchNewSite(allSites,state.baseline,promotionLink,readOnce,report);
               }
               if (page) { state.page=page;delete state.baseline;store.write(state);break; }
             }

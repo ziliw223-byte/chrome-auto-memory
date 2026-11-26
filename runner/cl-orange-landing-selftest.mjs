@@ -58,6 +58,26 @@ try {
   }, '11', {keyword:task.keyword,refresh:true});
   assert.equal(filtered.size, 101);
   assert.equal((await matchNewSite(filtered, [], link, async id=>new Set([id===site ? link : 'different']))).id, site);
+  for (const hourlyHit of [true,false]) {
+    const queries=[], details=[];
+    let submitted=false;
+    const result=await run({...request,id:orangeScope(['hourly',hourlyHit]),hourlySearch:true,
+      now:()=>Date.parse('2026-11-26T16:00:15Z'),searchKeyword:async()=> '模板前',
+      submit:async()=>{submitted=true;return {submitState:{status:'accepted',taskId:'12'}};},
+      list:async ({keyword=''}={})=>{
+        if (!submitted) return new Map([[old,page(old)]]);
+        queries.push(keyword);
+        if (keyword==='11_27_00:' || keyword==='模板前') return new Map([[other,page(other)]]);
+        if (keyword==='11_26_23:' && hourlyHit) return new Map([[site,page(site)]]);
+        if (!keyword) return new Map([[other,page(other)],[site,page(site)]]);
+        return new Map();
+      },
+      read:async id=>{details.push(id);return new Set([id===site?link:'different']);},
+    });
+    assert.equal(result.page.id,site);
+    assert.deepEqual(queries,hourlyHit?['11_27_00:','11_26_23:']:['11_27_00:','11_26_23:','模板前','']);
+    assert.deepEqual(details,[other,site]);
+  }
   const slow={...request,id:orangeScope(['delayed']),list:async()=>new Map(),rounds:1};
   await assert.rejects(run(slow),/已受理/);
   assert.equal(store.read(slow.id).taskId,'12');

@@ -3447,7 +3447,7 @@ async function runWithOrange(v,opt,record,retrySeed) {
     state = await ensureOrangeSeed({id,seedKey:seed.key,promotionLink:v.promoteLink,needsPage:ids.length>0,
       list:options=>{checkStop();return listSeedSites(get,seed.advertiser,options);},
       read:seedSiteReader(get,post,seed.advertiser),
-      checkStop,searchKeyword:async taskId=>(await readTask(taskId)).keyword,
+      checkStop,hourlySearch:true,searchKeyword:async taskId=>(await readTask(taskId)).keyword,
       startSync:taskId=>startSeedSiteSync(post,seed.advertiser,taskId,checkStop,readTask),
       syncStatus:batch_id=>post('/Toutiao/Tools/getTaskResult',{batch_id}),
       onDiagnostic:(event,detail)=>console.log('[orange-diag] '+JSON.stringify({

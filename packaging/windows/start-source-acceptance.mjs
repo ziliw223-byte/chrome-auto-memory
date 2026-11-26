@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 
 const panel = new URL('../../runner/panel/panel.mjs', import.meta.url);
+const machine = new URL('../../runner/machine.json', import.meta.url);
 const license = new URL('../../runner/weekly-license.mjs', import.meta.url);
 const policy = readFileSync(new URL('./weekly-policy.json', import.meta.url));
 const fingerprint = '41555239b926217ddd32dfc95fc96343ecbcac749320f46b5456bc8580416cef';
@@ -27,6 +28,14 @@ if (process.argv[2] === '--check') {
   createLicense(packagedSchedule, {});
   console.log('源码验收授权清单验证通过');
 } else {
+  // Match the Windows launcher, preserving any existing local machine settings.
+  try {
+    writeFileSync(machine, JSON.stringify({
+      schemaVersion: 1, role: 'customer', accounts: ['A'], panelBind: '127.0.0.1', pages: ['jz1', 'l4'],
+    }) + '\n', { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
   process.env.YIFEN_EDITION = 'windows-customer';
   process.env.YIFEN_DESKTOP = '1';
   process.env.PANEL_BIND = '127.0.0.1';

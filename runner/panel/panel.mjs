@@ -487,7 +487,13 @@ async function prepareVisibleBrowser(key, record) {
       if (await loginTestAlive(record.port)) throw error;
     }
     for(let i=0;i<40 && await loginTestAlive(record.port);i++) await new Promise(r=>setTimeout(r,250));
-    if(await loginTestAlive(record.port)) throw Error('session-worker-busy');
+    if(await loginTestAlive(record.port)) {
+      if (record.plat === '掌阅') console.error('[session-worker-lock]', JSON.stringify({
+        platform:'掌阅', stage:'visible-browser', reason:'debug-port-still-listening',
+        port:record.port, recordedChromePid:record.chromePid ?? null, requesterPid:process.pid,
+      }));
+      throw Error('session-worker-busy');
+    }
   }
   if (!(await loginTestAlive(record.port))) await reopenSavedBrowser(key,record,true);
 }

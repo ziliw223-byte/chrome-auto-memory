@@ -11,7 +11,13 @@ import { acquireLease, releaseLease } from './operation-lease.mjs';
 export function createSessionRuntime({root,chrome,records,version,verify,spawn,spawnProcess}) {
   const registry = path.join(root, 'runner/tmp/account-session-workers-v1.json');
   const leaseDir = path.join(root, 'runner/tmp/operation-leases');
-  const acquire = key => acquireLease(key, { dir: leaseDir, purpose: 'account-session' });
+  const acquire = key => acquireLease(key, {
+    dir: leaseDir,
+    purpose: 'account-session',
+    ...(key.startsWith('session-worker:accworker-掌阅-') && {
+      onBlocked: detail => console.error('[session-worker-lock]', JSON.stringify({platform:'掌阅', stage:'acquire', ...detail})),
+    }),
+  });
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const alive = port => chrome.probePort(port, 1200);
   const windows = process.platform === 'win32';

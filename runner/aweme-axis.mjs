@@ -7,6 +7,17 @@ export function eligibleAwemes(bindings, advertisers) {
     .slice().sort((a,b) => a.id.length - b.id.length || a.id.localeCompare(b.id));
 }
 
+export const MIN_WECHAT_AWEMES = 6;
+
+export function checkedWechatAwemeIds(selection, bindings, advertisers) {
+  const candidates = new Set(eligibleAwemes(bindings, advertisers).map(row => row.id));
+  if (!Array.isArray(selection) || selection.length < MIN_WECHAT_AWEMES ||
+      new Set(selection).size !== selection.length || selection.some(id => !candidates.has(id))) {
+    throw Error('微链路 CID 须选择至少 ' + MIN_WECHAT_AWEMES + ' 个所有媒体账户共同授权的抖音号');
+  }
+  return new Set(selection);
+}
+
 export function boundSlots(products, axis, ledger, skipConflict = () => false) {
   const used = new Map();
   for (const key of Object.keys(ledger.books)) {

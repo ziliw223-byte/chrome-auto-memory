@@ -20,7 +20,7 @@ export function deliveryCidEntry(entry, cid) {
   const group = entry?.cids?.find(item => item.id === cid);
   if (!group || group.clAccount !== entry.loginSystems?.cl?.account ||
       group.oceanAccount !== entry.loginSystems?.ocean?.account) return null;
-  return { ...entry, cid: group.id, cidIdentity: group.identity, cidBindingsDigest:setDigest(group.awemeBindings || {}), pool: group.pool, awemeBindings: group.awemeBindings };
+  return { ...entry, cid: group.id, cidIdentity: group.identity, cidBindingsDigest:setDigest(group.awemeBindings || {}), pool: group.pool, awemeBindings: group.awemeBindings, selectedAwemeIds: group.selectedAwemeIds };
 }
 export function linkDigest(entry, platform) {
   return setDigest({ instanceId: poolInstance(entry) === 'legacy:' + entry.id ? undefined : poolInstance(entry), operatorName: entry.deliveryPreset?.operatorName, id: entry.id, acc: entry.acc, chain: entry.chain, edan: entry.edan, namingEdan: entry.namingEdan, chanSfx: entry.chanSfx, route: entry.route, platform, node: entry.plats?.[platform] });

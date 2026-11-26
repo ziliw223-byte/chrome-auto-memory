@@ -615,9 +615,15 @@ html:not([data-customer-panel]) .suite-account-view #accSetForm .suite-account-f
     <label class="field-label" for="cidAccounts">投放账户 ID（每行一个，最多 50 个）</label>
     <textarea id="cidAccounts" rows="6" placeholder="请输入投放账户 ID"></textarea>
     <div class="bar">
+      <button type="button" id="cidLoadAwemes" hidden>加载抖音号</button>
       <button type="button" id="cidSave">核验并保存 CID</button>
       <form method="dialog"><button type="submit">关闭</button></form>
     </div>
+    <fieldset id="cidAwemePicker" hidden>
+      <legend>选择至少 6 个抖音号参与轮换</legend>
+      <p id="cidAwemeCount" role="status"></p>
+      <div id="cidAwemeChoices"></div>
+    </fieldset>
     <fieldset id="cidCleanup" hidden>
       <legend>管理已保存的 CID</legend>
       <div id="cidDeleteChoices"></div>
@@ -2991,8 +2997,27 @@ $('#cidChoices').addEventListener('change', () => {
   authRefreshAll();
 });
 let cidEditorTier;
+const cidAwemeMinimum = 6;
+const cidAwemeIds = () => [...$('#cidAwemeChoices').querySelectorAll('input:checked')].map(box=>box.value);
+function clearCidAwemes() {
+  $('#cidAwemeChoices').replaceChildren();
+  $('#cidAwemePicker').hidden = true;
+  $('#cidAwemeCount').textContent = '';
+}
 function updateCidEditorButtons(busy) {
-  $('#cidSave').disabled = busy || !cidEditorTier?.loginSystems?.cl?.account || !cidEditorTier?.loginSystems?.ocean?.account;
+  const wechat = cidEditorTier?.route === 'wechat';
+  const hasAccounts = !!cidEditorTier?.loginSystems?.cl?.account && !!cidEditorTier?.loginSystems?.ocean?.account;
+  $('#cidLoadAwemes').hidden = !wechat;
+  $('#cidLoadAwemes').disabled = busy || !hasAccounts;
+  $('#cidAwemePicker').disabled = busy;
+  $('#cidAccounts').disabled = busy;
+  const selected = cidAwemeIds().length;
+  $('#cidSave').disabled = busy || !hasAccounts || (wechat && selected < cidAwemeMinimum);
+  if (!$('#cidAwemePicker').hidden) {
+    const available = $('#cidAwemeChoices').querySelectorAll('input').length;
+    $('#cidAwemeCount').textContent = '已选 ' + selected + ' / ' + available + ' 个' +
+      (available < cidAwemeMinimum ? '。共同授权的抖音号不足 6 个，请核对媒体账户授权。' : '');
+  }
   $('#cidCleanup').disabled = busy;
   $('#cidDelete').disabled = busy || !$('#cidDeleteChoices input:checked');
   $('#cidDialog button[type=submit]').disabled = busy;
@@ -3047,15 +3072,64 @@ $('#btnCidSettings').addEventListener('click', () => {
   if (!cidEditorTier) return;
   $('#cidMessage').textContent = '';
   $('#cidNewName').value = '';
+  clearCidAwemes();
   $('#cidAccounts').value = !cidEditorTier.cids?.length ? (cidEditorTier.pool || []).map(row => row.id).join('\n') : '';
   const groups = cidEditorTier.cids || [];
   $('#cidCleanup').hidden = !groups.length;
   $('#cidDeleteChoices').innerHTML = groups.map(group =>
     `<div class="bar"><label class="ck"><input type="checkbox" value="${esc(group.id)}"> ${esc(group.id)} · ${group.pool.length} 户</label>
       <input class="cid-edit-name" maxlength="32" value="${esc(group.name || '')}" aria-label="${esc(group.id)} 名称" placeholder="CID 名称">
-      <button type="button" data-rename-cid="${esc(group.id)}">保存名称</button></div>`).join('');
+      <button type="button" data-rename-cid="${esc(group.id)}">保存名称</button>${cidEditorTier.route === 'wechat' && group.id !== cidEditorTier.orangeSeedCid ? '<button type="button" data-select-cid-awemes="' + esc(group.id) + '">配置轮换抖音号</button>' : ''}</div>`).join('');
   updateCidEditorButtons(false);
   $('#cidDialog').showModal();
+});
+$('#cidDeleteChoices').addEventListener('click', event=>{
+  const button = event.target.closest('[data-select-cid-awemes]');
+  const group = cidEditorTier?.cids?.find(item=>item.id===button?.dataset.selectCidAwemes);
+  if (!group || $('#cidCleanup').disabled) return;
+  $('#cidAccounts').value = group.pool.map(row=>row.id).join('\n');
+  $('#cidNewName').value = group.name || '';
+  clearCidAwemes();
+  updateCidEditorButtons(false);
+  $('#cidLoadAwemes').click();
+});
+$('#cidAccounts').addEventListener('input',()=>{
+  clearCidAwemes();
+  updateCidEditorButtons(false);
+});
+$('#cidAwemeChoices').addEventListener('change',()=>updateCidEditorButtons(false));
+$('#cidLoadAwemes').addEventListener('click',async()=>{
+  const tier = cidEditorTier, message = $('#cidMessage');
+  if (!tier || tier.route !== 'wechat' || $('#cidLoadAwemes').disabled) return;
+  clearCidAwemes();
+  const ids = $('#cidAccounts').value.trim().split(/\s+/);
+  if (ids.length > 50 || ids.some(id=>!/^\d{6,20}$/.test(id)) || new Set(ids).size !== ids.length) {
+    message.textContent = '请输入 1～50 个互不重复的投放账户 ID。';
+    return;
+  }
+  message.textContent = '正在加载共同授权的抖音号…';
+  updateCidEditorButtons(true);
+  try {
+    const response = await afFetch('/api/accsets',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({op:'load-cid-awemes',entry:{id:tier.id,revision:tier.revision,pool:ids.map(id=>({id}))}})});
+    const result = await response.json();
+    if (!result.ok) throw Error(result.note || result.error || '抖音号加载失败');
+    const selected = new Set(result.selectedAwemeIds);
+    const picker = $('#cidAwemeChoices');
+    for (const item of result.awemes) {
+      const label = document.createElement('label');
+      label.className = 'ck';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = item.id;
+      box.checked = selected.has(item.id);
+      label.append(box, ' ' + item.name + '（' + item.id + '）');
+      picker.append(label, document.createElement('br'));
+    }
+    $('#cidAwemePicker').hidden = false;
+    message.textContent = '';
+  } catch (error) { message.textContent = error.message; }
+  finally { updateCidEditorButtons(false); }
 });
 $('#cidSave').addEventListener('click', async () => {
   const tier = cidEditorTier, button = $('#cidSave'), message = $('#cidMessage');
@@ -3069,7 +3143,7 @@ $('#cidSave').addEventListener('click', async () => {
   message.textContent = '正在核验投放账户…';
   try {
     const result = await afFetch('/api/accsets', {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({op:'save-cid', entry:{id:tier.id, revision:tier.revision, cidName:$('#cidNewName').value.trim(), pool:ids.map(id => ({id}))}})}).then(response => response.json());
+      body:JSON.stringify({op:'save-cid', entry:{id:tier.id, revision:tier.revision, cidName:$('#cidNewName').value.trim(), pool:ids.map(id => ({id})), ...(tier.route === 'wechat' && {selectedAwemeIds:cidAwemeIds()})}})}).then(response => response.json());
     if (!result.ok) { message.textContent = result.note || result.error || '核验失败'; return; }
     B_SETS = result.sets; B_NB_SETS = result.nbSets || [];
     const saved = currentDeliveryTier();

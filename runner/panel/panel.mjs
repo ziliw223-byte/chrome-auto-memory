@@ -6188,9 +6188,9 @@ const server = http.createServer((req, res) => {
       portLeases._scope = requestWork;
       const cleanupCandidates = [...LOGIN_TEST_SESSIONS].filter(([, record]) => body.ownerDraft && record.ownerDraft === body.ownerDraft);
       try {
-        if (['save', 'save-credentials', 'save-platform', 'save-cid', 'save-orange-seed', 'rename-cid', 'delete-cids', 'delete', 'renew-lib', 'logout-zh', 'logout-jz'].includes(op)) {
+        if (['save', 'save-credentials', 'save-platform', 'load-cid-awemes', 'save-cid', 'save-orange-seed', 'rename-cid', 'delete-cids', 'delete', 'renew-lib', 'logout-zh', 'logout-jz'].includes(op)) {
           const entryId = String(body.entry?.id || body.id || '');
-          assertAccSetRevision(entryId, account, ['save', 'save-credentials', 'save-platform', 'save-cid', 'save-orange-seed'].includes(op) ? body.entry?.revision : body.revision);
+          assertAccSetRevision(entryId, account, ['save', 'save-credentials', 'save-platform', 'load-cid-awemes', 'save-cid', 'save-orange-seed'].includes(op) ? body.entry?.revision : body.revision);
           if (live.size || current || l4Busy.size || L1C.active) throw new Error('panel-running：存在在途任务，本次未登录、未探针、未保存');
           const ports = []; // save/probe must not reserve or mutate production browser ports
           const acquired = acquireLeases(['accset:' + account, ...ports.filter(Boolean).map(p => 'port:' + p)], { purpose: 'accset-' + op });
@@ -6270,7 +6270,7 @@ const server = http.createServer((req, res) => {
           accSetsSave({id:body.id, acc:account}, {deleteCids:body.cidIds, customer:true, expectedRevision:body.revision});
           return send(res, 200, JSON.stringify({ok:true, sets:bSetsList(account,'std'), nbSets:bSetsList(account,'nb')}), MIME['.json']);
         }
-        if (op === 'save-cid' || op === 'save-orange-seed') {
+        if (op === 'load-cid-awemes' || op === 'save-cid' || op === 'save-orange-seed') {
           if (!(windowsCustomer || CUSTOMER_PANEL)) throw Error('此操作仅在客户版开放');
           let request = body.entry;
           const saved = bSetOf(request?.id, account);
@@ -6278,6 +6278,7 @@ const server = http.createServer((req, res) => {
             throw Error('请先在投放账户保存巨量与创量账密');
           }
           const setOrangeSeed = op === 'save-orange-seed';
+          if (op === 'load-cid-awemes' && saved.route !== 'wechat') throw Error('请先选择微链路投放账户');
           if (setOrangeSeed) {
             if (saved.route!=='wechat') throw Error('请先选择微链路投放账户');
             const input = String(body.value || '').trim();
@@ -6301,7 +6302,13 @@ const server = http.createServer((req, res) => {
           const probe = await accSetSaveProbes(candidate, portLeases, login, true, null, diagnostic);
           if (!probe.ok) return send(res, 200, JSON.stringify(probe), MIME['.json']);
           diagnostic.stage('save');
-          accSetsSave({...candidate,cidName:request.cidName}, { expectedRevision:request.revision, cidOnly:true, setOrangeSeed, customer:true });
+          if (op === 'load-cid-awemes') {
+            const ids = candidate.pool.map(row=>row.id);
+            const existing = saved.cids?.find(group=>group.pool.length===ids.length && group.pool.every(row=>ids.includes(row.id)));
+            return send(res,200,JSON.stringify({ok:true,awemes:eligibleAwemes(candidate.awemeBindings,ids),
+              selectedAwemeIds:existing?.selectedAwemeIds || []}),MIME['.json']);
+          }
+          accSetsSave({...candidate,cidName:request.cidName,selectedAwemeIds:request.selectedAwemeIds}, { expectedRevision:request.revision, cidOnly:true, setOrangeSeed, customer:true });
           return send(res, 200, JSON.stringify({ ok:true, sets:bSetsList(account,'std'), nbSets:bSetsList(account,'nb') }), MIME['.json']);
         }
         if (op === 'save-credentials') {

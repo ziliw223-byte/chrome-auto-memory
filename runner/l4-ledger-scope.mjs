@@ -1,6 +1,6 @@
 // One read-only scope resolver for L4 allocation, state and reset. Dependencies are explicit;
 // this module never reads the registry, creates a pool file or changes process.env.
-import { eligibleAwemes } from './aweme-axis.mjs';
+import { checkedWechatAwemeIds, eligibleAwemes } from './aweme-axis.mjs';
 import path from 'node:path';
 import { poolStorageKey } from './acc-set-context.mjs';
 
@@ -44,6 +44,12 @@ export function resolveL4LedgerScope(input = {}, dependencies = {}) {
     if (entry.awemeBindings || dependencies.requireBindings) {
       const ids = input.advertiserIds || entry.pool.map(row => row.id);
       combo.boundAxis = eligibleAwemes(entry.awemeBindings, ids);
+      if (entry.route === 'wechat' && entry.cid && entry.cid !== entry.orangeSeedCid) {
+        let selected;
+        try { selected = checkedWechatAwemeIds(entry.selectedAwemeIds, entry.awemeBindings, entry.pool.map(row => row.id)); }
+        catch { reject('wechat-aweme-selection-required', '请在后续投放设置为此 CID 加载并勾选至少 6 个抖音号后保存'); }
+        combo.boundAxis = combo.boundAxis.filter(row => selected.has(row.id));
+      }
       combo.axis = combo.boundAxis.map(row => row.name);
       combo.exclude = [];
     }

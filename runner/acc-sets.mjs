@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import { loadMachine, resolveRole } from './machine.mjs';
 import { readPoolHistory, rememberPool } from './l8-media-pool.mjs';
 import { mergeProductTable } from './product-axis.mjs';
+import { checkedWechatAwemeIds } from './aweme-axis.mjs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { acquireLease, releaseLease } from './operation-lease.mjs';
@@ -638,7 +639,15 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const existing = groups.find(group => poolKey(group.pool) === key);
     const id = existing?.id || 'cid-' + (Math.max(previous.lastCidNumber || 0, ...groups.map(group => Number(group.id.slice(4)))) + 1);
     const name = e.cidName === undefined ? existing?.name : cidDisplayName(e.cidName) || existing?.name;
-    const group = { id, ...(name && {name}), identity: existing?.identity || randomUUID(), pool: e.pool, awemeBindings:e.awemeBindings,
+    let awemeBindings = e.awemeBindings;
+    let selectedAwemeIds;
+    if (previous.route === 'wechat' && !setOrangeSeed) {
+      const selected = checkedWechatAwemeIds(e.selectedAwemeIds, awemeBindings, e.pool.map(row => row.id));
+      selectedAwemeIds = [...selected].sort();
+      awemeBindings = Object.fromEntries(e.pool.map(row => [row.id, awemeBindings[row.id].filter(item => selected.has(item.id))]));
+    }
+    const group = { id, ...(name && {name}), identity: existing?.identity || randomUUID(), pool: e.pool, awemeBindings,
+      ...(selectedAwemeIds && { selectedAwemeIds }),
       clAccount:previous.loginSystems?.cl?.account, oceanAccount:previous.loginSystems?.ocean?.account };
     if (!group.clAccount || !group.oceanAccount) throw Error('请先保存巨量与创量的登录账号');
     d.sets[d.sets.indexOf(previous)] = { ...previous, revision:randomUUID(),

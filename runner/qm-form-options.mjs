@@ -23,17 +23,24 @@ function clickNamed(selector, label) {
 }
 
 function promotionButton() {
-  const button = [...document.querySelectorAll('.ant-table-tbody tr button, .ant-table-tbody tr a')]
-    .find(el => el.textContent.trim() === '推广' && el.getClientRects().length);
-  if (!button) return null;
-  button.scrollIntoView({block:'center'});
-  const rect = button.getBoundingClientRect(), x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
-  if (!button.contains(document.elementFromPoint(x,y))) return null;
-  const row = button.closest('tr'), cells = [...row.cells];
-  const columns = [...(row.closest('table')?.tHead?.rows[0]?.cells || [])];
-  const index = columns.findIndex(th => /^(?:书籍|作品|图书)ID$/i.test(th.textContent.replace(/\s/g,'')));
-  const bookId = (cells[index]?.textContent || row.dataset.rowKey || '').trim();
-  return {x,y,bookId:/^\d+$/.test(bookId) ? bookId : '', href:button.closest('a[href]')?.href || ''};
+  const buttons = [...document.querySelectorAll('.ant-table-tbody tr button, .ant-table-tbody tr a')]
+    .filter(el => el.textContent.trim() === '推广' && !el.disabled &&
+      el.getAttribute('aria-disabled') !== 'true' && el.getClientRects().length);
+  for (const button of buttons) {
+    button.scrollIntoView({block:'nearest',inline:'nearest'});
+    const rect = (button.querySelector('span') || button).getBoundingClientRect();
+    const y = rect.top + rect.height / 2;
+    for (const fraction of [0.5, 0.25, 0.75]) {
+      const x = rect.left + rect.width * fraction;
+      if (!button.contains(document.elementFromPoint(x,y))) continue;
+      const row = button.closest('tr'), cells = [...row.cells];
+      const columns = [...(row.closest('table')?.tHead?.rows[0]?.cells || [])];
+      const index = columns.findIndex(th => /^(?:书籍|作品|图书)ID$/i.test(th.textContent.replace(/\s/g,'')));
+      const bookId = (cells[index]?.textContent || row.dataset.rowKey || '').trim();
+      return {x,y,bookId:/^\d+$/.test(bookId) ? bookId : '', href:button.closest('a[href]')?.href || ''};
+    }
+  }
+  return null;
 }
 
 async function openChapter(book, port, id, scope, library) {

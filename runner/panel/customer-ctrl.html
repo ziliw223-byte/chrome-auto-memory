@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设备总控</title>
+<style>
+body { margin: 0; color: #20242b; background: #f5f7fa; font: 16px system-ui, sans-serif; }
+main { max-width: 72rem; margin: 2rem auto; padding: 0 1rem; }
+section { padding: 1.25rem; background: white; border: 1px solid #dce2ea; border-radius: .75rem; }
+a { color: #225c9c; }
+button { padding: .6rem .85rem; margin: 0 .35rem .25rem 0; cursor: pointer; font: inherit; }
+button:disabled { cursor: wait; }
+.suite-table-scroll { overflow: auto; }
+table { border-collapse: collapse; width: 100%; text-align: left; }
+th, td { padding: .6rem; border-bottom: 1px solid #dce2ea; }
+</style>
+</head>
+<body>
+<main>
+<nav><a href="jz1.html">返回书单出参</a></nav>
+<h1>设备总控</h1>
+<section class="suite-panel" id="portCleanup" aria-labelledby="portCleanupTitle">
+  <h2 id="portCleanupTitle">本机端口</h2>
+  <button type="button" class="nav-link" id="scanPorts">检查并回收闲置端口</button>
+  <button type="button" class="nav-link" id="confirmPortCleanup" hidden>确认回收</button>
+  <p id="portCleanupStatus" role="status"></p>
+  <div class="suite-table-scroll">
+    <table aria-label="本机端口扫描结果" hidden>
+      <thead><tr><th>端口</th><th>进程 PID</th><th>归属</th><th>投放档</th><th>状态</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+</main>
+<script>
+(() => {
+  const panel = document.getElementById('portCleanup');
+  const scan = document.getElementById('scanPorts');
+  const confirmCleanup = document.getElementById('confirmPortCleanup');
+  const status = document.getElementById('portCleanupStatus');
+  const table = panel.querySelector('table');
+  const rows = table.querySelector('tbody');
+  const url = '/api/port-cleanup';
+  let candidates = [];
+  async function refresh(announce = true) {
+    const response = await fetch(url,{cache:'no-store'});
+    if (response.status === 404) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const result = await response.json();
+    if (!result.ok) throw Error(result.note || '扫描失败');
+    rows.replaceChildren();
+    for (const item of result.list) {
+      const row = rows.insertRow();
+      for (const value of [item.port,item.pid ?? '—',item.platform || '外部或未知',
+        item.references.join('、') || '—', (item.listening ? '' : '无监听 · ') + item.reason]) {
+        row.insertCell().textContent = value;
+      }
+    }
+    table.hidden = false;
+    candidates = result.list.filter(item=>item.reclaimable).map(({port,pid,kind})=>({port,pid,kind}));
+    confirmCleanup.hidden = !candidates.length;
+    if (announce) status.textContent = '扫描到 ' + result.list.length + ' 条记录，可回收 ' + candidates.length + ' 条';
+  }
+  async function run(action) {
+    scan.disabled = confirmCleanup.disabled = true;
+    try { await action(); } catch(error) { status.textContent = error.message; }
+    finally { scan.disabled = confirmCleanup.disabled = false; }
+  }
+  scan.addEventListener('click',()=>run(async()=>{
+    status.textContent = '正在检查本机监听端口';
+    confirmCleanup.hidden = true;
+    await refresh();
+  }));
+  confirmCleanup.addEventListener('click',()=>run(async()=>{
+    confirmCleanup.hidden = true;
+    status.textContent = '正在重新核对并回收闲置端口';
+    const response = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Workbench-Session':'port-cleanup'},
+      body:JSON.stringify(candidates)});
+    const result = await response.json();
+    if (!result.ok) throw Error(result.note || '回收失败');
+    const skipped = result.results.filter(item=>!item.ok);
+    status.textContent = '已回收 ' + (result.results.length - skipped.length) + ' 条，跳过 ' + skipped.length + ' 条' +
+      (skipped.length ? '。' + skipped.map(item=>item.port + ' ' + item.reason).join('；') : '');
+    await refresh(false);
+  }));
+})();
+</script>
+</body>
+</html>

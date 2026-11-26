@@ -7544,12 +7544,9 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  if (['/api/port-cleanup-available','/api/port-cleanup'].includes(url.pathname) &&
+  if (url.pathname === '/api/port-cleanup' &&
       !['127.0.0.1','localhost','[::1]'].some(host=>req.headers.host === host + ':' + PORT))
     return send(res,403,'{}',MIME['.json']);
-  if (req.method === 'GET' && url.pathname === '/api/port-cleanup-available') {
-    return send(res,CUSTOMER_PANEL && process.platform === 'win32' ? 204 : 404,'');
-  }
   if (url.pathname === '/api/port-cleanup' && ['GET','POST'].includes(req.method)) {
     if (!CUSTOMER_PANEL || process.platform !== 'win32') return send(res,404,'{}',MIME['.json']);
     const reply = (status, result) => send(res,status,JSON.stringify(result),MIME['.json']);
@@ -7769,6 +7766,8 @@ const server = http.createServer((req, res) => {
     if (customerPagesOnly && ['atelier/index.html', 'atelier/customer-showcase.html'].includes(name)) {
       return send(res, 200, withLicenseUI(fs.readFileSync(path.join(PANEL_DIR, 'atelier', 'customer-showcase.html'))), MIME['.html']);
     }
+    const customerControlPage = customerPagesOnly && process.platform === 'win32' && name === 'ctrl.html';
+    if (customerControlPage) return send(res,200,withLicenseUI(fs.readFileSync(path.join(PANEL_DIR,'customer-ctrl.html'))),MIME['.html']);
     const desktopSetupPage = productFeatures.desktopSetup && name === 'desktop-setup.html';
     if (customerPagesOnly && ext === '.html' && !desktopSetupPage && !['home.html', 'jz1.html', 'l4.html'].includes(name)) {
       return send(res, 200, withLicenseUI(fs.readFileSync(path.join(PANEL_DIR, 'customer-preview.html'))), MIME['.html']);

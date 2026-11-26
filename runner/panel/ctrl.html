@@ -534,18 +534,6 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
   </div>
 </header>
 <div id="toasts" aria-live="polite"></div>
-<section class="suite-panel" id="portCleanup" hidden aria-labelledby="portCleanupTitle">
-  <h2 id="portCleanupTitle">本机端口</h2>
-  <button type="button" class="nav-link" id="scanPorts">检查并回收闲置端口</button>
-  <button type="button" class="nav-link" id="confirmPortCleanup" hidden>确认回收</button>
-  <p id="portCleanupStatus" role="status"></p>
-  <div class="suite-table-scroll">
-    <table aria-label="本机端口扫描结果" hidden>
-      <thead><tr><th>端口</th><th>进程 PID</th><th>归属</th><th>投放档</th><th>状态</th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </div>
-</section>
 
 <div class="hero">
   <div class="kicker">MASTER CONTROL · 7 MACHINES · L1 + L4 PORTS</div>
@@ -1323,62 +1311,6 @@ setInterval(() => { for (const m of MACHINES) if (!bulkBusy[m.key]) pollMachine(
 })();
 
 
-</script>
-<script>
-(() => {
-  const panel = document.getElementById('portCleanup');
-  const scan = document.getElementById('scanPorts');
-  const confirmCleanup = document.getElementById('confirmPortCleanup');
-  const status = document.getElementById('portCleanupStatus');
-  const table = panel.querySelector('table');
-  const rows = table.querySelector('tbody');
-  const url = '/api/port-cleanup';
-  let candidates = [];
-  async function refresh(announce = true) {
-    const response = await fetch(url,{cache:'no-store'});
-    if (response.status === 404) { panel.hidden = true; return; }
-    panel.hidden = false;
-    const result = await response.json();
-    if (!result.ok) throw Error(result.note || '扫描失败');
-    rows.replaceChildren();
-    for (const item of result.list) {
-      const row = rows.insertRow();
-      for (const value of [item.port,item.pid ?? '—',item.platform || '外部或未知',
-        item.references.join('、') || '—', (item.listening ? '' : '无监听 · ') + item.reason]) {
-        row.insertCell().textContent = value;
-      }
-    }
-    table.hidden = false;
-    candidates = result.list.filter(item=>item.reclaimable).map(({port,pid,kind})=>({port,pid,kind}));
-    confirmCleanup.hidden = !candidates.length;
-    if (announce) status.textContent = '扫描到 ' + result.list.length + ' 条记录，可回收 ' + candidates.length + ' 条';
-  }
-  if (location.protocol !== 'file:') {
-    fetch('/api/port-cleanup-available',{cache:'no-store'}).then(response=>{ panel.hidden = !response.ok; }).catch(()=>{});
-  }
-  async function run(action) {
-    scan.disabled = confirmCleanup.disabled = true;
-    try { await action(); } catch(error) { status.textContent = error.message; }
-    finally { scan.disabled = confirmCleanup.disabled = false; }
-  }
-  scan.addEventListener('click',()=>run(async()=>{
-    status.textContent = '正在检查本机监听端口';
-    confirmCleanup.hidden = true;
-    await refresh();
-  }));
-  confirmCleanup.addEventListener('click',()=>run(async()=>{
-    confirmCleanup.hidden = true;
-    status.textContent = '正在重新核对并回收闲置端口';
-    const response = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Workbench-Session':'port-cleanup'},
-      body:JSON.stringify(candidates)});
-    const result = await response.json();
-    if (!result.ok) throw Error(result.note || '回收失败');
-    const skipped = result.results.filter(item=>!item.ok);
-    status.textContent = '已回收 ' + (result.results.length - skipped.length) + ' 条，跳过 ' + skipped.length + ' 条' +
-      (skipped.length ? '。' + skipped.map(item=>item.port + ' ' + item.reason).join('；') : '');
-    await refresh(false);
-  }));
-})();
 </script>
 <script src="atelier/assets/showcase-trigger.js" data-suite-showcase-loader defer></script>
 </body>

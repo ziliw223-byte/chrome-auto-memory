@@ -576,7 +576,7 @@ function cidDisplayName(value) {
   if (typeof value !== 'string' || value.trim().length > 32 || /[\u0000-\u001f\u007f]/u.test(value)) throw Error('CID 名称限 32 个字符，请使用单行文字');
   return value.trim();
 }
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, setOrangeSeed = false, orangeSeedCid, renameCid, deleteCids, logoutZh = false, customer = false } = {}) {
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, setOrangeSeed = false, orangeSeedCid, renameCid, deleteCids, logoutZh = false, logoutJz = false, customer = false } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -587,7 +587,13 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
   const raw = stat ? JSON.stringify(d) : '';
   if (!accSetsSupported(acc)) throw new Error('Unsupported account registry');
   const all = d.sets.filter(x => x && x.acc === acc);          // 唯一性/防撞按全量（跨链）
-  if (logoutZh) {
+  if (logoutJz) {
+    const previous = all.find(row => row.id === e?.id);
+    if (!customer || !previous?.plats?.九州?.sessionKey) throw Error('当前投放账户未登录九州');
+    const plats = { ...previous.plats };
+    delete plats.九州;
+    d.sets[d.sets.indexOf(previous)] = { ...previous, plats, loginPlatforms:{ ...previous.loginPlatforms, 九州:{} }, jzLoginScope:randomUUID(), revision:randomUUID() };
+  } else if (logoutZh) {
     const previous = all.find(row => row.id === e?.id);
     const pair = previous?.loginPlatforms?.知乎 || previous?.plats?.知乎;
     if (!customer || !pair?.account || !pair.password) throw Error('当前投放账户未配置知乎');
@@ -789,6 +795,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     const idx = d.sets.findIndex(x => x && x.id === e.id && x.acc === acc);
     const saved = { ...e };
     saved.loginScope = previous?.loginScope || e.id;
+    delete saved.jzLoginScope;
+    if (previous?.jzLoginScope) saved.jzLoginScope = previous.jzLoginScope;
     delete saved.zhLoginScope;
     if (previous?.zhLoginScope) saved.zhLoginScope = previous.zhLoginScope;
     saved.instanceId = previous ? poolInstance(previous) : randomUUID();

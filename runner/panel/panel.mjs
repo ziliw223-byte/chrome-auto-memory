@@ -311,7 +311,7 @@ function loginTestKeys(plat, slot, user, pass, account, bid, entries) {
   return keys;
 }
 function platformLoginScope(entry, plat) {
-  return (plat === '知乎' && entry.zhLoginScope) || entry.loginScope || entry.id;
+  return (plat === '知乎' && entry.zhLoginScope) || (plat === '九州' && entry.jzLoginScope) || entry.loginScope || entry.id;
 }
 async function resolveLoginTestKey(plat, slot, user, pass, account, bid) {
   const entries = CUSTOMER_PANEL && !automaticSession(plat) ? [...bSetsList(account, 'std'), ...bSetsList(account, 'nb')] : [];
@@ -1823,7 +1823,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
         Object.assign(phoenixEnv, { ['DZ_PORT_' + slot]: String(session.port), ['DZ_VERIFIED_SESSION_' + slot]: session.session, ['DZ_ID_ANCHOR_' + slot]: expected });
       }
     } else if (platform === 'jz') {
-      if (CUSTOMER_PANEL && node.sessionKey !== jzSessionKey(acc, selectedEntry.loginScope || l1Set)) return { ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录并保存' };
+      if (CUSTOMER_PANEL && node.sessionKey !== jzSessionKey(acc, platformLoginScope(selectedEntry,'九州'))) return { ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录并保存' };
       if (!node.idAnchor) return { ok: false, error: 'identity-anchor-required', note: '九州账户档缺已核验的身份锚，未启动建链' };
       let selected;try{selected=await selectedJzTicket(acc,node.sessionKey,node.idAnchor);}catch(e){return {ok:false,error:e.message,needHuman:e.needHuman===true,port:e.port}}
       phoenixEnv={JZ_SESSION_FILE:selected.file,JZ_APP_NAME:node.miniapp||''};
@@ -6048,7 +6048,7 @@ const server = http.createServer((req, res) => {
       res.accsetDiagnostic = diagnostic;
       if (!accSetsSupported(account) || !L4_ACC().includes(account)) return send(res, 400, JSON.stringify({ ok: false, error: 'account-not-served' }), MIME['.json']);
       const op = String(body.op || '');
-      const probeLock = op === 'logout-zh' ? '知乎' : ['probe', 'testlogin'].includes(op) ? String(body.plat || '') : '';
+      const probeLock = op === 'logout-zh' ? '知乎' : op === 'logout-jz' ? '九州' : ['probe', 'testlogin'].includes(op) ? String(body.plat || '') : '';
       if (probeLock === '凤凰网' && fhL1Busy) return send(res,200,JSON.stringify({ok:false,error:'l1-busy',note:'凤凰网正在建链，请等待本次完成后再测试登录或获取候选'}),MIME['.json']);
       if (probeLock && ACC_PROBE_BUSY.has(probeLock)) return send(res, 200, JSON.stringify({ ok: false, error: 'probe-busy', note: '该平台正在登录或探针，请等待本次结束' }), MIME['.json']);
       if (probeLock) ACC_PROBE_BUSY.add(probeLock);
@@ -6072,7 +6072,7 @@ const server = http.createServer((req, res) => {
       portLeases._scope = requestWork;
       const cleanupCandidates = [...LOGIN_TEST_SESSIONS].filter(([, record]) => body.ownerDraft && record.ownerDraft === body.ownerDraft);
       try {
-        if (['save', 'save-credentials', 'save-platform', 'save-cid', 'save-orange-seed', 'rename-cid', 'delete-cids', 'delete', 'renew-lib', 'logout-zh'].includes(op)) {
+        if (['save', 'save-credentials', 'save-platform', 'save-cid', 'save-orange-seed', 'rename-cid', 'delete-cids', 'delete', 'renew-lib', 'logout-zh', 'logout-jz'].includes(op)) {
           const entryId = String(body.entry?.id || body.id || '');
           assertAccSetRevision(entryId, account, ['save', 'save-credentials', 'save-platform', 'save-cid', 'save-orange-seed'].includes(op) ? body.entry?.revision : body.revision);
           if (live.size || current || l4Busy.size || L1C.active) throw new Error('panel-running：存在在途任务，本次未登录、未探针、未保存');
@@ -6085,6 +6085,21 @@ const server = http.createServer((req, res) => {
           for (const lease of acquired) if (lease.key.startsWith('port:')) { const p = Number(lease.key.slice(5)); portLeases.set(p, lease); l4CancelIdle(p); }
         }
 
+        if (op === 'logout-jz') {
+          if (!CUSTOMER_PANEL || req.headers['x-workbench-session'] !== 'logout' || req.headers.origin !== 'http://' + req.headers.host)
+            return send(res,403,'{}',MIME['.json']);
+          const entry = bSetOf(body.id,account);
+          if (!entry || entry.builtin) throw Error('请先选择投放账户');
+          const key = entry.plats?.九州?.sessionKey;
+          const record = key && LOGIN_TEST_SESSIONS.get(key);
+          if (record) {
+            if (record.plat !== '九州' || record.servedAccount !== account) throw Error('九州会话归属不符');
+            if (record.closing || LOGIN_TEST_USES.get(key) || LOGIN_TEST_ACTIVE.has(record.profile)) throw Error('九州会话正在使用，请稍后退出');
+            holdWorkPort(record.port,null,requestWork);
+          }
+          accSetsSave(entry,{expectedRevision:body.revision,customer:true,logoutJz:true});
+          return send(res,200,JSON.stringify({ok:true,sets:bSetsList(account,'std'),nbSets:bSetsList(account,'nb')}),MIME['.json']);
+        }
         if (op === 'logout-zh') {
           if (!CUSTOMER_PANEL || req.headers['x-workbench-session'] !== 'logout' || req.headers.origin !== 'http://' + req.headers.host)
             return send(res,403,'{}',MIME['.json']);
@@ -6184,7 +6199,7 @@ const server = http.createServer((req, res) => {
           if (!e || e.acc !== account || !accSetPlatforms(account, e.chain).includes(platform)) {
             return send(res, 400, JSON.stringify({ ok:false, error:'bad-entry' }), MIME['.json']);
           }
-          if (CUSTOMER_PANEL && platform === '九州' && e.plats?.九州?.sessionKey !== jzSessionKey(account, bSetOf(e.id, account)?.loginScope || e.id)) {
+          if (CUSTOMER_PANEL && platform === '九州' && e.plats?.九州?.sessionKey !== jzSessionKey(account, platformLoginScope(bSetOf(e.id, account) || e,'九州'))) {
             return send(res, 400, JSON.stringify({ ok:false, error:'jz-login-test-required' }), MIME['.json']);
           }
           accSetsSave(e, { expectedRevision:e.revision, platformOnly:platform });
@@ -6215,7 +6230,7 @@ const server = http.createServer((req, res) => {
           if (ve) return send(res, 200, JSON.stringify({ ok: false, error: 'acc-set-rejected', note: ve }), MIME['.json']);
           // ①.5 2026-11-16 作者令「在保存档前输入巨量和创量账户密码」：所给凭据先登录（创量 9265 / 巨量 9287）——没填=零动作
           diagnostic.stage('auth');
-          if (CUSTOMER_PANEL && e.plats?.九州?.sessionKey && e.plats.九州.sessionKey !== jzSessionKey(account, bSetOf(e.id, account)?.loginScope || e.id)) {
+          if (CUSTOMER_PANEL && e.plats?.九州?.sessionKey && e.plats.九州.sessionKey !== jzSessionKey(account, platformLoginScope(bSetOf(e.id, account) || e,'九州'))) {
             return send(res, 400, JSON.stringify({ ok: false, error: 'jz-login-test-required', note: '请用本档测试九州登录' }), MIME['.json']);
           }
           const intended = { ...e, loginSystems: saved?.loginSystems };
@@ -6298,7 +6313,7 @@ const server = http.createServer((req, res) => {
           if (plat === '九州') {
             const owner = String(body.ownerDraft || '');
             const scope = /^(?:bid|nbid)-[1-9]\d*$/.test(bid) ? bid : owner;
-            const key = CUSTOMER_PANEL ? jzSessionKey(account, bSetOf(bid, account)?.loginScope || bid) : String(body.sessionKey || '') || jzSessionKey(account, scope);
+            const key = CUSTOMER_PANEL ? jzSessionKey(account, platformLoginScope(bSetOf(bid, account) || {id:bid},'九州')) : String(body.sessionKey || '') || jzSessionKey(account, scope);
             if(!body.ownerDraft || !/^[a-f0-9]{64}$/.test(key))return send(res,200,JSON.stringify({ok:false,error:'session-owner-required'}),MIME['.json']);
             const old=LOGIN_TEST_SESSIONS.get(key);if(old&&old.servedAccount!==account)return send(res,400,JSON.stringify({ok:false,error:'account-mismatch'}),MIME['.json']);
             if(old) {
@@ -6664,7 +6679,7 @@ const server = http.createServer((req, res) => {
     if (platform === 'jz') {
       const key = saved?.sessionKey;
       const record = key && LOGIN_TEST_SESSIONS.get(key);
-      if (!saved?.idAnchor || (CUSTOMER_PANEL && key !== jzSessionKey(entry.acc, entry.loginScope || entry.id)) ||
+      if (!saved?.idAnchor || (CUSTOMER_PANEL && key !== jzSessionKey(entry.acc, platformLoginScope(entry,'九州'))) ||
           !record || record.closing || record.servedAccount !== entry.acc) return invalid('jz-login-test-required');
       try {
         await selectedJzTicket(entry.acc,key,saved.idAnchor);

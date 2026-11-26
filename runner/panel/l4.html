@@ -1281,7 +1281,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     try {
       // 2026-11-20 P2：双源检索——普通素材（material）+ 图文组（group）；组 flag=localStorage['l4.matGroupFilter']（'0'=停用）
       const groupOn = selection.kind !== 'carousel' && localStorage.getItem('l4.matGroupFilter') !== '0';
-      const j = await matApi('/api/l4/mat-search', { keyword: kw, matKind: selection.kind }, selection.scope)
+      const j = await matApi('/api/l4/mat-search', { keyword: kw, matKind: selection.kind, allPages: true }, selection.scope)
         .catch(e => ({ ok: false, note: String(e.message || e) }));
       if (MAT !== selection) return;
       const c = j.ok ? (j.candidates || []).filter(x => !MAT_IMG_FILTER || x.material_type !== 'image') : [];
@@ -1296,7 +1296,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
       }
       // 两路检索共用当前投放账户的创量会话，上一请求释放会话后再查图文组。
       const gj = groupOn
-        ? await matApi('/api/l4/mat-search', { keyword: kw, book: String(selection.row.book || ''), source: 'group' }, selection.scope).catch(e => ({ ok: false, note: String(e.message || e) }))
+        ? await matApi('/api/l4/mat-search', { keyword: kw, book: String(selection.row.book || ''), source: 'group', allPages: true }, selection.scope).catch(e => ({ ok: false, note: String(e.message || e) }))
         : { ok: false, disabled: true };
       if (MAT !== selection) return;
       const g = gj.ok ? (gj.groups || []) : [];

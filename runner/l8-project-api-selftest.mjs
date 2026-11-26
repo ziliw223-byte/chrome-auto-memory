@@ -158,6 +158,13 @@ test('batch book lookup reads every page for videos, carousels and local groups'
     const pages = [];
     const api = await openProjectApi(snapshot,'fixture',transport((route,body)=>{
       assert.equal(route, kind==='ordinary' && mode==='search' ? '/Material/Manage/lists' : '/Toutiao/Carousel/list');
+      if (kind==='ordinary' && mode==='search') {
+        assert.equal(body.page_size,50);
+        assert.equal(body.day_time,90);
+        assert.equal(body.person_label_range,'any');
+        assert.deepEqual(body.data_tag_filters,[]);
+        assert.equal(Object.hasOwn(body,'req_page_source'),false);
+      }
       pages.push(body.page);
       const start = (body.page-1)*body.page_size;
       const list = Array.from({length:Math.min(body.page_size,105-start)},(_,i)=>{
@@ -168,7 +175,7 @@ test('batch book lookup reads every page for videos, carousels and local groups'
     }));
     const result = await api.material('book',kind,mode,'book',true);
     assert.equal((result.candidates || result.groups).length,105);
-    assert.deepEqual(pages,kind==='carousel' ? [1,2,3] : [1,2]);
+    assert.deepEqual(pages,mode==='search' ? [1,2,3] : [1,2]);
   }
 });
 

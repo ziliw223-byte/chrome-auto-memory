@@ -13,6 +13,13 @@ export const materialSearchBody = (kw, day) => ({
   sort_platform: 'all_media', req_page_source: 'common_material_list',
 });
 
+// 对齐创意云成片库的名称检索；精确核验及历史调用继续使用各自的查询参数。
+function bookMaterialSearchBody(keyword) {
+  const {total_count, req_page_source, ...body} = materialSearchBody(keyword, 90);
+  return {...body, page_size:50, start_date:'', end_date:'', has_annotation:'', create_user_ids:[],
+    person_label_range:'any', unpushed_media_type:'', pushed_media_type:'', data_tag_filters:[]};
+}
+
 // 批量检索用平台的原始行数判定末页，过滤单图、删除组和无效组在翻页后执行。
 export async function searchBookMaterials(post, kind, mode, keyword, book) {
   async function pages(route, body, idField) {
@@ -37,7 +44,7 @@ export async function searchBookMaterials(post, kind, mode, keyword, book) {
   const carousel = async body => ({code:0, data:await pages('/Toutiao/Carousel/list', body, 'id')});
   if (mode === 'group') return searchLocalGroups(carousel, keyword, book, 1);
   if (kind === 'carousel') return carouselLookup(carousel, keyword, {search:true});
-  const {list} = await pages('/Material/Manage/lists', materialSearchBody(keyword), 'material_id');
+  const {list} = await pages('/Material/Manage/lists', bookMaterialSearchBody(keyword), 'material_id');
   return {ok:true, candidates:list.map(({material_id, material_name, material_type, video_duration, create_time}) =>
     ({material_id, material_name, material_type, video_duration, create_time}))};
 }

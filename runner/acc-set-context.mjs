@@ -135,7 +135,7 @@ export function assertExecutionContext(entry, context, meta, { requireIngest = t
   if (!context.executionDigest || !matchesExecutionDigest(entry, meta.platform, context.executionDigest)) throw new Error('本行商品库/账户池/模板配置已变更，请在L1核对后重新送出，禁止先入库');
   if (entry.pendingLibId !== undefined) throw new Error('本档商品库 ID 已变更，请先保存后续投放设置');
   if (entry.libId === '' && !Object.keys(entry.clTpl || {}).length) throw new Error('请先在后续投放设置中保存商品库ID和策略模板');
-  if (requireIngest && entry.libIn === false) throw new Error('本档未启用入库，拒绝启动入库或批查');
+  if (requireIngest && (entry.route === 'wechat' || entry.libIn === false)) throw new Error('本档未启用入库，拒绝启动入库或批查');
   return run;
 }
 export function resolveZhAsset(groups, appId, expectedType = '') {

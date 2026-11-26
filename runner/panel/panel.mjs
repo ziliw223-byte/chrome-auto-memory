@@ -2495,10 +2495,9 @@ async function l4Run(v, opt) {
   if ((bsetStd || bsetNb) && !(bsetStd || bsetNb).builtin && (!selectedBinding || selectedBinding.route !== 'zy' || !selectedBinding.strategyId)) return { ok:false, error:'template-binding-required', note:'档模板缺已验证ID绑定，请重新保存账户档；未分配资源/启动跑手' };
   const selectedIngestSet = bsetStd || bsetNb;
   const wechat = selectedIngestSet?.route === 'wechat';
-  const ing1to1 = !!(selectedIngestSet && !selectedIngestSet.builtin && selectedIngestSet.libIn !== false);
+  const ing1to1 = !wechat && !!(selectedIngestSet && !selectedIngestSet.builtin && selectedIngestSet.libIn !== false);
   if (wechat !== Boolean(v.promoteLink)) return { ok:false, error:'route-link-mismatch', note:'推广链接格式与账户链路不符，请从 L1 重新送入' };
   if (wechat && selectedBinding?.wholePromotionLink !== true) return { ok:false, error:'wechat-template-path-mode', note:'请重新校验微链路模板，路径参数须为「手动填写」和「按商品」' };
-  if (windowsCustomer && wechat && ing1to1 && !/^\d+$/.test(v.ingestEbpId || '')) return { ok:false, error:'ingest-organization-required', note:'缺少微链路入库时读取的巨量组织，请从 L1 重新送入' };
   if (!systemLoginConfigured(selectedIngestSet, 'cl')) return { ok:false, error:'delivery-login-required', note:'创量账号已变更，请在书单出参登录并保存投放设置' };
   if (ing1to1 && !String(v.productId || '').trim()) return { ok: false, error: 'ingest-receipt-required', note: '本档启用入库，缺本行商品ID，未分配端口或商品组合' };
   const combo = await import('../combo.mjs');
@@ -2584,13 +2583,13 @@ async function l4Run(v, opt) {
     ])).digest('hex'),
     conflictProductId: (acc === 'C' || v.chain === 'nb') ? v.productId : '',
   } : {};
-  const receiptProduct = !!(cf.noProductTable || ing1to1);
+  const receiptProduct = !wechat && !!(cf.noProductTable || ing1to1);
   const lookupComboProduct = windowsCustomer && !receiptProduct;
   let cb = recoveringSaved ? recoveryRecord.resource?.combo||null : null;
   if(!recoveringSaved) {
     try {
       cb = combo.alloc(v.book, v.chain, {
-        ...cf, ...conflictOptions, fixedAwemeId: opt.fixedAwemeId, ...(useSetLib ? { noProductTable: ing1to1 } : {}),
+        ...cf, ...conflictOptions, fixedAwemeId: opt.fixedAwemeId, ...(useSetLib || wechat ? { noProductTable: ing1to1 } : {}),
         ...(receiptProduct ? { noProductTable: true, productId: v.productId || '', productName: v.productName || v.book } : {}),
       });
     }
@@ -2647,10 +2646,10 @@ async function l4Run(v, opt) {
   if (cb) { base.CL_PRODUCT_ID = cb.productId; base.CL_PRODUCT_NAME = cb.productName; base.CL_DOUYIN = cb.douyin; }
   base.CL_BOUND_AWEME_ID = cb?.awemeId || '';
   base.CL_EXPECT_ADVERTISER = plannedAdvertiser || '';
-  base.CL_EBPID = windowsCustomer && wechat && ing1to1 ? v.ingestEbpId : isCNb ? (cfg.nbEbpId || cfg.ebpid) : cfg.ebpid;
+  base.CL_EBPID = isCNb ? (cfg.nbEbpId || cfg.ebpid) : cfg.ebpid;
   // 2026-11-14 作者令清理：cid-2 CL_EBPID 覆盖随 cid 定制移除（组织恒走 cfg.ebpid 现值）
   // 2026-11-14 v2：原「B 档可选 ebpId 覆盖」撤销（作者裁决3 澄清字段=LIB_ID 商品库，ebpId 字段随 v1 废除；组织仍走 cfg.ebpid 现值）
-  if (!lookupComboProduct && (!wechat || ing1to1) && (cid || acc === 'C' || isCNb) && v.productId) base.CL_PRODUCT_ID = v.productId;  // 客户版排列组合使用分配的商品 ID。
+  if (!lookupComboProduct && !wechat && (cid || acc === 'C' || isCNb) && v.productId) base.CL_PRODUCT_ID = v.productId;  // 客户版排列组合使用分配的商品 ID。
   // 直提使用本行已核验的素材。
   if (Array.isArray(v.matIds) && v.matIds.length) {
     base.CL_MAT_IDS = v.matIds.join(',');

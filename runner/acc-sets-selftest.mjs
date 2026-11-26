@@ -141,14 +141,14 @@ try {
     const e4 = entry('B', 'bid-4', 'std'); e4.libIn = false; e4.libId = '';
     assert.match(String(sets.validateBSet(e4, [])), /libId/);
   });
-  check('wechat requires valid editable amounts only in ingest mode', () => {
+  check('wechat uses existing products and does not require ingest prices', () => {
     const row = { ...entry('B', 'bid-5', 'std'), route: 'wechat', libIn: true,
       ingestPrices: { chapter: '1', max: '20', min: '9.9', suggest: '9.9' } };
     assert.equal(sets.validateBSet(row), null);
     assert.equal(sets.validateBSet({ ...row, libIn: false, ingestPrices: null }), null);
     assert.match(sets.validateBSet({ ...row, libIn: false, ingestPrices: null, libId: '' }), /商品库ID/);
-    assert.match(sets.validateBSet({ ...row, ingestPrices: null }), /充值参数/);
-    assert.match(sets.validateBSet({ ...row, ingestPrices: { ...row.ingestPrices, suggest: '21' } }), /最大充值/);
+    assert.equal(sets.validateBSet({ ...row, ingestPrices: null }), null);
+    assert.match(sets.validateBSet({ ...row, route: 'douyin', ingestPrices: { ...row.ingestPrices, suggest: '21' } }), /最大充值/);
     assert.equal(sets.validateBSet({ ...row, route: 'douyin', libIn: false, ingestPrices: null }), null);
   });
   check('label optional since 2026-11-17', () => {
@@ -269,12 +269,12 @@ try {
     const request = { ...old, route:'wechat', libIn:true, namingEdan:'微小',
       ingestPrices:{chapter:'1',min:'9.9',suggest:'9.9',max:'20'} };
     assert.equal(sets.validateBSet({ ...request, libIn:false, ingestPrices:undefined }, [], {credentialsOnly:true}), null);
-    assert.match(sets.validateBSet({ ...request, ingestPrices:undefined }, [], {credentialsOnly:true}), /入库充值参数/);
+    assert.equal(sets.validateBSet({ ...request, ingestPrices:undefined }, [], {credentialsOnly:true}), null);
     assert.equal(sets.bSetOf('bid-90','A').revision,old.revision);
     sets.accSetsSave(request, {expectedRevision:old.revision, credentialsOnly:true, customer:true});
     const wx = sets.bSetOf('bid-90','A');
     assert.equal(wx.route,'wechat');
-    assert.equal(wx.libIn,true);
+    assert.equal(wx.libIn,false);
     assert.equal(wx.instanceId,old.instanceId);
     assert.deepEqual(wx.loginPlatforms,old.loginPlatforms);
     assert.deepEqual(wx.plats,{});

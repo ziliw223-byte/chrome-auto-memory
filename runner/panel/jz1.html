@@ -1489,7 +1489,10 @@ function afLibInSync(){ // 2026-11-17 作者令⑦「是否入库都必填商品
   const lib = document.getElementById('afLib');
   if (lib) { lib.disabled = false; }
   const wechat = $('#afRoute').value === 'wechat';
-  const on = !document.querySelector('input[name=afLibIn][value="0"]').checked;
+  const ingest = document.querySelector('input[name=afLibIn][value="1"]');
+  ingest.disabled = wechat;
+  if (wechat) document.querySelector('input[name=afLibIn][value="0"]').checked = true;
+  const on = !wechat && ingest.checked;
   $('#afIngestPricesLabel').hidden = !wechat || !on;
   $('#afIngestPrices').hidden = !wechat || !on;
   document.querySelectorAll('[data-ingest-price]').forEach(input => { input.disabled = !wechat || !on; });
@@ -1651,7 +1654,7 @@ function afCollectIntoDraft(){ // 表单 → AF_DRAFT（探针/重渲/保存前�
   { // 2026-11-17 作者令⑦：入库开关收集——libIn 只切 L2 分支；libId 恒取输入（是否入库都必填）
     const on = (document.querySelector('input[name=afLibIn]:checked') || { value: '1' }).value !== '0';
     if ($('#afRoute').value && (!AF_EDITING || e.route || (CUSTOMER_PANEL && accountWorkspace && $('#afRoute').value !== savedAccountRoute(e.id)))) e.route = $('#afRoute').value;
-    e.libIn = on;
+    e.libIn = $('#afRoute').value !== 'wechat' && on;
     const prices = Object.fromEntries([...document.querySelectorAll('[data-ingest-price]')].map(input => [input.dataset.ingestPrice, input.value]));
     if (Object.values(prices).some(Boolean)) e.ingestPrices = prices;
     else delete e.ingestPrices;
@@ -3509,7 +3512,11 @@ async function sendToL4Inner(rows){
   // 2026-11-17 作者令⑦「按档开关，全账号生效」：行级档 libIn=是 → 走 L2 巨量入库两段式；libIn=否 → 跳过入库直送 L4（L4 商品×抖音号轮换）；
   //   无档/bid-1（档未知）→ 沿旧判据（A/C·NB 入、其余不入），存量行为零变化。档注册表未载入时也回落旧判据（禁猜）。
   const setOf = id => !id ? null : [...(B_SETS || []), ...(B_NB_SETS || [])].find(x => x.id === id && !x.builtin);
-  const libInOf = r => r.accSetContext ? r.accSetContext.libIn !== false : (r.accSet && !setOf(r.accSet)?.builtin ? setOf(r.accSet)?.libIn !== false : null);
+  const libInOf = r => {
+    const tier = setOf(r.accSet);
+    if (r.accSetContext?.route === 'wechat' || tier?.route === 'wechat') return false;
+    return r.accSetContext ? r.accSetContext.libIn !== false : tier ? tier.libIn !== false : null;
+  };
   const finalRows = []; let ingN = 0, reuN = 0, newN = 0, vfyN = 0; const ingFails = []; const pending = []; const failedRows = []; // 2026-11-10 failedRows=入库/批查失败行对象（二选一「重跑」用）
   const seenIng = new Map(); const ingConsumers = [];  // 2026-11-09 同书去重：同书多行本批只入库一次（服务端单飞闸双保险，防进程风暴复燃）
   for (const r of use) {

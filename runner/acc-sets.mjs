@@ -115,6 +115,7 @@ export function accSetsRead() {
   const stat = registryStat(), stamp = registryStamp(stat);
   if (_cache && stat && stamp === _mtimeMs) return _cache;
   const data = readRegistryFile(stat);
+  data.sets = data.sets.map(entry => entry.route === 'wechat' ? { ...entry, libIn: false } : entry);
   _cache = data; _mtimeMs = stamp;
   return data;
 }
@@ -478,9 +479,9 @@ export function validateSysCred(sc) {
 
 function validateDeliveryRoute(entry) {
   if (entry.route !== undefined && !['wechat', 'douyin'].includes(entry.route)) return '请选择微链路或抖链路';
-  if (entry.route === 'wechat' && entry.libIn === false) return null;
+  if (entry.route === 'wechat') return null;
   const prices = entry.ingestPrices;
-  if (prices == null) return entry.route === 'wechat' ? '请填写微链路的入库充值参数' : null;
+  if (prices == null) return null;
   const fields = ['chapter', 'max', 'min', 'suggest'];
   if (fields.some(key => !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(String(prices[key] ?? '')) ||
       !Number.isFinite(Number(prices[key])) || Number(prices[key]) <= 0)) {
@@ -694,7 +695,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     }
     if (e.route !== undefined) {
       saved.route = e.route;
-      saved.libIn = e.libIn === true;
+      saved.libIn = saved.route !== 'wechat' && e.libIn === true;
     }
     if (e.ingestPrices === null) delete saved.ingestPrices;
     else if (e.ingestPrices !== undefined) saved.ingestPrices = e.ingestPrices;
@@ -740,6 +741,7 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
 
     if (previous && previous.chain !== e.chain) throw new Error('编辑配置不可更换链类型');
     const others = all.filter(x => x.id !== e.id).map(x => x.id);
+    if (e.route === 'wechat') e = { ...e, libIn: false };
     const ve = validateBSet(e, others); if (ve) throw new Error(ve);
     const vu = validateUnique(e, all); if (vu) throw new Error(vu);
     const vp = validatePlats(e.plats, acc, e.chain, true); if (vp) throw new Error(vp);

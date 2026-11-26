@@ -1029,7 +1029,7 @@ if (process.env.CL_UI !== '1') {
     const miniGot = cfg.selectedMicroApp && cfg.selectedMicroApp.name;
     if (cNbPrebind) {
       console.log(`  [小程序] NB·C 模板预绑直用零改写: ${miniGot || '(空)'}`);
-    } else if (l4MiniappMatches(PLATFORM, acc(), miniWant, miniGot)) {
+    } else if (l4MiniappMatches(PLATFORM, acc(), miniWant, miniGot, VARIANT === 'NB' ? 'nb' : 'std')) {
       console.log(`  [小程序] 模板绑定已认可，零改写: ${miniGot}（期望=${miniWant}）（instance_id=${(cfg.selectedMicroApp || {}).instance_id || '?'}）`);
     } else if (ZERO_RW) {
       // 2026-11-03 ZERO_RW：模板预绑小程序≠平台应绑值 → 零改写档禁改写（改写=复杂步骤，作者令舍弃），
@@ -1656,7 +1656,7 @@ if (!(await bodyText()).includes(`已选「策略」：${TPL_NAME}`)) stop('策�
     miniGot = JSON.parse(d2.stdout).body?.data?.configAreaData?.selectedMicroApp?.name || '';
   } catch (e) { stop('小程序校验取数失败: ' + String(e)); }
   const miniWant = (process.env.CL_MINIAPP && process.env.CL_MINIAPP !== 'auto') ? process.env.CL_MINIAPP : (l1Miniapp(PLATFORM, acc(), 'std') || MINIAPP_MAP[PLATFORM]); // 2026-11-02 与 API 主路同序：l1-params 真源优先
-  if (!l4MiniappMatches(PLATFORM, acc(), miniWant, miniGot)) {
+  if (!l4MiniappMatches(PLATFORM, acc(), miniWant, miniGot, VARIANT === 'NB' ? 'nb' : 'std')) {
     stop(`小程序与平台不匹配——平台=${PLATFORM} 应绑=${miniWant}，模板内=${miniGot || '(空)'}。UI 保底路不支持改写（改写只在 API 主路），阻断。`);
   }
   console.log(`  [校验] 小程序×平台 ok: ${PLATFORM}→${miniGot}`);

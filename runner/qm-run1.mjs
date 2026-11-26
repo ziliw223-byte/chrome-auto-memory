@@ -49,6 +49,7 @@ async function finishOutput() {
   process.exit(0);
 }
 
+const VERIFIED_OPTIONS_PROBE = QM_VERIFIED && process.env.QM_LIST_TPL === '1';
 const NO_SUBMIT = process.env.QM_NO_SUBMIT === '1';
 const TPL_FORCE = process.env.QM_TPL || '';   // 空=按 l1-params.json 分档（A=标号1抖大A-wzl/标号2抖大B-wzl〔1102 晚订正〕；B 中短小额X→真源抖小-xzl；C 恒小额）
 // ── A/B/C 三账号分档（2026-10-17 A/B；2026-10-20 增 C=王伟·机器2）──────────
@@ -60,20 +61,20 @@ const TPL_FORCE = process.env.QM_TPL || '';   // 空=按 l1-params.json 分档�
 //   （徐丹妮机 71 条 NB 链回传全落 卡50 24637、应为 8213；QM_LIST_TPL/QM_NO_SUBMIT 双零写入探针实证）。
 //   改按链取（同 fq-create1/gaia-run1/sw-api/zh-api 口径）；std 链取值逐字节不变=零行为差。
 const _qmChain = process.env.L1_CHAIN === 'nb' ? 'nb' : 'std'; // NB_CHAIN 定义在 L63，此处内联（同 fq-create1:91 先例）
-const POSTBACK = process.env.QM_POSTBACK || (l1Callback('七猫', acc(), _qmChain) || {}).name || (isC() ? '卡50' : 'ROI'); // 2026-11-02 l1-params.json 优先；2026-11-02 作者令七猫全换 Qimao07→回传恒 ROI（A/B/C 同值；原 A=卡50%、B一类=卡50% 作废）
+const POSTBACK = VERIFIED_OPTIONS_PROBE ? '' : process.env.QM_POSTBACK || (l1Callback('七猫', acc(), _qmChain) || {}).name || (isC() ? '卡50' : 'ROI'); // 2026-11-02 l1-params.json 优先；2026-11-02 作者令七猫全换 Qimao07→回传恒 ROI（A/B/C 同值；原 A=卡50%、B一类=卡50% 作废）
 const B_POSTBACK_ID = '14738';       // 二类 B（豌豆阅读档，作者 2026-10-17 给定）
 const B_PANEL_ID = '7727';
 // 2026-11-09 客户机容错（文海燕机首跑实锤）：单账号客户档案（account.json 只有 A 节点）下，模块顶层预读
 //   B 参数会 strictMiss 抛死整跑（连 A 本都起不来）——B 常量仅 isB() 路径与输出格式化用，缺档容错回落；
 //   作者机无 account.json 零变化（l1Callback 本就不抛）。
 const _safeL1 = f => { try { return f(); } catch { return null; } };
-const B1_POSTBACK_ID = (_safeL1(() => l1Callback('七猫', 'B', _qmChain)) || {}).id || '14738';      // 2026-11-02 作者令七猫全换 Qimao07：回传 ROI 规则id 14738（原 22007 作废）；2026-11-10 按链取
-const B1_PANEL_ID = (_safeL1(() => l1Recharge('七猫', 'B', 'std', 1)) || {}).id || '31014';         // 2026-11-02 二轮：B std 充值=抖小-xzl 31014（原 7727 作废）
+const B1_POSTBACK_ID = VERIFIED_OPTIONS_PROBE ? '' : (_safeL1(() => l1Callback('七猫', 'B', _qmChain)) || {}).id || '14738';      // 2026-11-02 作者令七猫全换 Qimao07：回传 ROI 规则id 14738（原 22007 作废）；2026-11-10 按链取
+const B1_PANEL_ID = VERIFIED_OPTIONS_PROBE ? '' : (_safeL1(() => l1Recharge('七猫', 'B', 'std', 1)) || {}).id || '31014';         // 2026-11-02 二轮：B std 充值=抖小-xzl 31014（原 7727 作废）
 // A 侧闸（2026-11-02 作者令七猫全换 → A/B 同用 Qimao07、回传同 ROI；A 侧此前无闸，同表管理补齐——读 A 自己的真源，不与 B 混用）
 // ⛔ 同日晚·作者订正 A std 充值改按标号两档：标号1=抖大A-wzl(31011)、标号2=抖大B-wzl(31012)（推翻早间「A/B 同值 7727」；映射作者逐条确认）→ 闸按 MARK 取期望 ID
 // ⛔ 2026-11-10 根治（同上）：A 侧回传 ID 漂移闸同样硬编码 'std' → 只改 POSTBACK 不改这里，
 //   NB 链会拿 std 期望(24637) 比 NB 实选(8213) → 必然 exit 4 误拦。两处同源改，闸才仍有效。
-const A_POSTBACK_ID = (l1Callback('七猫', 'A', _qmChain) || {}).id || '14738';
+const A_POSTBACK_ID = VERIFIED_OPTIONS_PROBE ? '' : (l1Callback('七猫', 'A', _qmChain) || {}).id || '14738';
 const A_PANEL_ID = (m = 1) => (l1Recharge('七猫', 'A', 'std', m) || {}).id || (String(m) === '2' ? '31012' : '31011');
 const C_POSTBACK_ID = '24636';   // 2026-11-08 C 新表：卡50（旧 16303 作废）；2026-11-11 王伟表换卡50 新规则 24636（原 24803 改名全回传=NB 链用，QM_LIST_TPL 实测）
 const C_PANEL_ID = '31053';      // 2026-11-08 C 新表：抖大39.9（旧 小额 16292 作废）；2026-11-11 表零变化（平台实名仍抖大39.9，表内「抖大39.99」=档位标签）
@@ -81,22 +82,22 @@ const C_PANEL_ID = '31053';      // 2026-11-08 C 新表：抖大39.9（旧 小�
 const NB_CHAIN = process.env.L1_CHAIN === 'nb';
 // ── 2026-10-24 两链拆分：NB 链（网关注入 L1_CHAIN=nb）充值换 NB 模板·2026-11-03=抖汐-xzl 31027（真源 account.L1_NB_TPL）──
 //   回传=与常规一致不在此处动；未回填 → exit 4 停问作者，**禁回落常规充值**（作者令）
-const NB_PANEL_ID = NB_CHAIN ? l1NbTplOf('七猫', acc()) : null;
-if (NB_CHAIN && !NB_PANEL_ID) { console.error('STOP: 七猫 NB 链充值模板未回填（account.L1_NB_TPL.七猫）→ 停问作者，禁回落常规充值'); process.exit(4); }
+const NB_PANEL_ID = !VERIFIED_OPTIONS_PROBE && NB_CHAIN ? l1NbTplOf('七猫', acc()) : null;
+if (!VERIFIED_OPTIONS_PROBE && NB_CHAIN && !NB_PANEL_ID) { console.error('STOP: 七猫 NB 链充值模板未回填（account.L1_NB_TPL.七猫）→ 停问作者，禁回落常规充值'); process.exit(4); }
 // ⛔ 2026-11-10 根治（作者裁决「ID 也钉选」）：NB 回传按 **ID 直选**，免疫同名/改名
 //   （平台 label 会改名：档案旧 name=ROI、平台实名=超超小全回传测书 → 按名必 miss exit 4）。
 //   id 空 → 回落按名（POSTBACK 已按链取，行为同旧）；std 链零变化。
-const NB_POSTBACK_ID = NB_CHAIN ? ((l1Callback('七猫', acc(), 'nb') || {}).id || '') : '';
+const NB_POSTBACK_ID = !VERIFIED_OPTIONS_PROBE && NB_CHAIN ? ((l1Callback('七猫', acc(), 'nb') || {}).id || '') : '';
 // ⚠️ NB 链不走 tplUsed（按名匹配）——A/B 同名「zl-超超小」不同 ID，改按 **ID 直选** 防串档
 const tplUsed = m => TPL_FORCE || ((l1Recharge('七猫', acc(), NB_CHAIN ? 'nb' : 'std', m) || {}).name) || (NB_CHAIN ? '抖汐-xzl' : (isC() ? '抖大39.9' : (!isB() ? (String(m) === '2' ? '抖大B-wzl' : '抖大A-wzl') : '中短小额X'))); // 2026-11-02 作者令七猫全换 Qimao07：B 常规恒「中短小额X」（真源现为抖小-xzl 31014，回落仅兜底）；**同日晚作者订正 A 常规按标号两档=抖大A-wzl(31011)/抖大B-wzl(31012)**；C=2026-11-08 新表抖大39.9（原小额作废）
 // 定价三档（2026-10-18 作者令「B账号以后改成2」；2026-10-20 C=小额档同 B）：B/C=2 元/章、A=4 元/章
-const _qmPriceNode = l1Chain('七猫', acc(), process.env.L1_CHAIN === 'nb' ? 'nb' : 'std') || {};
-const PRICE = process.env.QM_PRICE || _qmPriceNode.price || l1Deploy('qm.price.' + acc()) || (isB() || isC() ? '2' : '4'); // 账户档 > env > deploy > 原缺省
+const _qmPriceNode = VERIFIED_OPTIONS_PROBE ? {} : l1Chain('七猫', acc(), process.env.L1_CHAIN === 'nb' ? 'nb' : 'std') || {};
+const PRICE = VERIFIED_OPTIONS_PROBE ? '' : process.env.QM_PRICE || _qmPriceNode.price || l1Deploy('qm.price.' + acc()) || (isB() || isC() ? '2' : '4'); // 账户档 > env > deploy > 原缺省
 const API_MODE = process.env.QM_API !== '0';           // 2026-10-19「修」：缺省 API 主路，QM_API=0 回 UI 旧路保底
 const API_SUBMIT = process.env.QM_API_SUBMIT !== '0';
 if (QM_CONTEXT && (!API_MODE || !API_SUBMIT)) throw new Error('qm-selected-set-requires-api-route'); // 2026-10-19 作者令「改」：建链纯 API POST 缺省开（A/B 双档真发实证）；QM_API_SUBMIT=0 回 DOM 弹窗路
 const QM_WS_TIMEOUT = +(process.env.QM_WS_TIMEOUT || 90000); // CDP send 超时闸（exit 13 挂死防护）
-let NAME = BOOK ? chanName(BOOK) : ''; // A=抖小-汪自立-书名 / B=抖小-向子龙-书名（2026-11-02 渠道名前缀改版；见 chanName）；2026-11-09 纯ID行档书名反查后补落
+let NAME = BOOK && !VERIFIED_OPTIONS_PROBE ? chanName(BOOK) : ''; // A=抖小-汪自立-书名 / B=抖小-向子龙-书名（2026-11-02 渠道名前缀改版；见 chanName）；2026-11-09 纯ID行档书名反查后补落
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // 2026-11-05 提速：条件等待缺省开（QM_COND_WAIT=0 → 下方固定 sleep 全回原样）
 const COND_WAIT = process.env.QM_COND_WAIT !== '0';
@@ -779,7 +780,9 @@ async function pickSelect(by, want) {
 const ENV_TTL = +(process.env.QM_ENV_TTL ?? 600000);
 async function ensureEnv() {
   const f = new URL('./tmp/' + qmEnvFile(), import.meta.url); // 2026-10-19 分账号文件：防 A 池×B 逐任务并行互覆
-  const wantApp = QM_SELECTED_APP || process.env.QM_APP || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书 作废）
+  const selectedApp = QM_SELECTED_APP || process.env.QM_APP;
+  if (VERIFIED_OPTIONS_PROBE && !selectedApp) throw Error('七猫候选探针须先选择小程序');
+  const wantApp = selectedApp || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书 作废）
   const currentScope = entry => !QM_VERIFIED || (
     Number(entry.port) === Number(PORT) &&
     entry.selectorPlatform === (process.env.QM_PLATFORM || '抖音小程序') &&
@@ -1207,7 +1210,7 @@ if (API_MODE && process.env.QM_LIST_TPL === '1') {
   const _pb = await readOptions('回传规则', '/api/postback/rule/select-data', '&media_id=1&tencent_adq_postback_mode=0');
   const _who = process.env.ACCOUNT || 'A';
   // 2026-10-21 档位落值自检：双维默认（isB×isT1）解析结果直接打出——枚举档零写入即验到分支
-  console.error(`[档位解析] 账号=${_who} TIER=${process.env.TIER || '(缺省一类)'} → 回传「${POSTBACK}」 充值(标号1)「${tplUsed(1)}」 (标号2)「${tplUsed(2)}」 价格 ${PRICE} 小程序 ${miniappOf('七猫') || '-'}`);
+  if (!VERIFIED_OPTIONS_PROBE) console.error(`[档位解析] 账号=${_who} TIER=${process.env.TIER || '(缺省一类)'} → 回传「${POSTBACK}」 充值(标号1)「${tplUsed(1)}」 (标号2)「${tplUsed(2)}」 价格 ${PRICE} 小程序 ${miniappOf('七猫') || '-'}`);
   console.error(`\n=== [枚举档] 充值配置（账号=${_who}）===`);
   console.log(JSON.stringify(_tpl, null, 1));
   console.error(`\n=== [枚举档] 回传规则（账号=${_who}）===`);

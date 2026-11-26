@@ -1706,6 +1706,23 @@ function runL1(platform, acc, books, confirmReal, chain, accSet, disconnected = 
     if (l1PlatformTails.get(key) === tail) l1PlatformTails.delete(key);
   });
 }
+function l1DeliveryCheck(entry, platform) {
+  const platformName = Object.hasOwn(L1_PLATS, platform) ? L1_PLATS[platform].name : '';
+  const binding = entry?.templateBindings?.[platformName];
+  if (!platformName || !entry || entry.builtin || entry.pendingLibId !== undefined ||
+      !/^\d{6,24}$/.test(String(entry.libId || '')) ||
+      binding?.route !== 'zy' || !binding.strategyId || !entry.clTpl?.[platformName] ||
+      binding.requestedName !== entry.clTpl[platformName] ||
+      (entry.route === 'wechat' && binding.wholePromotionLink !== true)) {
+    return {ok:false,error:'delivery-assets-unverified',note:'请先完成「策略模板与商品库校验」并保存，再生成参数'};
+  }
+  if ((entry.route === 'wechat' || entry.libIn === false) &&
+      !fs.existsSync(accSetLibFile(entry.acc, poolStorageKey(entry)))) {
+    return {ok:false,error:'delivery-assets-unverified',note:'排列组合缺少已校验的商品表，请重新完成「策略模板与商品库校验」'};
+  }
+  return {ok:true};
+}
+
 async function runL1Once(platform, acc, books, confirmReal, chain, accSet, instanceId, cidIds) {
   if (!businessAllowed()) return lockedResult();
   const ch = chain === 'nb' ? 'nb' : 'std'; // 2026-11-03 作者令 NB 并入本页：nb → env 注入 L1_CHAIN=nb（跑手据此 E段/充值/回传走 NB 档；缺省 std 零变化）
@@ -1753,6 +1770,10 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
     return { ok: false, error: 'platform-set-not-configured', note: `账户档 ${l1Set} 未配置 ${L1_PLATS[platform].name}` };
   }
   if (!L1_PLATS[platform]) return { ok: false, error: 'bad-platform', available: Object.keys(L1_PLATS) };
+  if (windowsCustomer || CUSTOMER_PANEL) {
+    const delivery = l1DeliveryCheck(selectedEntry, platform);
+    if (!delivery.ok) return delivery;
+  }
   if (platform === 'yy' && !['A', 'B'].includes(acc)) return { ok: false, error: 'platform-not-served', note: '宜阅只恢复已有 A/B 参数；本机账号尚未配置，禁借用其他账号' };
   if (platform === 'yy' && ch === 'nb') return { ok: false, error: 'platform-chain-not-configured', note: '宜阅 NB 回传/充值参数尚未配置，禁止回落常规链' };
   if (platform === 'yy' && l1Set && !bSetOf(l1Set, acc, ch)?.builtin) {
@@ -1767,7 +1788,7 @@ async function runL1Once(platform, acc, books, confirmReal, chain, accSet, insta
   if (!spec.idEnv && books.some(b => String(b.id || '').trim())) return { ok: false, error: 'id-not-supported', platform, note: `${spec.name} 搜书仅支持书名（ID 直选未接线）——去掉书籍ID 或换平台后重发` };
   // 端口保活（ensure-port：探活+按需拉起；九州 pkey=null 跳过）——拉不起来=不带病跑跑手
   const activeCids = [];
-  if ((windowsCustomer || CUSTOMER_PANEL) && (cidIds !== undefined || selectedEntry?.cids?.length)) {
+  if (windowsCustomer || CUSTOMER_PANEL) {
     if (!Array.isArray(cidIds) || !cidIds.length || cidIds.some(id => typeof id !== 'string') || new Set(cidIds).size !== cidIds.length) {
       return { ok:false, error:'cid-required', note:'请至少选择一个已核验的 CID' };
     }
@@ -6967,6 +6988,21 @@ const server = http.createServer((req, res) => {
       let body; try { body = JSON.parse(raw); } catch { return send(res, 400, JSON.stringify({ error: 'bad json' }), MIME['.json']); }
       // 2026-11-09 书籍ID 可选（jz1「书籍ID(可选)」列）：body.bookId（单本请求）或条目对象 {book,id}（多本各带各的）；
       //   ID 校验 [A-Za-z0-9_-]{1,64}（七猫/点众/番茄数字、知乎19位、九州uuid含中划线）；旧调用纯书名字符串=零变化
+      if (body.deliveryChecks !== undefined) {
+        if (!(windowsCustomer || CUSTOMER_PANEL) || !Array.isArray(body.deliveryChecks) || !body.deliveryChecks.length ||
+            !L4_ACC().includes(body.acc)) return send(res, 400, JSON.stringify({ok:false,error:'bad-delivery-check'}), MIME['.json']);
+        const checks = body.deliveryChecks.map(target => {
+          const entry = bSetOf(String(target?.accSet || ''), body.acc, target?.chain === 'nb' ? 'nb' : 'std');
+          const delivery = l1DeliveryCheck(entry, String(target?.platform || ''));
+          if (!delivery.ok) return delivery;
+          const ids = Array.isArray(target.cidIds) ? target.cidIds.filter(id => id !== entry.orangeSeedCid || entry.route !== 'wechat') : [];
+          if (!ids.length || ids.some(id => typeof id !== 'string' || !id || !deliveryCidEntry(entry,id))) {
+            return {ok:false,error:'cid-stale',note:'请选择有效的目标 CID，或重新核验投放账户组'};
+          }
+          return delivery;
+        });
+        return send(res, 200, JSON.stringify({ok:checks.every(check => check.ok),checks}), MIME['.json']);
+      }
       const idOk = s => /^[A-Za-z0-9_-]{1,64}$/.test(s);
       const topId = String(body.bookId ?? '').trim();
       if (topId && !idOk(topId)) return send(res, 400, JSON.stringify({ error: 'bad-book-id' }), MIME['.json']);

@@ -3329,6 +3329,21 @@ async function authGate(rows) {
     if (!scopes.has(key)) scopes.set(key, { p, tier, rows: [] });
     scopes.get(key).rows.push(index + 1);
   });
+  if (CUSTOMER_PANEL) {
+    const groups = [...scopes.values()];
+    const {json:delivery} = await postTO('/api/jz1', {acc:acc(), deliveryChecks:groups.map(({p,tier}) => {
+      const [chain,accSet] = tier.split(':');
+      const entry = (chain === 'nb' ? B_NB_SETS : B_SETS)?.find(set => set.id === accSet);
+      return {platform:p,chain,accSet,cidIds:chosenCids(entry).map(group => group.id)};
+    })}, 10000).catch(() => ({json:{ok:false}}));
+    if (!delivery.ok) {
+      const failures = groups.flatMap(({p,rows}, index) => {
+        const check = delivery.checks?.[index];
+        return check?.ok || !check?.note ? [] : [`第 ${rows.join('、')} 行 ${PLAT_NAMES[p]} · ${check.note}`];
+      });
+      return {ok:false,why:failures.join('；') || '暂时无法确认策略模板和商品库校验结果，请核对后再生成参数。'};
+    }
+  }
   const bad = await Promise.all([...scopes.values()].map(async scope => {
     const status = await authStatus(scope.p, scope.tier);
     if (status.can_run === true) return '';

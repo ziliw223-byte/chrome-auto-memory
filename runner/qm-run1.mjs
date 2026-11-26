@@ -1194,20 +1194,28 @@ if (API_MODE) {
 //   原样打出后 exit 0。不搜书不改价不建链零写入；走本跑手自带的页内签名通道（外部探针裸 fetch 会 401）。
 //   用法：ACCOUNT=B QM_LIST_TPL=1 node runner/qm-run1.mjs
 if (API_MODE && process.env.QM_LIST_TPL === '1') {
-  const _od = x => (x && x.data && x.data.data) || (x && x.data) || [];
-  const _nrm = a => (Array.isArray(a) ? a : []).map(o => ({ 名: o.label, ID: o.value }));
-  const _tpl = await apiGet('/api/charge-configure/panel-group/select-data');
-  const _pb = await apiGet('/api/postback/rule/select-data', '&media_id=1&tencent_adq_postback_mode=0');
+  const readOptions = async (label, route, query) => {
+    const reply = await apiGet(route, query);
+    const rows = reply?.data?.data ?? reply?.data;
+    if (Number(reply?.code) !== 200 || !Array.isArray(rows) || !rows.every(row =>
+      typeof row?.label === 'string' && (typeof row.value === 'string' || Number.isSafeInteger(row.value)))) {
+      throw Error('七猫' + label + '接口未返回有效候选');
+    }
+    return rows.map(row => ({ 名: row.label, ID: row.value }));
+  };
+  const _tpl = await readOptions('充值模板', '/api/charge-configure/panel-group/select-data');
+  const _pb = await readOptions('回传规则', '/api/postback/rule/select-data', '&media_id=1&tencent_adq_postback_mode=0');
   const _who = process.env.ACCOUNT || 'A';
   // 2026-10-21 档位落值自检：双维默认（isB×isT1）解析结果直接打出——枚举档零写入即验到分支
   console.error(`[档位解析] 账号=${_who} TIER=${process.env.TIER || '(缺省一类)'} → 回传「${POSTBACK}」 充值(标号1)「${tplUsed(1)}」 (标号2)「${tplUsed(2)}」 价格 ${PRICE} 小程序 ${miniappOf('七猫') || '-'}`);
   console.error(`\n=== [枚举档] 充值配置（账号=${_who}）===`);
-  console.log(JSON.stringify(_nrm(_od(_tpl)), null, 1));
+  console.log(JSON.stringify(_tpl, null, 1));
   console.error(`\n=== [枚举档] 回传规则（账号=${_who}）===`);
-  console.log(JSON.stringify(_nrm(_od(_pb)), null, 1));
+  console.log(JSON.stringify(_pb, null, 1));
   // 2026-11-16 作者令「回传和充值必须在指定的账号中探针」：身份段（fresh user-info，零写入；失败 exit 3 呈报禁猜）
   const _me = await apiGet('/api/account/user-info');
   if (_me.code !== 200 || !_me.data || !_me.data.account_id) { console.error('[WHOAMI] user-info 无 account_id（登录态失效或响应异常）原文: ' + JSON.stringify(_me).slice(0, 200)); process.exit(3); }
+  if (QM_VERIFIED && String(_me.data.account_id) !== QM_EXPECTED_ANCHOR) throw Error('七猫候选接口登录身份不符');
   console.log(JSON.stringify({ 登录身份: { 账号: String(_me.data.account_id), 名: String(_me.data.account_name || '') } }));
   // 2026-10-30 根治：stdout=管道异步写，写完契约立即 exit(0) 会截断未刷出的缓冲 → 等排空再退（同 zh-api/jz-api 口径）
   await finishOutput();

@@ -642,13 +642,17 @@ const FIND_END = _fqDate(new Date());
 //   提取口径与 qm-link.mjs 弹窗提取**逐字一致**（正则 `pages/\S+`）→ 契约直接带「推广链接」，panel 不再补跑 qm-link。
 //   DOM 回查路（promotion/list 异常降级）拿不到该字段 → 本变量留空、契约不带此键 → panel 照旧补跑 qm-link（零回归）。
 let PROMOTE_URL = '';
+function matchesPromotionName(name, base) {
+  return name === base || (name.startsWith(base) && /^_[1-9]\d*$/.test(name.slice(base.length)));
+}
 async function apiFindLink(env, bookId, submittedName, before) {
   const previousIds = new Set(before.map(row => String(row.promotion_id)));
   const deadline = Date.now() + 15000;
   do {
     const rows = await qmPromoMine(env, bookId);
     if (!submittedName) return rows.length ? promotionFields(rows[0]) : null;
-    const added = rows.filter(row => row.promotion_name === submittedName && !previousIds.has(String(row.promotion_id)));
+    const added = rows.filter(row => matchesPromotionName(String(row.promotion_name || ''), submittedName) &&
+      !previousIds.has(String(row.promotion_id)));
     if (added.length > 1) throw Error('七猫回查发现多个新增推广 ID，无法确定本次结果');
     if (added.length === 1) return promotionFields(added[0]);
     const remaining = deadline - Date.now();
@@ -699,7 +703,7 @@ async function qmPromoMine(env, bookId) {
       seen.add(id);
       if (String(row.book_id) !== String(bookId) || row.book_name !== BOOK) continue;
       const name = String(row.promotion_name || '');
-      if (name === NAME || (name.startsWith(NAME) && /^_[1-9]$/.test(name.slice(NAME.length)))) mine.push(row);
+      if (matchesPromotionName(name, NAME)) mine.push(row);
     }
     if (seen.size === count) return mine.sort((a,b) => String(b.create_time || '').localeCompare(String(a.create_time || '')));
   }

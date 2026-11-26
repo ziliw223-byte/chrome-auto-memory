@@ -41,18 +41,18 @@ Object.assign(ctx, {
   },
 });
 vm.runInContext(block('async function apiCreate(bookId)', '// 2026-10-29'), ctx);
-const newLink = {...first, promotion_id:'102'};
+const newLink = {...first, promotion_id:'102', promotion_name:name+'_2'};
 const submittedName = await ctx.apiCreate(12);
 calls = 0;
 page = () => response(calls < 6 ? [first,numbered] : [first,numbered,newLink]);
-assert.equal((await ctx.apiFindLink({},12,submittedName,[first]))[0], newLink.promotion_id);
+assert.equal((await ctx.apiFindLink({},12,submittedName,[first,numbered]))[0], newLink.promotion_id);
 assert.equal(calls, 6);
 assert.equal(time, 3750);
 assert.equal(postsForNewLink, 1);
 
 time = 0;
 page = () => response([first,numbered]);
-assert.equal(await ctx.apiFindLink({},12,name,[first]), null);
+assert.equal(await ctx.apiFindLink({},12,name,[first,numbered]), null);
 assert.equal(time, 15000);
 assert.equal(postsForNewLink, 1);
 
@@ -60,7 +60,7 @@ calls = 0;
 assert.equal((await ctx.apiFindLink({},12,undefined,[first]))[0], numbered.promotion_id);
 assert.equal(calls, 1);
 
-page = () => response([first,newLink,{...newLink,promotion_id:'103'}]);
+page = () => response([first,newLink,{...newLink,promotion_id:'103',promotion_name:name}]);
 await assert.rejects(ctx.apiFindLink({},12,name,[first]), /多个新增推广 ID/);
 
 const flow=block("console.error('[stage] prep');\nconst before", 'if (!hit) { console.error(\'推广列表回查不到新链');
@@ -81,7 +81,7 @@ const stop=Error('exit');
 const dry=vm.createContext({NO_SUBMIT:true,NAME:name,BOOK:book,PB_OPT:{value:'1'},TPL_OPT:{value:'1'},PRICE:1,TOTAL:1,FIRST_PAID:1,DIFF:1,MARK:1,
   holder:()=>'',ncBook:()=>book,edan:()=>'',console:{error(){},log(){}},apiPost:async()=>{posts++},
   process:{stdout:{write:(_,cb)=>{drain=cb}},exit:()=>{throw stop}}});
-vm.runInContext(block('async function finishOutput()', 'const NO_SUBMIT =')+block('async function apiCreate(bookId)', '// 2026-10-29'),dry);
+vm.runInContext(block('async function finishOutput()', 'const VERIFIED_OPTIONS_PROBE =')+block('async function apiCreate(bookId)', '// 2026-10-29'),dry);
 const finished=dry.apiCreate(12);
 await new Promise(resolve=>setImmediate(resolve)); assert.equal(posts,0);assert.equal(typeof drain,'function');
 drain(); await assert.rejects(finished,e=>e===stop); assert.equal(posts,0);

@@ -1354,10 +1354,11 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
   $mat('matAddBtn').addEventListener('click', async () => {   // 双路②：手给精确名 → 存在性核验 → 入队
     const selection = MAT;
     const name = String($mat('matManual').value || '').trim();
-    if (!name) { $mat('matMsg').textContent = '先填精确素材名'; return; }
+    if (!name) { $mat('matMsg').textContent = '先填精确素材名或成片素材 ID'; return; }
     $mat('matMsg').textContent = '核验中…';
     try {
-      const j = await matApi('/api/l4/mat-check', { name, matKind: selection.kind }, selection.scope);
+      const lookup = selection.kind === 'ordinary' && /^[1-9]\d*$/.test(name) ? { material_id: name } : { name };
+      const j = await matApi('/api/l4/mat-check', { ...lookup, matKind: selection.kind }, selection.scope);
       if (MAT !== selection) return;
       if (!j.ok) { $mat('matMsg').textContent = '核验失败：' + (j.note || j.error || ''); return; }
       if (j.found) {
@@ -2095,7 +2096,7 @@ setInterval(pollL4Progress, 2000);
   <label><input type="checkbox" id="matAll" disabled> 全选可见候选（按顺序取前 20 个）</label>
   <div id="matCands" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px"></div>
   <div style="display:flex;gap:8px;align-items:center;margin:12px 0 8px">
-    <input id="matManual" placeholder="或手给精确素材名（如 徐丹妮03-…-261117-解压）" style="flex:1">
+    <input id="matManual" placeholder="输入精确素材名或成片素材 ID" style="flex:1">
     <button type="button" class="mini" id="matAddBtn">核验入队</button>
   </div>
   <div id="matMsg" class="dim" style="min-height:18px;margin-bottom:8px"></div>

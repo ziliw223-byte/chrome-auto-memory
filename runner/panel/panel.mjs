@@ -1725,7 +1725,7 @@ function l1DeliveryCheck(entry, platform) {
       (entry.route === 'wechat' && binding.wholePromotionLink !== true)) {
     return {ok:false,error:'delivery-assets-unverified',note:'请先完成「策略模板与商品库校验」并保存，再生成参数'};
   }
-  if ((entry.route === 'wechat' || entry.libIn === false) &&
+  if (entry.libIn === false &&
       !fs.existsSync(accSetLibFile(entry.acc, poolStorageKey(entry)))) {
     return {ok:false,error:'delivery-assets-unverified',note:'排列组合缺少已校验的商品表，请重新完成「策略模板与商品库校验」'};
   }
@@ -2525,10 +2525,11 @@ async function l4Run(v, opt) {
   if ((bsetStd || bsetNb) && !(bsetStd || bsetNb).builtin && (!selectedBinding || selectedBinding.route !== 'zy' || !selectedBinding.strategyId)) return { ok:false, error:'template-binding-required', note:'档模板缺已验证ID绑定，请重新保存账户档；未分配资源/启动跑手' };
   const selectedIngestSet = bsetStd || bsetNb;
   const wechat = selectedIngestSet?.route === 'wechat';
-  const ing1to1 = !wechat && !!(selectedIngestSet && !selectedIngestSet.builtin && selectedIngestSet.libIn !== false);
+  const ing1to1 = !!(selectedIngestSet && !selectedIngestSet.builtin && selectedIngestSet.libIn !== false);
   if (wechat !== Boolean(v.promoteLink)) return { ok:false, error:'route-link-mismatch', note:'推广链接格式与账户链路不符，请从 L1 重新送入' };
   if (wechat && selectedBinding?.wholePromotionLink !== true) return { ok:false, error:'wechat-template-path-mode', note:'请重新校验微链路模板，路径参数须为「手动填写」和「按商品」' };
   if (!systemLoginConfigured(selectedIngestSet, 'cl')) return { ok:false, error:'delivery-login-required', note:'创量账号已变更，请在书单出参登录并保存投放设置' };
+  if (wechat && ing1to1 && !/^\d+$/.test(v.ingestEbpId || '')) return {ok:false,error:'ingest-organization-required',note:'缺少微链路入库组织回执，请从书单出参重新送 L4'};
   if (ing1to1 && !String(v.productId || '').trim()) return { ok: false, error: 'ingest-receipt-required', note: '本档启用入库，缺本行商品ID，未分配端口或商品组合' };
   const combo = await import('../combo.mjs');
   // 2026-11-09 C·NB 走智擎 cl-run4（CL_VARIANT=NB），**不经 cl-std-nb**（design §5.1）
@@ -2613,7 +2614,7 @@ async function l4Run(v, opt) {
     ])).digest('hex'),
     conflictProductId: (acc === 'C' || v.chain === 'nb') ? v.productId : '',
   } : {};
-  const receiptProduct = !wechat && !!(cf.noProductTable || ing1to1);
+  const receiptProduct = ing1to1 || (!wechat && !!cf.noProductTable);
   const lookupComboProduct = windowsCustomer && !receiptProduct;
   let cb = recoveringSaved ? recoveryRecord.resource?.combo||null : null;
   if(!recoveringSaved) {
@@ -2676,10 +2677,10 @@ async function l4Run(v, opt) {
   if (cb) { base.CL_PRODUCT_ID = cb.productId; base.CL_PRODUCT_NAME = cb.productName; base.CL_DOUYIN = cb.douyin; }
   base.CL_BOUND_AWEME_ID = cb?.awemeId || '';
   base.CL_EXPECT_ADVERTISER = plannedAdvertiser || '';
-  base.CL_EBPID = isCNb ? (cfg.nbEbpId || cfg.ebpid) : cfg.ebpid;
+  base.CL_EBPID = wechat && ing1to1 ? v.ingestEbpId : isCNb ? (cfg.nbEbpId || cfg.ebpid) : cfg.ebpid;
   // 2026-11-14 作者令清理：cid-2 CL_EBPID 覆盖随 cid 定制移除（组织恒走 cfg.ebpid 现值）
   // 2026-11-14 v2：原「B 档可选 ebpId 覆盖」撤销（作者裁决3 澄清字段=LIB_ID 商品库，ebpId 字段随 v1 废除；组织仍走 cfg.ebpid 现值）
-  if (!lookupComboProduct && !wechat && (cid || acc === 'C' || isCNb) && v.productId) base.CL_PRODUCT_ID = v.productId;  // 客户版排列组合使用分配的商品 ID。
+  if (receiptProduct && (cid || acc === 'C' || isCNb) && v.productId) base.CL_PRODUCT_ID = v.productId;  // 客户版排列组合使用分配的商品 ID。
   // 直提使用本行已核验的素材。
   if (Array.isArray(v.matIds) && v.matIds.length) {
     base.CL_MAT_IDS = v.matIds.join(',');
@@ -6137,6 +6138,15 @@ const server = http.createServer((req, res) => {
   // 2026-11-14 B·常规投放账户档（作者令「L1网页用户自主增加投放账户」）：注册表读 / 写 runner/acc-sets.json
   //   GET=只读注册表（jz1 池单选条 + 档管理面板渲染）；POST op=save（建/改档，含 bid-1 原配置）|delete（指定档位，保留历史和台账）
   //   写路径真源 accSetsSave：写前重读磁盘最新 → 域校验（id/E段/尾标/策略名标/8平台形状/池≥50唯一）→ 原子写 → 弃缓存
+  const wechatIngestEntries = () => L4_ACC().filter(accSetsSupported).flatMap(acc =>
+    ['std','nb'].flatMap(chain=>bSetsList(acc,chain))).filter(entry=>!entry.builtin && entry.route==='wechat')
+    .map(entry=>({id:entry.id,acc:entry.acc,name:entry.loginName || entry.name,revision:entry.revision,enabled:entry.libIn===true}));
+  if (req.method === 'GET' && url.pathname === '/api/wechat-ingest-settings') {
+    if (!windowsCustomer || !CUSTOMER_PANEL || !/^(?:localhost|127\.0\.0\.1):\d+$/.test(req.headers.host || ''))
+      return send(res,404,'{}',MIME['.json']);
+    try { return send(res,200,JSON.stringify({ok:true,entries:wechatIngestEntries()}),MIME['.json']); }
+    catch { return send(res,500,JSON.stringify({ok:false,note:'无法读取投放档'}),MIME['.json']); }
+  }
   if (req.method === 'GET' && url.pathname === '/api/accsets') {
     const account = String(url.searchParams.get('acc') || L4_ACC().find(accSetsSupported) || '');
     if (!accSetsSupported(account) || !L4_ACC().includes(account)) return send(res, 400, JSON.stringify({ ok: false, error: 'account-not-served' }), MIME['.json']);
@@ -6188,7 +6198,7 @@ const server = http.createServer((req, res) => {
       portLeases._scope = requestWork;
       const cleanupCandidates = [...LOGIN_TEST_SESSIONS].filter(([, record]) => body.ownerDraft && record.ownerDraft === body.ownerDraft);
       try {
-        if (['save', 'save-credentials', 'save-platform', 'load-cid-awemes', 'save-cid', 'save-orange-seed', 'rename-cid', 'delete-cids', 'delete', 'renew-lib', 'logout-zh', 'logout-jz'].includes(op)) {
+        if (['save', 'save-credentials', 'save-platform', 'load-cid-awemes', 'save-cid', 'save-orange-seed', 'rename-cid', 'delete-cids', 'delete', 'renew-lib', 'logout-zh', 'logout-jz', 'set-wechat-ingest'].includes(op)) {
           const entryId = String(body.entry?.id || body.id || '');
           assertAccSetRevision(entryId, account, ['save', 'save-credentials', 'save-platform', 'load-cid-awemes', 'save-cid', 'save-orange-seed'].includes(op) ? body.entry?.revision : body.revision);
           if (live.size || current || l4Busy.size || L1C.active) throw new Error('panel-running：存在在途任务，本次未登录、未探针、未保存');
@@ -6201,6 +6211,14 @@ const server = http.createServer((req, res) => {
           for (const lease of acquired) if (lease.key.startsWith('port:')) { const p = Number(lease.key.slice(5)); portLeases.set(p, lease); l4CancelIdle(p); }
         }
 
+        if (op === 'set-wechat-ingest') {
+          if (!windowsCustomer || !CUSTOMER_PANEL || req.headers['x-workbench-session'] !== 'wechat-ingest' ||
+              req.headers.origin !== 'http://' + req.headers.host || !/^(?:localhost|127\.0\.0\.1):\d+$/.test(req.headers.host || ''))
+            return send(res,403,'{}',MIME['.json']);
+          if (typeof body.enabled !== 'boolean') throw Error('请选择入库状态');
+          accSetsSave({id:body.id,acc:account},{expectedRevision:body.revision,customer:true,wechatIngestEnabled:body.enabled});
+          return send(res,200,JSON.stringify({ok:true,entries:wechatIngestEntries()}),MIME['.json']);
+        }
         if (op === 'logout-jz') {
           if (!CUSTOMER_PANEL || req.headers['x-workbench-session'] !== 'logout' || req.headers.origin !== 'http://' + req.headers.host)
             return send(res,403,'{}',MIME['.json']);

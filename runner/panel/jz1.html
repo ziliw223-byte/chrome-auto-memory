@@ -1058,6 +1058,11 @@ document.addEventListener('input', event => { if (event.target.closest?.('#accSe
 document.addEventListener('change', event => { if (event.target.closest?.('#accSetForm') && event.target.name !== 'afChain' && !AF_SAVING) afMemoryRemember(); });
 window.addEventListener('pagehide', () => afMemoryRemember());
 window.addEventListener('pageshow', event => { if (event.persisted) loadAccSets(); });
+window.addEventListener('message', event => {
+  if (event.origin === location.origin && event.data === 'wechat-ingest-settings-saved') {
+    loadAccSets().then(loaded => { if (loaded) applyTierGate(); });
+  }
+});
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') afMemoryRemember(); });
 window.addEventListener('beforeunload', event => { if (!afMemoryRemember()) { event.preventDefault(); event.returnValue = ''; } });
 window.addEventListener('storage', event => { if (event.key?.startsWith('jz1-account-draft:v1:')) afMemoryRender(); });
@@ -1496,9 +1501,10 @@ function afLibInSync(){ // 2026-11-17 作者令⑦「是否入库都必填商品
   if (lib) { lib.disabled = false; }
   const wechat = $('#afRoute').value === 'wechat';
   const ingest = document.querySelector('input[name=afLibIn][value="1"]');
-  ingest.disabled = wechat;
-  if (wechat) document.querySelector('input[name=afLibIn][value="0"]').checked = true;
-  const on = !wechat && ingest.checked;
+  const saved = [...(B_SETS || []), ...(B_NB_SETS || [])].find(entry=>AF_EDITING && entry.id === AF_DRAFT?.id);
+  for (const input of document.querySelectorAll('input[name=afLibIn]')) input.disabled = wechat;
+  if (wechat) document.querySelector('input[name=afLibIn][value="' + (saved?.route === 'wechat' && saved.libIn === true ? '1' : '0') + '"]').checked = true;
+  const on = ingest.checked;
   $('#afIngestPricesLabel').hidden = !wechat || !on;
   $('#afIngestPrices').hidden = !wechat || !on;
   document.querySelectorAll('[data-ingest-price]').forEach(input => { input.disabled = !wechat || !on; });
@@ -1660,7 +1666,7 @@ function afCollectIntoDraft(){ // 表单 → AF_DRAFT（探针/重渲/保存前�
   { // 2026-11-17 作者令⑦：入库开关收集——libIn 只切 L2 分支；libId 恒取输入（是否入库都必填）
     const on = (document.querySelector('input[name=afLibIn]:checked') || { value: '1' }).value !== '0';
     if ($('#afRoute').value && (!AF_EDITING || e.route || (CUSTOMER_PANEL && accountWorkspace && $('#afRoute').value !== savedAccountRoute(e.id)))) e.route = $('#afRoute').value;
-    e.libIn = $('#afRoute').value !== 'wechat' && on;
+    e.libIn = on;
     const prices = Object.fromEntries([...document.querySelectorAll('[data-ingest-price]')].map(input => [input.dataset.ingestPrice, input.value]));
     if (Object.values(prices).some(Boolean)) e.ingestPrices = prices;
     else delete e.ingestPrices;
@@ -3604,7 +3610,6 @@ async function sendToL4Inner(rows){
   const setOf = id => !id ? null : [...(B_SETS || []), ...(B_NB_SETS || [])].find(x => x.id === id && !x.builtin);
   const libInOf = r => {
     const tier = setOf(r.accSet);
-    if (r.accSetContext?.route === 'wechat' || tier?.route === 'wechat') return false;
     return r.accSetContext ? r.accSetContext.libIn !== false : tier ? tier.libIn !== false : null;
   };
   const finalRows = []; let ingN = 0, reuN = 0, newN = 0, vfyN = 0; const ingFails = []; const pending = []; const failedRows = []; // 2026-11-10 failedRows=入库/批查失败行对象（二选一「重跑」用）

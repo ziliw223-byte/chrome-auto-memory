@@ -116,7 +116,7 @@ export function accSetsRead() {
   const stat = registryStat(), stamp = registryStamp(stat);
   if (_cache && stat && stamp === _mtimeMs) return _cache;
   const data = readRegistryFile(stat);
-  data.sets = data.sets.map(entry => entry.route === 'wechat' ? { ...entry, libIn: false } : entry);
+  data.sets = data.sets.map(entry => entry.route === 'wechat' ? { ...entry, libIn: entry.wechatIngestEnabled === true } : entry);
   _cache = data; _mtimeMs = stamp;
   return data;
 }
@@ -480,7 +480,7 @@ export function validateSysCred(sc) {
 
 function validateDeliveryRoute(entry) {
   if (entry.route !== undefined && !['wechat', 'douyin'].includes(entry.route)) return '请选择微链路或抖链路';
-  if (entry.route === 'wechat') return null;
+  if (entry.route === 'wechat' && entry.libIn !== true) return null;
   const prices = entry.ingestPrices;
   if (prices == null) return null;
   const fields = ['chapter', 'max', 'min', 'suggest'];
@@ -577,7 +577,7 @@ function cidDisplayName(value) {
   if (typeof value !== 'string' || value.trim().length > 32 || /[\u0000-\u001f\u007f]/u.test(value)) throw Error('CID 名称限 32 个字符，请使用单行文字');
   return value.trim();
 }
-export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, setOrangeSeed = false, orangeSeedCid, renameCid, deleteCids, logoutZh = false, logoutJz = false, customer = false } = {}) {
+export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision, products, libFile, ledgerFile, fault, restoreInstanceId, credentialsOnly = false, platformOnly = '', cidOnly = false, setOrangeSeed = false, orangeSeedCid, renameCid, deleteCids, logoutZh = false, logoutJz = false, wechatIngestEnabled, customer = false } = {}) {
   const lease = registryLock();
   try {
   recoverTransaction(REGISTRY_JOURNAL);
@@ -588,7 +588,14 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
   const raw = stat ? JSON.stringify(d) : '';
   if (!accSetsSupported(acc)) throw new Error('Unsupported account registry');
   const all = d.sets.filter(x => x && x.acc === acc);          // 唯一性/防撞按全量（跨链）
-  if (logoutJz) {
+  if (wechatIngestEnabled !== undefined) {
+    const previous = all.find(row => row.id === e?.id);
+    if (!customer || previous?.route !== 'wechat' || typeof wechatIngestEnabled !== 'boolean') throw Error('请选择微链路投放档');
+    const saved = { ...previous, libIn: wechatIngestEnabled, wechatIngestEnabled, revision:randomUUID() };
+    const routeError = validateDeliveryRoute(saved);
+    if (routeError) throw Error(routeError);
+    d.sets[d.sets.indexOf(previous)] = saved;
+  } else if (logoutJz) {
     const previous = all.find(row => row.id === e?.id);
     if (!customer || !previous?.plats?.九州?.sessionKey) throw Error('当前投放账户未登录九州');
     const plats = { ...previous.plats };
@@ -710,7 +717,8 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
     }
     if (e.route !== undefined) {
       saved.route = e.route;
-      saved.libIn = saved.route !== 'wechat' && e.libIn === true;
+      saved.libIn = saved.route === 'wechat' ? previous?.route === 'wechat' && previous.wechatIngestEnabled === true : e.libIn === true;
+      if (saved.route !== 'wechat') delete saved.wechatIngestEnabled;
     }
     if (e.ingestPrices === null) delete saved.ingestPrices;
     else if (e.ingestPrices !== undefined) saved.ingestPrices = e.ingestPrices;
@@ -756,7 +764,12 @@ export function accSetsSave(e, { deleteId, acc = e?.acc || 'B', expectedRevision
 
     if (previous && previous.chain !== e.chain) throw new Error('编辑配置不可更换链类型');
     const others = all.filter(x => x.id !== e.id).map(x => x.id);
-    if (e.route === 'wechat') e = { ...e, libIn: false };
+    e = { ...e };
+    delete e.wechatIngestEnabled;
+    if (e.route === 'wechat') {
+      e.libIn = previous?.route === 'wechat' && previous.wechatIngestEnabled === true;
+      e.wechatIngestEnabled = e.libIn;
+    }
     const ve = validateBSet(e, others); if (ve) throw new Error(ve);
     const vu = validateUnique(e, all); if (vu) throw new Error(vu);
     const vp = validatePlats(e.plats, acc, e.chain, true); if (vp) throw new Error(vp);

@@ -6,8 +6,8 @@ const IDLE_DEFAULT_MS = 600000;
 export function createAccountSessionManager({ records, version, acquire, release, alive, owns, launch, stop, capture, restore, read, write, verify, authenticate, workerRecords, registerWorker = worker => workerRecords.set(worker.profile, worker), relocateOccupiedPort = false, idleMs }) {
   const rawIdle = idleMs !== undefined ? Number(idleMs) : Number(process.env.SESSION_WORKER_IDLE_MS ?? IDLE_DEFAULT_MS);
   const idle = Number.isFinite(rawIdle) && rawIdle >= 0 ? rawIdle : IDLE_DEFAULT_MS;
-  const timers=new Map(), active=new Map(), pending=new Map();
-  const cancel=profile=>{clearTimeout(timers.get(profile));timers.delete(profile)};
+  const timers=new Map(), active=new Map(), pending=new Map(), idleSince=new Map();
+  const cancel=profile=>{clearTimeout(timers.get(profile));timers.delete(profile);idleSince.delete(profile)};
   const pendingAdd=(profile,delta)=>{const n=(pending.get(profile)||0)+delta;if(n>0)pending.set(profile,n);else pending.delete(profile)};
   const PORT_WAIT_MS=20000;   // 关停窗口 killPort ≤9s（SIGTERM+5s→探测→SIGKILL+1s→探测），留足余量；超时才回 session-worker-port-busy
   async function takePortLease(profile,port){
@@ -24,7 +24,7 @@ export function createAccountSessionManager({ records, version, acquire, release
   }
   // 2026-11-19 观测补强（B1）：arm 空闲关停原先完全无日志 → 关停/放弃都不可见（D 机 5 worker 同秒重启查不到是谁关的）。
   //   全部走 stderr（console.error），不碰 stdout JSON 契约；标签 [sess-arm] 便于 grep。
-  function arm(worker){cancel(worker.profile);if(!(idle>0))return;const timer=setTimeout(async()=>{
+  function arm(worker){cancel(worker.profile);if(!(idle>0))return;idleSince.set(worker.profile,Date.now());const timer=setTimeout(async()=>{
     timers.delete(worker.profile);
     if(pending.get(worker.profile)){console.error(`[sess-arm] 放弃关停 ${worker.profile}（二次自检①：有任务在等端口，改下轮）`);return arm(worker);}   // 二次自检①
     const lease=acquire('port:'+worker.port);
@@ -165,5 +165,7 @@ export function createAccountSessionManager({ records, version, acquire, release
     return fresh;
     } finally {worker.loading=false;}
   }
-  return {workerFor,load,active,cancel,arm};
+  const idleEligible = (worker, now = Date.now()) => idle > 0 && !active.get(worker.profile) && !pending.get(worker.profile) &&
+    idleSince.has(worker.profile) && now - idleSince.get(worker.profile) >= idle;
+  return {workerFor,load,active,cancel,arm,idleEligible};
 }

@@ -41,7 +41,7 @@ import { createMaterialBatchRecovery, createMaterialBatchSession, isMaterialLogi
 import { orangeScope, orangeCoordinator, listSeedSites, readSeedTask, seedSiteReader, startSeedSiteSync } from '../cl-orange-landing.mjs';
 import { openClHttp } from '../cl-http.mjs';
 import os from 'node:os';   // 2026-11-05 B 方案：本机身份自动判 L4 服务集（见 L4_ACCS）
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { createHash, randomUUID } from 'node:crypto';
@@ -535,7 +535,9 @@ function keepaliveLoginAccount(record) {
   }
   return cands.size === 1 ? [...cands][0] : '';
 }
+const retiredPortSessions = new Set();
 async function keepaliveOne(key, record) {
+  if (LOGIN_TEST_SESSIONS.get(key) !== record || retiredPortSessions.has(key)) return;
   if (CUSTOMER_PANEL && ['知乎', '凤凰网'].includes(record.plat)) return;
   if (record.mode !== 'human' || record.closing || (CUSTOMER_PANEL && record.form === 'headless')) return;
   if ((LOGIN_TEST_USES.get(key) || 0) > 0 || LOGIN_TEST_ACTIVE.has(record.profile)) return; // 在用中绝不重拉
@@ -552,6 +554,7 @@ async function keepaliveOne(key, record) {
   if (m && Date.now() - m.at < KA_COOLDOWN_MS) return; // 10min 冷却
   const lease = acquireLease('port:' + record.port, { purpose: 'keepalive' });
   if (!lease) return; // 用户同刻在用 → 本轮放弃不计 miss，下轮再试
+  if (LOGIN_TEST_SESSIONS.get(key) !== record || record.closing || retiredPortSessions.has(key)) { releaseLease(lease); return; }
   const miss = why => { const cur = ka.miss.get(key) || { n: 0, at: 0 }; ka.miss.set(key, { n: cur.n + 1, at: Date.now() }); console.error(`[keepalive] revive-failed ${record.plat}@${record.port}: ${why}`); };
   try {
     let port = record.port;
@@ -5972,10 +5975,117 @@ async function l7RenderGrab(url) {
   }
 }
 
+let portCleanupRunning = false;
+const portCleanupBusy = () => live.size || current || L1C.active || l4Active || l4Busy.size ||
+  L4_RECOVERY_ACTIVE.size || accsetOperations || ACC_PROBE_BUSY.size || NB_ING.jobs.size || NB_VRF.running || L8_AUTO.inFlight();
+
+function listeningPorts() {
+  const command = 'Get-NetTCPConnection -State Listen -ErrorAction Stop | Select-Object LocalAddress,LocalPort,OwningProcess | ConvertTo-Json -Compress';
+  return new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile','-NonInteractive','-Command',command],
+    {windowsHide:true,timeout:15000,maxBuffer:1024*1024}, (error, stdout) => {
+      if (error) return reject(error);
+      try { resolve([JSON.parse(stdout || '[]')].flat()); } catch (e) { reject(e); }
+    }));
+}
+function portSessionReferences(key, record) {
+  const account = record.servedAccount;
+  const entries = [...bSetsList(account,'std'), ...bSetsList(account,'nb')];
+  return entries.filter(entry => sessionReferences([entry], (plat, slot, user, pass, acc) =>
+    loginTestKey(plat,slot,user,pass,acc,platformLoginScope(entry,plat))).has(key) ||
+    sessionReferences([entry], loginTestKey).has(key)).map(entry => entry.id);
+}
+function sessionPortStatus(key, record, references) {
+  if (record.port === PORT || record.port === +(process.env.L1_REDIS_PORT || 16379)) return '工作台服务';
+  if ([...LOGIN_TEST_SESSIONS].some(([otherKey,other])=>otherKey!==key &&
+      (other.port===record.port || other.profile===record.profile))) return '多个会话登记共用端口或浏览器';
+  if (references.length) return '投放档引用';
+  if (record.closing || LOGIN_TEST_USES.get(key) || LOGIN_TEST_ACTIVE.has(record.profile) ||
+      ACC_PROBE_BUSY.has(record.plat) || leaseActive('port:' + record.port)) return '会话在用';
+  if (!retiredPortSessions.has(key) && !(record.createdAt < ka.bootAt)) return '本次启动后的会话或草稿';
+  if (record.shared || record.mode === 'automatic' || !String(record.profile || '').startsWith('credtest-')) return '受保护会话';
+  return '';
+}
+async function scanPortCleanup(inventory) {
+  const rows = [];
+  const claimed = new Set();
+  const add = async (record, references, kind, reason, verify) => {
+    const matches = inventory.filter(item => item.LocalPort === record.port);
+    for (const item of matches) claimed.add(item);
+    const pid = record.chromePid;
+    const conflicting = matches.some(item => item.OwningProcess !== pid);
+    if (conflicting || (matches.length && !(await verify()))) reason = '进程归属无法确认';
+    rows.push({port:record.port,pid,platform:record.plat || record.platform,references,kind,
+      listening:matches.length > 0,reason:reason || '可回收',reclaimable:!reason});
+  };
+  for (const [key, record] of LOGIN_TEST_SESSIONS) {
+    if (record.mode === 'automatic') continue;
+    const references = portSessionReferences(key, record);
+    await add(record,references,'session',sessionPortStatus(key,record,references),()=>ownsLoginTestProcess(record));
+  }
+  for (const worker of ACCOUNT_SESSIONS.workerRecords.values()) {
+    if (!inventory.some(item => item.LocalPort === worker.port)) continue;
+    const reason = ACCOUNT_SESSIONS.idleEligible(worker) && !leaseActive('port:' + worker.port) ? '' : '共享执行位尚未达到空闲回收条件';
+    await add(worker,[],'worker',reason,()=>ACCOUNT_SESSIONS.owns(worker,{adopt:false}));
+  }
+  for (const item of inventory) {
+    if (claimed.has(item)) continue;
+    const service = item.LocalPort === PORT ? 'Panel' : item.LocalPort === +(process.env.L1_REDIS_PORT || 16379) ? '本机认证服务' : '';
+    rows.push({port:item.LocalPort,pid:item.OwningProcess,address:item.LocalAddress,kind:service ? 'service' : 'external',
+      platform:service,references:[],listening:true,reason:service ? '工作台服务' : '未登记或外部进程',reclaimable:false});
+  }
+  return rows.sort((a,b)=>a.port-b.port);
+}
+async function closeOwnedPort(record, verify) {
+  if (!(await verify())) return false;
+  const page = await connectSessionBrowser(record.port);
+  try {
+    if (!(await verify())) return false;
+    await page.send('Browser.close').catch(()=>{});
+  } finally { page.close(); }
+  for (let n=0; n<20 && await loginTestAlive(record.port); n++) await new Promise(resolve=>setTimeout(resolve,200));
+  return !(await listeningPorts()).some(item => item.LocalPort === record.port);
+}
+async function reclaimPort(row) {
+  const choice = row.kind === 'session'
+    ? [...LOGIN_TEST_SESSIONS].find(([,r])=>r.port===row.port && r.chromePid===row.pid)
+    : [...ACCOUNT_SESSIONS.workerRecords.values()].find(r=>r.port===row.port && r.chromePid===row.pid);
+  if (!choice || portCleanupBusy()) return '状态已变化';
+  const [key, record] = row.kind === 'session' ? choice : [null,choice];
+  if (key && sessionPortStatus(key,record,portSessionReferences(key,record))) return '会话状态已变化';
+  const keys = ['port:' + row.port, key ? 'accset:' + record.servedAccount : 'session-worker:' + record.profile];
+  const leases = acquireLeases(keys,{purpose:'port-cleanup'});
+  if (!leases) return '端口或会话已占用';
+  try {
+    if (portCleanupBusy() || (key && (LOGIN_TEST_SESSIONS.get(key) !== record ||
+        portSessionReferences(key,record).length || LOGIN_TEST_USES.get(key) || LOGIN_TEST_ACTIVE.has(record.profile))) ||
+        (!key && !ACCOUNT_SESSIONS.idleEligible(record))) return '状态已变化';
+    if (key) record.closing = true;
+    const matches = (await listeningPorts()).filter(item=>item.LocalPort===row.port);
+    if (matches.some(item=>item.OwningProcess!==row.pid)) return '进程归属已变化';
+    const verify = async () => {
+      const owned = key ? await ownsLoginTestProcess(record) : await ACCOUNT_SESSIONS.owns(record,{adopt:false});
+      return owned && !portCleanupBusy() && (key ? !LOGIN_TEST_USES.get(key) &&
+        !LOGIN_TEST_ACTIVE.has(record.profile) && !portSessionReferences(key,record).length
+        : ACCOUNT_SESSIONS.idleEligible(record));
+    };
+    if (matches.length && !(await closeOwnedPort(record,verify)))
+      return '未确认端口释放';
+    if (key) {
+      LOGIN_TEST_SESSIONS.delete(key);
+      retiredPortSessions.delete(key);
+      ka.seenAlive.delete(key);
+      ka.miss.delete(key);
+    } else ACCOUNT_SESSIONS.cancel(record.profile);
+    console.log('[port-cleanup]', JSON.stringify({port:row.port,pid:row.pid,platform:row.platform}));
+    return '';
+  } finally {
+    if (key && LOGIN_TEST_SESSIONS.get(key) === record) delete record.closing;
+    for (const lease of leases) releaseLease(lease);
+  }
+}
 const desktopStopFile = windowsCustomer && process.env.YIFEN_DESKTOP_STOP_FILE;
 const handleDesktopExit = desktopStopFile && desktopExitHandler(PORT,
-  () => live.size || current || L1C.active || l4Active || l4Busy.size || L4_RECOVERY_ACTIVE.size ||
-    accsetOperations || ACC_PROBE_BUSY.size || NB_ING.jobs.size || NB_VRF.running || L8_AUTO.inFlight(),
+  () => portCleanupRunning || portCleanupBusy(),
   busy => fs.writeFileSync(desktopStopFile, busy ? 'busy' : 'idle', {flag:'wx', mode:0o600}));
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
@@ -6104,6 +6214,7 @@ const server = http.createServer((req, res) => {
             holdWorkPort(record.port,null,requestWork);
           }
           accSetsSave(entry,{expectedRevision:body.revision,customer:true,logoutJz:true});
+          if (record && !portSessionReferences(key,record).length) retiredPortSessions.add(key);
           return send(res,200,JSON.stringify({ok:true,sets:bSetsList(account,'std'),nbSets:bSetsList(account,'nb')}),MIME['.json']);
         }
         if (op === 'logout-zh') {
@@ -7430,6 +7541,50 @@ const server = http.createServer((req, res) => {
       if (!Number.isInteger(v) || v < 1 || v > 8) return send(res, 400, JSON.stringify({ error: 'bad-conc', note: '并发池只认 1~8 整数' }), MIME['.json']);
       if (!s7ConcWrite(v)) return send(res, 400, JSON.stringify({ error: 'conc-write-fail' }), MIME['.json']);
       return send(res, 200, JSON.stringify({ ok: true, conc: v }), MIME['.json']);
+    });
+    return;
+  }
+  if (['/api/port-cleanup-available','/api/port-cleanup'].includes(url.pathname) &&
+      !['127.0.0.1','localhost','[::1]'].some(host=>req.headers.host === host + ':' + PORT))
+    return send(res,403,'{}',MIME['.json']);
+  if (req.method === 'GET' && url.pathname === '/api/port-cleanup-available') {
+    return send(res,CUSTOMER_PANEL && process.platform === 'win32' ? 204 : 404,'');
+  }
+  if (url.pathname === '/api/port-cleanup' && ['GET','POST'].includes(req.method)) {
+    if (!CUSTOMER_PANEL || process.platform !== 'win32') return send(res,404,'{}',MIME['.json']);
+    const reply = (status, result) => send(res,status,JSON.stringify(result),MIME['.json']);
+    if (req.method === 'GET') {
+      listeningPorts().then(scanPortCleanup).then(list=>reply(200,{ok:true,list}))
+        .catch(()=>reply(500,{ok:false,note:'无法读取本机监听端口或会话登记'}));
+      return;
+    }
+    if (req.headers['x-workbench-session'] !== 'port-cleanup' || req.headers.origin !== 'http://' + req.headers.host)
+      return reply(403,{ok:false});
+    let raw = '';
+    req.on('data',chunk=>{raw += chunk; if(raw.length > 32000) req.destroy();});
+    req.on('end',async()=>{
+      if (portCleanupRunning || portCleanupBusy()) return reply(409,{ok:false,note:'有操作进行中，请稍后再清理'});
+      portCleanupRunning = true;
+      try {
+        const selected = JSON.parse(raw);
+        if (!Array.isArray(selected)) return reply(400,{ok:false,note:'清理清单无效'});
+        const scan = await scanPortCleanup(await listeningPorts());
+        const results = [];
+        for (const row of scan) {
+          if (!selected.some(item=>item?.port===row.port && item.pid===row.pid && item.kind===row.kind)) continue;
+          let reason = row.reason;
+          if (row.reclaimable) {
+            try { reason = await reclaimPort(row); } catch { reason = '关闭或保存会话登记失败'; }
+          }
+          results.push({port:row.port,ok:!reason,reason});
+        }
+        for (const item of selected) {
+          if (Number.isInteger(item?.port) && !results.some(result=>result.port===item.port))
+            results.push({port:item.port,ok:false,reason:'会话已变化或已关闭'});
+        }
+        return reply(200,{ok:true,results});
+      } catch { return reply(500,{ok:false,note:'无法核对本机监听端口或会话登记'}); }
+      finally { portCleanupRunning = false; }
     });
     return;
   }

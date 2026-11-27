@@ -62,6 +62,7 @@
 //   7. 行文本取 textContent；zsh 双引号内 $ 会被 shell 展开，Vue 表达式走脚本文件
 
 import { loadL4Accounts, verifyL4Aweme } from './acc-set-probe-core.mjs';
+import { findProductByKeyword } from './cl-product-search.mjs';
 import { mediaIds, selectedPool } from './l8-media-pool.mjs';
 import { spawnSync } from 'node:child_process';
 import { createSaveState } from './l4-save-state.mjs';
@@ -1120,6 +1121,7 @@ if (process.env.CL_UI !== '1') {
     //   连续 6 轮（60s）快照零增长（窗内无新行且行时间不前移）→ 提前判「疑似快照停更」快败，不烧满 240s。
     //   行级时间字段=2026-11-11 wyh 9226 @raw 档实测 create_time/update_time；接口 data 无 total 键 → 行数用累计扫描行数。
     const snapNameKey = BOOK_FULL || BOOK;
+    let keywordSearch = Boolean(PRODUCT_ID && BOOK_FULL);
     const TS_KEYS = ['create_time', 'update_time'];
     const tsNum = v => { const n = Date.parse(String(v || '').replace(' ', 'T')); return Number.isFinite(n) ? n : null; };
     let totalFirst = 0, totalLast = 0;      // 首/末轮累计扫描行数
@@ -1140,12 +1142,27 @@ if (process.env.CL_UI !== '1') {
       }
       const grew = newRowsInWindow > 0 || (maxRowTs != null && baseTs != null && maxRowTs > baseTs);
       if (grew) return new Error(`行未进快照（同步延迟/未含本行）——巨量侧在库则等同步后重跑，勿反复重试` + diag);
-      return new Error(`创量快照未同步/停更（EBP→创量平台调度停滞，10-29/11-10 同款）——非 ID 未命中；禁空转轮询、禁立即重跑，见 docs/EXPERIENCE.md 同日条目` + diag);
+      return new Error(`商品查询范围内未找到原商品 ID，且所见记录没有更新；请核对创量商品库中的原商品 ID` + diag);
     };
     // 2026-10-16 作者令「全做」：① 旧实现写死 page:1（循环里从不翻页）→ 库超 100 行时老行永远看不见
     //   （实测 t10=10-11 建的行、t1 更早的行 均落在第 1 页 100 条之外 → 报「无此书」，而 ocean-add 预检精确同名是命中的）
     // ② 去掉 advertiser_ids 过滤 = 作者令「不用考虑账号」，按平台（商品库）取数
     for (let pass = 0; pass < 24 && !prod; pass++) {   // 2026-10-16：8轮×10s；2026-11-11 RCA：加宽 24轮×10s(240s) 救慢同步（取舍见上方窗头注释）
+      if (keywordSearch) {
+        try {
+          const found = await findProductByKeyword(BOOK_FULL, PRODUCT_ID, async params => {
+            const response = await clFetch('/Toutiao/EbpDpa/getProductList', { product_platform_id: +CL_LIB_ID, ...params });
+            extractExactIds(__clRaw, response);
+            return response.list;
+          });
+          prod = found.product;
+          keywordSearch = found.filtered;
+          if (prod) console.log('  [商品] 关键词检索命中原商品 ID');
+        } catch {
+          keywordSearch = false;
+          console.error('  [商品] 关键词查询不可用，继续按原商品库列表核验');
+        }
+      }
       for (let page = 1; page <= 20 && !prod; page++) {
         const pr = await clFetch('/Toutiao/EbpDpa/getProductList', { product_platform_id: +CL_LIB_ID, page, page_size: 100 });
         extractExactIds(__clRaw, pr);   // 修复大数 product_id 精度丢失（JSON.parse 丢尾数）

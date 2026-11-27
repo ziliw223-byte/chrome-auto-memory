@@ -255,12 +255,12 @@ func waitReady(timeout time.Duration, pid int) bool {
 				Ok              bool
 				Port            int
 				Build           string
-				LicenseProtocol int
+				DesktopProtocol int
 				Pid             int
 			}
 			decodeErr := json.NewDecoder(resp.Body).Decode(&v)
 			resp.Body.Close()
-			if resp.StatusCode == 200 && decodeErr == nil && v.Ok && v.Port == 19223 && v.Build != "" && v.LicenseProtocol == 1 && (pid == 0 || v.Pid == pid) {
+			if resp.StatusCode == 200 && decodeErr == nil && v.Ok && v.Port == 19223 && v.Build != "" && v.DesktopProtocol == 1 && (pid == 0 || v.Pid == pid) {
 				return true
 			}
 		}
@@ -270,7 +270,7 @@ func waitReady(timeout time.Duration, pid int) bool {
 }
 
 func openPage() error {
-	url, _ := syscall.UTF16PtrFromString(homeURL + "/license-entry")
+	url, _ := syscall.UTF16PtrFromString(homeURL + "/atelier/customer-showcase.html")
 	result, _, _ := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(0, 0, uintptr(unsafe.Pointer(url)), 0, 0, 1)
 	if result <= 32 {
 		return errors.New("无法打开默认浏览器，请检查 Windows 默认浏览器设置")

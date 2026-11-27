@@ -548,6 +548,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
   <div class="bar">
     <label class="ck"><input type="checkbox" id="confirm"> 我确认执行（写操作）</label>
     <label class="ck" data-ad-submit title="使用本批各行选定的素材直接提交广告"><input type="checkbox" id="autoSubmit"> 直接提交广告</label>
+    <label class="ck" data-ad-submit data-aweme-choice title="本次为每本微链路书重新提交一次橙子首投，同书的目标 CID 共用新页"><input type="checkbox" id="orangeFreshSeed"> 本次重新首投橙子页</label>
     <label data-ad-submit data-aweme-choice>素材组织
       <select id="submitMaterialOrg"><option value="">跟随模板</option></select>
     </label>
@@ -1793,11 +1794,30 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   //   同链重跑仍覆盖（原语义保留），异链互不删；原键只有书名不看链 → 同书先跑 NB 再跑常规会把 NB 结果行删掉
   // 每次运行追加历史，禁止按书名清除已发生事实。
   const selectedRoute = route();
+  const freshSeed = $('#orangeFreshSeed');
+  let orangeFreshBatch = '';
+  if (freshSeed.checked) {
+    if (!autoSubmit || !rows.some(row => row.accSetContext?.route === 'wechat')) {
+      $('#msg').textContent = '重新首投只适用于直接提交广告的微链路书目。';
+      return;
+    }
+    if (running) {
+      $('#msg').textContent = '请等当前投放结束后，再发起新的橙子首投。';
+      return;
+    }
+    orangeFreshBatch = globalThis.crypto?.randomUUID?.();
+    if (!orangeFreshBatch) {
+      $('#msg').textContent = '无法生成本次首投编号，请从本机工作台重新打开 L4。';
+      return;
+    }
+    freshSeed.checked = false;
+  }
 
   for (const row of rows) {
     queuedDispatchRows.add(row);
     const job = {row, confirmReal, autoSubmit, materialOrgId, scheduledAt, selectedRoute,
-      platform:row.plat || plat(), chain:row.chain || chain(), account:row.acc || acc(), materials:materialFields(row)};
+      platform:row.plat || plat(), chain:row.chain || chain(), account:row.acc || acc(), materials:materialFields(row),
+      orangeFreshBatch: row.accSetContext?.route === 'wechat' ? orangeFreshBatch : ''};
     job.orangeBook = orangeDispatchBook(job);
     dispatchQueue.push(job);
   }
@@ -1822,7 +1842,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   }
   const CONC = L4_CONC;
   const runOne = async job => {
-    const {row:r, confirmReal, autoSubmit, materialOrgId, scheduledAt, selectedRoute, platform:P, chain:C, account, materials} = job;
+    const {row:r, confirmReal, autoSubmit, materialOrgId, scheduledAt, selectedRoute, platform:P, chain:C, account, materials, orangeFreshBatch} = job;
     const book = String(r.book || '').trim();
     let id;
     try { id = await L4Queue.claim({ ...r, acc:account }); }
@@ -1847,7 +1867,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
-          l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, materialOrgId, scheduledAt }), signal: ctl.signal });
+          l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, materialOrgId, scheduledAt, ...(orangeFreshBatch && {orangeFreshBatch}) }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
       job.orangePageReady = j?.orangePageReady === true;
     } catch (err){

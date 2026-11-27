@@ -3401,7 +3401,11 @@ function readOrangeBookState(id) {
   try { return orangeStore.read(id); }
   catch (error) { if (error.code!=='ENOENT') throw error; return null; }
 }
-function orangeBookScope(parts,book) {
+function orangeBookScope(parts,book,freshBatch) {
+  if (freshBatch) {
+    const id=orangeScope([...parts,book,'fresh-seed',freshBatch]);
+    return {id,state:readOrangeBookState(id)};
+  }
   const id=orangeScope([...parts,book]), state=readOrangeBookState(id);
   if (state) return {id,state};
   // Older releases keyed by link alone. Only adopt a verified same-book recovery record.
@@ -3429,8 +3433,11 @@ async function runWithOrange(v,opt,record,retrySeed) {
   let session;
   try { session=clSnapshotFor(target); } catch (error) { return {ok:false,error:'orange-session-unavailable',note:error.message}; }
   const {snapshot,login} = session;
-  const {id,state:pinned}=orangeBookScope([opt.acc,poolInstance(parent),parent.id,v.chain,v.platform,login,v.promoteLink],v.book);
-  const seed = seedChoices(parent).find(choice=>choice.key===(pinned?.seedKey || opt.orangeSeedChoice));
+  const {id,state:pinned}=orangeBookScope([opt.acc,poolInstance(parent),parent.id,v.chain,v.platform,login,v.promoteLink],v.book,opt.orangeFreshBatch);
+  const seeds = seedChoices(parent);
+  const seed = pinned?.seedKey || !opt.orangeFreshBatch
+    ? seeds.find(choice=>choice.key===(pinned?.seedKey || opt.orangeSeedChoice))
+    : seeds.find(choice=>choice.cid===parent.orangeSeedCid);
   if (!seed) return {ok:false,error:'orange-seed-invalid',note:'请在 L1 核对当前投放账户的橙子首投 CID'};
   const ids = mediaIds((v.l8Follow?.advertiserIds ? selectedPool(target.pool,v.l8Follow.advertiserIds) : target.pool).map(row=>row.id)).filter(id=>id!==seed.advertiser);
   const entry = deliveryCidEntry(parent,seed.cid);
@@ -3503,7 +3510,10 @@ function recoveryOptions(body,acc) {
   const materialOrgId = windowsCustomer && body.autoSubmit === true ? String(body.materialOrgId || '').trim() : '';
   const c=body.accSetContext;
   const publicContext=c ? Object.fromEntries(['id','acc','chain','platform','instanceId','cid','digest','executionDigest','route','libIn','libId','miniapp'].filter(k=>Object.hasOwn(c,k)).map(k=>[k,k==='libIn'?c[k]===true:String(c[k]??'').slice(0,200)])) : null;
-  return {acc,...(windowsCustomer && body.autoSubmit===true && c?.route==='wechat' && {orangeWorkflow:true}),...(materialOrgId && {materialOrgId}),...(body.scheduledAt !== undefined ? {scheduledAt:body.scheduledAt} : {}),confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
+  const orangeWorkflow = windowsCustomer && body.autoSubmit===true && c?.route==='wechat';
+  const orangeFreshBatch = orangeWorkflow && typeof body.orangeFreshBatch === 'string' &&
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.orangeFreshBatch) ? body.orangeFreshBatch : '';
+  return {acc,...(orangeWorkflow && {orangeWorkflow}),...(orangeFreshBatch && {orangeFreshBatch}),...(materialOrgId && {materialOrgId}),...(body.scheduledAt !== undefined ? {scheduledAt:body.scheduledAt} : {}),confirmReal:body.confirmReal===true,autoSubmit:body.autoSubmit===true,accSet:String(body.accSet||'').trim(),accSetDigest:String(body.accSetDigest||'').trim(),accSetContext:publicContext,route:body.route==='legacy'?'legacy':'zy'};
 }
 async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGroups=null}={}) {
   let row=record;
@@ -3522,7 +3532,7 @@ async function durableL4Run(v,opt,{clientRunId='',record=null,action='',retryGro
         row.input.opt.scheduledAt = opt.scheduledAt;
         L4_RECOVERY.write(row);
       }
-      if (opt.orangeWorkflow && !opt.orangeSeedPlan && !opt.orangeSeedChoice && !row.prepared && !row.resource) {
+      if (opt.orangeWorkflow && !opt.orangeFreshBatch && !opt.orangeSeedPlan && !opt.orangeSeedChoice && !row.prepared && !row.resource) {
         const parent=bSetOf(opt.accSet,opt.acc,v.chain);
         const seed=parent && seedChoices(parent).find(item=>item.cid===parent.orangeSeedCid);
         if (seed) {
@@ -7545,12 +7555,14 @@ const server = http.createServer((req, res) => {
       if (clientRunId.startsWith('orange-seed-')) return send(res,400,JSON.stringify({error:'invalid-client-run-id'}),MIME['.json']);
       if (windowsCustomer && chk.v.promoteLink && body.autoSubmit===true && body.accSetContext?.route!=='wechat')
         return send(res,400,JSON.stringify({error:'orange-seed-required',note:'请从 L1 发送已绑定微链路投放账户的书目'}),MIME['.json']);
+      const opt=recoveryOptions(body,acc);
+      if (body.orangeFreshBatch !== undefined && (!opt.orangeFreshBatch || !chk.v.promoteLink))
+        return send(res,400,JSON.stringify({error:'orange-fresh-batch-invalid',note:'仅支持本次微链路直接投放重新首投，请从 L4 重新发起'}),MIME['.json']);
       const request = { clientRunId, acc, state: 'queued' };
       const track = clientRunId && !l4Requests.has(clientRunId);
       if (track) l4Requests.set(clientRunId, request);
       l4Gate(() => {
         request.state = 'preparing';
-        const opt=recoveryOptions(body,acc);
         if(clientRunId.startsWith('l8-l4-')){
           const replayRound=confirmedReplayRound(L8_AUTO.view(),clientRunId,chk.v,opt);
           if(replayRound)opt.replayRound=replayRound;

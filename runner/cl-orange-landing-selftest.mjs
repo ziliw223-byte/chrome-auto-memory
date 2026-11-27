@@ -271,6 +271,28 @@ try {
   book.book='another'; fixtures.listSeedSites=async()=>sent===3?new Map():new Map([[other,page(other)]]);
   await runFor(changed);
   assert.deepEqual([...dispatches.at(-2).advertisers],['33']);assert.equal(dispatches.at(-1).page.id,other);
+  // An explicit new batch selects today's configured seed even when the row carries an old key.
+  // The old page is present in the baseline. Concurrent targets share the replacement seed.
+  book.book='test';
+  parent.orangeSeedCid='cid-3';
+  const originalSubmit=fixtures.durableL4Run;
+  let replacementSubmits=0;
+  fixtures.durableL4Run=async(_v,options)=>{
+    assert.equal(options.accSetContext.cid,'cid-3');
+    replacementSubmits++;
+    return {ok:true,submitState:{status:'accepted',taskId:'25'}};
+  };
+  const previousPage=new Map([[site,page(site)]]);
+  fixtures.listSeedSites=async()=>replacementSubmits ? new Map([...previousPage,[other,page(other)]]) : previousPage;
+  const replacement={...opt,orangeSeedChoice:'stale',orangeFreshBatch:'12c55474-02ff-4d7c-9acf-ec3384c6c2d1'};
+  const replaced=await Promise.all([runFor(replacement),runFor(replacement)]);
+  assert.ok(replaced.every(result=>result.orangePageReady));
+  assert.equal(replacementSubmits,1);
+  assert.ok(dispatches.slice(-2).every(plan=>plan.seedTaskId==='25' && plan.page.id===other));
+  await runFor(opt);
+  assert.equal(dispatches.at(-1).page.id,site);
+  assert.equal(replacementSubmits,1);
+  fixtures.durableL4Run=originalSubmit;
   // A durable accepted seed and a temporarily unreadable page never dispatch target accounts.
   const before=dispatches.length;
   book.book='unpublished page';

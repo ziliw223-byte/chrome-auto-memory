@@ -24,13 +24,16 @@
       try { action(tx, value => { result = value; }); } catch (error) { tx.abort(); reject(error); }
     });
   }
+  let lastBatchAt = 0;
   async function enqueue(rows) {
     return transaction(['queue'], tx => {
       const store = tx.objectStore('queue');
-      for (const row of rows) {
+      const at = Math.max(Date.now(), lastBatchAt + 1);
+      lastBatchAt = at;
+      for (const [batchIndex,row] of rows.entries()) {
         if (!row || !row.book || !row.nc || !(row.promoteLink || row.page)) throw new Error('队列行缺少 L1 契约');
         const key = keyOf(row), request = store.get(key);
-        request.onsuccess = () => { if (!request.result) store.put({ key, row, state: 'pending', at: Date.now() }); };
+        request.onsuccess = () => { if (!request.result) store.put({ key, row, state: 'pending', at, batchIndex }); };
       }
     });
   }

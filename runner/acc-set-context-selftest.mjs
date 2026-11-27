@@ -169,7 +169,7 @@ check("Douyin NB resolves the configured organization with or without a request 
     assert.equal(env.OCEAN_PREPARED_LIBRARY, "0");
   }
 });
-verifyEntry = { ...verifyEntry, route: "wechat" };
+verifyEntry = { ...verifyEntry, route: "wechat", libIn: true, wechatIngestEnabled: true };
 const wechatWithoutOrg = await verifyScope.verify(verifyBody());
 check("WeChat batch verify requires the organization from the ingest receipt", () => {
   assert.equal(wechatWithoutOrg.error, "ingest-organization-required");
@@ -183,8 +183,10 @@ check("WeChat batch verify passes the receipt organization to the runner", () =>
 });
 
 const { ncWithEdan } = await import('./nc.mjs');
-let selected = { ...b, namingEdan: '自定义-01' };
+const fixtureCids = [{id:'cid-1', identity:'fixture-cid', pool:[{id:'123456'}]}];
+let selected = { ...b, namingEdan: '自定义-01', cids:fixtureCids };
 const ctx = vm.createContext({ CUSTOMER_PANEL:true, windowsCustomer:true, productFeatures:{submitAds:false},
+  l1DeliveryCheck: () => ({ok:true}),
   accSetConfiguredPlatforms: plats => Object.keys(plats), platformLoginConfigured: () => true, systemLoginConfigured: () => true,
   matchesPlatformSessionAnchor: (anchor, record) => anchor === record.identity, ACCOUNT_WORK:{getStore:()=>null}, reserveL1Port:async (_, hold)=>hold(),
   selectedZhTicket: async () => 'fixture-zh-ticket', selectedAppTypeEnv: () => ({}),
@@ -197,7 +199,7 @@ const ctx = vm.createContext({ CUSTOMER_PANEL:true, windowsCustomer:true, produc
   L4_NC_RE: /^(NB)?【T(.+?)-B(.+?)-P(.+?)-PF(.+?)-E(.+?)-FG(.+)】$/,
 });
 vm.runInContext(slice(panel, 'async function runL1Once(', '// 2026-11-09 C·NB 入库段') + slice(panel, 'function l4Validate(', 'async function l4Run(') + slice(panel, 'async function l4Run(v, opt) {', "  const combo = await import('../combo.mjs');") + '\nreturn {ok:true,context:l4Context};\n}\nglobalThis.api = {runL1Once,l4Validate,l4Run};', ctx);
-const rr = await ctx.api.runL1Once('zh', 'B', [{ name: '样例书', id: '' }], true, 'std', 'bid-3', poolInstance(selected));
+const rr = await ctx.api.runL1Once('zh', 'B', [{ name: '样例书', id: '' }], true, 'std', 'bid-3', poolInstance(selected), ['cid-1']);
 check('panel emits public execution context for actual selected set', () => { assert.equal(rr.results[0].accSetContext.digest, linkDigest(selected, '知乎')); assert.equal(readRunContext(sent[0]).entry.plats.知乎.recharge.id, 'rcid-bid-3'); assert(!JSON.stringify(rr).includes('fixture-secret')); });
 check('customer L1 output uses the chosen text only in the naming-code E segment', () => {
   assert.equal(rr.results[0].contract.命名码, '【T样例-B样例书-P知乎-PF短-E自定义-01-FG123】');
@@ -264,22 +266,22 @@ check('actual L4 gate accepts matching L1 digest', () => assert.equal(accepted.c
 selected = structuredClone(b); selected.plats.知乎.miniapp = 'changed-after-L1';
 const rejected = await ctx.api.l4Run(validated.v, { acc: 'B', confirmReal: true, accSet: 'bid-3', accSetDigest: cb.public.digest, accSetContext: cb.public });
 check('actual L4 gate rejects changed set before allocation', () => assert.equal(rejected.error, 'acc-set-context-changed'));
-selected = {...entry('bid-4'),deliveryPreset:b.deliveryPreset}; selected.plats.七猫 = { ...selected.plats.知乎 };
+selected = {...entry('bid-4'),deliveryPreset:b.deliveryPreset,cids:fixtureCids}; selected.plats.七猫 = { ...selected.plats.知乎 };
 ctx.L1_PLATS.qm = { name: '七猫', runner: 'qm-run1.mjs', pkey: null, env: acc => ({ ACCOUNT: acc }), timeout: 100 };
 const qmBefore = sent.length;
-await ctx.api.runL1Once('qm', 'B', [{ name: '七猫fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected));
+await ctx.api.runL1Once('qm', 'B', [{ name: '七猫fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected), ['cid-1']);
 check('actual QM dispatch uses verified scratch port, cache key and anchor', () => { assert.equal(sent.length, qmBefore + 1); assert.equal(sent.at(-1).QM_PORT, '45001'); assert.equal(sent.at(-1).L1_PROBE_SESSION, 'fixture-session'); assert.equal(sent.at(-1).QM_ID_ANCHOR, 'fixture'); });
 ctx.selectedSession = async () => ({ ok: true, port: 45001, session: 'fixture-session', record: { profile: 'credtest-fixture', identity: 'other-identity' } });
-const qmWrong = await ctx.api.runL1Once('qm', 'B', [{ name: '七猫fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected));
+const qmWrong = await ctx.api.runL1Once('qm', 'B', [{ name: '七猫fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected), ['cid-1']);
 check('QM old identity HTTP 200 cannot dispatch new set', () => { assert.equal(qmWrong.error, 'account-mismatch'); assert.equal(sent.length, qmBefore + 1); });
 selected.plats.点众 = { slots: { A: { ...selected.plats.知乎, idAnchor: '100001' }, B: { ...selected.plats.知乎, idAnchor: '100002' } } };
 ctx.L1_PLATS.dz = { name: '点众', runner: 'dz-run1.mjs', pkey: null, env: acc => ({ ACCOUNT: acc }), timeout: 100 };
 ctx.selectedSession = async (platform, account, node, slot) => ({ ok: true, port: slot === 'A' ? 45021 : 45022, session: 'fixture-slot-' + slot, record: { identity: slot === 'A' ? '100001' : '100002' } });
-await ctx.api.runL1Once('dz', 'B', [{ name: '点众fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected));
+await ctx.api.runL1Once('dz', 'B', [{ name: '点众fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected), ['cid-1']);
 check('actual DZ dispatch binds both independent slot sessions and admin IDs', () => { const env = sent.at(-1); assert.equal(env.DZ_PORT_A, '45021'); assert.equal(env.DZ_PORT_B, '45022'); assert.equal(env.DZ_ID_ANCHOR_A, '100001'); assert.equal(env.DZ_ID_ANCHOR_B, '100002'); assert.notEqual(env.DZ_VERIFIED_SESSION_A, env.DZ_VERIFIED_SESSION_B); });
 const dzCount = sent.length;
 ctx.selectedSession = async () => ({ ok: true, port: 45021, session: 'swapped-slot', record: { identity: '100001' } });
-const dzWrong = await ctx.api.runL1Once('dz', 'B', [{ name: '点众fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected));
+const dzWrong = await ctx.api.runL1Once('dz', 'B', [{ name: '点众fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected), ['cid-1']);
 check('swapped DZ slot identity refuses before any business spawn', () => { assert.equal(dzWrong.error, 'account-mismatch'); assert.equal(sent.length, dzCount); });
 // Actual row display and inbox conversion preserve the L1 context after the active UI selection changes.
 const jz = read('panel/jz1.html'), l4 = read('panel/l4.html');

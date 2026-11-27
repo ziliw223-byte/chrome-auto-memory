@@ -24,14 +24,14 @@ export async function openClHttp(snapshot,login,request=fetch) {
     if (snapshot.local.qf_token) headers['Qf-Access-Token']=snapshot.local.qf_token;
     if (envelopeFamily) headers['Content-Encoding']='gzip';
     const response=await request(endpoint.href,{method,headers,body,redirect:'error',signal:AbortSignal.timeout(ms)});
-    if (!response.ok) throw Error('创量接口 HTTP '+response.status);
+    if (!response.ok) throw Object.assign(Error('创量接口 HTTP '+response.status), {clHttpStatus:response.status});
     return response.text();
   }
   function unwrap(raw) {
     const result=JSON.parse(raw,(_key,value,context)=>
       Number.isInteger(value) && !Number.isSafeInteger(value) ? context.source : value);
     if (!Number.isInteger(result?.code)) throw Error('创量接口缺业务回执');
-    if (result.code!==0) throw Object.assign(Error(String(result.message || result.msg || '创量未受理')+'（'+result.code+'）'),{rejected:true});
+    if (result.code!==0) throw Object.assign(Error(String(result.message || result.msg || '创量未受理')+'（'+result.code+'）'),{rejected:true,clBusinessCode:result.code});
     return result.data;
   }
   async function post(route,body) { return unwrap(await rawPost(route,JSON.stringify(body))); }

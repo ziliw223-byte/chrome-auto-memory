@@ -1,6 +1,6 @@
 // One read-only scope resolver for L4 allocation, state and reset. Dependencies are explicit;
 // this module never reads the registry, creates a pool file or changes process.env.
-import { eligibleAwemes } from './aweme-axis.mjs';
+import { checkedWechatAwemeIds, eligibleAwemes, MIN_WECHAT_AWEMES } from './aweme-axis.mjs';
 import path from 'node:path';
 import { poolStorageKey } from './acc-set-context.mjs';
 
@@ -8,6 +8,18 @@ function reject(code, note) {
   const error = new Error(`${code}: ${note}`);
   error.code = code;
   throw error;
+}
+
+export function deliveryAwemeSelection(entry) {
+  if (entry?.route !== 'wechat' || !entry.cid || entry.cid === entry.orangeSeedCid) return null;
+  const count = Array.isArray(entry.selectedAwemeIds) ? new Set(entry.selectedAwemeIds).size : 0;
+  try {
+    return checkedWechatAwemeIds(entry.selectedAwemeIds, entry.awemeBindings, entry.pool.map(row => row.id));
+  } catch {
+    const reason = count === 0 ? '尚未保存抖音号' : count < MIN_WECHAT_AWEMES
+      ? `仅保存 ${count} 个抖音号` : `已保存 ${count} 个抖音号，所选号码未通过共同授权校验`;
+    reject('wechat-aweme-selection-required', `后续投放 CID ${entry.cid}：${reason}。请到「后续投放设置」加载并保存至少 ${MIN_WECHAT_AWEMES} 个共同授权的抖音号。`);
+  }
 }
 
 export function resolveL4LedgerScope(input = {}, dependencies = {}) {
@@ -44,6 +56,8 @@ export function resolveL4LedgerScope(input = {}, dependencies = {}) {
     if (entry.awemeBindings || dependencies.requireBindings) {
       const ids = input.advertiserIds || entry.pool.map(row => row.id);
       combo.boundAxis = eligibleAwemes(entry.awemeBindings, ids);
+      const selected = deliveryAwemeSelection(entry);
+      if (selected) combo.boundAxis = combo.boundAxis.filter(row => selected.has(row.id));
       combo.axis = combo.boundAxis.map(row => row.name);
       combo.exclude = [];
     }

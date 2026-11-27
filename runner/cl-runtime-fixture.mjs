@@ -3,6 +3,16 @@ import { buildThin } from './cfg2thin.mjs';
 const copy = value => JSON.parse(JSON.stringify(value));
 const invalid = code => { throw Object.assign(new Error('submit-config-invalid:' + code), { exit: 4 }); };
 const present = value => value !== undefined && value !== null && String(value).trim() !== '';
+// Strategy details may carry the scalar rule, per-account rules, or both.
+export function projectNamingRules(config) {
+  const rules = config.namingRule == null ? [] : [config.namingRule];
+  const list = config.namingRuleConfig?.list;
+  if (Array.isArray(list)) rules.push(...list);
+  if (!rules.length || rules.some(rule => !rule || typeof rule !== 'object' || Array.isArray(rule))) {
+    throw new Error('template-project-naming-invalid');
+  }
+  return rules;
+}
 function splitPromotionLink(link) {
   const separator = link.indexOf('?');
   return separator === -1

@@ -13,7 +13,7 @@
 //
 // 契约（与 fq-create1 逐键一致）：stdout 单行中文 JSON {书名/命名码/推广ID/推广链接/首个付费章/标号/男女频}，日志全 stderr。
 // 退出码：0 成功 / 2 连接·签名·写入·回查异常 / 3 未登录 / 4 回传或充值模板候选未命中 / 5 无可用精确同名本（含 ID 反查失败）
-//         / 6 无应用 / 8 付费节点越界停问（≥12h 放行重建、<12h 回放复用；FQ_REUSE=1 强制回放）
+//         / 6 无应用 / 8 付费节点越界停问（≥30min 放行重建、<30min 回放复用；FQ_REUSE=1 强制回放）
 // env：FQ_BOOK_ID / FQ_REUSE / FQ_DRY / FQ_MARK / FQ_APP_NAME / FQ_CB_NAME / FQ_RC_NAME / FQ_LINK_NAME /
 //      FQ_TOTAL_PRICE / FQ_KW_PRICE / FQ_GENDER / FQ_FIRST_PAID / FQ_OPERATOR?（取 holder()）/ FQ_PORT /
 //      FQ_ROUNDS(6) / FQ_MAX_PAGE(12) / FQ_PAYNODE_CSV / FQ_BUDGET_S(540) / L1_CHAIN(std|nb)
@@ -27,7 +27,7 @@ import { holder, edan, portOf, acc, isB, miniappOf, assertDNotRunning, FQ_C, cha
 import { l1Callback, l1Recharge } from './l1-params.mjs';
 // 2026-11-13 C·常规 cid-2 双档（spec §3 #1b/#4/#5）：单源=account.chanSfx()（同判据：C + 非nb + L1_ACC_SET=cid-2）
 //   ① _cInj 的 CB/RC 两键改取 std2（否则 env 注入把 std2 静默遮蔽=错值建链不报错）
-//   ② 链名尾拼 -c2（防与 C·NB 同名被 12h 预检互吞）③ handoff 文件名加 c2 分键（防同书跨池回放错契约）
+//   ② 链名尾拼 -c2（防与 C·NB 同名被 30min 预检互吞）③ handoff 文件名加 c2 分键（防同书跨池回放错契约）
 const CID2 = chanSfx() === '-c2';
 import { L1_DUP_WIN_MS } from './l1dup.mjs';
 assertDNotRunning('fq-api2');
@@ -86,7 +86,7 @@ let HF = '';
 const bakeNames = () => {
   LINK_NAME_RAW = process.env.FQ_LINK_NAME || `${E段}-${OPERATOR}-${BOOK}${chanSfx()}`; // 2026-11-13 cid-2 尾标 -c2（cid-1/NB/A/B 恒空=零扰动）
   LINK_NAME = sanitizeName(LINK_NAME_RAW);
-  HF = path.join(TMP, `fq-handoff-${acc()}-${CHAIN_NB ? 'nb-' : ''}${CID2 ? 'c2-' : ''}${BOOK}.json`); // 2026-11-13 cid-2 handoff 分键（防同书跨池 12h 回放错契约）
+  HF = path.join(TMP, `fq-handoff-${acc()}-${CHAIN_NB ? 'nb-' : ''}${CID2 ? 'c2-' : ''}${BOOK}.json`); // 2026-11-13 cid-2 handoff 分键（防同书跨池 30min 回放错契约）
 };
 
 // ── 0) handoff 回放（与 fq-create1 逐语义一致）──
@@ -112,10 +112,10 @@ const preflight = async () => {
   if (fs.existsSync(hfPrev)) {
     const ageMs = Date.now() - fs.statSync(hfPrev).mtimeMs;
     if (ageMs < L1_DUP_WIN_MS) {
-      console.error(`  [12h窗] 《${BOOK}》上次 handoff 距今仅 ${(ageMs / 3600e3).toFixed(1)}h（<12h）→ 自动复用（回放契约）`);
-      await replayHandoff('12h窗内自动复用');
+      console.error(`  [30min窗] 《${BOOK}》上次 handoff 距今仅 ${(ageMs / 3600e3).toFixed(1)}h（<30min）→ 自动复用（回放契约）`);
+      await replayHandoff('30min窗内自动复用');
     } else {
-      console.error(`  [12h窗] 上次 handoff 距今 ${(ageMs / 3600e3).toFixed(1)}h ≥12h → 放行重建（旧链保留）`);
+      console.error(`  [30min窗] 上次 handoff 距今 ${(ageMs / 3600e3).toFixed(1)}h ≥30min → 放行重建（旧链保留）`);
     }
   }
 };
@@ -484,7 +484,7 @@ const handoff = {
   采集于: new Date().toISOString(),
 };
 if (DRY) {
-  console.error(`  【DRY 档】不落 handoff（防污染 12h 防重判据）；内容: ${JSON.stringify(handoff).slice(0, 400)}…`);
+  console.error(`  【DRY 档】不落 handoff（防污染 30min 防重判据）；内容: ${JSON.stringify(handoff).slice(0, 400)}…`);
 } else {
   fs.mkdirSync(TMP, { recursive: true });
   fs.writeFileSync(HF, JSON.stringify(handoff, null, 2));

@@ -50,7 +50,7 @@ try {
     const ticket=path.join(dir,oldKey+'.json');
     fs.writeFileSync(ticket,'fixture');
     const route = vm.runInContext('(async function(body){const op=body.op;'+
-      section(panel,"if (op === 'logout-zh') {","if (op === 'save-cid') {")+'})',ctx);
+      section(panel,"if (op === 'logout-zh') {","if (op === 'rename-cid') {")+'})',ctx);
     let result;
     const status={}, lamp={replaceChildren(...children){this.children=children;},appendChild(node){this.children.push(node);}};
     const ui=vm.createContext({confirm:()=>true,L1_INITIALIZING:'',deliveryAction:false,running:false,B_SETS:[entry],B_NB_SETS:[],

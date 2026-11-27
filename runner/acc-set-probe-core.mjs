@@ -31,6 +31,56 @@ export async function scanPages(call, route, params = {}, { maxPages = 500, stop
   throw new Error('pagination-limit-incomplete');
 }
 const accountParams = { companys: [], advertiser_type: 1, advertiser_status: 1, grant_type: '2', media_project_id: '', media_type: 'toutiao', total_count: 0, order_field: 'company', order_type: 'asc', service_ids: [], search_field: 'advertiser_id', search_keyword: '', search_type: 'like', 'Not-Reset-MediaAccount-Conn': true };
+// Use groups of 50, the batch size verified against Media/Account/getList.
+export async function loadL4Accounts(ids, post) {
+  if (!ids.length || ids.some(id => !/^[1-9]\d*$/.test(id)) || new Set(ids).size !== ids.length)
+    throw Error('媒体账户 ID 无效或重复');
+  const found = new Map();
+  async function search(group) {
+    const reply = await post('/Media/Account/getList', { ...accountParams, page: 1, page_size: 100, search_keyword: group.join(',') });
+    for (const row of responseRows(reply).rows) {
+      const id = String(row.advertiser_id);
+      if (!group.includes(id)) continue; // The endpoint uses a "like" filter.
+      if (found.has(id)) throw Error('创量返回重复媒体账户 ID：' + id);
+      if (!row.media_account_id || !row.advertiser_nick) throw Error('创量媒体账户资料不完整：' + id);
+      found.set(id, row);
+    }
+  }
+  for (let i = 0; i < ids.length; i += 50) {
+    const group = ids.slice(i, i + 50);
+    await search(group);
+    if (group.length > 1) {
+      for (const id of group.filter(id => !found.has(id))) await search([id]);
+    }
+  }
+  const missing = ids.filter(id => !found.has(id));
+  if (missing.length) throw Error('创量未返回媒体账户 ID：' + missing.join(','));
+  return ids.map(id => found.get(id));
+}
+
+// A multi-advertiser search merges identical aweme IDs, so scope every fresh authorization check to one owner.
+export async function verifyL4Aweme(ids, boundId, post, progress = () => {}) {
+  if (!ids.length || !boundId) throw Error('广告账户或抖音号缺失');
+  let first;
+  for (let i = 0; i < ids.length; i += 4) {
+    const group = ids.slice(i, i + 4);
+    const results = await Promise.allSettled(group.map(async id => {
+      const reply = await post('/Toutiao/Tools/getIesAccountSearch', {
+        advertiser_ids: [String(id)], refresh_cache: 1, search_field: 'aweme_name', search_keyword: '', search_type: 'like',
+      }, { timeoutMs: 90000 });
+      const hit = responseRows(reply).rows.find(row => String(row.aweme_id) === boundId &&
+        (row.advertiser_id == null || String(row.advertiser_id) === String(id)) &&
+        (row.auth_status == null || ['AUTHRIZED', 'AUTHORIZED'].includes(row.auth_status)));
+      if (!hit) throw Error('广告账户 ' + id + ' 未核验到所选抖音号 ' + boundId + ' 的有效授权，请检查投放设置');
+      return hit;
+    }));
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    first ??= results[0].value;
+    progress(i + group.length, ids.length);
+  }
+  return first;
+}
 export async function runSetProbe(kind, input, call) {
   if (kind === 'accounts') {
     if (!Array.isArray(input) || !input.length) throw new Error('pool-empty');

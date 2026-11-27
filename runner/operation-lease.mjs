@@ -44,7 +44,19 @@ export function leasePrefixActive(prefix, { dir = DEFAULT_DIR } = {}) {
   if (!fs.existsSync(dir)) return false;
   return fs.readdirSync(dir).filter(name => name.endsWith('.lock')).some(name => { const key = decodeURIComponent(name.slice(0, -5)); return key.startsWith(prefix) && leaseActive(key, { dir }); });
 }
-export function acquireLease(key, { dir = DEFAULT_DIR, purpose = '' } = {}) {
+export function acquireLease(key, { dir = DEFAULT_DIR, purpose = '', onBlocked } = {}) {
+  const blocked = (reason, owner = null, error = null) => {
+    try {
+      onBlocked?.({
+        key, reason, errorCode: error?.code || null,
+        requesterPid: process.pid, ownerPid: owner?.pid ?? null,
+        ownerIsRequester: owner ? owner.pid === process.pid : null,
+        ownerAt: Number.isFinite(owner?.at) ? owner.at : null,
+        ownerAlive: owner ? alive(owner.pid) : null,
+      });
+    } catch { /* Diagnostic failures must not affect lease acquisition. */ }
+    return null;
+  };
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const lock = location(key, dir);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -52,12 +64,13 @@ export function acquireLease(key, { dir = DEFAULT_DIR, purpose = '' } = {}) {
     catch (e) {
       if (e.code !== 'EEXIST') throw e;
       const reaper = lock + '.reaping';
-      try { fs.mkdirSync(reaper, { mode: 0o700 }); } catch { return null; }
+      try { fs.mkdirSync(reaper, { mode: 0o700 }); } catch (error) { return blocked('reaper-create-failed', onBlocked ? readOwner(lock) : null, error); }
       try {
         // Re-read only after owning the reaper: another reaper cannot rename a live successor.
         const o = readOwner(lock);
-        if (!o || ownerActive(o)) return null;
-        try { fs.renameSync(lock, lock + '.dead-' + randomUUID()); } catch { return null; }
+        if (!o) return blocked('owner-missing-or-invalid');
+        if (ownerActive(o)) return blocked('owner-active-or-unverified', o);
+        try { fs.renameSync(lock, lock + '.dead-' + randomUUID()); } catch (error) { return blocked('stale-lock-rename-failed', o, error); }
       } finally { fs.rmSync(reaper, { recursive: true, force: true }); }
       continue;
     }
@@ -67,7 +80,7 @@ export function acquireLease(key, { dir = DEFAULT_DIR, purpose = '' } = {}) {
     own.set(lease.token, lease);
     return lease;
   }
-  return null;
+  return blocked('acquire-attempts-exhausted', onBlocked ? readOwner(lock) : null);
 }
 export function ownsLease(lease) { return !!lease && readOwner(lease.lock)?.token === lease.token && lease.pid === process.pid; }
 export function releaseLease(lease) {

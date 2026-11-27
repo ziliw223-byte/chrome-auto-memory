@@ -2,7 +2,7 @@
 // Pure fixtures: no filesystem writes, registry reads, process spawn, Chrome or network.
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { resolveL4LedgerScope } from './l4-ledger-scope.mjs';
+import { deliveryAwemeSelection, resolveL4LedgerScope } from './l4-ledger-scope.mjs';
 
 let checks = 0;
 const check = (name, work) => { work(); checks++; };
@@ -27,6 +27,20 @@ const defaults = (acc, chain) => {
 const dependencies = { root, servedAccounts: ['A', 'B'], comboFiles: defaults,
   lookup: (id, acc, chain) => { calls.push(['lookup', id, acc, chain]); return registry.find(e => e.id === id && e.acc === acc && e.chain === chain) || null; } };
 const scope = (input, overrides = {}) => resolveL4LedgerScope(input, { ...dependencies, ...overrides });
+
+check('WeChat target explains missing, insufficient and unauthorized selections; seed is exempt', () => {
+  const awemes = Array.from({length:6}, (_, index) => ({id:String(index+1), name:'fixture'}));
+  const ids = awemes.map(row => row.id);
+  const target = { route:'wechat', cid:'cid-3', orangeSeedCid:'cid-7', pool:[{id:'1'},{id:'2'}],
+    awemeBindings:{1:awemes, 2:awemes} };
+  const verify = (selectedAwemeIds, message) => assert.throws(() => deliveryAwemeSelection({...target, selectedAwemeIds}),
+    error => error.code === 'wechat-aweme-selection-required' && /CID cid-3/.test(error.message) && message.test(error.message));
+  verify(undefined, /尚未保存/);
+  verify(ids.slice(0, 5), /仅保存 5 个/);
+  verify([...ids.slice(0, 5), '7'], /未通过共同授权校验/);
+  assert.deepEqual(deliveryAwemeSelection({...target, selectedAwemeIds:ids}), new Set(ids));
+  assert.equal(deliveryAwemeSelection({...target, cid:'cid-7'}), null);
+});
 
 check('default std preserves exact chain and never queries the registry', () => {
   calls.length = 0;

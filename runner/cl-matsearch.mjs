@@ -9,7 +9,7 @@
 //
 // stdout=单行 JSON；进度日志全在 stderr。
 // 退出码：0 成功（含 found:false）／1 连接或用法／2 接口失败／3 未登录
-import { materialSearchBody } from './cl-material-query.mjs';
+import { materialSearchBody, searchBookMaterials } from './cl-material-query.mjs';
 import { searchLocalGroups, carouselLookup } from './cl-carousel.mjs';
 import { buildMaterialEntry } from './cl-submit-api.mjs';
 
@@ -82,7 +82,16 @@ const pickLite = r => ({
 //   匹配来源三类（2026-11-20 作者验收口径）：组名=书名（file_name 等值）/ 组名含KW（含检索词）/ 组名含SUBJ（含书名主体）。
 //   SUBJ=书名去《》与标点主体（同 L6「书名主体」口径方向）；-10002 硬闸（会话失效禁判 0 条）；分页扫全 + 索引延迟重试。
 let out;
-if (mode.startsWith('carousel-')) {
+if (process.env.CL_MAT_ALL_PAGES === '1' && ['search','group','carousel-search'].includes(mode)) {
+  try {
+    out = await searchBookMaterials(async (route, body) => {
+      const result = J(await apiPost(route, body));
+      if (![0,200].includes(result?.code)) throw Object.assign(Error(result?.message || '创量素材检索失败'), {exit:result?.code === -10002 ? 3 : 2});
+      return result.data ?? result.body?.data;
+    }, mode === 'carousel-search' ? 'carousel' : 'ordinary', mode, kwArg, dayArg || '');
+    if (mode === 'search' && process.env.CL_MAT_IMG_FILTER !== '0') out.candidates = out.candidates.filter(r => r.material_type === 'video');
+  } catch (error) { console.error(error.message); ws.close(); process.exit(error.exit || 2); }
+} else if (mode.startsWith('carousel-')) {
   try {
     out = await carouselLookup(async body => {
       const reply = await apiPost('/Toutiao/Carousel/list', body, true);
@@ -165,5 +174,5 @@ if (mode.startsWith('carousel-')) {
   } catch (error) { console.error(error.message); ws.close(); process.exit(error.exit || 2); }
 }
 
-console.log(JSON.stringify(out));
+await new Promise(resolve => process.stdout.write(JSON.stringify(out) + '\n', resolve));
 ws.close(); process.exit(0);

@@ -35,7 +35,7 @@
 //   FQ_COND_WAIT=0     条件等待逃生位：全部条件等待回退为原固定 sleep（缺省=2026-11-05 提速档）
 // 退出码: 0 成功 / 2 连接·页面·写入异常 / 3 未登录 / 4 表单候选未命中（回传/充值模板等）停问 /
 //         5 无精确同名候选 / 6 应用清单无目标应用 /
-//         7 防重复：同书 12h 内已跑过 / ~~8 付费节点章节越界~~（2026-11-10 CSV 退出 L1 后不再产生）
+//         7 防重复：同书 30min 内已跑过 / ~~8 付费节点章节越界~~（2026-11-10 CSV 退出 L1 后不再产生）
 // stdout: 单行中文契约 JSON（进度日志全 stderr，禁混）
 // ─────────────────────────────────────────────────────────────────────────────
 import fs from 'node:fs';
@@ -49,7 +49,7 @@ import { l1Callback, l1Recharge, l1Chain, l1Deploy } from './l1-params.mjs'; // 
 //   ① _cInj CB/RC 改取 std2（防 env 遮蔽）② 链名尾标 -c2 ③ handoff 加 c2 分键
 const CID2 = chanSfx() === '-c2';
 import { customerMode } from './account-params.mjs'; // 2026-11-09 客户机按链定价（作者拍板「小改跑手按链取值」）：缺值停问禁回落作者值
-import { L1_DUP_WIN_MS } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗
+import { L1_DUP_WIN_MS } from './l1dup.mjs'; // 2026-11-02 作者令·L1 30min 统一防重窗
 import { readRunContext, handoffIdentity, handoffIdentityMatches } from './acc-set-context.mjs';
 import { hardRestartPort, diagCdp } from './cdp-heal.mjs'; // 2026-11-09 搜书段 renderer 死亡自愈（qm-run1/cl-run4 先例接线；徐丹妮机实证搜书长翻页途中 renderer 反复被压死）
 import { bSetLoginCred } from './acc-sets.mjs'; // 2026-11-15 P2 掉登自愈（作者裁定2/6）：档账号密码两值齐 → 自动重登覆盖；缺=不接管走原 exit 3 人工路
@@ -184,8 +184,8 @@ const bakeNames = () => {
 };
 
 // ── 0) handoff 回放（复用既有链契约，零写入：不重跑浏览器、不建链、不改价）──────────
-//    两个入口共用：① FQ_REUSE=1 显式复用档（2026-10-26 作者令「补L2，L4」，不看 12h 窗）
-//                  ② 2026-11-02 作者令·L1 12h 统一防重窗：同链 handoff mtime <12h 自动回放
+//    两个入口共用：① FQ_REUSE=1 显式复用档（2026-10-26 作者令「补L2，L4」，不看 30min 窗）
+//                  ② 2026-11-02 作者令·L1 30min 统一防重窗：同链 handoff mtime <30min 自动回放
 //    链分键：std=fq-handoff-<acc>-<书>.json ／ nb=fq-handoff-<acc>-nb-<书>.json（NB/常规互不相通）
 const replayHandoff = async (why) => {
   const hf0 = HF;
@@ -200,32 +200,32 @@ const replayHandoff = async (why) => {
   console.log(JSON.stringify({ 书名: BOOK, 命名码: namingCode, 推广ID: String(h.推广ID), 推广链接: String(h.推广链接), 首个付费章: String(h.首个付费章 || '1'), 标号: String(h.标号 || '2'), 男女频: String(h.男女频 || '女频') }));
   // 2026-10-30 根治：stdout=管道异步写，写完契约立即 exit(0) 会截断未刷出的缓冲 → 等排空再退（同 zh-api/jz-api 口径）。
   // 2026-11-02 二修（冒烟实锤）：原 `write('', () => exit(0))` 只是**排队**退出，回放返回后闸后续代码还会继续跑
-  //   （实测打出「≥12h 放行重建」+ 付费节点表日志才被 exit 截停）→ 改 await 排空后**函数内确定性 exit**，绝不返回。
+  //   （实测打出「≥30min 放行重建」+ 付费节点表日志才被 exit 截停）→ 改 await 排空后**函数内确定性 exit**，绝不返回。
   await new Promise(res => process.stdout.write('', res));
   process.exit(0);
 };
-// ── 0.5) 预检段（审题日志 + FQ_REUSE 复用档 + 12h 统一防重窗）──────────────────────
+// ── 0.5) 预检段（审题日志 + FQ_REUSE 复用档 + 30min 统一防重窗）──────────────────────
 //   书名已知 → 本处原位即跑（旧行为零变化）；纯ID行 → 书名反查后调用（见下方「ID 反查书名」段）
 const preflight = async () => {
   bakeNames();
   if (HANDOFF_IDENTITY && !fs.existsSync(HF)) {
     const legacy = path.join(TMP, `fq-handoff-${acc()}-${CHAIN_NB ? 'nb-' : ''}${CID2 ? 'c2-' : ''}${BOOK}.json`);
-    if (fs.existsSync(legacy) && Date.now() - fs.statSync(legacy).mtimeMs < L1_DUP_WIN_MS) await die(2, '旧格式handoff缺可验证来源，12h内禁止静默复用或重复建链');
+    if (fs.existsSync(legacy) && Date.now() - fs.statSync(legacy).mtimeMs < L1_DUP_WIN_MS) await die(2, '旧格式handoff缺可验证来源，30min内禁止静默复用或重复建链');
   }
   console.error(`审题: 书=《${BOOK}》 端口=${PORT} 应用=${APP_NAME} 链=${process.env.L1_CHAIN === 'nb' ? 'NB(充值=抖汐-xzl)' : '常规'} 链名=${LINK_NAME} 回传=${CB_NAME} 充值=${RC_NAME} ${DRY ? '【零写入 DRY 档】' : '【真写档】'}`);
   if (LINK_NAME !== LINK_NAME_RAW) console.error(`  ⚠️ 链名已按平台规则清洗（去非法字符）: ${LINK_NAME_RAW} → ${LINK_NAME}`);
   if (process.env.FQ_REUSE === '1') await replayHandoff('复用档');
-  // ── 12h 统一防重窗（2026-11-02 作者令，真源 runner/l1dup.mjs）────────────────
-  //    原「<12h exit 7 阻断」废除 → <12h 自动回放契约复用；≥12h → 放行重建（旧链保留）。
+  // ── 30min 统一防重窗（2026-11-02 作者令，真源 runner/l1dup.mjs）────────────────
+  //    原「<30min exit 7 阻断」废除 → <30min 自动回放契约复用；≥30min → 放行重建（旧链保留）。
   //    判据=handoff 文件 mtime（恒可解析，无保守分支；DRY 档不落 handoff 故不影响判据）。
   const hfPrev = HF;
   if (fs.existsSync(hfPrev)) {
     const ageMs = Date.now() - fs.statSync(hfPrev).mtimeMs;
     if (ageMs < L1_DUP_WIN_MS) {
-      console.error(`  [12h窗] 《${BOOK}》上次 handoff 距今仅 ${(ageMs / 3600e3).toFixed(1)}h（<12h）→ 自动复用（回放契约；原 exit 7 阻断 2026-11-02 废除）`);
-      await replayHandoff('12h窗内自动复用');   // 确定性 exit，不返回
+      console.error(`  [30min窗] 《${BOOK}》上次 handoff 距今仅 ${(ageMs / 3600e3).toFixed(1)}h（<30min）→ 自动复用（回放契约；原 exit 7 阻断 2026-11-02 废除）`);
+      await replayHandoff('30min窗内自动复用');   // 确定性 exit，不返回
     } else {
-      console.error(`  [12h窗] 上次 handoff 距今 ${(ageMs / 3600e3).toFixed(1)}h ≥12h → 放行重建（旧链保留）`);
+      console.error(`  [30min窗] 上次 handoff 距今 ${(ageMs / 3600e3).toFixed(1)}h ≥30min → 放行重建（旧链保留）`);
     }
   }
 };
@@ -560,7 +560,7 @@ const bodyOf = async i => String(await _sc.evalJS(`(window.__FQCAP[${i}] && wind
 // ── 2026-11-09 纯ID行档（作者令「单行只输入id → 默认走id搜索」）：BOOK 空 → 按 FQ_BOOK_ID 详情接口反查书名 ──
 //   详情页 detail?id=<id> 只读导航 → content/book/detail 签名回包取 book_name（与 §5 详情段取 genre 同源）；
 //   签名回包缺名 → 裸 fetch 兜底（同 genre 兜底口径）；都取不到 → exit 5 停问（禁拿 ID 当书名编造）。
-//   反查成功 → 补跑预检段（FQ_REUSE 复用档 / 12h 防重窗 / 链名·handoff 键落值，原先书名已知时在启动段跑的同一段）。
+//   反查成功 → 补跑预检段（FQ_REUSE 复用档 / 30min 防重窗 / 链名·handoff 键落值，原先书名已知时在启动段跑的同一段）。
 if (!BOOK) {
   // ⚠ 顺序（2026-11-09 实测教训）：netDrain 必须在 Page.navigate **之前**——导航后才 drain 会把详情页真正的
   //   content/book/detail 签名回包从缓冲清掉，netWait 只能抓到残留子请求的 4009（SERVER_CHECK_PARAM_INVALID）。
@@ -1638,7 +1638,7 @@ const handoff = {
 };
 const hf = HF;
 if (DRY) {
-  console.error(`  【DRY 档】不落 handoff（防污染 12h 防重判据）；内容: ${JSON.stringify(handoff).slice(0, 400)}…`);
+  console.error(`  【DRY 档】不落 handoff（防污染 30min 防重判据）；内容: ${JSON.stringify(handoff).slice(0, 400)}…`);
 } else {
   fs.mkdirSync(TMP, { recursive: true });
   fs.writeFileSync(hf, JSON.stringify(handoff, null, 2));

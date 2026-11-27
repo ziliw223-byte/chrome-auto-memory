@@ -60,7 +60,7 @@ export function mediaHistory({records,appends=[],history,account,ignoreId,chain=
     const {opt,row}=r.input || {};
     if ((ignoreId && r.id===ignoreId) || opt?.acc!==account || row?.chain!==chain || !opt.autoSubmit) continue;
     // The coordinator has no media submission until the target runner prepares its exact accounts.
-    if (opt.orangeSeedChoice && !opt.orangeSeedPlan && !r.prepared && !r.resource) continue;
+    if (opt.orangeWorkflow && !opt.orangeSeedPlan && !r.prepared && !r.resource) continue;
     const result=r.result||{}, status=result.submitState?.status;
     // Older runners can omit the submit receipt when they exit during preparation.
     // A settled init failure with a released (or unallocated) slot never reached submit.

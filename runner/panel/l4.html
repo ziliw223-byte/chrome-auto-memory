@@ -546,18 +546,8 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
   </div>
   <!-- 2026-11-16 作者令③：平台默认单选删除——平台恒由 L1 行载荷给定 -->
   <div class="bar">
-    <span class="acc-lab">链默认</span>
-    <label class="ck acc"><input type="radio" name="chain" value="std" checked> 常规</label>
-    <label class="ck acc"><input type="radio" name="chain" value="nb"> NB</label>
-    <span class="acc-lab">路</span>
-    <label class="ck acc" title="2026-11-14 作者令：建策略时显式选路，不再由链/账号隐式分派；链由 L1 行载荷给定"><input type="radio" name="route" value="zy" checked> 智擎</label>
-    <label class="ck acc" title="旧版=标准版策略面（cl-std-nb）；仅 B 账号可用"><input type="radio" name="route" value="legacy"> 旧版</label>
     <label class="ck"><input type="checkbox" id="confirm"> 我确认执行（写操作）</label>
     <label class="ck" data-ad-submit title="使用本批各行选定的素材直接提交广告"><input type="checkbox" id="autoSubmit"> 直接提交广告</label>
-    <label data-ad-submit data-aweme-choice>抖音号
-      <select id="submitAweme"><option value="">轮换</option></select>
-    </label>
-    <button data-ad-submit data-aweme-choice type="button" class="mini" id="loadSubmitAwemes">加载抖音号</button>
     <label data-ad-submit data-aweme-choice>素材组织
       <select id="submitMaterialOrg"><option value="">跟随模板</option></select>
     </label>
@@ -585,6 +575,8 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <span class="acc-lab">待发表格</span>
     <span class="cnt" id="qCount">0</span>
     <span class="hint" style="margin-left:auto">参数来自 L1 · 可按行查看</span>
+    <span class="hint" id="batchMatStatus" role="status"></span>
+    <button type="button" class="mini" id="batchMatSearch" disabled>一键检索素材</button>
     <button class="mini" id="btnClearQueue" disabled>清空待发表格</button>
   </div>
   <div class="tbl-wrap">
@@ -630,10 +622,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const PLAT_NAMES = { jz:'九州', dz:'点众', qm:'七猫', zh:'知乎', fq:'番茄', sw:'边锋', ga:'掌阅', fh:'凤凰网', yy:'宜阅' };
 const CHAIN_NAMES = { std:'常规', nb:'NB' };   // 2026-11-14 路从链标签拆出（链由 L1 行给定；路=页面级单选）
-const ROUTE_NAMES = { zy:'智擎', legacy:'旧版' };
-function route(){ return (document.querySelector('input[name=route]:checked') || { value: 'zy' }).value; }  // 缺省智擎
+function route(){ return 'zy'; }
 function plat(){ return (document.querySelector('input[name=plat]:checked') || {value:'jz'}).value; }
-function chain(){ return (document.querySelector('input[name=chain]:checked') || {value:'std'}).value; }
+function chain(){ return 'std'; }
 function acc(){ return (document.querySelector('input[name=acc]:checked') || {value:'A'}).value; }
 /* 本机 panel 服务的账号集（state 回执 accs 下发；缺省 ['A']——服务端锁机，选不了的账号会被 400 account-not-served 拒） */
 let L4_ACCS = ['A'];
@@ -689,23 +680,12 @@ function syncAccRadios(){
   $('#accWrap').innerHTML = set.map(a =>
     `<label class="ck acc"><input type="radio" name="acc" value="${a}" ${a === cur ? 'checked' : ''}> <span data-account-name="${a}">${esc(customerAccountLabels ? a : ACC_LABELS[a] || a)}</span></label>`).join('');
   syncCustomerAccountNames();
-  syncChainForAcc();
-}
-/* 2026-11-09 C·NB 解禁（design §5.1）：C·NB 走智擎 cl-run4（CL_VARIANT=NB），不经 CL_STD_NB →
-   原「CL_STD_NB 缺 C 未接线→nb 置灰」作废，nb 恒可选；2026-11-10 作者令「纳入」掌阅 → C·NB 七平台全通。
-   有入库回执（jz1 送L4 带来）=商品行直选；手工行按 CL_BOOK_FULL 在 NB 库精确找书（design §6），同名 ≥2 行停问列候选 */
-function syncChainForAcc(){
-  const nb = document.querySelector('input[name=chain][value="nb"]');
-  if (!nb) return;
-  nb.disabled = false;
-  nb.closest('label').style.opacity = '';
-  nb.closest('label').title = 'NB 链：jz1 送L4 带入库回执直选商品行；手工行按书名在本机 NB 库精确找书（同名 ≥2 行停问列候选）';   // 2026-11-19 作者令：C 专属提示统一为各账号同一套文案（原 C 单列「鹏市新-王伟-超超小」库名差异删除）
 }
 document.addEventListener('delivery-account-selected', () => refreshState());
-function refreshState(){ $('#state').textContent = `L4 · ${$('#deliveryAccountSelect').selectedOptions[0]?.dataset.operator || '投放账户未选'} · ${CHAIN_NAMES[chain()]} · ${ROUTE_NAMES[route()]}`;   // 2026-11-16 作者令③：平台输入删除（平台恒随 L1 行载荷）
+function refreshState(){ $('#state').textContent = `L4 · ${$('#deliveryAccountSelect').selectedOptions[0]?.dataset.operator || '投放账户未选'}`;   // 2026-11-16 作者令③：平台输入删除（平台恒随 L1 行载荷）
   const ra = $('#btnResetAcc');   // 2026-11-16 放行 A（后端 panel.mjs /api/l4/reset-axis 自 2026-11-10 作者令「A侧账户也照样轮换」已放行 A；原前端只 C/客户机 → A 侧机器按钮恒灰）；B 仍置灰（后端 accSkip）
   const isAC = acc() === 'A' || acc() === 'C', isCust = !!STATE_CUSTOMER;   // 2026-11-19 作者令：C 与 A 同一机制同一文案（原「A 侧/C 侧」分叉=区别对待 C，删）
-  ra.disabled = !qrows.some(row => (row.chain || chain()) === 'nb') && chain() !== 'nb';
+  ra.disabled = !qrows.some(row => row.chain === 'nb');
   ra.title = isAC ? '本机账户已发集清空（w-1 重新起发，历史 .bak 备份）'
     : isCust ? `客户机（${STATE_CUSTOMER}）账户已发集清空（表序 #1 重新起发，历史 .bak 备份）`
       : '按当前NB行的账号、链和档重置独立账户池；混档时请用对应余量行按钮';
@@ -762,6 +742,13 @@ function nbxNote(j){
   return ` · <b>NB轮换剔 ${nbx.length}</b> → 轮 <b>${eff}</b> <span class="dim" title="${esc(nbx.join('、'))}">〔${nbx.join('、')}〕</span>`;
 }
 const instancesByAccount = new Map();
+const cidNamesByAccount = new Map();
+function cidLabel(row) {
+  const ctx=row.accSetContext, cid=ctx?.cid;
+  if (!cid) return '';
+  const name=cidNamesByAccount.get(row.acc || 'A')?.[ctx.instanceId]?.[cid] ?? ctx.cidName;
+  return name ? name+'（'+cid+'）' : cid;
+}
 let STATE_CUSTOMER = '';   // 2026-11-10 三客户机接入：state 回执 customer（machine.json 客户名）→「重置账户」按钮放行判据
 async function loadStateMetadata(){
   try {
@@ -770,13 +757,8 @@ async function loadStateMetadata(){
     if (j.tierOperatorNames && j.acc) tierOperatorNames[j.acc] = j.tierOperatorNames;
     if (j.ok && j.instances) {
       instancesByAccount.set(j.acc, j.instances);
+      if (j.cidNames) cidNamesByAccount.set(j.acc,j.cidNames);
       renderStore();
-    }
-    const legacy = document.querySelector('input[name=route][value="legacy"]');
-    if (legacy && Array.isArray(j.l4Routes)) {
-      legacy.disabled = !j.l4Routes.includes('legacy');
-      legacy.closest('label').title = legacy.disabled ? '本机账号使用智擎；旧版策略服务未在此账号开通' : '本机账号可使用旧版策略服务';
-      if (legacy.disabled && legacy.checked) document.querySelector('input[name=route][value="zy"]').checked = true;
     }
     refreshState();   // 客户身份联动「重置账户」置灰/放行（refreshState 函数声明提升）
     /* 账号名称客户化（2026-11-09 作者令「一阶段账号名称得改」；品牌兰宇科技不动）：accLabels 下发本机账号名（account.json HOLDER → machine.json customer 兜底）；作者机=原值零变化 */
@@ -848,14 +830,17 @@ async function pollL4Progress(){
     const j = await (await fetch(`/api/l4/progress?acc=${account}`, { cache: 'no-store' })).json();
     if (!j?.ok || !Array.isArray(j.requests) || account !== acc()) return;
     const progress = new Map(j.rows.filter(row => row.clientRunId).map(row => [row.clientRunId, row]));
-    const requests = new Map(j.requests.map(row => [row.clientRunId, row.state]));
+    const requests = new Map(j.requests.map(row => [row.clientRunId, row]));
     let changed = false;
     for (const row of qrows) {
       if (row._queueState !== 'running' || (row.acc || account) !== account || row.prog?.failed) continue;
       const next = progress.get(row._clientRunId) || null;
-      const state = requests.get(row._clientRunId) || '';
-      if (row._liveState === state && JSON.stringify(row.prog || null) === JSON.stringify(next)) continue;
+      const request = requests.get(row._clientRunId);
+      const state = request?.state || '', attempt = request?.pageAttempt || '';
+      if (row._pageAttempt === attempt && row._liveState === state && JSON.stringify(row.prog || null) === JSON.stringify(next)) continue;
+      row._pageAttempt = attempt;
       row._liveState = state;
+      if (state === 'orange-target-ready') wakeDispatchWorkers();
       row.prog = next;
       changed = true;
     }
@@ -864,24 +849,36 @@ async function pollL4Progress(){
   finally { progPending = false; }
 }
 
+function awaitingOrangePage(receipt) {
+  return receipt?.error === 'orange-page-pending' ||
+    (receipt?.error === 'orange-seed-pending' && /无法读取橙子页面的微信跳转配置|首投任务 \d+ 已受理/.test(receipt.note || ''));
+}
 function recoveryControl(r, i){
   if (!r._queueState || r._queueState === 'pending') return '';
   if (r._queueState === 'running' && (r._liveState || r._requestPending)) {
-    const label = r._liveState === 'queued' ? '排队中' : r._liveState === 'preparing' ? '准备执行' : r._liveState === 'orange-seed' ? '准备单账户首投' : r._liveState === 'orange-page' ? '首投已受理 · 查找橙子页' : '等待后端确认';
+    const label = r._liveState === 'queued' ? '排队中' : r._liveState === 'preparing' ? '准备执行' : r._liveState === 'orange-seed' ? '准备单账户首投' : r._liveState === 'orange-page' ? '首投已受理 · 查找橙子页 '+(r._pageAttempt || '') : r._liveState === 'orange-target-ready' ? '橙子页已核对 · 目标 CID 复投中' : '等待后端确认';
     return r.prog ? '' : `<span class="tag">${label}</span>`;
   }
   if (r._queueState === 'running' && r.prog && !r.prog.failed) return '';
   const action = r._queueState === 'running' ? 'reconcile' : r._recovery?.action;
   if (action === 'none' && r._receipt?.submitState?.reason !== 'duplicate-blocked') return '<span class="tag">已核对完成，请刷新</span>';
   if (document.documentElement.hasAttribute('data-submit-disabled') && (action === 'submit-resume' || (action === 'create-retry' && r._receipt?.autoSubmit))) return '';
-  const label = action === 'create-retry' ? (r._receipt?.autoSubmit ? '重试提交' : '重试保存') : action === 'submit-resume' ? '继续提交' : '核对结果';
+  const pagePending = awaitingOrangePage(r._receipt);
+  const label = action === 'create-retry' && pagePending ? '继续查页并提交' : action === 'create-retry' ? (r._receipt?.autoSubmit ? '重试提交' : '重试保存') : action === 'submit-resume' ? '继续提交' : '核对结果';
   const state = r._receipt?.saveState || r._recovery?.saveState;
-  const save = r._receipt?.autoSubmit && state === 'not-sent' ? '提交待核对' : ['saved','verified'].includes(state) ? '策略已保存' : state === 'not-sent' ? '策略未保存' : '保存结果待核对';
+  const save = r._receipt?.error === 'wechat-aweme-selection-required' ? '后续 CID 抖音号需配置' : pagePending ? '首投已受理 · 目标待提交' : r._receipt?.autoSubmit && state === 'not-sent' ? '提交待核对' : ['saved','verified'].includes(state) ? '策略已保存' : state === 'not-sent' ? '策略未保存' : '保存结果待核对';
   return `<span class="tag">${esc(save)}</span> <button type="button" class="mini q-recover" data-i="${i}"${running || r._recovering ? ' disabled' : ''}>${r._recovering ? '恢复中…' : label}</button>`;
 }
 const expandedQueueDetails = new WeakSet();
+const batchMaterialResults = new WeakMap();
+let batchSearching = false;
+function canSearchRow(row) {
+  return row.book?.trim() && !row.prog && !row._requestPending && !queuedDispatchRows.has(row) &&
+    (!row._queueState || row._queueState === 'pending');
+}
 function renderQueue(){
   const tb = $('#qrows');
+  $('#batchMatSearch').disabled = batchSearching || !qrows.some(canSearchRow);
   if (!qrows.length){
     tb.innerHTML = `<tr><td colspan="5" class="q-empty">尚无待发书 · 到「一阶段参数出片」页在成功行点「送L4」（本页已删手工输入，2026-11-16 作者令③）</td></tr>`;
   } else {
@@ -908,9 +905,10 @@ function renderQueue(){
       }
       const matCount = (r.matIds || []).length + (r.matGroupIds || []).length;   // 2026-11-20 P2：含图文组计数
       const expanded = expandedQueueDetails.has(r);
+      const batch = batchMaterialResults.get(r);
       return `<tr>
       <td class="q-no">${i + 1}</td>
-      <td class="q-book-name">${esc(r.book)}${r.accSetContext?.cid ? ` <span class="tag">${esc(r.accSet)} / ${esc(r.accSetContext.cid)}</span>` : ''}</td>
+      <td class="q-book-name">${esc(r.book)}${r.accSetContext?.cid ? ` <span class="tag">${esc(r.accSet)} / ${esc(cidLabel(r))}</span>` : ''}</td>
       <td><span class="tag">${esc(PLAT_NAMES[r.plat] || r.plat)}</span></td>
       <td><span class="tag">${esc(CHAIN_NAMES[r.chain || chain()] || r.chain)}</span></td>
       <td><div class="cellbox">${r.ingest ? `<span class="tag" title="C·NB 入库回执 · 鹏市新-王伟-超超小 3485980577367850 · 商品行 ${esc(String(r.ingest.productId || ''))}">入库${r.ingest.reused ? '·复用' : ''}</span>` : ''}
@@ -918,6 +916,7 @@ function renderQueue(){
           <button type="button" class="mini q-details-toggle" data-i="${i}" aria-expanded="${expanded}" aria-controls="q-details-${i}">${expanded ? '收起详情参数' : '查看详情参数'}</button>
           ${r.l8Follow ? `<span class="tag">L8 跟投${r.l8MaterialNote ? " · " + esc(r.l8MaterialNote) : ""}</span>` : ""}
           <button type="button" class="mini q-mat${matCount ? ' is-selected' : ''}" data-i="${i}" title="选素材（创意云按书名检索或输入素材名）"${queuedDispatchRows.has(r) || r._requestPending || (r._queueState && r._queueState !== 'pending') ? ' disabled' : ''}>${matCount ? `已选素材 ×${matCount}` : '选素材'}</button>
+          ${batch && batch.kind === (r.matKind || 'ordinary') ? `<span class="tag" data-batch-material-row="${i}">${esc(batch.label)}</span>` : ''}
           ${queuedDispatchRows.has(r) ? '<span class="tag">排队中</span>'
             : matCount && (!r._queueState || r._queueState === 'pending') ? `<button type="button" class="mini q-dispatch" data-i="${i}"${stopFlag ? ' disabled' : ''}>单个派发</button>` : ''}
           <button type="button" class="mini q-del" data-i="${i}" title="清空整行"${dis()}>✕</button>
@@ -994,7 +993,7 @@ async function recoverL4Row(row){
           accSet:row.accSet || '',accSetContext:row.accSetContext || null,strategyId:row._receipt?.strategyId || '',
           autoSubmit:row._receipt?.autoSubmit } } : {}) }) });
     const result = await response.json();
-    receipt = { ...(row._receipt || {}), ...result, runId:claim.id, acc:row.acc || acc(), accSet:row.accSet || '',
+    receipt = { ...(row._receipt || {}), ...result, error:result.error, exitCode:result.exitCode, httpStatus:response.status, runId:claim.id, acc:row.acc || acc(), accSet:row.accSet || '',
       book:row.book, platform:row.plat, chain:row.chain, at:new Date().toISOString(), status:result.ok === true ? 'ok' : 'fail',
       recovery:result.recovery || row._recovery, note:result.note || result.error || (result.ok ? '恢复完成' : '结果待核对') };
   } catch (error) {
@@ -1109,12 +1108,109 @@ function renderMatCandidates(){
   renderMatSel();
   $mat('matCands').scrollTop = 0;
 }
+function showBatchMaterials() {
+  const job = MAT && batchMaterialResults.get(MAT.row);
+  if (!MAT?.batchView || !job || job.kind !== MAT.kind) return;
+  MAT.candidates = job.candidates;
+  MAT.groups = job.groups;
+  MAT.groupStatus = job.groupStatus;
+  MAT.emptySearch = !!MAT.row.accSetContext?.cid && job.complete && !job.skipped && !job.groupsDisabled && !job.errors.length && !job.candidates.length && !job.groups.length;
+  $mat('matMsg').textContent = [job.label, ...job.errors].join(' · ');
+  const scroll = $mat('matCands').scrollTop;
+  renderMatCandidates();
+  $mat('matCands').scrollTop = scroll;
+}
+
+async function batchSearchMaterials() {
+  if (batchSearching) return;
+  const jobs = new Map();
+  for (const row of qrows.filter(canSearchRow)) {
+    const book = row.book.trim(), kind = row.matKind || 'ordinary', scope = materialScope(row);
+    const key = JSON.stringify([book, kind, scope]);
+    if (!jobs.has(key)) jobs.set(key, {book, kind, scope, rows:[], candidates:[], groups:[], errors:[],
+      label:'等待检索', groupStatus:'等待检索', withGroups:kind !== 'carousel' && localStorage.getItem('l4.matGroupFilter') !== '0'});
+    const job = jobs.get(key);
+    job.rows.push(row);
+    batchMaterialResults.set(row, job);
+  }
+  if (!jobs.size) return;
+  batchSearching = true;
+  let finished = 0, failed = 0;
+  const materialBatchId = globalThis.crypto?.randomUUID?.();
+  const startedAt = performance.now();
+  function progress(job) {
+    $('#batchMatStatus').textContent = `已完成 ${finished}/${jobs.size} 项` + (failed ? ` · ${failed} 项检索异常` : '') +
+      (!batchSearching ? ` · 用时 ${((performance.now()-startedAt)/1000).toFixed(1)} 秒` : '');
+    if (!job) { renderQueue(); return; }
+    for (const row of job.rows) {
+      const label = $('#qrows').querySelector(`[data-batch-material-row="${qrows.indexOf(row)}"]`);
+      if (label) label.textContent = job.label;
+    }
+  }
+  async function search(job, groups) {
+    if (!job.rows.some(row => qrows.includes(row) && canSearchRow(row))) {
+      job.complete = true;
+      job.skipped = true;
+      job.label = '已跳过';
+    } else {
+      try {
+        const body = {keyword:job.book, allPages:true, materialBatchId, ...(groups ? {source:'group', book:job.book} : {matKind:job.kind})};
+        const result = await matApi('/api/l4/mat-search', body, job.scope);
+        if (!result.ok) throw Error(result.note || result.error || '检索失败');
+        if (groups) {
+          job.groups = result.groups || [];
+          job.groupsDisabled = result.disabled === true;
+        }
+        else job.candidates = (result.candidates || []).filter(x => !MAT_IMG_FILTER || x.material_type !== 'image');
+      } catch (error) {
+        job.errors.push((groups ? '图文组' : '素材') + '检索失败：' + error.message);
+        if (groups) job.groupError = job.errors.at(-1);
+        else job.materialError = true;
+      }
+      job.complete = !job.withGroups || groups;
+      job.label = (job.kind === 'carousel' ? '图文素材 ' : '成片 ') + (job.materialError ? '检索失败' : job.candidates.length);
+      job.groupStatus = job.groupError || (job.groupsDisabled ? '图文组已停用' : '');
+      if (job.withGroups) {
+        if (!groups) job.groupStatus = '正在查图文组';
+        job.label += ' · ' + (job.groupError ? '图文组检索失败' : job.groupStatus || '图文组 ' + job.groups.length);
+      }
+    }
+    if (job.complete) { finished++; if (job.errors.length) failed++; }
+    if (MAT && batchMaterialResults.get(MAT.row) === job) showBatchMaterials();
+    progress(job);
+  }
+  try {
+    progress();
+    const direct = [], browser = [];
+    for (const job of jobs.values()) {
+      (job.scope.accSet && job.scope.accSetContext ? direct : browser).push(job);
+    }
+    async function consume(iterator) {
+      for (const job of iterator) {
+        await search(job, false);
+        if (!job.complete) await search(job, true);
+      }
+    }
+    const iterator = direct.values();
+    await Promise.all(Array.from({length:Math.min(3,direct.length)}, () => consume(iterator)));
+    // Built-in accounts share a browser port and need their existing exclusive lease.
+    await consume(browser.values());
+  } finally {
+    batchSearching = false;
+    progress();
+  }
+}
+
 function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → 须 DOMContentLoaded 后注册（直接注册=null 炸全场）
+  $mat('batchMatSearch').addEventListener('click', batchSearchMaterials);
   $mat('matKind').addEventListener('change', () => {
     MAT = { ...MAT, kind: $mat('matKind').value, sel: new Map(), gsel: new Map(), groups: [], candidates: [], emptySearch: false, groupStatus: '' };
     $mat('matSearchBtn').disabled = false;
     $mat('matMsg').textContent = '';
     renderMatCandidates();
+    MAT.batchView = true;
+    if (batchMaterialResults.get(MAT.row)?.kind === MAT.kind) $mat('matKw').value = MAT.row.book.trim();
+    showBatchMaterials();
   });
   $mat('matFilter').addEventListener('input', renderMatCandidates);
   try {
@@ -1166,6 +1262,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     const button = $mat('matSearchBtn');
     if (button.disabled) return;
     button.disabled = true;
+    selection.batchView = false;
     selection.emptySearch = false;
     $mat('matDiscardBook').hidden = true;
     $mat('matMsg').textContent = '检索中…';
@@ -1176,7 +1273,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
     try {
       // 2026-11-20 P2：双源检索——普通素材（material）+ 图文组（group）；组 flag=localStorage['l4.matGroupFilter']（'0'=停用）
       const groupOn = selection.kind !== 'carousel' && localStorage.getItem('l4.matGroupFilter') !== '0';
-      const j = await matApi('/api/l4/mat-search', { keyword: kw, matKind: selection.kind }, selection.scope)
+      const j = await matApi('/api/l4/mat-search', { keyword: kw, matKind: selection.kind, allPages: true }, selection.scope)
         .catch(e => ({ ok: false, note: String(e.message || e) }));
       if (MAT !== selection) return;
       const c = j.ok ? (j.candidates || []).filter(x => !MAT_IMG_FILTER || x.material_type !== 'image') : [];
@@ -1191,7 +1288,7 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
       }
       // 两路检索共用当前投放账户的创量会话，上一请求释放会话后再查图文组。
       const gj = groupOn
-        ? await matApi('/api/l4/mat-search', { keyword: kw, book: String(selection.row.book || ''), source: 'group' }, selection.scope).catch(e => ({ ok: false, note: String(e.message || e) }))
+        ? await matApi('/api/l4/mat-search', { keyword: kw, book: String(selection.row.book || ''), source: 'group', allPages: true }, selection.scope).catch(e => ({ ok: false, note: String(e.message || e) }))
         : { ok: false, disabled: true };
       if (MAT !== selection) return;
       const g = gj.ok ? (gj.groups || []) : [];
@@ -1249,10 +1346,11 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
   $mat('matAddBtn').addEventListener('click', async () => {   // 双路②：手给精确名 → 存在性核验 → 入队
     const selection = MAT;
     const name = String($mat('matManual').value || '').trim();
-    if (!name) { $mat('matMsg').textContent = '先填精确素材名'; return; }
+    if (!name) { $mat('matMsg').textContent = '先填精确素材名或成片素材 ID'; return; }
     $mat('matMsg').textContent = '核验中…';
     try {
-      const j = await matApi('/api/l4/mat-check', { name, matKind: selection.kind }, selection.scope);
+      const lookup = selection.kind === 'ordinary' && /^[1-9]\d*$/.test(name) ? { material_id: name } : { name };
+      const j = await matApi('/api/l4/mat-check', { ...lookup, matKind: selection.kind }, selection.scope);
       if (MAT !== selection) return;
       if (!j.ok) { $mat('matMsg').textContent = '核验失败：' + (j.note || j.error || ''); return; }
       if (j.found) {
@@ -1337,6 +1435,8 @@ function openMatDlg(i){
   for (const input of $mat('matKeywords').querySelectorAll('input')) input.checked = false;
   $mat('matCands').innerHTML = '<div class="dim">输关键词点「检索」，或在下方手给精确素材名。</div>';
   renderMatSel();
+  MAT.batchView = true;
+  showBatchMaterials();
   $mat('matDlg').showModal();
 }
 function renderMatSel(){
@@ -1386,7 +1486,9 @@ const cp = (v, label) => v ? `<span class="val" title="${esc(v)}">${esc(v)}</spa
 let storeRecs = [], ridSeq = 0;
 function storeRowHTML(rec){
   const appointment = typeof rec.scheduledAt === 'string' && rec.scheduledAt.replace('T',' ');
-  const submitLabel = appointment && ['accepted','verified'].includes(rec.submitState?.status)
+  const pagePending = awaitingOrangePage(rec);
+  const needsAwemes = rec.error === 'wechat-aweme-selection-required';
+  const submitLabel = needsAwemes ? '后续投放未提交' : pagePending ? '目标账户尚未提交，可从原行继续查页' : appointment && ['accepted','verified'].includes(rec.submitState?.status)
     ? '创量已受理预约 · ' + appointment + ' 北京时间 · 任务 ' + rec.submitState.taskId
     : appointment && (rec.timeout || rec.recovery?.action === 'reconcile' || ['unknown','pending'].includes(rec.submitState?.status))
     ? '预约结果待核对 · ' + appointment + ' 北京时间'
@@ -1394,7 +1496,7 @@ function storeRowHTML(rec){
   const del = `<button class="mini" data-rid-del="${rec.rid}" title="清空本行">✕</button>`;
   const instances = instancesByAccount.get(rec.acc);
   const removed = instances && rec.accSetContext && instances[rec.accSet] !== (rec.accSetContext.instanceId || 'legacy:' + rec.accSet);
-  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'}${removed ? '（原档位已删除）' : ''} · ${PLAT_NAMES[rec.platform] || rec.platform} · ${CHAIN_NAMES[rec.chain] || rec.chain}${rec.saveState ? ' · ' + rec.saveState : ''}`;
+  const meta = `${rec.acc || ''} · ${rec.accSet || '默认档'}${rec.accSetContext?.cid ? ' / '+cidLabel(rec) : ''}${removed ? '（原档位已删除）' : ''} · ${PLAT_NAMES[rec.platform] || rec.platform} · ${CHAIN_NAMES[rec.chain] || rec.chain}${rec.saveState ? ' · ' + rec.saveState : ''}`;
   if (rec.status === 'fail'){
     const det = rec.stderrTail ? ` <button class="mini" data-det="${rec.rid}">详情</button>` : '';
     const detRow = rec.stderrTail
@@ -1406,7 +1508,7 @@ function storeRowHTML(rec){
       <td>${rec.rotateAcc ? cp(rec.rotateAcc) : `<span class="dim">—</span>`}</td>
       <td>${rec.strategyName ? cp(rec.strategyName) : `<span class="dim">—</span>`}</td>
       <td>${rec.strategyId ? cp(rec.strategyId, '复制') : `<span class="dim">—</span>`}</td>
-      <td><span class="st-bad">${['saved','verified'].includes(rec.saveState) ? '策略已存 · 后续未完成' : rec.saveState === 'not-sent' ? '策略未保存' : '保存结果待核对'}${rec.exitCode != null ? ` · exit ${rec.exitCode}` : ''}</span>
+      <td><span class="st-bad">${pagePending ? '首投已受理'+(rec.seedTaskId?' · '+esc(rec.seedTaskId):'') : ['saved','verified'].includes(rec.saveState) ? '策略已存 · 后续未完成' : rec.saveState === 'not-sent' ? '策略未保存' : '保存结果待核对'}${rec.exitCode != null && !(pagePending && rec.exitCode===200) ? ` · exit ${esc(rec.exitCode)}` : ''}</span>
         ${rec.timeout ? '<span class="tag bad">超时被杀</span>' : ''}<div class="dim">${esc(submitLabel)}</div>
         ${rec.ms ? `<span class="tag">${(rec.ms / 1000).toFixed(1)}s</span>` : ''}
         ${rec.note ? `<div class="dim" style="font-size:11px">${esc(rec.note)}</div>` : ''}${det}</td>
@@ -1573,7 +1675,6 @@ function bindSubmitChoices(buttonSelector, selectSelector, endpoint, key, label,
     }
   });
 }
-bindSubmitChoices('#loadSubmitAwemes', '#submitAweme', '/api/l4/awemes', 'awemes', '抖音号', '轮换');
 
 const materialOrgPreferenceKey = 'l4.materialOrganization';
 const materialOrgSelect = $('#submitMaterialOrg');
@@ -1621,15 +1722,7 @@ $('#loadMaterialOrgs').addEventListener('click', async event => {
   }
 });
 
-const orangeSets = new Map();
-const orangeKey = (acc,id,instance) => ['l4-orange-seed',acc,id,instance].join(':');
-function orangeChoice(row) {
-  const c = row.accSetContext;
-  if (!c) return '';
-  const key = orangeKey(c.acc,c.id,c.instanceId);
-  const choice = localStorage.getItem(key);
-  return orangeSets.get(key)?.choices.some(item=>item.key===choice) ? choice : '';
-}
+
 async function loadOrangeSeeds() {
   if (!document.documentElement.hasAttribute('data-l4-aweme-choice')) return;
   const host = $('#orangeSeeds'), status = $('#orangeSeedStatus'), refresh = $('#refreshOrangeSeeds');
@@ -1640,33 +1733,28 @@ async function loadOrangeSeeds() {
     const response = await fetch('/api/l4/orange-seeds',{cache:'no-store'});
     const {sets,note} = await response.json();
     if (!response.ok || !Array.isArray(sets)) throw Error(note || '读取失败，请点击「刷新 CID」重试');
-    const nodes = [];
-    orangeSets.clear();
-    for (const set of sets) {
-      const key = orangeKey(set.acc,set.id,set.instance);
-      orangeSets.set(key,set);
-      const label = document.createElement('label'), select = document.createElement('select');
-      label.append(set.acc+' · '+set.id+' ',select);
-      select.setAttribute('aria-label',set.acc+' '+set.id+' 微链路首投 CID');
-      select.disabled = !set.choices.length;
-      select.add(new Option(set.choices.length?'选择单账户 CID':'暂无已核验的单账户 CID',''));
-      for (const choice of set.choices) select.add(new Option(choice.cid+' · '+choice.advertiser,choice.key));
-      select.value = localStorage.getItem(key) || '';
-      select.onchange = () => localStorage.setItem(key,select.value);
-      nodes.push(label);
-    }
+    const nodes = sets.map(set=>{
+      const label=document.createElement('span');
+      label.textContent=set.acc+' · '+set.id+'：'+(set.seed ? [set.seed.name,set.seed.cid,set.seed.advertiser].filter(Boolean).join(' · ') : '尚未在 L1 设置');
+      return label;
+    });
     host.replaceChildren(...nodes);
     status.textContent = !sets.length ? '暂无微链路投放账户，请在「投放账户」中选择微链路并保存。'
-      : sets.some(set=>!set.choices.length) ? '缺少候选的档位，请到 L1「后续投放设置」保存仅含一个媒体账户的 CID，再点「刷新 CID」。' : '';
+      : sets.some(set=>!set.seed) ? '请在 L1「橙子首投 CID」保存该档的首投账户。' : '';
   } catch (error) {
     host.replaceChildren();
-    orangeSets.clear();
     status.textContent = error.message || '读取失败，请点击「刷新 CID」重试';
   } finally { refresh.disabled = false; }
 }
 $('#refreshOrangeSeeds').addEventListener('click',loadOrangeSeeds);
 loadOrangeSeeds();
 window.addEventListener('focus',loadOrangeSeeds);
+
+function orangeDispatchBook(job) {
+  const {row,account,platform,chain,autoSubmit} = job;
+  if (!autoSubmit || row.accSetContext?.route !== 'wechat') return '';
+  return JSON.stringify([account,row.accSet,row.accSetContext.instanceId,platform,chain,row.book.trim(),row.promoteLink]);
+}
 
 async function dispatchRows(targets = qrows, {single=false} = {}) {
   if (running && (!single || stopFlag)) return;
@@ -1676,7 +1764,6 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   if (!rows.length){ $('#msg').textContent = qrows.length ? '没有待创建行；失败行请使用「重试保存 / 继续提交 / 核对结果」' : '待发表格无有效书名'; return; }
   const confirmReal = $('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除（恒真存单路）
   const autoSubmit = !document.documentElement.hasAttribute('data-submit-disabled') && $('#autoSubmit').checked; // One explicit intention for the entire batch.
-  const fixedAwemeId = autoSubmit && document.documentElement.hasAttribute('data-l4-aweme-choice') ? $('#submitAweme').value : '';
   const materialOrgId = autoSubmit && document.documentElement.hasAttribute('data-l4-aweme-choice') ? $('#submitMaterialOrg').value : '';
   updateScheduleFields();
   const scheduled = autoSubmit && $('#submitMode').value === 'scheduled';
@@ -1690,14 +1777,13 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   //   同链重跑仍覆盖（原语义保留），异链互不删；原键只有书名不看链 → 同书先跑 NB 再跑常规会把 NB 结果行删掉
   // 每次运行追加历史，禁止按书名清除已发生事实。
   const selectedRoute = route();
-  if (autoSubmit && document.documentElement.hasAttribute('data-l4-aweme-choice')) {
-    const missing = rows.find(row=>row.promoteLink && !orangeChoice(row));
-    if (missing) { $('#msg').textContent='请先选择 '+missing.accSet+' 的微链路首投 CID'; return; }
-  }
+
   for (const row of rows) {
     queuedDispatchRows.add(row);
-    dispatchQueue.push({row, orangeSeedChoice:row.promoteLink && autoSubmit ? orangeChoice(row) : undefined, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute,
-      platform:row.plat || plat(), chain:row.chain || chain(), account:row.acc || acc(), materials:materialFields(row)});
+    const job = {row, confirmReal, autoSubmit, materialOrgId, scheduledAt, selectedRoute,
+      platform:row.plat || plat(), chain:row.chain || chain(), account:row.acc || acc(), materials:materialFields(row)};
+    job.orangeBook = orangeDispatchBook(job);
+    dispatchQueue.push(job);
   }
   dispatchCount += rows.length;
   if (running) {
@@ -1720,7 +1806,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   }
   const CONC = L4_CONC;
   const runOne = async job => {
-    const {row:r, orangeSeedChoice, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt, selectedRoute, platform:P, chain:C, account, materials} = job;
+    const {row:r, confirmReal, autoSubmit, materialOrgId, scheduledAt, selectedRoute, platform:P, chain:C, account, materials} = job;
     const book = String(r.book || '').trim();
     let id;
     try { id = await L4Queue.claim({ ...r, acc:account }); }
@@ -1735,7 +1821,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
     renderQueue();
     const appendRun = receipt => { const record = { acc:account, accSet: r.accSet || '', accSetContext: r.accSetContext || null, route:selectedRoute, autoSubmit, scheduledAt, materialCount: (r.matIds || []).length + (r.matGroupIds || []).length, runId: id, at: new Date().toISOString(), ...receipt }; appendStore(record); r._receipt = record; r._recovery = record.recovery; };
     execN++;
-    $('#msg').textContent = `执行 ${execN}/${dispatchCount} · ${PLAT_NAMES[P]} · ${CHAIN_NAMES[C]} · 《${book}》（并行 ${CONC} 本 · 单本最长 10 分钟）`;
+    $('#msg').textContent = `执行 ${execN}/${dispatchCount} · ${PLAT_NAMES[P]} · ${CHAIN_NAMES[C]} · 《${book}》（${job.orangeBook ? '按书投放 · '+cidLabel(r) : '并行 '+CONC+' 项'}）`;
     try {
     let status = 0, j = null;
     const ctl = new AbortController(); inflight.add(ctl);   // 急停兜底：在途请求可被统一 abort
@@ -1745,8 +1831,9 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
           // 2026-11-09 C·NB：入库回执随行直传（panel l4Validate 三级取值 row.ingest > row.productId）
           productId: String(r.productId||''), productName: String(r.productName||''), ingest: r.ingest || undefined, manual: r.manual === true,
           // 2026-11-17 选素材闸产物随行下发（panel → CL_MAT_IDS/CL_MAT_NAMES → cl-run4 提交链）
-          l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, orangeSeedChoice, confirmReal, autoSubmit, fixedAwemeId, materialOrgId, scheduledAt }), signal: ctl.signal });
+          l8Follow: r.l8Follow || undefined, ...materials }, clientRunId:id, acc:account, route:selectedRoute, accSet: String(r.accSet || ''), accSetDigest: String(r.accSetContext?.digest || ''), accSetContext: r.accSetContext || null, confirmReal, autoSubmit, materialOrgId, scheduledAt }), signal: ctl.signal });
       status = resp.status; j = await resp.json();
+      job.orangePageReady = j?.orangePageReady === true;
     } catch (err){
       inflight.delete(ctl);
       failN++;
@@ -1760,12 +1847,14 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
     inflight.delete(ctl);
     if (status === 400){
       failN++;
-      appendRun({ ...j, book, platform:P, chain:C, status:'fail', exitCode:status, note:`参数被拒 ${j.error || ''}：${j.note || ''}` });
+      appendRun({ ...j, book, platform:P, chain:C, status:'fail', httpStatus:status, note:`参数被拒 ${j.error || ''}：${j.note || ''}` });
       return;
     }
     if (!j || j.ok === false && !j.combo){
       failN++;
-      appendRun({ ...j, book, platform:P, chain:C, status:'fail', exitCode:status, note:`被拒：${(j && j.error) || ''} ${(j && j.note) || ''}` });
+      const note = ['wechat-aweme-selection-required', 'l4-crash'].includes(j?.error)
+        ? j.note : `被拒：${j?.error || ''} ${j?.note || ''}`;
+      appendRun({ ...j, book, platform:P, chain:C, status:'fail', httpStatus:status, note });
       if (j && ['ensure-port-failed','script-missing','run-disabled','confirm-required','combo-exit4'].includes(j.error)) { abort = j.note || j.error; }
       return;
     }
@@ -1795,21 +1884,52 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
     }
     loadState();   // 组合账动过 → 刷余量条
   };
-  let active = 0;
+  let active = 0, currentBook = '', activeCids = 0, pageReady = false, pageLeader = null, deferredCids = 0;
+  function nextJob() {
+    // Keep ownership while any CID is in flight or another queued CID belongs to this book.
+    if (currentBook && !activeCids && !dispatchQueue.some(job => job.orangeBook === currentBook)) currentBook = '';
+    if (pageLeader?.row._liveState === 'orange-target-ready') pageReady = true;
+    const index = dispatchQueue.findIndex(job => !job.orangeBook || !currentBook ||
+      (job.orangeBook === currentBook && (pageReady || !activeCids)));
+    if (index < 0) return;
+    const [job] = dispatchQueue.splice(index,1);
+    if (job.orangeBook) {
+      if (!currentBook) { currentBook = job.orangeBook; pageReady = false; }
+      if (!pageReady) pageLeader = job;
+      activeCids++;
+    }
+    return job;
+  }
   await Promise.all(Array.from({ length: CONC }, async () => {
     for (;;) {
       if (abort || stopFlag) return;
-      if (paused || (!dispatchQueue.length && active)) {
+      const job = paused ? null : nextJob();
+      if (!job) {
+        if (!active && !dispatchQueue.length) return;
         await new Promise(resolve => dispatchWaiters.add(resolve));
         continue;
       }
-      const job = dispatchQueue.shift();
-      if (!job) return;
       active++;
       try { await runOne(job); }
       catch (error) { abort = '派发队列异常：' + String(error); }
       finally {
         active--;
+        if (job.orangeBook) {
+          activeCids--;
+          if (pageLeader === job) {
+            if (job.orangePageReady) pageReady = true;
+            pageLeader = null;
+          }
+          // All remaining CIDs depend on this seed/page. Leave unclaimed rows ready for recovery.
+          if (['orange-seed-pending','orange-page-pending'].includes(job.row._receipt?.error)) {
+            for (let i=dispatchQueue.length-1;i>=0;i--) {
+              if (dispatchQueue[i].orangeBook !== currentBook) continue;
+              queuedDispatchRows.delete(dispatchQueue[i].row);
+              dispatchQueue.splice(i,1);
+              deferredCids++;
+            }
+          }
+        }
         queuedDispatchRows.delete(job.row);
         wakeDispatchWorkers();
       }
@@ -1823,6 +1943,7 @@ async function dispatchRows(targets = qrows, {single=false} = {}) {
   running = false; paused = false; stopFlag = false; hardStop = false;
   renderQueue(); refresh();
   let tail = `完成 · 成功 ${okN}/${attempted}` + (failN ? ` · 失败 ${failN}` : '');
+  if (deferredCids) tail += ` · ${deferredCids} 个目标 CID 等待本书首投或查页恢复，已留在待发表格`;
   if (abort) tail = `${abort}（${tail}）`;
   else if (halted) tail = `已急停 · 在途跑手已杀（可能半程写入，重跑前须按 12h 同名防重核对）· 剩 ${Math.max(0, attempted - execN)} 本未跑留在表格（${tail}）`;
   else if (stopped) tail = `已收工 · 剩 ${Math.max(0, attempted - execN)} 本未跑留在表格（${tail}）`;
@@ -1839,8 +1960,7 @@ $('#scheduleTime').addEventListener('input', updateScheduleFields);
 // 2026-11-16 作者令⑥：零写入预演 checkbox 及其监听整体删除
 document.addEventListener('change', e => {
   const r = e.target;
-  if (!r || !r.matches || !r.matches('input[name=plat], input[name=chain], input[name=acc], input[name=route]')) return; // 2026-11-14 +路单选（切路刷新状态行/队列）
-  if (r.name === 'acc') { syncChainForAcc(); }
+  if (!r?.matches?.('input[name=acc]')) return;
   refreshState(); renderQueue(); refresh();
   loadState();   // 换账号 → 重读该账号余量条
 });   // 2026-11-08：改事件委托（账号单选按服务集动态重渲后原 forEach 绑定失效）
@@ -1903,6 +2023,18 @@ async function attachL8Materials(row) {
   }
 }
 
+function waitingRowsByBook(records, accounts) {
+  const visible = records.filter(r => accounts.includes(r.row.acc || 'A') && !['done','discarded'].includes(r.state));
+  visible.sort((a,b) => (a.at || 0)-(b.at || 0) || (a.batchIndex ?? -1)-(b.batchIndex ?? -1));
+  const groups = new Map();
+  for (const record of visible) {
+    const title = String(record.row.book || '').trim();
+    if (!groups.has(title)) groups.set(title,[]);
+    groups.get(title).push(record);
+  }
+  return [...groups.values()].flat();
+}
+
 async function boot(){
   loadL4Pool().catch(error => { $('#l4Pool').title = error.message; }).finally(refresh);
   await loadState();
@@ -1916,7 +2048,7 @@ async function boot(){
       if (!inbox.skippedAcc && localStorage.getItem('l4-inbox') === pendingRaw) localStorage.removeItem('l4-inbox');
     }
     const records = await L4Queue.rows();
-    qrows = records.filter(x => L4_ACCS.includes(x.row.acc || 'A') && !['done','discarded'].includes(x.state)).map(x => ({ ...x.row, _queueKey: x.key, _queueState: x.state, _clientRunId:x.runId, _receipt:x.receipt, _recovery:x.recovery || x.receipt?.recovery }));
+    qrows = waitingRowsByBook(records,L4_ACCS).map(x => ({ ...x.row, _queueKey: x.key, _queueState: x.state, _clientRunId:x.runId, _receipt:x.receipt, _recovery:x.recovery || x.receipt?.recovery }));
     for (const rec of await L4Queue.history()) if (L4_ACCS.includes(rec.acc || 'A')) appendStore(rec);
   } catch (error) { $('#msg').textContent = '收件未完成，原件保留：' + String(error); return; }
   const followRows = qrows.filter(row => row.l8Follow && !row.matIds?.length && row._queueState === 'pending');
@@ -1956,7 +2088,7 @@ setInterval(pollL4Progress, 2000);
   <label><input type="checkbox" id="matAll" disabled> 全选可见候选（按顺序取前 20 个）</label>
   <div id="matCands" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px"></div>
   <div style="display:flex;gap:8px;align-items:center;margin:12px 0 8px">
-    <input id="matManual" placeholder="或手给精确素材名（如 徐丹妮03-…-261117-解压）" style="flex:1">
+    <input id="matManual" placeholder="输入精确素材名或成片素材 ID" style="flex:1">
     <button type="button" class="mini" id="matAddBtn">核验入队</button>
   </div>
   <div id="matMsg" class="dim" style="min-height:18px;margin-bottom:8px"></div>
@@ -2047,7 +2179,7 @@ setInterval(pollL4Progress, 2000);
   };syncAccountView();
   new MutationObserver(syncAccountView).observe(document.getElementById('accWrap'),{childList:true,subtree:true});
   new MutationObserver(syncAccountView).observe(manager,{attributes:true,attributeFilter:['hidden']});
-  document.addEventListener('change',e=>{if(e.target.matches('input[name=acc],input[name=chain]'))syncAccountView()});
+  document.addEventListener('change',e=>{if(e.target.matches('input[name=acc]'))syncAccountView()});
  }
 
  // Tables keep their columns at narrow widths; the work area itself stays on screen.

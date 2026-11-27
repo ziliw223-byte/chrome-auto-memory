@@ -32,7 +32,7 @@ import { probeRenderer, probeRendererEx, hardRestartPort } from './cdp-heal.mjs'
 import { ncBook } from './nc.mjs';
 import { holder, edan, chanName, cfgName, portOf, isB, isC, isT1, acc, qmEnvFile, miniappOf, l1NbTplOf, assertDNotRunning, chanSfx } from './account.mjs'; // A/B 双账号 2026-10-16；qmEnvFile=分账号环境文件 2026-10-19；2026-10-20 三账号 C；isT1/miniappOf=档位轴 2026-10-21；D 守卫 2026-10-23；chanSfx=2026-11-13 C·cid-2 尾标
 import { l1Callback, l1Recharge, l1Deploy, l1Chain } from './l1-params.mjs'; // l1Chain=账户档定价
-import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗
+import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 30min 统一防重窗
 import { acquirePageLock, releasePageLock } from './page-lock.mjs'; // 2026-11-09 多路并行·回落锁（页内通道互斥）
 assertDNotRunning('qm-run1'); // D 未回填 → exit 4（禁用 A 的 POSTBACK/tplUsed/PRICE 跑 D）
 // 2026-11-09 纯ID行档（作者令「单行只输入id → 默认走id搜索」）：书名可空但必须给 QM_BOOK_ID → API 搜书段按ID反查书名
@@ -49,6 +49,7 @@ async function finishOutput() {
   process.exit(0);
 }
 
+const VERIFIED_OPTIONS_PROBE = QM_VERIFIED && process.env.QM_LIST_TPL === '1';
 const NO_SUBMIT = process.env.QM_NO_SUBMIT === '1';
 const TPL_FORCE = process.env.QM_TPL || '';   // 空=按 l1-params.json 分档（A=标号1抖大A-wzl/标号2抖大B-wzl〔1102 晚订正〕；B 中短小额X→真源抖小-xzl；C 恒小额）
 // ── A/B/C 三账号分档（2026-10-17 A/B；2026-10-20 增 C=王伟·机器2）──────────
@@ -60,20 +61,20 @@ const TPL_FORCE = process.env.QM_TPL || '';   // 空=按 l1-params.json 分档�
 //   （徐丹妮机 71 条 NB 链回传全落 卡50 24637、应为 8213；QM_LIST_TPL/QM_NO_SUBMIT 双零写入探针实证）。
 //   改按链取（同 fq-create1/gaia-run1/sw-api/zh-api 口径）；std 链取值逐字节不变=零行为差。
 const _qmChain = process.env.L1_CHAIN === 'nb' ? 'nb' : 'std'; // NB_CHAIN 定义在 L63，此处内联（同 fq-create1:91 先例）
-const POSTBACK = process.env.QM_POSTBACK || (l1Callback('七猫', acc(), _qmChain) || {}).name || (isC() ? '卡50' : 'ROI'); // 2026-11-02 l1-params.json 优先；2026-11-02 作者令七猫全换 Qimao07→回传恒 ROI（A/B/C 同值；原 A=卡50%、B一类=卡50% 作废）
+const POSTBACK = VERIFIED_OPTIONS_PROBE ? '' : process.env.QM_POSTBACK || (l1Callback('七猫', acc(), _qmChain) || {}).name || (isC() ? '卡50' : 'ROI'); // 2026-11-02 l1-params.json 优先；2026-11-02 作者令七猫全换 Qimao07→回传恒 ROI（A/B/C 同值；原 A=卡50%、B一类=卡50% 作废）
 const B_POSTBACK_ID = '14738';       // 二类 B（豌豆阅读档，作者 2026-10-17 给定）
 const B_PANEL_ID = '7727';
 // 2026-11-09 客户机容错（文海燕机首跑实锤）：单账号客户档案（account.json 只有 A 节点）下，模块顶层预读
 //   B 参数会 strictMiss 抛死整跑（连 A 本都起不来）——B 常量仅 isB() 路径与输出格式化用，缺档容错回落；
 //   作者机无 account.json 零变化（l1Callback 本就不抛）。
 const _safeL1 = f => { try { return f(); } catch { return null; } };
-const B1_POSTBACK_ID = (_safeL1(() => l1Callback('七猫', 'B', _qmChain)) || {}).id || '14738';      // 2026-11-02 作者令七猫全换 Qimao07：回传 ROI 规则id 14738（原 22007 作废）；2026-11-10 按链取
-const B1_PANEL_ID = (_safeL1(() => l1Recharge('七猫', 'B', 'std', 1)) || {}).id || '31014';         // 2026-11-02 二轮：B std 充值=抖小-xzl 31014（原 7727 作废）
+const B1_POSTBACK_ID = VERIFIED_OPTIONS_PROBE ? '' : (_safeL1(() => l1Callback('七猫', 'B', _qmChain)) || {}).id || '14738';      // 2026-11-02 作者令七猫全换 Qimao07：回传 ROI 规则id 14738（原 22007 作废）；2026-11-10 按链取
+const B1_PANEL_ID = VERIFIED_OPTIONS_PROBE ? '' : (_safeL1(() => l1Recharge('七猫', 'B', 'std', 1)) || {}).id || '31014';         // 2026-11-02 二轮：B std 充值=抖小-xzl 31014（原 7727 作废）
 // A 侧闸（2026-11-02 作者令七猫全换 → A/B 同用 Qimao07、回传同 ROI；A 侧此前无闸，同表管理补齐——读 A 自己的真源，不与 B 混用）
 // ⛔ 同日晚·作者订正 A std 充值改按标号两档：标号1=抖大A-wzl(31011)、标号2=抖大B-wzl(31012)（推翻早间「A/B 同值 7727」；映射作者逐条确认）→ 闸按 MARK 取期望 ID
 // ⛔ 2026-11-10 根治（同上）：A 侧回传 ID 漂移闸同样硬编码 'std' → 只改 POSTBACK 不改这里，
 //   NB 链会拿 std 期望(24637) 比 NB 实选(8213) → 必然 exit 4 误拦。两处同源改，闸才仍有效。
-const A_POSTBACK_ID = (l1Callback('七猫', 'A', _qmChain) || {}).id || '14738';
+const A_POSTBACK_ID = VERIFIED_OPTIONS_PROBE ? '' : (l1Callback('七猫', 'A', _qmChain) || {}).id || '14738';
 const A_PANEL_ID = (m = 1) => (l1Recharge('七猫', 'A', 'std', m) || {}).id || (String(m) === '2' ? '31012' : '31011');
 const C_POSTBACK_ID = '24636';   // 2026-11-08 C 新表：卡50（旧 16303 作废）；2026-11-11 王伟表换卡50 新规则 24636（原 24803 改名全回传=NB 链用，QM_LIST_TPL 实测）
 const C_PANEL_ID = '31053';      // 2026-11-08 C 新表：抖大39.9（旧 小额 16292 作废）；2026-11-11 表零变化（平台实名仍抖大39.9，表内「抖大39.99」=档位标签）
@@ -81,39 +82,25 @@ const C_PANEL_ID = '31053';      // 2026-11-08 C 新表：抖大39.9（旧 小�
 const NB_CHAIN = process.env.L1_CHAIN === 'nb';
 // ── 2026-10-24 两链拆分：NB 链（网关注入 L1_CHAIN=nb）充值换 NB 模板·2026-11-03=抖汐-xzl 31027（真源 account.L1_NB_TPL）──
 //   回传=与常规一致不在此处动；未回填 → exit 4 停问作者，**禁回落常规充值**（作者令）
-const NB_PANEL_ID = NB_CHAIN ? l1NbTplOf('七猫', acc()) : null;
-if (NB_CHAIN && !NB_PANEL_ID) { console.error('STOP: 七猫 NB 链充值模板未回填（account.L1_NB_TPL.七猫）→ 停问作者，禁回落常规充值'); process.exit(4); }
+const NB_PANEL_ID = !VERIFIED_OPTIONS_PROBE && NB_CHAIN ? l1NbTplOf('七猫', acc()) : null;
+if (!VERIFIED_OPTIONS_PROBE && NB_CHAIN && !NB_PANEL_ID) { console.error('STOP: 七猫 NB 链充值模板未回填（account.L1_NB_TPL.七猫）→ 停问作者，禁回落常规充值'); process.exit(4); }
 // ⛔ 2026-11-10 根治（作者裁决「ID 也钉选」）：NB 回传按 **ID 直选**，免疫同名/改名
 //   （平台 label 会改名：档案旧 name=ROI、平台实名=超超小全回传测书 → 按名必 miss exit 4）。
 //   id 空 → 回落按名（POSTBACK 已按链取，行为同旧）；std 链零变化。
-const NB_POSTBACK_ID = NB_CHAIN ? ((l1Callback('七猫', acc(), 'nb') || {}).id || '') : '';
+const NB_POSTBACK_ID = !VERIFIED_OPTIONS_PROBE && NB_CHAIN ? ((l1Callback('七猫', acc(), 'nb') || {}).id || '') : '';
 // ⚠️ NB 链不走 tplUsed（按名匹配）——A/B 同名「zl-超超小」不同 ID，改按 **ID 直选** 防串档
 const tplUsed = m => TPL_FORCE || ((l1Recharge('七猫', acc(), NB_CHAIN ? 'nb' : 'std', m) || {}).name) || (NB_CHAIN ? '抖汐-xzl' : (isC() ? '抖大39.9' : (!isB() ? (String(m) === '2' ? '抖大B-wzl' : '抖大A-wzl') : '中短小额X'))); // 2026-11-02 作者令七猫全换 Qimao07：B 常规恒「中短小额X」（真源现为抖小-xzl 31014，回落仅兜底）；**同日晚作者订正 A 常规按标号两档=抖大A-wzl(31011)/抖大B-wzl(31012)**；C=2026-11-08 新表抖大39.9（原小额作废）
 // 定价三档（2026-10-18 作者令「B账号以后改成2」；2026-10-20 C=小额档同 B）：B/C=2 元/章、A=4 元/章
-const _qmPriceNode = l1Chain('七猫', acc(), process.env.L1_CHAIN === 'nb' ? 'nb' : 'std') || {};
-const PRICE = process.env.QM_PRICE || _qmPriceNode.price || l1Deploy('qm.price.' + acc()) || (isB() || isC() ? '2' : '4'); // 账户档 > env > deploy > 原缺省
+const _qmPriceNode = VERIFIED_OPTIONS_PROBE ? {} : l1Chain('七猫', acc(), process.env.L1_CHAIN === 'nb' ? 'nb' : 'std') || {};
+const PRICE = VERIFIED_OPTIONS_PROBE ? '' : process.env.QM_PRICE || _qmPriceNode.price || l1Deploy('qm.price.' + acc()) || (isB() || isC() ? '2' : '4'); // 账户档 > env > deploy > 原缺省
 const API_MODE = process.env.QM_API !== '0';           // 2026-10-19「修」：缺省 API 主路，QM_API=0 回 UI 旧路保底
 const API_SUBMIT = process.env.QM_API_SUBMIT !== '0';
 if (QM_CONTEXT && (!API_MODE || !API_SUBMIT)) throw new Error('qm-selected-set-requires-api-route'); // 2026-10-19 作者令「改」：建链纯 API POST 缺省开（A/B 双档真发实证）；QM_API_SUBMIT=0 回 DOM 弹窗路
 const QM_WS_TIMEOUT = +(process.env.QM_WS_TIMEOUT || 90000); // CDP send 超时闸（exit 13 挂死防护）
-let NAME = BOOK ? chanName(BOOK) : ''; // A=抖小-汪自立-书名 / B=抖小-向子龙-书名（2026-11-02 渠道名前缀改版；见 chanName）；2026-11-09 纯ID行档书名反查后补落
+let NAME = BOOK && !VERIFIED_OPTIONS_PROBE ? chanName(BOOK) : ''; // A=抖小-汪自立-书名 / B=抖小-向子龙-书名（2026-11-02 渠道名前缀改版；见 chanName）；2026-11-09 纯ID行档书名反查后补落
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // 2026-11-05 提速：条件等待缺省开（QM_COND_WAIT=0 → 下方固定 sleep 全回原样）
 const COND_WAIT = process.env.QM_COND_WAIT !== '0';
-// 2026-11-05 提速：waitReady(谓词, cap, interval, label)——谓词为真立即继续；cap 内未就绪则按原时长兜底继续（等价旧行为）并打一行提示
-const waitReady = async (pred, cap, interval, label) => {
-  const t0 = Date.now();
-  while (Date.now() - t0 < cap) {
-    let ok = false;
-    try { ok = !!(await pred()); } catch (e) { ok = false; }
-    if (ok) return true;
-    const left = cap - (Date.now() - t0);
-    if (left <= 0) break;
-    await sleep(Math.min(interval, left));
-  }
-  console.error(`[提速] ${label}：${cap}ms 内未就绪 → 按原时长兜底继续`);
-  return false;
-};
 let MARK = null, DIFF = null, TOTAL = null, FIRST_PAID = null, TPL_USED = null;  // 标号判定结果（章节明细页算出）
 
 // ── CDP ──
@@ -634,12 +621,8 @@ async function apiCreate(bookId) {
     const cr = await apiPost('/api/promotion/create', payload);
     if (cr.code === 200) {
       console.error(`✅ 建链(纯API POST) 成功：「${name}」（${n ? `重名自动补 _${n}` : '首次命中'}，${Date.now() - t0}ms）｜响应: ${JSON.stringify(cr.data !== undefined ? cr.data : cr).slice(0, 220)}`);
-      // 2026-11-05 提速：建链后固定 1.5s → 条件等待（谓词=promotion/list 已见本链名，同回查接口同字段 promotion_name 精确匹配；API 路自补 _N 且平台按名 400 判重→落库名=提交名）；QM_COND_WAIT=0 回原样
-      if (COND_WAIT) await waitReady(async () => {
-        const lr = await apiGet(`/api/promotion/list?page=1&page_size=50`, `&start_time=${FIND_START}&end_time=${FIND_END}`);
-        return !!(((lr.data && lr.data.list) || []).find(r => (r.promotion_name || '') === name));
-      }, 1500, 300, '建链落库(promotion/list)');
-      else await sleep(1500);
+      // 推广列表可能晚于建链响应更新，由 apiFindLink 统一等待并核对新增 ID。
+      if (!COND_WAIT) await sleep(1500);
       return name;
     }
     const msg = JSON.stringify(cr);
@@ -659,17 +642,25 @@ const FIND_END = _fqDate(new Date());
 //   提取口径与 qm-link.mjs 弹窗提取**逐字一致**（正则 `pages/\S+`）→ 契约直接带「推广链接」，panel 不再补跑 qm-link。
 //   DOM 回查路（promotion/list 异常降级）拿不到该字段 → 本变量留空、契约不带此键 → panel 照旧补跑 qm-link（零回归）。
 let PROMOTE_URL = '';
+function matchesPromotionName(name, base) {
+  return name === base || (name.startsWith(base) && /^(?:_[1-9]\d*)+$/.test(name.slice(base.length)));
+}
 async function apiFindLink(env, bookId, submittedName, before) {
   const previousIds = new Set(before.map(row => String(row.promotion_id)));
-  const attempts = submittedName ? 4 : 1;
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    if (attempt) await sleep(750);
+  const deadline = Date.now() + 15000;
+  do {
     const rows = await qmPromoMine(env, bookId);
     if (!submittedName) return rows.length ? promotionFields(rows[0]) : null;
-    const added = rows.filter(row => row.promotion_name === submittedName && !previousIds.has(String(row.promotion_id)));
+    // 列表已按当前档的完整渠道名和书籍过滤，平台补号不参与新链匹配。
+    const newestTime = rows[0]?.create_time;
+    const added = rows.filter(row => newestTime && row.create_time === newestTime &&
+      !previousIds.has(String(row.promotion_id)));
     if (added.length > 1) throw Error('七猫回查发现多个新增推广 ID，无法确定本次结果');
     if (added.length === 1) return promotionFields(added[0]);
-  }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await sleep(Math.min(750, remaining));
+  } while (Date.now() < deadline);
   return null;
 }
 function promotionFields(m) {
@@ -677,7 +668,7 @@ function promotionFields(m) {
   console.error(`[API] 回查命中: ${m.promotion_id}｜${m.promotion_name}｜回传=${m.postback_rule_name}｜充值=${m.panel_name}(${m.panel_group_id})`);
   return [String(m.promotion_id), m.promotion_name, String(m.postback_rule_name || ''), String(m.panel_name || ''), String(m.promotion_url || '')];
 }
-// ── promotion/list 取同名行（回查 + 12h 预检共用；2026-11-02 从 apiFindLink 抽出）──
+// ── promotion/list 取同名行（回查 + 30min 预检共用；2026-11-02 从 apiFindLink 抽出）──
 //   近 90 天按书名查全，再精确匹配书籍 ID 和渠道名（含平台补号），按创建时间倒序返回。
 async function qmPromoMine(env, bookId) {
   if (process.env.QM_API_FIND_NAV === '1') {
@@ -714,7 +705,7 @@ async function qmPromoMine(env, bookId) {
       seen.add(id);
       if (String(row.book_id) !== String(bookId) || row.book_name !== BOOK) continue;
       const name = String(row.promotion_name || '');
-      if (name === NAME || (name.startsWith(NAME) && /^_[1-9]$/.test(name.slice(NAME.length)))) mine.push(row);
+      if (matchesPromotionName(name, NAME)) mine.push(row);
     }
     if (seen.size === count) return mine.sort((a,b) => String(b.create_time || '').localeCompare(String(a.create_time || '')));
   }
@@ -795,7 +786,9 @@ async function pickSelect(by, want) {
 const ENV_TTL = +(process.env.QM_ENV_TTL ?? 600000);
 async function ensureEnv() {
   const f = new URL('./tmp/' + qmEnvFile(), import.meta.url); // 2026-10-19 分账号文件：防 A 池×B 逐任务并行互覆
-  const wantApp = QM_SELECTED_APP || process.env.QM_APP || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书 作废）
+  const selectedApp = QM_SELECTED_APP || process.env.QM_APP;
+  if (VERIFIED_OPTIONS_PROBE && !selectedApp) throw Error('七猫候选探针须先选择小程序');
+  const wantApp = selectedApp || miniappOf('七猫') || CFG.miniProgram || '豌豆阅读'; // 2026-11-02 作者令七猫全换 Qimao07/豌豆阅读（原 子御读书 作废）
   const currentScope = entry => !QM_VERIFIED || (
     Number(entry.port) === Number(PORT) &&
     entry.selectorPlatform === (process.env.QM_PLATFORM || '抖音小程序') &&
@@ -1210,20 +1203,28 @@ if (API_MODE) {
 //   原样打出后 exit 0。不搜书不改价不建链零写入；走本跑手自带的页内签名通道（外部探针裸 fetch 会 401）。
 //   用法：ACCOUNT=B QM_LIST_TPL=1 node runner/qm-run1.mjs
 if (API_MODE && process.env.QM_LIST_TPL === '1') {
-  const _od = x => (x && x.data && x.data.data) || (x && x.data) || [];
-  const _nrm = a => (Array.isArray(a) ? a : []).map(o => ({ 名: o.label, ID: o.value }));
-  const _tpl = await apiGet('/api/charge-configure/panel-group/select-data');
-  const _pb = await apiGet('/api/postback/rule/select-data', '&media_id=1&tencent_adq_postback_mode=0');
+  const readOptions = async (label, route, query) => {
+    const reply = await apiGet(route, query);
+    const rows = reply?.data?.data ?? reply?.data;
+    if (Number(reply?.code) !== 200 || !Array.isArray(rows) || !rows.every(row =>
+      typeof row?.label === 'string' && (typeof row.value === 'string' || Number.isSafeInteger(row.value)))) {
+      throw Error('七猫' + label + '接口未返回有效候选');
+    }
+    return rows.map(row => ({ 名: row.label, ID: row.value }));
+  };
+  const _tpl = await readOptions('充值模板', '/api/charge-configure/panel-group/select-data');
+  const _pb = await readOptions('回传规则', '/api/postback/rule/select-data', '&media_id=1&tencent_adq_postback_mode=0');
   const _who = process.env.ACCOUNT || 'A';
   // 2026-10-21 档位落值自检：双维默认（isB×isT1）解析结果直接打出——枚举档零写入即验到分支
-  console.error(`[档位解析] 账号=${_who} TIER=${process.env.TIER || '(缺省一类)'} → 回传「${POSTBACK}」 充值(标号1)「${tplUsed(1)}」 (标号2)「${tplUsed(2)}」 价格 ${PRICE} 小程序 ${miniappOf('七猫') || '-'}`);
+  if (!VERIFIED_OPTIONS_PROBE) console.error(`[档位解析] 账号=${_who} TIER=${process.env.TIER || '(缺省一类)'} → 回传「${POSTBACK}」 充值(标号1)「${tplUsed(1)}」 (标号2)「${tplUsed(2)}」 价格 ${PRICE} 小程序 ${miniappOf('七猫') || '-'}`);
   console.error(`\n=== [枚举档] 充值配置（账号=${_who}）===`);
-  console.log(JSON.stringify(_nrm(_od(_tpl)), null, 1));
+  console.log(JSON.stringify(_tpl, null, 1));
   console.error(`\n=== [枚举档] 回传规则（账号=${_who}）===`);
-  console.log(JSON.stringify(_nrm(_od(_pb)), null, 1));
+  console.log(JSON.stringify(_pb, null, 1));
   // 2026-11-16 作者令「回传和充值必须在指定的账号中探针」：身份段（fresh user-info，零写入；失败 exit 3 呈报禁猜）
   const _me = await apiGet('/api/account/user-info');
   if (_me.code !== 200 || !_me.data || !_me.data.account_id) { console.error('[WHOAMI] user-info 无 account_id（登录态失效或响应异常）原文: ' + JSON.stringify(_me).slice(0, 200)); process.exit(3); }
+  if (QM_VERIFIED && String(_me.data.account_id) !== QM_EXPECTED_ANCHOR) throw Error('七猫候选接口登录身份不符');
   console.log(JSON.stringify({ 登录身份: { 账号: String(_me.data.account_id), 名: String(_me.data.account_name || '') } }));
   // 2026-10-30 根治：stdout=管道异步写，写完契约立即 exit(0) 会截断未刷出的缓冲 → 等排空再退（同 zh-api/jz-api 口径）
   await finishOutput();
@@ -1258,7 +1259,7 @@ const reuse = before.length > 0 && l1ShouldReuse(before[0].create_time);
 let submittedName;
 if (reuse) {
   await apiChaptersOpts(bookId);
-  console.error('[12h窗] 复用同书同名记录 FG=' + before[0].promotion_id);
+  console.error('[30min窗] 复用同书同名记录 FG=' + before[0].promotion_id);
 } else {
   if (!NO_SUBMIT) { if (API_MODE) await apiModifyPrice(apiBook); else await modifyPrice(); }
   console.error('[stage] create');

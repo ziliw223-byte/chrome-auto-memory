@@ -5,6 +5,19 @@ import vm from 'node:vm';
 const source = fs.readFileSync(new URL('./qm-form-options.mjs',import.meta.url),'utf8')
   .replace(/^import .*;$/gm,'').replace('export async function readQmFormOptions','async function readQmFormOptions');
 const origin = 'https://new-media-fx.qimao.com', closed = [];
+const button = (bookId, left) => ({
+  textContent:'推广', getAttribute:()=>null, getClientRects:()=>[{}], scrollIntoView(){},
+  querySelector:()=>({getBoundingClientRect:()=>({left,top:20,width:20,height:16})}),
+  contains(node){return node===this;},
+  closest:tag=>tag==='tr'?{cells:[],dataset:{rowKey:bookId},closest:()=>null}:null,
+});
+const covered = button('41',0), usable = button('42',100);
+const findPromotion = vm.runInNewContext(source+';promotionButton',{
+  document:{querySelectorAll:()=>[covered,usable],elementFromPoint:x=>x===105?usable:null}
+});
+assert.equal(findPromotion()?.bookId,'42');
+assert.equal(findPromotion()?.x,105);
+
 let loader = 0;
 const doc = {querySelectorAll:()=>[{
   getClientRects:()=>[{}],

@@ -2,7 +2,7 @@ import { openClHttp } from './cl-http.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildMaterialEntry } from './cl-submit-api.mjs';
 import { searchLocalGroups, carouselLookup } from './cl-carousel.mjs';
-import { materialSearchBody } from './cl-material-query.mjs';
+import { materialSearchBody, searchBookMaterials } from './cl-material-query.mjs';
 
 export async function listMaterialOrganizations(post, keyword = '') {
   const organizations = new Map();
@@ -27,6 +27,57 @@ export async function listMaterialOrganizations(post, keyword = '') {
   return [...organizations.values()];
 }
 
+// Each caller provides a freshly validated snapshot. Only the same batch and
+// credential generation can share the remote identity check, including in flight.
+export function createMaterialBatchSession(open = openProjectApi) {
+  const sessions = new Map();
+  return (bid, batchId, {key,snapshot,login}) => {
+    const scope = JSON.stringify([snapshot.servedAccount,bid]);
+    const identity = JSON.stringify([batchId,key,snapshot.sessionVersion,snapshot.identity,snapshot.authFingerprint,snapshot.createdAt]);
+    let session = sessions.get(scope);
+    if (session?.identity !== identity) {
+      clearTimeout(session?.timer);
+      session = {identity, api:open(snapshot,login)};
+      sessions.set(scope,session);
+      session.timer = setTimeout(() => sessions.delete(scope),60000).unref();
+    } else session.timer.refresh();
+    return session.api;
+  };
+}
+
+export function isMaterialLoginExpired(error) {
+  return error?.clHttpStatus === 401 || [-10001, -10002].includes(error?.clBusinessCode);
+}
+
+export function createMaterialBatchRecovery() {
+  const batches = new Map(), active = new Map(), accountQueues = new Map();
+  return (account, key, batchId, renew) => {
+    const batchKey = JSON.stringify([key, batchId]);
+    const previous = batches.get(batchKey);
+    if (previous) {
+      previous.timer?.refresh();
+      return previous.promise;
+    }
+    let promise = active.get(key);
+    if (!promise) {
+      const tail = accountQueues.get(account);
+      promise = (tail ?? Promise.resolve()).then(renew);
+      const settled = promise.then(() => {}, () => {});
+      active.set(key, promise);
+      accountQueues.set(account, settled);
+      settled.then(() => {
+        if (active.get(key) === promise) active.delete(key);
+        if (accountQueues.get(account) === settled) accountQueues.delete(account);
+      });
+    }
+    const attempt = {promise};
+    batches.set(batchKey, attempt);
+    const expire = () => { attempt.timer = setTimeout(() => batches.delete(batchKey), 30 * 60 * 1000).unref(); };
+    promise.then(expire, expire);
+    return promise;
+  };
+}
+
 export async function openProjectApi(snapshot,login,request=fetch) {
   const {post}=await openClHttp(snapshot,login,request);
   const query=body=>post('/Toutiao/OcProjectPanel/getList',body);
@@ -35,7 +86,8 @@ export async function openProjectApi(snapshot,login,request=fetch) {
   video_duration: r.video_duration, width: r.width, height: r.height,
   create_time: r.create_time, file_md5: r.file_md5, audit_status: r.audit_status,
 });
-  async function material(name,kind,mode='check',id) {
+  async function material(name,kind,mode='check',id,allPages=false) {
+    if (allPages && (mode==='search' || mode==='group')) return searchBookMaterials(post,kind,mode,name,id);
     if (mode==='group') return searchLocalGroups(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name,id);
     if (kind==='carousel') return carouselLookup(async body=>({code:0,data:await post('/Toutiao/Carousel/list',body)}),name,
       {search:mode==='search',id:mode==='entry'?id:undefined,follow:mode==='follow'?id:undefined});

@@ -11,6 +11,7 @@ for (const code of ['dz-login-origin','dz-login-form-invalid','dz-login-request-
 for (const code of ['session-process-mismatch','session-version-changed','session-auth-verification-failed','connection-failed','login-form-unavailable','login-submit-unavailable','identity-verification-failed','unclassified-failure']) DETAIL_CODES.add(code);
 // 2026-11-20 RCA：会话工人 owner/registry 两码入闭合词表（面板只回闭合码，禁裸栈/裸文本）
 for (const code of ['session-worker-owner-changed','session-worker-owner-unverified','session-worker-launch-failed','session-worker-registry-changed','session-worker-registry-busy','session-worker-registry-invalid','session-worker-record-invalid','session-worker-registry-write-failed']) DETAIL_CODES.add(code);
+for (const code of ['session-page-missing','session-browser-endpoint-missing','session-connect-timeout','session-connect-failed']) DETAIL_CODES.add(code);
 const WRAPPER_CODES = new Set(['run-fail','env-fail','acc-set-rejected','probe-infra-failed']);
 for (const code of ['probe-output-unparsable','probe-ambiguous-accounts','probe-missing-accounts','probe-missing-tpls','wechat-template-path-mode','template-miniapp-missing','no-common-aweme']) DETAIL_CODES.add(code);
 for (const code of ['snapshot-file-unsafe','snapshot-permissions-timeout','snapshot-permissions-unavailable']) DETAIL_CODES.add(code);
@@ -63,6 +64,21 @@ export function diagnosticReason(result = {}) {
   const code = [result.error, result.test?.error].find(x => ERRORS.has(x));
   return code || (result.ok === true ? 'ok' : 'unclassified-failure');
 }
+// Keep page evidence in a closed vocabulary even when a child returns malformed data.
+export function safeQmFormPage(page) {
+  if (!page || typeof page !== 'object') return undefined;
+  const pick = (value, allowed) => allowed.includes(value) ? value : 'other';
+  return {
+    host: pick(page.host, ['new-media-fx.qimao.com','chrome-error','about','unavailable']),
+    path: pick(page.path, ['/backend/login','/backend/summary-data','/backend/data-statistic/summary-data','/backend/…','/','unavailable']),
+    title: pick(page.title, ['七猫','登录','验证','网页错误','空']),
+    ready: pick(page.ready, ['loading','interactive','complete']),
+    inputs: [...new Set((Array.isArray(page.inputs) ? page.inputs : []).slice(0,16).map(label =>
+      pick(label,['账号','密码','用户名','帐号','手机号','手机号码','验证码','请输入账号','请输入密码','请输入手机号','请输入用户名','password','text','tel','email'])))],
+    verificationPrompt: page.verificationPrompt === true,
+    hasIframe: page.hasIframe === true
+  };
+}
 export function beginAccsetDiagnostic(root, meta = {}, options = {}) {
   const requestId = randomUUID();
   let stage = 'request', finished = false;
@@ -92,7 +108,9 @@ export function beginAccsetDiagnostic(root, meta = {}, options = {}) {
       const exitCode = Number.isInteger(child.exitCode) ? child.exitCode : null;
       const signal = ['SIGTERM','SIGKILL','SIGABRT','SIGSEGV','SIGINT'].includes(child.signal) ? child.signal : '';
       const timeout = child.timeout === true || child.killed === true || child.forced === true || child.timedOut === true;
-      return persist('child', { ok: result.ok === true && exitCode === 0, exitCode, signal, timeout, reason: timeout && diagnosticReason(result) !== 'login-test-budget-exhausted' ? 'operation-timeout' : diagnosticReason(result), retained: result.retained === true });
+      const qmPage = base.platform === '七猫' && diagnosticReason(result) === 'login-form-timeout'
+        ? safeQmFormPage(child.qmPage || result.qmPage) : undefined;
+      return persist('child', { ...(qmPage && { qmPage }), ok: result.ok === true && exitCode === 0, exitCode, signal, timeout, reason: timeout && diagnosticReason(result) !== 'login-test-budget-exhausted' ? 'operation-timeout' : diagnosticReason(result), retained: result.retained === true });
     },
     finish(result = {}, status = 200) {
       if (finished) return; finished = true;

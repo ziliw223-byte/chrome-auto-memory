@@ -4,6 +4,14 @@ import assert from 'node:assert/strict';
 import { qmVerifiedScope } from './qm-run-config.mjs';
 const read=f=>fs.readFileSync('runner/'+f,'utf8');
 let checks=0; const ok=(x,m)=>{assert.ok(x,m);checks++;};
+const runner = read('qm-run1.mjs');
+const startup = runner.slice(runner.indexOf('const VERIFIED_OPTIONS_PROBE'), runner.indexOf('const sleep ='));
+const missingBusinessParam = () => { throw Error('strict-miss'); };
+const fixture = {QM_VERIFIED:true,QM_CONTEXT:null,BOOK:'',process:{env:{QM_LIST_TPL:'1',L1_CHAIN:'nb'}},
+  l1Callback:missingBusinessParam,l1Recharge:missingBusinessParam,l1NbTplOf:missingBusinessParam,
+  l1Chain:missingBusinessParam,l1Deploy:missingBusinessParam,acc:()=> 'A'};
+ok(vm.runInNewContext(startup+'; VERIFIED_OPTIONS_PROBE',fixture),'客户 NB 只读探针不依赖待发现的业务参数');
+assert.throws(()=>vm.runInNewContext(startup,{...fixture,process:{env:{L1_CHAIN:'nb'}}}),/strict-miss/);
 const selected={platform:'七猫',entry:{plats:{七猫:{idAnchor:'native-123',miniapp:'fixture app'}}}};
 const session={L1_PROBE_SESSION:'fixture-session',QM_PORT:'36019',QM_ID_ANCHOR:'native-123'};
 for (const file of ['qm-run1.mjs','qm-env.mjs','qm-link.mjs']) {

@@ -115,8 +115,16 @@ export function l1Miniapp(plat, acc, chain) {
   return a.miniapp ? String(a.miniapp) : null;
 }
 /** L4 小程序名称前四个字符相同即匹配，也支持按平台、账号配置别名。 */
-export function l4MiniappMatches(platform, account, expected, actual) {
-  if (!expected || !actual) return false;
+export function l4MiniappMatches(platform, account, expected, actual, chain = 'std') {
+  if (!actual) return false;
+  if (platform === '点众') {
+    const templateName = String(actual).trim();
+    const slots = bSetActive(account, chain)?.plats?.点众?.slots;
+    const probedNames = [slots?.A?.miniapp, slots?.B?.miniapp].map(name => String(name || '').trim()).filter(Boolean);
+    const candidates = probedNames.length ? probedNames : [String(expected || '').trim()];
+    if (templateName && candidates.some(name => name.includes(templateName))) return true;
+  }
+  if (!expected) return false;
   if (actual === expected) return true;
   const expectedPrefix = [...expected].slice(0, 4);
   const actualPrefix = [...actual].slice(0, 4);

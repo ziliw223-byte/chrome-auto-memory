@@ -14,6 +14,7 @@ let checks = 0;
 const check = (name, fn) => { fn(); checks++; };
 try {
   const sets = await import('./acc-sets.mjs');
+  const {executionDigest,linkDigest,deliveryCidEntry}=await import('./acc-set-context.mjs');
   const { yyRuleCandidate } = await import('./yy-pool-params.mjs');
   const node = () => ({ account: 'fixture-account', password: 'fixture-only', miniapp: 'test miniapp', callback: { name: 'test callback', id: '000001' }, recharge: { name: 'test recharge', id: '000002' } });
   const yyNode = () => ({ ...node(), idAnchor: 'fixture-identity', callback: (() => { const c = yyRuleCandidate({ reportX: '24', reportMax: '999', ratio: '1:1' }, 2); return { name: c.名, id: c.id }; })(), recharge: { name: 'fixture recharge', id: '11|22' } });
@@ -140,14 +141,14 @@ try {
     const e4 = entry('B', 'bid-4', 'std'); e4.libIn = false; e4.libId = '';
     assert.match(String(sets.validateBSet(e4, [])), /libId/);
   });
-  check('wechat requires valid editable amounts only in ingest mode', () => {
+  check('wechat uses existing products and does not require ingest prices', () => {
     const row = { ...entry('B', 'bid-5', 'std'), route: 'wechat', libIn: true,
       ingestPrices: { chapter: '1', max: '20', min: '9.9', suggest: '9.9' } };
     assert.equal(sets.validateBSet(row), null);
     assert.equal(sets.validateBSet({ ...row, libIn: false, ingestPrices: null }), null);
     assert.match(sets.validateBSet({ ...row, libIn: false, ingestPrices: null, libId: '' }), /商品库ID/);
-    assert.match(sets.validateBSet({ ...row, ingestPrices: null }), /充值参数/);
-    assert.match(sets.validateBSet({ ...row, ingestPrices: { ...row.ingestPrices, suggest: '21' } }), /最大充值/);
+    assert.equal(sets.validateBSet({ ...row, ingestPrices: null }), null);
+    assert.match(sets.validateBSet({ ...row, route: 'douyin', ingestPrices: { ...row.ingestPrices, suggest: '21' } }), /最大充值/);
     assert.equal(sets.validateBSet({ ...row, route: 'douyin', libIn: false, ingestPrices: null }), null);
   });
   check('label optional since 2026-11-17', () => {
@@ -268,12 +269,12 @@ try {
     const request = { ...old, route:'wechat', libIn:true, namingEdan:'微小',
       ingestPrices:{chapter:'1',min:'9.9',suggest:'9.9',max:'20'} };
     assert.equal(sets.validateBSet({ ...request, libIn:false, ingestPrices:undefined }, [], {credentialsOnly:true}), null);
-    assert.match(sets.validateBSet({ ...request, ingestPrices:undefined }, [], {credentialsOnly:true}), /入库充值参数/);
+    assert.equal(sets.validateBSet({ ...request, ingestPrices:undefined }, [], {credentialsOnly:true}), null);
     assert.equal(sets.bSetOf('bid-90','A').revision,old.revision);
     sets.accSetsSave(request, {expectedRevision:old.revision, credentialsOnly:true, customer:true});
     const wx = sets.bSetOf('bid-90','A');
     assert.equal(wx.route,'wechat');
-    assert.equal(wx.libIn,true);
+    assert.equal(wx.libIn,false);
     assert.equal(wx.instanceId,old.instanceId);
     assert.deepEqual(wx.loginPlatforms,old.loginPlatforms);
     assert.deepEqual(wx.plats,{});
@@ -292,16 +293,29 @@ try {
     const base = sets.bSetOf('bid-90','A');
     sets.accSetsSave({...base,loginSystems:{...base.loginSystems,ocean:{account:'fixture-ocean',password:'fixture'}}},
       {expectedRevision:base.revision,credentialsOnly:true});
-    const saveCid = pool => {
+    const saveCid = (pool,cidName) => {
       const bid = sets.bSetOf('bid-90','A');
-      sets.accSetsSave({...bid,pool},{expectedRevision:bid.revision,cidOnly:true});
+      sets.accSetsSave({...bid,pool,cidName},{expectedRevision:bid.revision,cidOnly:true});
       return sets.bSetOf('bid-90','A');
     };
     const one = {id:'123456',name:'One'}, two = {id:'234567',name:'Two'};
-    const first = saveCid([one,two]);
+    const first = saveCid([one,two],' 首投组 ');
+    assert.equal(first.cids[0].name,'首投组');
     const again = saveCid([two,{...one,name:'Renamed'}]);
     assert.equal(again.cids.length,1);
     assert.equal(again.cids[0].identity,first.cids[0].identity);
+    assert.equal(again.cids[0].name,'首投组');
+    const rename=(name,revision)=>sets.accSetsSave({id:base.id,acc:base.acc,cidName:name},{expectedRevision:revision,customer:true,renameCid:'cid-1'});
+    assert.throws(()=>rename('无效','old-revision'),/revision-conflict/);
+    assert.throws(()=>rename('a'.repeat(33),again.revision),/32/);
+    rename('微大一组',again.revision);
+    const renamed=sets.bSetOf(base.id,base.acc);
+    assert.deepEqual(renamed.cids[0],{...JSON.parse(JSON.stringify(again.cids[0])),name:'微大一组'});
+    for (const digest of [executionDigest,linkDigest]) {
+      assert.equal(digest(deliveryCidEntry(renamed,'cid-1'),'七猫'),digest(deliveryCidEntry(again,'cid-1'),'七猫'));
+    }
+    rename('',renamed.revision);
+    assert.equal(sets.bSetOf(base.id,base.acc).cids[0].name,'');
     const second = saveCid([one]);
     assert.deepEqual(second.cids.map(group=>group.id),['cid-1','cid-2']);
     assert.deepEqual(second.pool,base.pool);
@@ -319,6 +333,21 @@ try {
     assert.notEqual(fourth.cids[0].identity, first.cids[0].identity);
     assert.deepEqual(fourth.pool, base.pool);
     assert.throws(() => saveCid(Array.from({length:51},(_,i)=>({id:String(100000+i),name:'Advertiser '+i}))),/50/);
+  });
+  check('L1 seed preference is verified, editable, retained per BID and cleared on deletion', () => {
+    const current=()=>sets.bSetOf('bid-90','A');
+    const save=(data,options)=>sets.accSetsSave({...current(),...data},{expectedRevision:current().revision,customer:true,...options});
+    save({route:'wechat',libIn:false,namingEdan:'微小'},{credentialsOnly:true});
+    const group=number=>({id:String(number),name:'seed fixture'});
+    save({pool:[group(345678)]},{cidOnly:true,setOrangeSeed:true});
+    const first=current().orangeSeedCid;
+    assert.equal(current().cids.find(item=>item.id===first).pool[0].id,'345678');
+    assert.throws(()=>save({},{orangeSeedCid:'cid-4'}),/单账户/);
+    save({pool:[group(456789)]},{cidOnly:true,setOrangeSeed:true});
+    assert.notEqual(current().orangeSeedCid,first);
+    save({},{orangeSeedCid:first});
+    assert.equal(current().orangeSeedCid,first);
+    save({},{deleteCids:[first]});assert.equal(current().orangeSeedCid,undefined);
   });
   check('last NB tier can be deleted, retires its ID and leaves other accounts intact', () => {
     sets.accSetsSave(null,{deleteId:'nbid-1',acc:'A'});

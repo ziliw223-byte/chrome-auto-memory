@@ -20,7 +20,7 @@ export function deliveryCidEntry(entry, cid) {
   const group = entry?.cids?.find(item => item.id === cid);
   if (!group || group.clAccount !== entry.loginSystems?.cl?.account ||
       group.oceanAccount !== entry.loginSystems?.ocean?.account) return null;
-  return { ...entry, cid: group.id, cidIdentity: group.identity, cidBindingsDigest:setDigest(group.awemeBindings || {}), pool: group.pool, awemeBindings: group.awemeBindings };
+  return { ...entry, cid: group.id, cidIdentity: group.identity, cidBindingsDigest:setDigest(group.awemeBindings || {}), pool: group.pool, awemeBindings: group.awemeBindings, selectedAwemeIds: group.selectedAwemeIds };
 }
 export function linkDigest(entry, platform) {
   return setDigest({ instanceId: poolInstance(entry) === 'legacy:' + entry.id ? undefined : poolInstance(entry), operatorName: entry.deliveryPreset?.operatorName, id: entry.id, acc: entry.acc, chain: entry.chain, edan: entry.edan, namingEdan: entry.namingEdan, chanSfx: entry.chanSfx, route: entry.route, platform, node: entry.plats?.[platform] });
@@ -78,7 +78,7 @@ export function makeRunContext(entry, { acc, id, chain, platform } = {}) {
   delete copy.awemeBindings; // L4 passes the allocated ID; keep the full roster out of child environments.
   const digest = setDigest(copy);
   return { entry: freeze(copy), digest, encoded: Buffer.from(JSON.stringify({ entry: copy, digest, platform })).toString('base64'),
-    public: { id, acc, chain, platform, ...(copy.route && { route:copy.route }), ...(copy.cid && { cid:copy.cid }), instanceId: poolInstance(copy), digest: linkDigest(copy, platform), executionDigest: executionDigest(copy, platform), libIn: copy.libIn !== false, libId: String(copy.libId || ''), miniapp: String(node.miniapp || '') } };
+    public: { id, acc, chain, platform, ...(copy.route && { route:copy.route }), ...(copy.cid && { cid:copy.cid, cidName:entry.cids?.find(group=>group.id===copy.cid)?.name || '' }), instanceId: poolInstance(copy), digest: linkDigest(copy, platform), executionDigest: executionDigest(copy, platform), libIn: copy.libIn !== false, libId: String(copy.libId || ''), miniapp: String(node.miniapp || '') } };
 }
 let lastEncoded = '', lastSnapshot = null;
 export function readRunContext(env = process.env) {
@@ -135,7 +135,7 @@ export function assertExecutionContext(entry, context, meta, { requireIngest = t
   if (!context.executionDigest || !matchesExecutionDigest(entry, meta.platform, context.executionDigest)) throw new Error('本行商品库/账户池/模板配置已变更，请在L1核对后重新送出，禁止先入库');
   if (entry.pendingLibId !== undefined) throw new Error('本档商品库 ID 已变更，请先保存后续投放设置');
   if (entry.libId === '' && !Object.keys(entry.clTpl || {}).length) throw new Error('请先在后续投放设置中保存商品库ID和策略模板');
-  if (requireIngest && entry.libIn === false) throw new Error('本档未启用入库，拒绝启动入库或批查');
+  if (requireIngest && (entry.libIn === false || (entry.route === 'wechat' && (entry.libIn !== true || entry.wechatIngestEnabled !== true)))) throw new Error('本档未启用入库，拒绝启动入库或批查');
   return run;
 }
 export function resolveZhAsset(groups, appId, expectedType = '') {

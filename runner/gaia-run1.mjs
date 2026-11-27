@@ -18,7 +18,7 @@ import { loginHeal } from './login-heal.mjs'; // 2026-11-08 登录态自愈·自
 import { loadAutomaticTicket, gaiaRequest, gaiaAppType } from './automatic-l1-ticket.mjs';
 import { readRunContext } from './acc-set-context.mjs';
 import { bSetLoginCred } from './acc-sets.mjs'; // 2026-11-15 P2 掉登自愈：档账号密码（两值齐）覆盖 login-heal 的 config 凭据（作者裁定2/6；缺=回落 config 零变化）
-import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 12h 统一防重窗（⚠️ 2026-11-15 加 import 时曾被误挤掉、当日补回——ReferenceError 只在 761 行跑批时爆，--check 抓不到）
+import { l1ShouldReuse } from './l1dup.mjs'; // 2026-11-02 作者令·L1 30min 统一防重窗（⚠️ 2026-11-15 加 import 时曾被误挤掉、当日补回——ReferenceError 只在 761 行跑批时爆，--check 抓不到）
 assertDNotRunning('gaia-run1'); // D 未回填 → exit 4（禁用 A 的 STRAT/PRICE/cashOf 跑 D）
 const [PORT_ARG, MATCH, APP_ARG, BOOK, PAYCH_ARG, CASHIER_ARG, PRICE_ARG, STRAT_ARG] = process.argv.slice(2);
 const NB_CHAIN = process.env.L1_CHAIN === 'nb'; // 2026-10-24 两链拆分（2026-11-09 上移：小程序/回传/充值按链取须先知链）
@@ -434,7 +434,7 @@ async function apiFindLinkHttp(bookId) {
   console.error(`[API] 回查命中: ${hit.id}｜${hit.name}｜创建=${hit.create}｜同书 ${mine.length} 条（取最新）`);
   return hit;
 }
-// 时间闸：建后回查命中行必须晚于本次启动（同名旧链静默错数防护）；LOOKUP（查历史）与 12h 窗复用（REUSED_WIN）在调用点跳过
+// 时间闸：建后回查命中行必须晚于本次启动（同名旧链静默错数防护）；LOOKUP（查历史）与 30min 窗复用（REUSED_WIN）在调用点跳过
 function assertFresh(hit, phase) {
   const ts = Date.parse(hit.create);
   if (!isFinite(ts) || ts < T0 - 5000) {
@@ -477,7 +477,7 @@ function gaiaNewLink(before, after) {
   return added[0][1];
 }
 
-// ── 12h 预检（2026-11-02 作者令·L1 12h 统一防重窗，真源 runner/l1dup.mjs）──────
+// ── 30min 预检（2026-11-02 作者令·L1 30min 统一防重窗，真源 runner/l1dup.mjs）──────
 //   同 book_id+链接名（名含 E 段 → NB/常规分键互不相通）最新一条（created_at 倒序）；
 //   查无/接口异常 → null（放行建链，照旧）。与 apiFindLinkHttp 同分页扫全口径，但不 exit（预检≠回查）。
 async function apiPreCheckLink(bookId) {
@@ -496,7 +496,7 @@ async function apiPreCheckLink(bookId) {
     if (!mine.length) return null;
     mine.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
     return mine[0];
-  } catch (e) { console.error('[12h窗] 预检异常 → 放行建链: ' + String(e && e.message || e)); return null; }
+  } catch (e) { console.error('[30min窗] 预检异常 → 放行建链: ' + String(e && e.message || e)); return null; }
 }
 // 2026-10-30 作者令「逆 gfetch token 把路径参数接口打通（根治：掌阅以后每本自动有 path）」：
 //   回查命中后用同一套 Bearer 通道（缓存 token 纯 HTTP 直跑 / 401 回落页内）调 invert_config
@@ -806,7 +806,7 @@ if (process.env.GAIA_DUMP_POST === '1') {
 // ── 6) 提交闸口（正文）
 // GAIA_LOOKUP=1（2026-10-13）：零写入回查——不提交、不等抽屉，直接进 Phase2 查真实 FG（防重复建行）
 // ── P2 写段分发（「一起做」重构：主体抽至 apiSubmitFlow，01 档与全API流共用；LOOKUP 恒跳过提交）──
-let REUSED_WIN = false; // 12h 窗复用标记（2026-11-02）：复用旧链时跳过建后回查时间闸
+let REUSED_WIN = false; // 30min 窗复用标记（2026-11-02）：复用旧链时跳过建后回查时间闸
 let apiVerifiedHit;
 if (API_MODE && API_SUBMIT && process.env.GAIA_LOOKUP !== '1') {
   try {
@@ -815,7 +815,7 @@ if (API_MODE && API_SUBMIT && process.env.GAIA_LOOKUP !== '1') {
     const latest = [...before.values()].sort((a,b) => String(b.create || '').localeCompare(String(a.create || '')))[0];
     if (latest && l1ShouldReuse(latest.create)) {
       apiVerifiedHit = latest;
-      console.error(`[12h窗] 已有同名推广链 FG=${latest.id}，复用不重建`);
+      console.error(`[30min窗] 已有同名推广链 FG=${latest.id}，复用不重建`);
     } else {
       await apiSubmitFlow({ bookId:target.id });
       apiVerifiedHit = gaiaNewLink(before, await apiExactLinkSnapshot(bookId));
@@ -823,13 +823,13 @@ if (API_MODE && API_SUBMIT && process.env.GAIA_LOOKUP !== '1') {
     }
   } catch (error) { die4(error.message); }
 } else if (API_SUBMIT && process.env.GAIA_LOOKUP !== '1') {
-  // ── 2026-11-02 作者令·L1 12h 统一防重窗：同名最新一条 <12h → 复用跳过建链；≥12h → 放行重建（旧链保留）──
+  // ── 2026-11-02 作者令·L1 30min 统一防重窗：同名最新一条 <30min → 复用跳过建链；≥30min → 放行重建（旧链保留）──
   const pre = await apiPreCheckLink(String(target.id));
   if (pre && l1ShouldReuse(pre.created_at)) {
     REUSED_WIN = true;
-    console.error(`[12h窗] 已有同名推广链 FG=${pre.channel_id}（创建=${pre.created_at}，<12h）→ 复用不重建，直接回查吐契约`);
+    console.error(`[30min窗] 已有同名推广链 FG=${pre.channel_id}（创建=${pre.created_at}，<30min）→ 复用不重建，直接回查吐契约`);
   } else {
-    if (pre) console.error(`[12h窗] 已有同名推广链 FG=${pre.channel_id}（创建=${pre.created_at}，≥12h）→ 按 2026-11-02 统一口径重建（旧链保留）`);
+    if (pre) console.error(`[30min窗] 已有同名推广链 FG=${pre.channel_id}（创建=${pre.created_at}，≥30min）→ 按 2026-11-02 统一口径重建（旧链保留）`);
     await apiSubmitFlow({ bookId: target.id });
   }
 } else if (process.env.GAIA_LOOKUP === '1') {
@@ -914,7 +914,7 @@ console.log(JSON.stringify({阶段:'Phase2查新链',表:raw}, null, 2));
 const rows = JSON.parse(raw);
 const hit = rows.find(x => x.name === NAME && x.bookId === target.id) || rows.find(x => x.bookId === target.id);
 if (!hit || !hit.id) { console.error('未命中本书推广链接行（精确+书籍ID均未命中），现有行：' + rows.map(x => x.id + ' ' + x.bookTitle + ' ' + x.name).join(' / ') + '，停下问用户'); process.exit(2); }
-if (process.env.GAIA_LOOKUP !== '1' && !REUSED_WIN) assertFresh(hit, '建后回查');   // 时间闸（LOOKUP 查历史 / 12h 窗复用 跳过）
+if (process.env.GAIA_LOOKUP !== '1' && !REUSED_WIN) assertFresh(hit, '建后回查');   // 时间闸（LOOKUP 查历史 / 30min 窗复用 跳过）
 await emitContract(hit, mark);
 // 2026-10-30 根治（batch-20261030-1447 同型竞态）：stdout=管道异步写，写完契约立即 exit(0) 会截断 → 等排空再退
 process.stdout.write('', () => process.exit(0));

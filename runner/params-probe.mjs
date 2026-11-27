@@ -32,7 +32,7 @@ const ADAPTERS = {
   七猫: {
     // qm 枚举档 stdout=两段 JSON 数组（充值配置/回传规则，键 {名,ID} 大写）；无小程序候选；
     //   2026-11-16 身份段（账号优先探针）=第三段 {登录身份:{账号:account_id,名}}（QM_LIST_TPL 内 fresh user-info）
-    file: 'qm-run1.mjs', args: [], env: { QM_LIST_TPL: '1', QM_API: '1' },
+    file: 'qm-run1.mjs', args: [], env: { QM_LIST_TPL: '1', QM_API: '1', QM_LIST_FORM: '0', QM_LIST_APP: '0' },
     parse: (out) => {
       const vals = extractJsonValues(out).map(s => JSON.parse(s));
       const w = vals.find(v => v && typeof v === 'object' && !Array.isArray(v) && v.登录身份);
@@ -174,9 +174,6 @@ function runSpec(ad, extraEnv) { // spawn 适配器子进程 → close 后 parse
 
 export async function probe(plat, extraEnv = {}) {
   const key = ALIAS[String(plat || '').trim()] || String(plat || '').trim();
-  if (key === '七猫' && extraEnv.L1_PROBE_SESSION) {
-    return runSpec({file:'qm-env.mjs',args:[],env:{QM_LIST_FORM:'1', QM_RESET:'1'},parse:JSON.parse}, extraEnv);
-  }
   if (key === '知乎' && (extraEnv.L1_PROBE_SESSION || process.env.YIFEN_EDITION === 'windows-customer')) {
     const {zhCandidates} = await import('./zh-candidates.mjs');
     return zhCandidates(extraEnv, false);

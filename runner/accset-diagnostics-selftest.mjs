@@ -90,7 +90,7 @@ try {
     check(() => assert.equal(sendResponseOnce(destroyed, 200, {}, '', () => {}), false));
   } finally { await new Promise(resolve => server.close(resolve)); }
 } finally { fs.rmSync(root, { recursive: true, force: true }); }
-for (const error of ['login-page-unavailable','login-stage-timeout','login-navigation-timeout']) { assert.equal(diagnosticReason({error}), error); checks++; }
+for (const error of ['login-page-unavailable','login-stage-timeout','login-navigation-timeout','session-page-missing','session-browser-endpoint-missing','session-connect-timeout','session-connect-failed']) { assert.equal(diagnosticReason({error}), error); checks++; }
 assert.equal(diagnosticReason({detail:'Inspected target navigated or closed'}), 'login-navigation-interrupted'); checks++;
 assert.equal(diagnosticReason({ok:true,test:{detail:'原有头窗口登录身份已复核'}}),'ok'); checks++;
 assert.equal(diagnosticReason({ok:false,error:'acc-set-rejected',note:'snapshot-cookies-missing'}),'snapshot-cookies-missing'); checks++;

@@ -31,6 +31,12 @@
     .developer button:focus-visible { outline: 2px solid #85eadd; outline-offset: 3px; }
     .contact { position: absolute; bottom: 100%; left: 1rem; padding-bottom: .4rem; width: max-content; z-index: 1; }
     .contact-box { display: grid; grid-template-columns: auto auto; align-items: center; gap: .25rem 1rem; padding: .8rem 1rem; border: 1px solid #54817f; border-radius: .6rem; background: #102732; box-shadow: 0 .4rem 1rem #07121980; font-size: 1rem; }
+    #contact-wang-zili .contact-box { grid-template-columns: auto auto auto; column-gap: .5rem; }
+    #wechatIngestSettings { grid-column: 1 / -1; }
+    [data-wechat-ingest] { white-space: nowrap; }
+    #wechatIngestSettings label { display:block; margin:.4rem 0; }
+    #wechatIngestSettings select { max-width:100%; }
+    #wechatIngestMessage { margin:.4rem 0 0; font-size:.85rem; }
     .contact-box small { grid-column: 1 / -1; color: #a4cec8; }
     .contact-box button { padding: .35rem .55rem; cursor: pointer; color: #a8f3e6; border: 1px solid #497370; border-radius: .35rem; background: #18373c; }
     .developer li img { width: 4rem; height: 4rem; border-radius: 50%; object-fit: cover; border: 1px solid #547879; }
@@ -62,7 +68,15 @@
       <ul>
         <li>
           <button type="button" class="person" aria-label="查看汪自立的微信号" aria-expanded="false" aria-controls="contact-wang-zili"><img src="assets/developer-wang-zili.jpeg" alt="" width="64" height="64">汪自立</button>
-          <div class="contact" id="contact-wang-zili" hidden><div class="contact-box"><small>微信号</small><span>17879828570</span><button type="button" data-copy>复制</button></div></div>
+          <div class="contact" id="contact-wang-zili" hidden><div class="contact-box"><small>微信号</small><span>17879828570</span><button type="button" data-copy>复制</button>
+            <button type="button" data-wechat-ingest hidden aria-controls="wechatIngestSettings" aria-expanded="false">入库设置</button>
+            <form id="wechatIngestSettings" hidden>
+              <label>微链路投放档 <select id="wechatIngestEntry"></select></label>
+              <label><input id="wechatIngestEnabled" type="checkbox"> 开启入库</label>
+              <button type="submit">保存</button>
+              <p id="wechatIngestMessage" role="status"></p>
+            </form>
+          </div></div>
         </li>
         <li>
           <button type="button" class="person" aria-label="查看向子龙的微信号" aria-expanded="false" aria-controls="contact-xiang-zilong"><img src="assets/developer-xiang-zilong.jpeg" alt="" width="64" height="64">向子龙</button>
@@ -77,6 +91,67 @@
   </main>
   <script>
     const people = document.querySelectorAll('.developer li');
+    const ingestButton = document.querySelector('[data-wechat-ingest]');
+    const ingestForm = document.getElementById('wechatIngestSettings');
+    const ingestEntry = document.getElementById('wechatIngestEntry');
+    const ingestEnabled = document.getElementById('wechatIngestEnabled');
+    const ingestMessage = document.getElementById('wechatIngestMessage');
+    const ingestSave = ingestForm.querySelector('button');
+    let ingestEntries = [];
+    const ingestKey = entry => entry.acc + ':' + entry.id;
+    const currentIngestEntry = () => ingestEntries.find(entry => ingestKey(entry) === ingestEntry.value);
+    function updateIngestSelection() {
+      const entry = currentIngestEntry();
+      ingestEnabled.checked = entry?.enabled === true;
+      ingestEnabled.disabled = ingestSave.disabled = !entry;
+    }
+    function renderIngestEntries(entries, active) {
+      ingestEntries = entries;
+      ingestEntry.replaceChildren(new Option('请选择投放档',''));
+      for (const entry of entries) {
+        ingestEntry.add(new Option(entry.name + ' · ' + entry.id, ingestKey(entry)));
+      }
+      ingestEntry.value = active || '';
+      updateIngestSelection();
+      ingestMessage.textContent = entries.length ? '' : '请先保存一个微链路投放档';
+    }
+    async function loadIngestEntries() {
+      const response = await fetch('/api/wechat-ingest-settings',{cache:'no-store'});
+      if (!response.ok) throw Error('无法读取微链路投放档');
+      const result = await response.json();
+      if (!result.ok) throw Error(result.note || '无法读取微链路投放档');
+      renderIngestEntries(result.entries,ingestEntry.value);
+    }
+    if (['127.0.0.1','localhost'].includes(location.hostname)) {
+      loadIngestEntries().then(()=>{ ingestButton.hidden = false; }).catch(()=>{});
+    }
+    ingestButton.onclick = async () => {
+      ingestForm.hidden = !ingestForm.hidden;
+      ingestButton.setAttribute('aria-expanded',String(!ingestForm.hidden));
+      if (ingestForm.hidden) return;
+      try { await loadIngestEntries(); } catch (error) { ingestMessage.textContent = error.message; }
+    };
+    ingestEntry.onchange = updateIngestSelection;
+    ingestForm.onsubmit = async event => {
+      event.preventDefault();
+      const entry = currentIngestEntry();
+      if (!entry || ingestSave.disabled) return;
+      ingestEntry.disabled = ingestEnabled.disabled = ingestSave.disabled = true;
+      try {
+        const response = await fetch('/api/accsets',{method:'POST',headers:{
+          'Content-Type':'application/json','X-Workbench-Session':'wechat-ingest'},
+          body:JSON.stringify({op:'set-wechat-ingest',id:entry.id,acc:entry.acc,revision:entry.revision,enabled:ingestEnabled.checked})});
+        const result = await response.json();
+        if (!result.ok) throw Error(result.note || result.error || '保存失败');
+        renderIngestEntries(result.entries,ingestKey(entry));
+        ingestMessage.textContent = currentIngestEntry()?.enabled ? '已开启入库' : '已关闭入库';
+        if (window.parent !== window) window.parent.postMessage('wechat-ingest-settings-saved',location.origin);
+      } catch (error) {
+        const message = error.message;
+        try { await loadIngestEntries(); } catch {}
+        ingestMessage.textContent = message;
+      } finally { ingestEntry.disabled = false; updateIngestSelection(); }
+    };
     function showContact(active) {
       for (const person of people) {
         const open = person === active;

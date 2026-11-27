@@ -61,12 +61,14 @@
 //   6. 弹窗「确定」后常残留，再关一次；摘要回读为准
 //   7. 行文本取 textContent；zsh 双引号内 $ 会被 shell 展开，Vue 表达式走脚本文件
 
+import { loadL4Accounts, verifyL4Aweme } from './acc-set-probe-core.mjs';
+import { findProductByKeyword } from './cl-product-search.mjs';
 import { mediaIds, selectedPool } from './l8-media-pool.mjs';
 import { spawnSync } from 'node:child_process';
 import { createSaveState } from './l4-save-state.mjs';
 import { openRecoveryStore, strategyFingerprint } from './l4-recovery-store.mjs';
 import { configureOrange } from './cl-orange-landing.mjs';
-import { buildRuntimeFixture } from './cl-runtime-fixture.mjs';
+import { buildRuntimeFixture, projectNamingRules } from './cl-runtime-fixture.mjs';
 import { submitState, submitFailure } from './l4-submit-state.mjs';
 import { resolveTemplate, assertTemplateStructure } from './template-binding.mjs';
 import { setStrategyVariant } from './acc-set-strategy.mjs';
@@ -723,15 +725,16 @@ const clFetch = async (p, body, opt = {}) => {
   //   网络级 3 连发仍全超时 → L4 灭。修=支持 opt.timeoutMs 单调用覆盖；慢读接口（getIesAccountSearch）
   //   传 90s，CDP send 缺省同步 90s→120s 保证 send 超时 > 页内超时（页内先炸进既有重试）。
   const FETCH_TIMEOUT = +(opt.timeoutMs || process.env.CL_FETCH_TIMEOUT || 30000);
+  const mediaLookup = ['/Toutiao/Tools/getIesAccountSearch','/Media/Account/getList'].includes(p);
   const expr = `(async () => {
     const ls = JSON.parse(localStorage.getItem('login_user') || '{}');
-    const headers = { 'client-user': String(ls.user_id || ''), 'ff-request-id': String(Date.now()), 'Content-Type': 'application/json' };
+    const headers = { 'client-user': String(ls.user_id || ''), 'ff-request-id': ${mediaLookup} ? Date.now() + crypto.randomUUID().replace(/-/g, '') + 'ff' : String(Date.now()), 'Content-Type': 'application/json' };
     const tok = localStorage.getItem('qf_token'); if (tok) headers['Qf-Access-Token'] = tok;
     try {
       const r = await fetch(${JSON.stringify('https://cli1.mobgi.com' + p)}, { method: 'POST', headers, credentials: 'include', body: ${JSON.stringify(JSON.stringify(body))}, signal: AbortSignal.timeout(${FETCH_TIMEOUT}) });
       const t = await r.text(); let j; try {
-        const preciseIds = ${Boolean(process.env.CL_BOUND_AWEME_ID && ['/Toutiao/Tools/getIesAccountSearch','/Media/Account/getList'].includes(p))};
-        j = JSON.parse(preciseIds ? t.replace(/"(advertiser_id|aweme_id)"\\s*:\\s*(\\d{15,})/g, '"$1":"$2"') : t);
+        const preciseIds = ${mediaLookup};
+        j = JSON.parse(preciseIds ? t.replace(/"(advertiser_id|media_account_id|aweme_id)"\\s*:\\s*(\\d{15,})/g, '"$1":"$2"') : t);
       } catch { j = t.slice(0, 400); }
       return JSON.stringify({ http: r.status, body: j, raw: t.slice(0, 500000) });
     } catch (e) { return JSON.stringify({ err: String(e) }); }
@@ -763,7 +766,9 @@ const clFetch = async (p, body, opt = {}) => {
       if (http) {
         try {
           const raw=await http.rawPost(p,JSON.stringify(body),{ms:FETCH_TIMEOUT});
-          rr={body:J(raw),raw:raw.slice(0,500000)};
+          const parsed = mediaLookup ? JSON.parse(raw, (key, value, context) =>
+            Number.isInteger(value) && !Number.isSafeInteger(value) ? context.source : value) : J(raw);
+          rr={body:parsed,raw:raw.slice(0,500000)};
         } catch (error) {rr={err:error.message};}
       } else rr=J(await ev(expr));
       if (rr && !rr.err) break;
@@ -930,7 +935,7 @@ if (process.env.CL_UI !== '1') {
       if(!expected || !['submit-resume','reconcile'].includes(process.env.CL_RECOVERY_ACTION)) stop('恢复证据不足，仅保留待核对',4);
       const api=await import('./cl-submit-api.mjs');
       const detail=await api.readRecoveryStrategy(PORT,sid,{...expected,createdAt:recovery.createdAt,updatedAt:recovery.updatedAt});sid=String(detail.strategyId);const cfg=detail.configAreaData;
-      if(detail.strategyName!==expected.strategyName || (!expected.legacy&&strategyFingerprint(cfg)!==expected.fingerprint) || String(cfg.namingRule?.projectName||'')!==expected.namingCode) stop('恢复策略配置已变化，未重新保存或提交',4);
+      if(detail.strategyName!==expected.strategyName || (!expected.legacy&&strategyFingerprint(cfg)!==expected.fingerprint) || !projectNamingRules(cfg).every(rule => rule.projectName === expected.namingCode)) stop('恢复策略配置已变化，未重新保存或提交',4);
       const materialOrgId = process.env.CL_MATERIAL_ORG_ID;
       if (process.env.CL_RECOVERY_ACTION === 'submit-resume' && materialOrgId &&
           (cfg.creativeConfig?.uploadTarget !== 'ebp' || String(cfg.creativeConfig?.ebpAdvertiserId || '') !== materialOrgId)) {
@@ -992,6 +997,7 @@ if (process.env.CL_UI !== '1') {
     extractExactIds(__clRaw, det); // 2026-11-03：ZERO_RW 下 product_id 直取自模板 detail，大数经 raw 保真（原仅 getProductList 调用点修精度）
     const cfg = det.configAreaData;
     if (!cfg) throw new Error('detail 无 configAreaData');
+    const namingRules = projectNamingRules(cfg);
     if (process.env.CL_MATERIAL_ORG_ID) {
       cfg.creativeConfig = { ...cfg.creativeConfig, uploadTarget:'ebp', ebpAdvertiserId:process.env.CL_MATERIAL_ORG_ID };
     }
@@ -1024,7 +1030,7 @@ if (process.env.CL_UI !== '1') {
     const miniGot = cfg.selectedMicroApp && cfg.selectedMicroApp.name;
     if (cNbPrebind) {
       console.log(`  [小程序] NB·C 模板预绑直用零改写: ${miniGot || '(空)'}`);
-    } else if (l4MiniappMatches(PLATFORM, acc(), miniWant, miniGot)) {
+    } else if (l4MiniappMatches(PLATFORM, acc(), miniWant, miniGot, VARIANT === 'NB' ? 'nb' : 'std')) {
       console.log(`  [小程序] 模板绑定已认可，零改写: ${miniGot}（期望=${miniWant}）（instance_id=${(cfg.selectedMicroApp || {}).instance_id || '?'}）`);
     } else if (ZERO_RW) {
       // 2026-11-03 ZERO_RW：模板预绑小程序≠平台应绑值 → 零改写档禁改写（改写=复杂步骤，作者令舍弃），
@@ -1115,6 +1121,7 @@ if (process.env.CL_UI !== '1') {
     //   连续 6 轮（60s）快照零增长（窗内无新行且行时间不前移）→ 提前判「疑似快照停更」快败，不烧满 240s。
     //   行级时间字段=2026-11-11 wyh 9226 @raw 档实测 create_time/update_time；接口 data 无 total 键 → 行数用累计扫描行数。
     const snapNameKey = BOOK_FULL || BOOK;
+    let keywordSearch = Boolean(PRODUCT_ID && BOOK_FULL);
     const TS_KEYS = ['create_time', 'update_time'];
     const tsNum = v => { const n = Date.parse(String(v || '').replace(' ', 'T')); return Number.isFinite(n) ? n : null; };
     let totalFirst = 0, totalLast = 0;      // 首/末轮累计扫描行数
@@ -1135,12 +1142,27 @@ if (process.env.CL_UI !== '1') {
       }
       const grew = newRowsInWindow > 0 || (maxRowTs != null && baseTs != null && maxRowTs > baseTs);
       if (grew) return new Error(`行未进快照（同步延迟/未含本行）——巨量侧在库则等同步后重跑，勿反复重试` + diag);
-      return new Error(`创量快照未同步/停更（EBP→创量平台调度停滞，10-29/11-10 同款）——非 ID 未命中；禁空转轮询、禁立即重跑，见 docs/EXPERIENCE.md 同日条目` + diag);
+      return new Error(`商品查询范围内未找到原商品 ID，且所见记录没有更新；请核对创量商品库中的原商品 ID` + diag);
     };
     // 2026-10-16 作者令「全做」：① 旧实现写死 page:1（循环里从不翻页）→ 库超 100 行时老行永远看不见
     //   （实测 t10=10-11 建的行、t1 更早的行 均落在第 1 页 100 条之外 → 报「无此书」，而 ocean-add 预检精确同名是命中的）
     // ② 去掉 advertiser_ids 过滤 = 作者令「不用考虑账号」，按平台（商品库）取数
     for (let pass = 0; pass < 24 && !prod; pass++) {   // 2026-10-16：8轮×10s；2026-11-11 RCA：加宽 24轮×10s(240s) 救慢同步（取舍见上方窗头注释）
+      if (keywordSearch) {
+        try {
+          const found = await findProductByKeyword(BOOK_FULL, PRODUCT_ID, async params => {
+            const response = await clFetch('/Toutiao/EbpDpa/getProductList', { product_platform_id: +CL_LIB_ID, ...params });
+            extractExactIds(__clRaw, response);
+            return response.list;
+          });
+          prod = found.product;
+          keywordSearch = found.filtered;
+          if (prod) console.log('  [商品] 关键词检索命中原商品 ID');
+        } catch {
+          keywordSearch = false;
+          console.error('  [商品] 关键词查询不可用，继续按原商品库列表核验');
+        }
+      }
       for (let page = 1; page <= 20 && !prod; page++) {
         const pr = await clFetch('/Toutiao/EbpDpa/getProductList', { product_platform_id: +CL_LIB_ID, page, page_size: 100 });
         extractExactIds(__clRaw, pr);   // 修复大数 product_id 精度丢失（JSON.parse 丢尾数）
@@ -1260,27 +1282,8 @@ if (process.env.CL_UI !== '1') {
       const wantIds = want.map(x => String(x.id));
       if (new Set(wantIds).size !== wantIds.length) throw new Error(`${STD_SET_ID} 账户池前${N} 有重复 id——停问作者`);
       console.log(`  [常规换套] ${STD_SET_ID} 池表序前${N}: ${want[0].name}..${want[N - 1].name}（模板原账户 ${tplAcc} 不用）`);
-      // 取行=「选择媒体账户」弹窗同数据源（Media/Account/getList）：分页拉全 → 缺的逐 id 精确搜兜底
-      const glCall = (pg, kw) => clFetch('/Media/Account/getList', {
-        companys: [], advertiser_type: 1, advertiser_status: 1, grant_type: '2', media_project_id: '',
-        media_type: 'toutiao', page: pg, page_size: 100, total_count: 0, order_field: 'company', order_type: 'asc',
-        service_ids: [], search_field: 'advertiser_id', search_keyword: String(kw || ''), search_type: 'like',
-        'Not-Reset-MediaAccount-Conn': true,
-      });
-      const rowsOf2 = x => (Array.isArray(x) ? x : ((x && (x.list || x.rows || x.data)) || []));
-      const amap = new Map();
-      for (let pg = 1; pg <= 30 && !wantIds.every(id => amap.has(id)); pg++) {
-        const rs = rowsOf2(await glCall(pg, ''));
-        for (const x of rs) amap.set(String(x.advertiser_id), x);
-        if (!rs.length || rs.length < 100) break;
-      }
-      for (const id of wantIds.filter(x => !amap.has(x))) {          // 兜底：逐 id 精确搜
-        const hit = rowsOf2(await glCall(1, id)).filter(x => String(x.advertiser_id) === id);
-        if (hit.length === 1) amap.set(id, hit[0]);
-      }
-      const missing = wantIds.filter(id => !amap.has(id));
-      if (missing.length) throw new Error(`${STD_SET_ID} 前${N} 有 ${missing.length} 个账户在创量取不到行（${missing.slice(0, 5).join(',')}…）——停问作者，禁猜禁回落模板账户`);
-      const rows50 = wantIds.map(id => amap.get(id));                 // 按池表序（保序注入）
+      console.error(`正在按 ID 匹配 ${N} 个媒体账户`);
+      const rows50 = await loadL4Accounts(wantIds, clFetch);
       cfg.selectAccountList = rows50;
       sel = rows50; accIds = wantIds;
       STD2 = { n: N, first: want[0].name, last: want[N - 1].name, ids: wantIds, tplAcc };
@@ -1297,16 +1300,9 @@ if (process.env.CL_UI !== '1') {
     const rowsOf = x => (Array.isArray(x) ? x : ((x && x.list) || (x && x.data) || []));
     const boundId = process.env.CL_BOUND_AWEME_ID;
     if (boundId) {
-      // Confirm this same ID on each intended advertiser, even if a bulk search returns a union.
-      dySel = [];
-      for (const id of accIds) {
-        const rows = rowsOf(await iesQ(1, [String(id)]));
-        const hit = rows.find(row => String(row.aweme_id) === boundId &&
-          (row.advertiser_id == null || String(row.advertiser_id) === String(id)));
-        if (!hit) throw Error('所分配的抖音号已不在广告账户 ' + id + ' 的授权清单，请重新保存投放设置');
-        if (!dySel.length) dySel.push(hit);
-      }
-      if (!dySel?.length || !accIds.length) throw Error('广告账户没有已核验的抖音号');
+      console.error(`正在核验抖音号授权 0/${accIds.length}`);
+      dySel = [await verifyL4Aweme(accIds, boundId, clFetch,
+        (done, total) => console.error(`已核验抖音号授权 ${done}/${total}`))];
     } else {
       const matchesTarget = row => DOUYIN.includes(row.aweme_name);
       let dyRows = rowsOf(await iesQ(0));
@@ -1406,14 +1402,8 @@ if (process.env.CL_UI !== '1') {
       }
     }
     // 7. 命名码（[NB+]命名码+<日期><时分秒><当日标号>）
-    cfg.namingRule.projectName = NAME_CODE;
-    // 2026-11-12 RCA 根治（B 账号 L4 命名码=模板旧码）：模板 configAreaData 还带**按账户命名配置**
-    //   namingRuleConfig.list[].projectName（allocationMethod=SAME），原样拷贝 → 每条新策略都带模板残留的
-    //   他书旧码（实测 B 侧 27 条全中招，模板 42684《常规-知乎》=《贺穗》旧码）。此处同步成本策略命名码：
-    //   只覆盖 projectName，结构字段（advertiserId/company/wildcardsId/customWildcardList/编号与截断开关）一律不动；
-    //   键缺失或 list 非数组（凤凰网形态 =[]）→ 跳过不报错；值=同一常量 NAME_CODE（NB 变体自带 NB 前缀同口径）。
-    if (cfg.namingRuleConfig && Array.isArray(cfg.namingRuleConfig.list)) {
-      for (const it of cfg.namingRuleConfig.list) it.projectName = NAME_CODE;
+    for (const rule of namingRules) rule.projectName = NAME_CODE;
+    if (Array.isArray(cfg.namingRuleConfig?.list)) {
       if (cfg.namingRuleConfig.list.some(x => (x.wildcardsId || []).length || (x.customWildcardList || []).length))
         console.error('[naming][warn] namingRuleConfig 存在通配符配置，projectName 已覆盖但通配符原样保留，请人工复核');
       console.error(`[naming][nrc] ${JSON.stringify(cfg.namingRuleConfig.list.map(x => x.projectName))}`);
@@ -1437,7 +1427,7 @@ if (process.env.CL_UI !== '1') {
     }
     if(process.env.CL_RECOVERY_ID) {
       const store=openRecoveryStore(),record=store.read(process.env.CL_RECOVERY_ID);
-      record.prepared={...(STD_ROTATE_B ? {advertiserIds:mediaIds(cfg.selectAccountList.map(r=>r.advertiser_id))} : {}),fingerprint:strategyFingerprint(cfg),strategyName:finalName,namingCode:String(cfg.namingRule?.projectName||''),direct:process.env.CL_SUBMIT==='1'};
+      record.prepared={...(STD_ROTATE_B ? {advertiserIds:mediaIds(cfg.selectAccountList.map(r=>r.advertiser_id))} : {}),fingerprint:strategyFingerprint(cfg),strategyName:finalName,namingCode:NAME_CODE,direct:process.env.CL_SUBMIT==='1'};
       store.write(record); // Persist proof before any save request; failure stops before saving.
     }
     const payload = { strategyId: '', strategyName: finalName, strategyDescribe: det.strategyDescribe || '', configAreaData: cfg };
@@ -1683,7 +1673,7 @@ if (!(await bodyText()).includes(`已选「策略」：${TPL_NAME}`)) stop('策�
     miniGot = JSON.parse(d2.stdout).body?.data?.configAreaData?.selectedMicroApp?.name || '';
   } catch (e) { stop('小程序校验取数失败: ' + String(e)); }
   const miniWant = (process.env.CL_MINIAPP && process.env.CL_MINIAPP !== 'auto') ? process.env.CL_MINIAPP : (l1Miniapp(PLATFORM, acc(), 'std') || MINIAPP_MAP[PLATFORM]); // 2026-11-02 与 API 主路同序：l1-params 真源优先
-  if (!l4MiniappMatches(PLATFORM, acc(), miniWant, miniGot)) {
+  if (!l4MiniappMatches(PLATFORM, acc(), miniWant, miniGot, VARIANT === 'NB' ? 'nb' : 'std')) {
     stop(`小程序与平台不匹配——平台=${PLATFORM} 应绑=${miniWant}，模板内=${miniGot || '(空)'}。UI 保底路不支持改写（改写只在 API 主路），阻断。`);
   }
   console.log(`  [校验] 小程序×平台 ok: ${PLATFORM}→${miniGot}`);

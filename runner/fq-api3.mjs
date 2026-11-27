@@ -141,7 +141,7 @@ const preflight = async () => {
   }
   if (HANDOFF_IDENTITY && !fs.existsSync(HF)) {
     const legacy = path.join(TMP, `fq-handoff-${acc()}-${CHAIN_NB ? 'nb-' : ''}${CID2 ? 'c2-' : ''}${BOOK}.json`);
-    if (fs.existsSync(legacy) && Date.now() - fs.statSync(legacy).mtimeMs < L1_DUP_WIN_MS) await die(2, '旧格式 handoff 缺少可验证的账户档来源，12h窗内禁止静默复用或重复建链；请核对旧产物来源');
+    if (fs.existsSync(legacy) && Date.now() - fs.statSync(legacy).mtimeMs < L1_DUP_WIN_MS) await die(2, '旧格式 handoff 缺少可验证的账户档来源，30min窗内禁止静默复用或重复建链；请核对旧产物来源');
   }
   console.error(`审题: 书=《${BOOK}》 应用=${APP_NAME} 链=${CHAIN_NB ? 'NB' : '常规'} 链名=${LINK_NAME} 回传=${CB_NAME} 充值=${RC_NAME} ${DRY ? '【零写入 DRY 档】' : '【真写档】'} 【fq-api3 真·纯fetch档·零浏览器】`);
   if (LINK_NAME !== LINK_NAME_RAW) console.error(`  ⚠️ 链名已按平台规则清洗（去非法字符）: ${LINK_NAME_RAW} → ${LINK_NAME}`);
@@ -150,10 +150,10 @@ const preflight = async () => {
   if (fs.existsSync(hfPrev)) {
     const ageMs = Date.now() - fs.statSync(hfPrev).mtimeMs;
     if (ageMs < L1_DUP_WIN_MS) {
-      console.error(`  [12h窗] 《${BOOK}》上次 handoff 距今仅 ${(ageMs / 3600e3).toFixed(1)}h（<12h）→ 自动复用（回放契约）`);
-      await replayHandoff('12h窗内自动复用');
+      console.error(`  [30min窗] 《${BOOK}》上次 handoff 距今仅 ${(ageMs / 3600e3).toFixed(1)}h（<30min）→ 自动复用（回放契约）`);
+      await replayHandoff('30min窗内自动复用');
     } else {
-      console.error(`  [12h窗] 上次 handoff 距今 ${(ageMs / 3600e3).toFixed(1)}h ≥12h → 放行重建（旧链保留）`);
+      console.error(`  [30min窗] 上次 handoff 距今 ${(ageMs / 3600e3).toFixed(1)}h ≥30min → 放行重建（旧链保留）`);
     }
   }
 };
@@ -538,7 +538,7 @@ const handoff = {
   采集于: new Date().toISOString(),
 };
 if (DRY) {
-  console.error(`  【DRY 档】不落 handoff（防污染 12h 防重判据）；内容: ${JSON.stringify(handoff).slice(0, 400)}…`);
+  console.error(`  【DRY 档】不落 handoff（防污染 30min 防重判据）；内容: ${JSON.stringify(handoff).slice(0, 400)}…`);
 } else {
   fs.mkdirSync(TMP, { recursive: true });
   fs.writeFileSync(HF, JSON.stringify(handoff, null, 2));

@@ -50,7 +50,7 @@ import { parseSaveState } from '../l4-save-state.mjs';
 // ── 2026-11-19 L1 登录缓存状态判定（真源 runner/l1-auth.mjs；平台维贯穿 + fail-closed）────
 import { checkAuth, issueToken, logoutSession, parseBearer, storeHealth, setPending, getPending, tierFingerprint, classifyLoginError, setLoginErr, getLoginErr, clearLoginErr, LOGIN_MODE, L1_LOGIN_SUPPORT } from '../l1-auth.mjs';
 import { RedisDown } from '../redis-client.mjs';
-import { l4Diagnostic } from '../l4-diagnostics.mjs';
+import { l4CustomerMessage, l4Diagnostic } from '../l4-diagnostics.mjs';
 import { scheduleError, parseSubmitState, submitState as makeSubmitState } from '../l4-submit-state.mjs';
 import { directSubmitJournal, legacyDirectSubmissions } from '../l4-submit-journal.mjs';
 import { openRecoveryStore, recoveryAction, isProvenPreSubmitFailure } from '../l4-recovery-store.mjs';
@@ -2816,6 +2816,8 @@ async function l4Run(v, opt) {
       ? `提交待核对${submitState.taskId ? '，任务ID=' + submitState.taskId : ''}；资源保留占用（exit ${r.exitCode}）`
       : `保存事实=${saveState}，策略ID=${strategyId || '待核'}；资源保留占用，禁止自动重发或退款（exit ${r.exitCode}）`;
   }
+  const customerMessage = finished ? '' : l4CustomerMessage({ stderr: r.stderr, template: tplName, timeout: r.timeout });
+  if (customerMessage) note = [customerMessage, note].filter(Boolean).join(' ');
   // L0 落盘：每本一行 JSONL（含分段耗时）→ runner/tmp/l4-timing.jsonl（tmp 在禁同步清单内）
   const tRec = { at: new Date().toISOString(), acc, chain: v.chain, platform: v.platform, platCN: v.platCN, book: v.book, autoSubmit, materialCount, submitState, taskId: submitState.taskId, exit: r.exitCode, timeout: !!r.timeout, ms, port, ledger: ledgerState, note, timing, ...diagnostic };
   try { fs.appendFileSync(path.join(PROJECT_ROOT, 'runner', 'tmp', 'l4-timing.jsonl'), JSON.stringify(tRec) + '\n'); }
@@ -2834,7 +2836,7 @@ async function l4Run(v, opt) {
     ok: finished, autoSubmit, materialCount, submitState, taskId: submitState.taskId, saveState, saveStage: receipt.stage, chain: v.chain, platform: v.platform, platName: v.platCN,
     book: v.book, template: tplName, strategyName, strategyId, rotateAcc,
     combo: cb ? { p: cb.p, d: cb.d, productId: cb.productId, productName: cb.productName, douyin: cb.douyin } : null,
-    exitCode: r.exitCode, timeout: r.timeout, ms, port, timing, ledger: ledgerState, note, diagnosticId: diagnostic.requestId, reason: diagnostic.reason,
+    exitCode: r.exitCode, timeout: r.timeout, ms, port, timing, ledger: ledgerState, note, customerMessage, diagnosticId: diagnostic.requestId, reason: diagnostic.reason,
     logTail: String(r.stdout || '').slice(-900),      // 成功档也可回看跑手关键日志（模板/商品/号/启动两参落位）
     stderrTail: String(r.stderr || '').slice(-1500),
   };

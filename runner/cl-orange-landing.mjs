@@ -1,3 +1,4 @@
+import { l4CustomerMessage } from './l4-diagnostics.mjs';
 import {createHash} from 'node:crypto';
 import {loadL4Accounts} from './acc-set-probe-core.mjs';
 
@@ -228,8 +229,11 @@ export function orangeCoordinator(store) {
           store.write(state); // Persist the lookup key before the replacement runner can submit.
         });
         const taskId = String(result.submitState?.taskId || result.taskId || '');
-        if (!['accepted','verified'].includes(result.submitState?.status) || !numeric(taskId))
-          throw Error('首投未取得受理回执：'+(result.note || result.error || '请核对首投记录'));
+        if (!['accepted','verified'].includes(result.submitState?.status) || !numeric(taskId)) {
+          const detail = result.customerMessage ? '' : l4CustomerMessage({ stderr: result.stderrTail, template: result.template, timeout: result.timeout });
+          const note = result.note || result.error || '请核对首投记录';
+          throw Error('首投未取得受理回执：' + [detail, note].filter(Boolean).join(' '));
+        }
         state.taskId = taskId;
         state.acceptedAt = now();
         store.write(state);

@@ -27,6 +27,23 @@ try {
   const request={id,seedKey:'cid-1/identity/11',promotionLink:link,needsPage:true,
     list:()=>listSeedSites(api.get,'11'),submit:async()=>{sent++;return {submitState:{status:'accepted',taskId:'12'}};},
     read:async()=>new Set([link]),wait:async()=>{waits++;}};
+  const mismatch = {
+    template: '常规凤凰网微高',
+    stderrTail: 'STOP: 小程序与平台不匹配——平台=凤凰网 应绑小程序=被窝故事会，模板内=夜喵故事会。未开 CL_MINIAPP 改写位，阻断策略创建。\n' +
+      'unexpected diagnostic token=fixture-secret',
+    note: '跑手未发出提交请求（exit 2）；组合已退回',
+    saveState: 'not-sent',
+  };
+  await assert.rejects(run({
+    ...request, id: orangeScope(['fixture', 'mismatch']), list: async () => [],
+    submit: async () => mismatch,
+  }), error => {
+    assert.match(error.message, /常规凤凰网微高.*夜喵故事会.*被窝故事会/);
+    assert.match(error.message, /未发出提交请求.*组合已退回/);
+    assert.doesNotMatch(error.message, /fixture-secret/);
+    return true;
+  });
+
   const [first,second]=await Promise.all([run(request),run(request)]);
   assert.equal(first.page.id,site);assert.deepEqual(second,first);assert.equal(sent,1);assert.equal(waits,1);
   // Hold one target's read open. Another target must reach the same page independently.

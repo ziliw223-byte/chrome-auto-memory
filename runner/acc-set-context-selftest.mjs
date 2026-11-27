@@ -38,9 +38,9 @@ check('FQ handoff uses digest-scoped keys and rejects legacy account-set replay'
 check('legacy environment preserved, stale set identity removed', () => { const e = cleanL1BusinessEnv({ ZH_APP: 'manual-app', L1_ACC_SET: 'bid-3', L1_ACC_SET_CONTEXT: ca.encoded, L1_CHAIN: 'nb' }, {}); assert.equal(e.ZH_APP, 'manual-app'); assert(!e.L1_ACC_SET && !e.L1_ACC_SET_CONTEXT && !e.L1_CHAIN); });
 check('L4 accepts same version and rejects changes/missing version', () => { assert.equal(assertL4Context(b, cb.digest, meta(b)).digest, cb.digest); assert.throws(() => assertL4Context(b, '', meta(b)), /重新生成/); const e = structuredClone(b); e.plats.知乎.miniapp = 'changed'; assert.throws(() => assertL4Context(e, cb.digest, meta(e)), /重新生成/); });
 check('ingest/verify execution context rejects stale, cross-account and cross-platform rows before spawn', () => { assert.equal(assertExecutionContext(b, cb.public, meta(b)).digest, cb.digest); assert.throws(() => assertExecutionContext(null, cb.public, meta(b)), /原档位已删除/); assert.throws(() => assertExecutionContext(b, null, meta(b)), /不匹配/); assert.throws(() => assertExecutionContext(b, cb.public, { ...meta(b), acc: 'A' }), /不匹配/); assert.throws(() => assertExecutionContext(b, cb.public, { ...meta(b), platform: '番茄' }), /不匹配/); const stale = structuredClone(b); stale.plats.知乎.miniapp = 'changed'; assert.throws(() => assertExecutionContext(stale, cb.public, meta(b)), /重新生成/); });
-check('L2 handlers validate local account and row context before ensure-port or spawn', () => { const panel = read('panel/panel.mjs'), ingest = slice(panel, 'async function nbIngest(', 'async function nbVerify('), verify = slice(panel, 'async function nbVerify(', '// 账号名称（'), front = read('panel/jz1.html'); assert(ingest.indexOf('assertExecutionContext') < ingest.indexOf('ensure-port.mjs')); assert(verify.indexOf('assertExecutionContext') < verify.indexOf('ensure-port.mjs')); assert(ingest.includes('!L4_ACC().includes(acc)') && verify.includes('!L4_ACC().includes(acc)')); assert(front.includes("'/api/nb-ingest', { book: r.book, platform: r.plat, acc: rAcc, accSet: r.accSet || '', accSetContext: r.accSetContext || null")); assert(front.includes("'/api/nb-verify', { acc, accSet, chain: verifyChain, accSetContext: rows[0]?.accSetContext || null")); });
+check('L2 handlers validate local account and row context before ensure-port or spawn', () => { const panel = read('panel/panel.mjs'), ingest = slice(panel, 'async function nbIngest(', 'async function nbVerify('), verify = slice(panel, 'async function nbVerify(', '// 账号名称（'), front = read('panel/jz1.html'); assert(ingest.indexOf('assertExecutionContext') < ingest.indexOf('ensure-port.mjs')); assert(verify.indexOf('assertExecutionContext') < verify.indexOf('ensure-port.mjs')); assert(ingest.includes('!L4_ACC().includes(acc)') && verify.includes('!L4_ACC().includes(acc)')); assert(front.includes("'/api/nb-ingest', { book: r.book, platform: r.plat, acc: rAcc, accSet: r.accSet || '', accSetContext: r.accSetContext || null")); const payload = front.split("postNDJSON('/api/nb-verify', {")[1]?.split('books:')[0]; assert(payload?.includes('accSetContext: rows[0]?.accSetContext || null')); });
 check('editing revision, unchanged saves and other platforms do not invalidate current link', () => { const edited = structuredClone(b); edited.revision = 'new-edit-lock'; edited.label = 'new-label'; edited.plats.番茄.miniapp = 'other-platform'; assert.equal(linkDigest(edited, '知乎'), cb.public.digest); assert.equal(executionDigest(edited, '知乎'), cb.public.executionDigest); assertExecutionContext(edited, cb.public, meta(b)); const moved = { ...edited, libId: 'other-library' }; assert.equal(linkDigest(moved, '知乎'), cb.public.digest); assert.throws(() => assertExecutionContext(moved, cb.public, meta(b)), /商品库/); });
-check('C account-set suffix uses the same registered identity while cid-2 stays legacy', () => { const ctx = vm.createContext({ acc: () => 'C', process: { env: { L1_CHAIN: 'std', L1_ACC_SET: 'bid-2' } }, bSetActive: () => ({ id: 'bid-2', chanSfx: '-fixturec' }) }); vm.runInContext(slice(read('account.mjs'), 'export const chanSfx =', 'export const chanPrefix =').replace('export const', 'const') + ';globalThis.pick=chanSfx;', ctx); assert.equal(ctx.pick(), '-fixturec'); ctx.process.env.L1_ACC_SET = 'cid-2'; assert.equal(ctx.pick(), '-c2'); });
+check('C account-set suffix uses the same registered identity while cid-2 stays legacy', () => { const ctx = vm.createContext({ acc: () => 'C', process: { env: { L1_CHAIN: 'std', L1_ACC_SET: 'bid-2' } }, bSetActive: () => ({ id: 'bid-2', chanSfx: '-fixturec' }) }); vm.runInContext(slice(read('account.mjs'), 'export const chanSfx =', 'export const linkNameEdan =').replace('export const', 'const') + ';globalThis.pick=chanSfx;', ctx); assert.equal(ctx.pick(), '-fixturec'); ctx.process.env.L1_ACC_SET = 'cid-2'; assert.equal(ctx.pick(), '-c2'); });
 check('builtin retains original behavior', () => assert.equal(assertL4Context({ builtin: true }, '', {}), null));
 check('legacy pricing fields have no effect on execution or operator binding', () => {
   const preset = {operatorName:'甲（测试）',fixedBid:12.5,dailyBudget:200};
@@ -79,7 +79,7 @@ try {
     assert.match(account.nc({book:'测试',plat:'知乎',pf:'中短',fg:'fixture'}),/^【T样例-B测试-/);
   });
   const l1 = vm.createContext({ bSetActive: sets.bSetActive, l1Account: () => ({ miniapp: 'old-default-app' }) });
-  vm.runInContext(slice(read('l1-params.mjs'), 'export function l1Miniapp(', '/** L4 模板预绑名').replace('export ', '') + ';globalThis.getApp = l1Miniapp;', l1);
+  vm.runInContext(slice(read('l1-params.mjs'), 'export function l1Miniapp(', 'export function l4MiniappMatches(').replace('export ', '') + ';globalThis.getApp = l1Miniapp;', l1);
   check('actual l1Miniapp uses snapshot set', () => assert.equal(l1.getApp('知乎', 'B', 'std'), 'app-bid-3'));
   check('other-account bottom-layer read does not consume current set', () => assert.equal(l1.getApp('知乎', 'A', 'std'), 'old-default-app'));
   fs.writeFileSync(process.env.ACC_SETS_FILE, JSON.stringify({ sets: [] })); sets.accSetsReload();
@@ -90,7 +90,7 @@ try {
   check('historical C cid selector preserved', () => assert.equal(sets.bSetActive('C', 'std'), null));
   const e = entry('bid-5'); delete e.plats.知乎.miniapp;
   const lmiss = vm.createContext({ bSetActive: () => e, l1Account: () => ({ miniapp: 'old-default-app' }) });
-  vm.runInContext(slice(read('l1-params.mjs'), 'export function l1Miniapp(', '/** L4 模板预绑名').replace('export ', '') + ';globalThis.getApp = l1Miniapp;', lmiss);
+  vm.runInContext(slice(read('l1-params.mjs'), 'export function l1Miniapp(', 'export function l4MiniappMatches(').replace('export ', '') + ';globalThis.getApp = l1Miniapp;', lmiss);
   check('actual l1Miniapp missing selected value rejects', () => assert.throws(() => lmiss.getApp('知乎', 'B', 'std'), /禁止回落/));
 } finally { for (const k of Object.keys(process.env)) if (!(k in savedEnv)) delete process.env[k]; Object.assign(process.env, savedEnv); fs.rmSync(tmp, { recursive: true, force: true }); }
 // Real panel runL1Once and l4Validate -> early L4 gate, with transport and side effects stubbed.
@@ -133,12 +133,62 @@ await assert.rejects(jzScope.select('A','fixture'),error=>error.message==='jz-ti
 jzScope.fetch=async()=>{throw Error('network down');};
 await assert.rejects(jzScope.select('A','fixture'),error=>error.message==='jz-ticket-check-unavailable' && !error.needHuman); checks++;
 
+// Exercise the actual batch verify handler with only login and runner I/O stubbed.
+let verifyEntry = { ...entry("nbid-1", "B", "nb"), route: "douyin", libId: "501", sysCred: { ocean: {} } };
+const verified = [];
+const verifyScope = vm.createContext({
+  process: { env: { L1_PROBE_ALLOW: "1" } }, path, PROJECT_ROOT: "/fixture",
+  fs: { existsSync: () => true }, L4_CFG: { B: { nbEbpId: "601", nbPort: 45001 } },
+  L1_PLATS: { zh: { name: "知乎" } }, L4_ACC: () => ["B"],
+  bSetOf: () => verifyEntry, deliveryCidEntry, assertExecutionContext,
+  systemLoginConfigured: () => true, selectedSession: async () => ({ ok: true, port: 45001 }),
+  openOceanLibraryForSession: async (_port, lib, { expectedOrg }) => {
+    assert.equal(lib, "501"); assert.equal(expectedOrg, "701"); return expectedOrg;
+  },
+  windowsCustomer: true, holdWorkPort() {},
+  l1Spawn: async (_file, names, env) => {
+    verified.push({ names, env });
+    return { exitCode: 0, stdout: JSON.stringify({ 在库: [{ 书名: names[0], 商品行ID: "801" }] }) };
+  },
+});
+vm.runInContext(slice(panel, "async function nbVerifyOnce(", "// 账号名称（") + ";globalThis.verify=nbVerifyOnce;", verifyScope);
+const verifyBody = () => ({
+  acc: "B", accSet: verifyEntry.id, chain: "nb",
+  accSetContext: makeRunContext(verifyEntry, meta(verifyEntry)).public,
+  books: [{ book: "样例书", rowName: "样例商品行", platform: "zh" }],
+});
+const douyin = await verifyScope.verify(verifyBody());
+const douyinWithForeignOrg = await verifyScope.verify({ ...verifyBody(), ebpid: "701" });
+check("Douyin NB resolves the configured organization with or without a request ebpid", () => {
+  assert.equal(douyin.results[0].productId, "801");
+  assert.equal(douyinWithForeignOrg.results[0].productId, "801");
+  for (const { names, env } of verified) {
+    assert.equal(names[0], "样例商品行");
+    assert.equal(env.OCEAN_EBPID, "601");
+    assert.equal(env.OCEAN_LIB, "501");
+    assert.equal(env.OCEAN_PREPARED_LIBRARY, "0");
+  }
+});
+verifyEntry = { ...verifyEntry, route: "wechat" };
+const wechatWithoutOrg = await verifyScope.verify(verifyBody());
+check("WeChat batch verify requires the organization from the ingest receipt", () => {
+  assert.equal(wechatWithoutOrg.error, "ingest-organization-required");
+  assert.equal(verified.length, 2);
+});
+const wechat = await verifyScope.verify({ ...verifyBody(), ebpid: "701" });
+check("WeChat batch verify passes the receipt organization to the runner", () => {
+  assert.equal(wechat.results[0].productId, "801");
+  assert.equal(verified[2].env.OCEAN_EBPID, "701");
+  assert.equal(verified[2].env.OCEAN_PREPARED_LIBRARY, "1");
+});
+
 const { ncWithEdan } = await import('./nc.mjs');
 let selected = { ...b, namingEdan: '自定义-01' };
-const ctx = vm.createContext({ businessAllowed:()=>true, CUSTOMER_PANEL:true, windowsCustomer:true, productFeatures:{submitAds:false},
+const ctx = vm.createContext({ CUSTOMER_PANEL:true, windowsCustomer:true, productFeatures:{submitAds:false},
   accSetConfiguredPlatforms: plats => Object.keys(plats), platformLoginConfigured: () => true, systemLoginConfigured: () => true,
   matchesPlatformSessionAnchor: (anchor, record) => anchor === record.identity, ACCOUNT_WORK:{getStore:()=>null}, reserveL1Port:async (_, hold)=>hold(),
-  console, process: { env: { L1_PROBE_ALLOW: '1' } }, fs: { existsSync: () => true }, path, PROJECT_ROOT: '/fixture',
+  selectedZhTicket: async () => 'fixture-zh-ticket', selectedAppTypeEnv: () => ({}),
+  console, process: { env: { L1_PROBE_ALLOW: '1', DZ_WRITE_UI: '1' } }, fs: { existsSync: () => true }, path, PROJECT_ROOT: '/fixture',
   accSetsSupported: x => ['A','B','C'].includes(x), bSetOf: (id, acc, chain) => selected?.id === id && selected.acc === acc && (!chain || selected.chain === chain) ? selected : null,
   selectedSession: async () => ({ ok: true, port: 45001, session: 'fixture-session', record: { profile: 'credtest-fixture', identity: 'fixture' } }), holdWorkPort: () => ({}), poolInstance, makeRunContext, assertL4Context, assertExecutionContext, L1C: { plats: new Set() }, L1_PLATS: { zh: { name: '知乎', runner: 'zh-api.mjs', pkey: null, env: acc => ({ ACCOUNT: acc }), timeout: 100 } },
   l1Ports: async () => null, runProgress: new Map(), pickContract: JSON.parse, injectSplit: x => x, ncWithEdan, deliveryCidEntry,
@@ -147,7 +197,7 @@ const ctx = vm.createContext({ businessAllowed:()=>true, CUSTOMER_PANEL:true, wi
   L4_NC_RE: /^(NB)?【T(.+?)-B(.+?)-P(.+?)-PF(.+?)-E(.+?)-FG(.+)】$/,
 });
 vm.runInContext(slice(panel, 'async function runL1Once(', '// 2026-11-09 C·NB 入库段') + slice(panel, 'function l4Validate(', 'async function l4Run(') + slice(panel, 'async function l4Run(v, opt) {', "  const combo = await import('../combo.mjs');") + '\nreturn {ok:true,context:l4Context};\n}\nglobalThis.api = {runL1Once,l4Validate,l4Run};', ctx);
-const rr = await ctx.api.runL1Once('zh', 'B', [{ name: '样例书', id: '' }], true, 'std', 'bid-3');
+const rr = await ctx.api.runL1Once('zh', 'B', [{ name: '样例书', id: '' }], true, 'std', 'bid-3', poolInstance(selected));
 check('panel emits public execution context for actual selected set', () => { assert.equal(rr.results[0].accSetContext.digest, linkDigest(selected, '知乎')); assert.equal(readRunContext(sent[0]).entry.plats.知乎.recharge.id, 'rcid-bid-3'); assert(!JSON.stringify(rr).includes('fixture-secret')); });
 check('customer L1 output uses the chosen text only in the naming-code E segment', () => {
   assert.equal(rr.results[0].contract.命名码, '【T样例-B样例书-P知乎-PF短-E自定义-01-FG123】');
@@ -217,23 +267,23 @@ check('actual L4 gate rejects changed set before allocation', () => assert.equal
 selected = {...entry('bid-4'),deliveryPreset:b.deliveryPreset}; selected.plats.七猫 = { ...selected.plats.知乎 };
 ctx.L1_PLATS.qm = { name: '七猫', runner: 'qm-run1.mjs', pkey: null, env: acc => ({ ACCOUNT: acc }), timeout: 100 };
 const qmBefore = sent.length;
-await ctx.api.runL1Once('qm', 'B', [{ name: '七猫fixture', id: '' }], true, 'std', 'bid-4');
+await ctx.api.runL1Once('qm', 'B', [{ name: '七猫fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected));
 check('actual QM dispatch uses verified scratch port, cache key and anchor', () => { assert.equal(sent.length, qmBefore + 1); assert.equal(sent.at(-1).QM_PORT, '45001'); assert.equal(sent.at(-1).L1_PROBE_SESSION, 'fixture-session'); assert.equal(sent.at(-1).QM_ID_ANCHOR, 'fixture'); });
 ctx.selectedSession = async () => ({ ok: true, port: 45001, session: 'fixture-session', record: { profile: 'credtest-fixture', identity: 'other-identity' } });
-const qmWrong = await ctx.api.runL1Once('qm', 'B', [{ name: '七猫fixture', id: '' }], true, 'std', 'bid-4');
+const qmWrong = await ctx.api.runL1Once('qm', 'B', [{ name: '七猫fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected));
 check('QM old identity HTTP 200 cannot dispatch new set', () => { assert.equal(qmWrong.error, 'account-mismatch'); assert.equal(sent.length, qmBefore + 1); });
 selected.plats.点众 = { slots: { A: { ...selected.plats.知乎, idAnchor: '100001' }, B: { ...selected.plats.知乎, idAnchor: '100002' } } };
 ctx.L1_PLATS.dz = { name: '点众', runner: 'dz-run1.mjs', pkey: null, env: acc => ({ ACCOUNT: acc }), timeout: 100 };
 ctx.selectedSession = async (platform, account, node, slot) => ({ ok: true, port: slot === 'A' ? 45021 : 45022, session: 'fixture-slot-' + slot, record: { identity: slot === 'A' ? '100001' : '100002' } });
-await ctx.api.runL1Once('dz', 'B', [{ name: '点众fixture', id: '' }], true, 'std', 'bid-4');
+await ctx.api.runL1Once('dz', 'B', [{ name: '点众fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected));
 check('actual DZ dispatch binds both independent slot sessions and admin IDs', () => { const env = sent.at(-1); assert.equal(env.DZ_PORT_A, '45021'); assert.equal(env.DZ_PORT_B, '45022'); assert.equal(env.DZ_ID_ANCHOR_A, '100001'); assert.equal(env.DZ_ID_ANCHOR_B, '100002'); assert.notEqual(env.DZ_VERIFIED_SESSION_A, env.DZ_VERIFIED_SESSION_B); });
 const dzCount = sent.length;
 ctx.selectedSession = async () => ({ ok: true, port: 45021, session: 'swapped-slot', record: { identity: '100001' } });
-const dzWrong = await ctx.api.runL1Once('dz', 'B', [{ name: '点众fixture', id: '' }], true, 'std', 'bid-4');
+const dzWrong = await ctx.api.runL1Once('dz', 'B', [{ name: '点众fixture', id: '' }], true, 'std', 'bid-4', poolInstance(selected));
 check('swapped DZ slot identity refuses before any business spawn', () => { assert.equal(dzWrong.error, 'account-mismatch'); assert.equal(sent.length, dzCount); });
 // Actual row display and inbox conversion preserve the L1 context after the active UI selection changes.
 const jz = read('panel/jz1.html'), l4 = read('panel/l4.html');
-const ui = vm.createContext({ l4ContractFields, esc: s => s, miniappName: () => 'old-default-app', localStorage: { getItem: () => JSON.stringify([{ book:'样例书', page:'pages/read', params:'a=1', nc:'fixture', plat:'zh', chain:'std', acc:'B', accSet:'bid-3', accSetContext:cb.public }]), removeItem: () => {} }, qrows: [], L4_ACCS:['B'] });
+const ui = vm.createContext({ B_SETS: [], B_NB_SETS: [], l4ContractFields, esc: s => s, miniappName: () => 'old-default-app', localStorage: { getItem: () => JSON.stringify([{ book:'样例书', page:'pages/read', params:'a=1', nc:'fixture', plat:'zh', chain:'std', acc:'B', accSet:'bid-3', accSetContext:cb.public }]), removeItem: () => {} }, qrows: [], L4_ACCS:['B'] });
 vm.runInContext(slice(jz, 'function miniappInner(', '/* ── 送 L4') + slice(jz, 'function l4Row(', 'function l4Btn(') + slice(l4, 'function pullInbox(){', '\n}\n') + '\n}\nglobalThis.api={miniappInner,l4Row,pullInbox};', ui);
 const record = { book:'样例书', plat:'zh', chain:'std', acc:'B', accSet:'bid-3', accSetContext:cb.public };
 check('actual warehouse shows row set app instead of original app', () => { assert(ui.api.miniappInner('zh','B','std',record).includes('app-bid-3')); assert(!ui.api.miniappInner('zh','B','std',record).includes('old-default-app')); });

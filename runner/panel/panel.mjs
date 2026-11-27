@@ -6475,7 +6475,8 @@ const server = http.createServer((req, res) => {
           const ltSlot = plat === '点众' && /^[AB]$/.test(String(body.slot || '').toUpperCase()) ? String(body.slot).toUpperCase() : ''; // 点众双槽：A=中短/B=超短
           if (!ltFromCfg && (!ltUser || !ltPass)) return send(res, 200, JSON.stringify({ ok: false, error: 'missing-creds', note: '账号与密码都填了才能测（或传 fromConfig:true 用 config 账密测）' }), MIME['.json']);
           const sessionKey = ltFromCfg ? '' : await resolveLoginTestKey(plat, ltSlot, ltUser, ltPass, account, bid);
-          if(sessionKey && automaticSession(plat) && !manualCl) {
+          const headedQm = windowsCustomer && plat === '七猫' && !ltFromCfg;
+          if(sessionKey && automaticSession(plat) && !manualCl && !headedQm) {
             const observeAuthentication=safe=>{diagnostic.stage(safe.stage);diagnostic.child(safe,{ok:safe.ok,error:safe.reason,stage:safe.stage,retained:safe.retained});};
             const worker=await ACCOUNT_SESSIONS.workerFor(plat,account,ltSlot,requestWork);
             let record=LOGIN_TEST_SESSIONS.get(sessionKey);
@@ -6496,7 +6497,7 @@ const server = http.createServer((req, res) => {
             return send(res,200,JSON.stringify({ok:true,plat,test:{...parsed,form:'headless'}}),MIME['.json']);
           }
           let reopenPort = 0;
-          if (sessionKey && !manualCl) {
+          if (sessionKey && !manualCl && !headedQm) {
             const old = LOGIN_TEST_SESSIONS.get(sessionKey);
             if (old) old.loginAccount = ltUser;
             if (CUSTOMER_PANEL && old?.mode === 'human') {
@@ -6550,10 +6551,10 @@ const server = http.createServer((req, res) => {
           // 规则2·失败→回收端口（spec §3.2，2026-11-19）：本次新分配口未发布且仍活 → 当场 kill+删 profile，不等请求收尾
           //   （requestWork.releases 是收尾兜底，本处是即时回收；两道幂等——第二次跑时口已 DOWN/已删自然跳过）。
           //   只碰本次 allocatedPort 且 LOGIN_TEST_SESSIONS 无该 profile 记录（=未发布）；旧口复用路（oldAlive 分支）不经过此段。
-          const reclaimAllocated = async why => {
+          const reclaimAllocated = async (why, published = false) => {
             try {
               if (!allocatedPort || !profile) return;
-              if ([...LOGIN_TEST_SESSIONS.values()].some(r => r.profile === profile)) return; // 已发布=不是失败，不碰
+              if (!published && [...LOGIN_TEST_SESSIONS.values()].some(r => r.profile === profile)) return;
               if (!(await loginTestAlive(allocatedPort))) return;
               const candidate = { profile, port: allocatedPort, chromePid: await loginTestProcess({ profile, port: allocatedPort }) };
               if (!candidate.chromePid || !(await ownsLoginTestProcess(candidate))) return; // 归属不符=不是本次现场，不碰
@@ -6585,6 +6586,23 @@ const server = http.createServer((req, res) => {
             }
             const auth = await verifiedLoginTestSession(record);
             if (!auth.ok) { await reclaimAllocated('auth-recheck-failed'); return send(res, 200, JSON.stringify({ ok: false, error: auth.reason, note: '新测试会话认证复核未通过；未替换旧会话', exitCode: lt.exitCode }), MIME['.json']); }
+            if (headedQm) {
+              const previous = LOGIN_TEST_SESSIONS.get(sessionKey);
+              if (previous?.identity && previous.identity !== record.identity) {
+                await reclaimAllocated('account-mismatch');
+                return send(res,200,JSON.stringify({ok:false,error:'account-mismatch'}),MIME['.json']);
+              }
+              const worker = {...record, platform:plat};
+              const published = await publishAutomaticLogin(sessionKey,worker,plat,account,ltSlot,{account:ltUser},
+                {receipt:{identity:record.identity,authProof:record.authProof,authFingerprint:record.authFingerprint,verifiedHost:record.verifiedHost}},
+                record.ownerDraft);
+              if (!published.ok) {
+                await reclaimAllocated('auth-recheck-failed');
+                return send(res,200,JSON.stringify({ok:false,error:published.reason}),MIME['.json']);
+              }
+              await reclaimAllocated('headed-login-complete', true);
+              return send(res,200,JSON.stringify({ok:true,plat,test:{...parsed,form:'headless'}}),MIME['.json']);
+            }
             if (manualCl) {
               const page = await connectSessionPage(record.port, {host:'cl.mobgi.com'});
               try {

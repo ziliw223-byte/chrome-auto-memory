@@ -2885,7 +2885,7 @@ async function initializeL1Platform(code, entry, alreadyVerified, button, state)
   if (L1_INITIALIZING || deliveryAction || running) return;
   const platform = PLAT_NAMES[code];
   L1_INITIALIZING = platform;
-  state.textContent = alreadyVerified ? '正在打开参数' : platform === '九州' ? '正在确认九州登录；窗口打开后请扫码并按提示选择小程序' : '正在登录…';
+  state.textContent = alreadyVerified ? '正在打开参数' : platform === '九州' ? '正在确认九州登录；窗口打开后请扫码并按提示选择小程序' : CUSTOMER_PANEL && platform === '七猫' ? '正在打开七猫登录窗口；如遇弱密码提示，请点「确定」' : '正在登录…';
   button.disabled = true;
   try {
     if (platform === '九州' && !alreadyVerified) {

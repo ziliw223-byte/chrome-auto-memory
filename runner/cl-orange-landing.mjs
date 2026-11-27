@@ -313,11 +313,11 @@ export function orangeCoordinator(store) {
           }
           if (round+1>=rounds)
             throw Error('首投任务 '+state.taskId+' 已受理，查页 '+rounds+'/'+rounds+' 次：'+reason+(syncNote?'（'+syncNote+'）':'')+'。可从原行继续查页');
-          if (round===0 && !state.page && startSync) {
+          if ((round===0 || round===3) && !state.page && !syncId && startSync) {
             checkStop();
             try {
               syncId=await startSync(state.taskId);
-              onDiagnostic('sync-started',{syncId:String(syncId)});
+              onDiagnostic('sync-started',{round:round+1,syncId:String(syncId)});
             }
             catch (error) { syncNote='同步未确认：'+error.message; }
           }

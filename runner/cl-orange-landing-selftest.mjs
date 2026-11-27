@@ -103,7 +103,8 @@ try {
   // Check eight rounds, refresh and continuation with an empty or short first page.
   for (const publishOnLastAttempt of [true,false]) {
     const bookId=orangeScope(['eight attempts',publishOnLastAttempt]), attempts=[], refreshes=[], waits=[];
-    let submitted=0,syncs=0,polls=0;
+    const syncRounds=[];
+    let submitted=0,polls=0;
     const lookup={...request,id:bookId,
       submit:async()=>{submitted++;return {submitState:{status:'accepted',taskId:'35'}};},
       onAttempt:(n,max)=>{assert.equal(max,8);attempts.push(n);},
@@ -119,12 +120,15 @@ try {
           const config={external_action:'AD_CONVERT_TYPE_PAY'};
           return {commit_config:publishOnLastAttempt ? JSON.stringify(config) : {form_config:config}};
         }
-        syncs++;
+        syncRounds.push(attempts.at(-1));
         assert.equal(route,'/Toutiao/Tools/syncAssetsTaskCommonByManual');
         assert.deepEqual(body,{advertiser_ids:['11'],type:'orange_site_sync',params:{external_action:'AD_CONVERT_TYPE_PAY',search:''}});
         return {batch_id:'b-42'};
       },'11',taskId),
-      syncStatus:async id=>{assert.equal(id,'b-42');polls++;return {processing:polls===1?['11']:[],error:[]};},
+      syncStatus:async id=>{
+        assert.equal(id,'b-42');polls++;
+        return {processing:publishOnLastAttempt || polls===1 ? ['11'] : [],error:[]};
+      },
       wait:async ms=>waits.push(ms)};
     if (publishOnLastAttempt) assert.equal((await run(lookup)).page.id,site);
     else {
@@ -135,7 +139,9 @@ try {
     }
     assert.deepEqual(attempts,[1,2,3,4,5,6,7,8]);assert.deepEqual(refreshes,[0,1,1,1,1,1,1,1]);
     assert.deepEqual(waits,Array(7).fill(15000));
-    assert.equal(syncs,1);assert.equal(polls,2);assert.equal(submitted,1);
+    assert.deepEqual(syncRounds,publishOnLastAttempt ? [1] : [1,4]);
+    assert.equal(polls,publishOnLastAttempt ? 7 : 3);
+    assert.equal(submitted,1);
   }
   for (const [count,total] of [[71,70],[101,101]]) {
     const oldSites=Array.from({length:count-1},(_,i)=>String(500+i));

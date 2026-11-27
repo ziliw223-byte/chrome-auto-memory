@@ -48,7 +48,8 @@ const ALL = [...CUSTOM, ...Object.keys(HEAL), ...SYS];
 const HEADED_PLATFORMS = ['知乎', '番茄', '九州', '边锋', '凤凰网', '巨量'];
 const MANUAL_CL = PLAT === '创量' && MODE === 'form' && process.argv.includes('--manual-cl');
 const AUTO_LOGIN = automaticSession(PLAT) && !MANUAL_CL;
-const START_HEADED = !AUTO_LOGIN; // 系统登录测试必须弹窗；不改变自动填登/五平台缓存语义
+const QM_HEADED_TEST = PLAT === '七猫' && MODE === 'form' && process.env.LOGIN_TEST_QM_HEADED === '1';
+const START_HEADED = !AUTO_LOGIN || QM_HEADED_TEST;
 const CACHE_WARMUP_MS = 5000; // 五平台有头登录成功后停留5s加载缓存
 
 const t0 = Date.now();
@@ -316,7 +317,7 @@ async function testDianzhong(ctx) {
   return { ok: true, detail: `登录成功（落点 ${land}）${bo.miniapp ? `·小程序 ${bo.miniapp}（昵称 ${bo.nick || '?'}）已带出` : (Array.isArray(bo.accts) && bo.accts.length ? '·绑定列表无该账号行（小程序未带出）' : '')}`, whoami: owner.adminId, ...bo };
 }
 
-async function testQimao(ctx, expectedId = '') {
+async function testQimao(ctx, expectedId = '', headed = false) {
   if (!CREDS.url) return { ok: false, detail: 'config 缺 startUrl' };
   await nav(ctx, CREDS.url);
   try {
@@ -403,7 +404,11 @@ async function testQimao(ctx, expectedId = '') {
         let parsed;try{parsed=JSON.parse(body)}catch{return}
         const code=parsed?.code??parsed?.status??parsed?.error_code,text=String(parsed?.message||parsed?.msg||parsed?.error?.message||'');
         const rejected=(status>=400)||(code!==undefined&&code!==null&&String(code)!=='200'&&String(code)!=='0');
-        if(rejected)nativeRejection=loginTextReason(text)||'login-rejected';
+        if (rejected) {
+          const reason = loginTextReason(text);
+          if (headed && (reason === 'human-verification-required' || (!reason && /密码(?:强度)?(?:较弱|过弱|不够强)|弱密码/.test(text)))) return;
+          nativeRejection = reason || 'login-rejected';
+        }
       }).catch(()=>{});loginBodyReads.push(reading);
     }
   };
@@ -411,7 +416,8 @@ async function testQimao(ctx, expectedId = '') {
   try {
     await ctx.send('Network.enable');
     await ctx.clickAt(btn.x, btn.y); // Exactly one login submission; polling performs reads only.
-    let left=false;const end=Math.min(LOGIN_DEADLINE,Date.now()+LOGIN_WAIT.authMs);
+    const waitMs = headed ? LOGIN_WAIT.humanMs : LOGIN_WAIT.authMs;
+    let left=false;const end=Math.min(LOGIN_DEADLINE,Date.now()+waitMs);
     while(Date.now()<end){await sleep(1000);if(nativeRejection)break;if(!(await onLogin(ctx))){left=true;break;}}
     if(nativeRejection)return {ok:false,error:nativeRejection,detail:'七猫平台拒绝本次登录（'+nativeRejection+'）'};
     const land = left ? String(await href(ctx)) : '';
@@ -423,7 +429,7 @@ async function testQimao(ctx, expectedId = '') {
       const alerts = [...document.querySelectorAll('[role="alert"],.ant-message-notice-content,.ant-form-item-explain-error,.el-message__content')].filter(visible).map(e => e.innerText || '').join(' ');
       return classify(alerts) || classify(document.body?.innerText || '', true) || 'login-auth-timeout';
     })()`).catch(()=>'login-auth-timeout');
-    return {ok:false,error:loginReason,detail:'七猫60s内未完成认证（'+loginReason+'）'};
+    return {ok:false,error:loginReason,detail:'七猫'+(waitMs/1000)+'s内未完成认证（'+loginReason+'）'};
   } finally {ctx.ws.removeEventListener('message',onLoginResponse);loginResponses.clear();await Promise.allSettled(loginBodyReads);}
 }
 
@@ -569,7 +575,7 @@ try {
   try {
     if(REUSE&&!REVERIFY_MANUAL){if(!MANAGED_WORKER)throw Error('unmanaged-port-reuse-denied');const pages=await(await fetch('http://127.0.0.1:'+PORT+'/json/list')).json();ctx.pages=pages;ctx.page=pages.find(p=>p.type==='page');await resetBrowserState(ctx);await ctx.send('Emulation.setDeviceMetricsOverride',{width:1400,height:900,deviceScaleFactor:1,mobile:false});}
     const r = MANUAL_CL ? await testManualCl(ctx) : REVERIFY_MANUAL ? await recheckManual(ctx) : PLAT === '凤凰网' ? await testPhoenix(ctx) : PLAT === '边锋' ? await testSweetystory(ctx) : PLAT === '宜阅' ? await testYiyue(ctx) : PLAT === '点众' ? await testDianzhong(ctx)
-      : PLAT === '七猫' ? await testQimao(ctx,process.env.LOGIN_TEST_EXPECTED_ID || '')
+      : PLAT === '七猫' ? await testQimao(ctx,process.env.LOGIN_TEST_EXPECTED_ID || '',QM_HEADED_TEST)
         : PLAT === '番茄' ? await testFanqie(ctx)
           : SYS.includes(PLAT) ? await testSysRunner()
             : await testHeal(ctx);
@@ -671,7 +677,7 @@ try {
     if (!retained) await cleanup(true);
     if (KEEP && r.ok && !retained) { r.ok = false; r.detail = PLAT + (SYS.includes(PLAT) ? '登录会话原进程保留复核未通过，请重新测试登录' : '登录会话无头保留复核未通过，请重新测试登录'); } // 所有平台保留失败均失败，不回吐 port
 
-    out({ ok: !!r.ok, ...(r.qmPage && {qmPage:r.qmPage}), ...(typeof r.error==='string'&&/^[a-z][a-z0-9-]{0,70}$/.test(r.error)?{error:r.error}:{}), ...((r.whoami || r.yyIdentity) ? {whoami:String(r.whoami || r.yyIdentity)} : {}), port: retained ? PORT : undefined, retained, ...(retained ? { sessionVersion: SESSION_VERSION, authProof, authFingerprint, verifiedHost } : {}), form: retained ? (START_HEADED ? 'headed' : 'headless') : 'closed', detail: [r.detail, headlessNote ? `${PLAT === '创量' ? '原进程' : '无头'}会话保留失败（${headlessNote}），已尝试清理` : ''].filter(Boolean).join('；'), ...(Array.isArray(r.accts) ? { accts: r.accts, miniapp: String(r.miniapp || ''), nick: String(r.nick || '') } : {}) }); // 创量 chuangliang_session 为进程级 cookie，保留原 Chrome 进程；其余平台仍转无头
+    out({ ok: !!r.ok, ...(r.qmPage && {qmPage:r.qmPage}), ...(typeof r.error==='string'&&/^[a-z][a-z0-9-]{0,70}$/.test(r.error)?{error:r.error}:{}), ...((r.whoami || r.yyIdentity) ? {whoami:String(r.whoami || r.yyIdentity)} : {}), port: retained ? PORT : undefined, retained, ...(retained ? { sessionVersion: SESSION_VERSION, authProof, authFingerprint, verifiedHost } : {}), form: retained ? (START_HEADED && !QM_HEADED_TEST ? 'headed' : 'headless') : 'closed', detail: [r.detail, headlessNote ? `${PLAT === '创量' ? '原进程' : '无头'}会话保留失败（${headlessNote}），已尝试清理` : ''].filter(Boolean).join('；'), ...(Array.isArray(r.accts) ? { accts: r.accts, miniapp: String(r.miniapp || ''), nick: String(r.nick || '') } : {}) }); // 创量 chuangliang_session 为进程级 cookie，保留原 Chrome 进程；其余平台仍转无头
     process.exit(r.ok ? 0 : 1);
   } catch (e) {
     try { ctx.ws.close(); } catch { /* 已断 */ }

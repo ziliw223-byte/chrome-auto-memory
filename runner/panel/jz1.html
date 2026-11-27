@@ -1319,7 +1319,7 @@ async function afLoginTest(btn){ // 独立 scratch 会话真登录测；2026-11-
     return;
   }
   if (!user || !pass) { const m0 = q(); if (m0) m0.textContent = ' ✗ 先填账号和密码（两值齐才能测）'; return; }
-  let m = q(); if (m) m.textContent = AF_HEADED_LOGIN.includes(p) ? ' 测中…请在有头窗口完成登录或验证，成功后停留5s加载缓存（最长3分钟）' : ' 测中…（无头自动登录验证，30~120s）';
+  let m = q(); if (m) m.textContent = CUSTOMER_PANEL && p === '七猫' ? ' 正在测试七猫。若登录窗口弹出弱密码提示，请点「确定」或按平台要求完成验证（最多等待4分钟）。' : AF_HEADED_LOGIN.includes(p) ? ' 测中…请在有头窗口完成登录或验证，成功后停留5s加载缓存（最长3分钟）' : ' 测中…（无头自动登录验证，30~120s）';
   btn.disabled = true;
   try {
     const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'testlogin', plat: p, account: user, password: pass, ...(slot ? { slot } : {}) }) }).then(x => x.json());

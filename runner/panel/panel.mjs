@@ -6537,7 +6537,7 @@ const server = http.createServer((req, res) => {
           }
           const ltEnv = ltFromCfg
             ? { ACCOUNT: account }
-            : { ACCOUNT: account, LOGIN_TEST_USER: ltUser, LOGIN_TEST_PASS: ltPass, LOGIN_TEST_KEEP: '1', ...(profile ? { LOGIN_TEST_PROFILE: profile, LOGIN_TEST_ALLOCATED_PORT:String(allocatedPort) } : {}) };
+            : { ACCOUNT: account, LOGIN_TEST_USER: ltUser, LOGIN_TEST_PASS: ltPass, LOGIN_TEST_KEEP: '1', ...(windowsCustomer && plat === '七猫' ? { LOGIN_TEST_QM_HEADED: '1' } : {}), ...(profile ? { LOGIN_TEST_PROFILE: profile, LOGIN_TEST_ALLOCATED_PORT:String(allocatedPort) } : {}) };
           if (profile) LOGIN_TEST_ACTIVE.add(profile);
           let lt;
           diagnostic.stage('spawn');

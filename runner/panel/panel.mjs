@@ -6470,7 +6470,9 @@ const server = http.createServer((req, res) => {
           if (!ltFromCfg && (!ltUser || !ltPass)) return send(res, 200, JSON.stringify({ ok: false, error: 'missing-creds', note: '账号与密码都填了才能测（或传 fromConfig:true 用 config 账密测）' }), MIME['.json']);
           const sessionKey = ltFromCfg ? '' : await resolveLoginTestKey(plat, ltSlot, ltUser, ltPass, account, bid);
           const headedQm = windowsCustomer && plat === '七猫' && !ltFromCfg;
-          if(sessionKey && automaticSession(plat) && !manualCl && !headedQm) {
+          const manualDz = windowsCustomer && plat === '点众' && ltSlot === 'A' && !ltFromCfg;
+          const openedLoginWindow = headedQm || manualDz;
+          if(sessionKey && automaticSession(plat) && !manualCl && !openedLoginWindow) {
             const observeAuthentication=safe=>{diagnostic.stage(safe.stage);diagnostic.child(safe,{ok:safe.ok,error:safe.reason,stage:safe.stage,retained:safe.retained});};
             const worker=await ACCOUNT_SESSIONS.workerFor(plat,account,ltSlot,requestWork);
             let record=LOGIN_TEST_SESSIONS.get(sessionKey);
@@ -6491,7 +6493,7 @@ const server = http.createServer((req, res) => {
             return send(res,200,JSON.stringify({ok:true,plat,test:{...parsed,form:'headless'}}),MIME['.json']);
           }
           let reopenPort = 0;
-          if (sessionKey && !manualCl && !headedQm) {
+          if (sessionKey && !manualCl && !openedLoginWindow) {
             const old = LOGIN_TEST_SESSIONS.get(sessionKey);
             if (old) old.loginAccount = ltUser;
             if (CUSTOMER_PANEL && old?.mode === 'human') {
@@ -6536,7 +6538,7 @@ const server = http.createServer((req, res) => {
           if (profile) LOGIN_TEST_ACTIVE.add(profile);
           let lt;
           diagnostic.stage('spawn');
-          try { lt = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'cred-login-test.mjs'), [plat, ...(ltFromCfg ? ['--from-config'] : []), ...(manualCl ? ['--manual-cl'] : []), ...(ltSlot ? ['--slot', ltSlot] : [])], ltEnv, 450000); }
+          try { lt = await probeSpawn(path.join(PROJECT_ROOT, 'runner', 'cred-login-test.mjs'), [plat, ...(ltFromCfg ? ['--from-config'] : []), ...(manualCl ? ['--manual-cl'] : []), ...(manualDz ? ['--manual-dz'] : []), ...(ltSlot ? ['--slot', ltSlot] : [])], ltEnv, 450000); }
           finally { if (profile) LOGIN_TEST_ACTIVE.delete(profile); }
           let parsed = null;
           for (const line of String(lt.stdout || '').split('\n').reverse()) { try { parsed = JSON.parse(line); break; } catch { /* 取最后一条 JSON 行 */ } }
@@ -6580,7 +6582,7 @@ const server = http.createServer((req, res) => {
             }
             const auth = await verifiedLoginTestSession(record);
             if (!auth.ok) { await reclaimAllocated('auth-recheck-failed'); return send(res, 200, JSON.stringify({ ok: false, error: auth.reason, note: '新测试会话认证复核未通过；未替换旧会话', exitCode: lt.exitCode }), MIME['.json']); }
-            if (headedQm) {
+            if (openedLoginWindow) {
               const previous = LOGIN_TEST_SESSIONS.get(sessionKey);
               if (previous?.identity && previous.identity !== record.identity) {
                 await reclaimAllocated('account-mismatch');

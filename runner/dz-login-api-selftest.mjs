@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {loginDzApi} from './dz-login-api.mjs';
 let checks=0;
@@ -21,4 +22,33 @@ for(const test of [
  const result=await loginDzApi({ev:expression=>vm.runInNewContext(expression,scope)},{account:'fixture-user',password:secret});
  assert.equal(result.error||'',test.error,test.name);checks++;assert.equal(result.ok,!test.error);checks++;assert.equal(posts,['no-token','bad-action','wrong-origin'].includes(test.name)?0:1);checks++;assert(!JSON.stringify(result).includes(secret));checks++;
 }
-console.log('dz-login-api: '+checks+'/'+checks+' passed; actual browser function, exact-origin/token/one-POST and native refusal fixtures');
+const runner = readFileSync(new URL('./cred-login-test.mjs', import.meta.url), 'utf8');
+const adapter = runner.slice(runner.indexOf('async function testDianzhong('), runner.indexOf('async function testQimao('));
+for (const manual of [true, false]) {
+  let posts = 0;
+  const waits = [];
+  const nick = '中短测试号';
+  const ctx = {ev: expression => expression.includes('querySelectorAll')
+    ? vm.runInNewContext(expression, {document:{querySelectorAll:()=>[{textContent:nick}]}}) : true};
+  const logins = [];
+  const testDz = vm.runInNewContext(adapter + '\ntestDianzhong', {
+    MODE:'form', MANUAL_DZ:manual, CREDS:{user:'fixture-user',pass:'fixture',url:'https://admin.wqxsw.com/admin/index/login'},
+    LOGIN_WAIT:{formMs:60000,authMs:60000,humanMs:240000}, LOGIN_DEADLINE:Infinity, console:{error(){}},
+    nav:async (_ctx,url)=>logins.push(url), href:async()=> 'https://admin.wqxsw.com/admin/index/index',
+    waitLoginRead:async (read,options)=>{waits.push(options); if (!await read()) throw Error(options.code);},
+    loginDzApi:async()=>{posts++;return {ok:true,url:'https://admin.wqxsw.com/admin/index/index'};},
+    dzBindOut:async()=>({nick,miniapp:'fixture-app',accts:[{昵称:nick}]}), readDzOwner:async()=>({adminId:'115253'}),
+  });
+  const result = await testDz(ctx);
+  assert.equal(result.whoami,'115253');
+  assert.equal(result.miniapp,'fixture-app');
+  assert.equal(posts,manual ? 0 : 1);
+  assert.equal(logins.length,manual ? 1 : 2);
+  assert.equal(waits[1].timeoutMs,manual ? 240000 : 60000);
+  if (manual) {
+    await assert.rejects(testDz({ev: expression => !expression.includes('querySelectorAll')}), /account-mismatch/);
+    checks++;
+  }
+  checks+=5;
+}
+console.log('dz-login-api: '+checks+'/'+checks+' passed; native POST, manual login and identity fixtures');

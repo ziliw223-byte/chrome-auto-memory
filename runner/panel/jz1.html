@@ -1241,10 +1241,10 @@ function afTestBtn(p, slot = ''){
   return AF_LOGIN_TESTABLE.includes(p)
     ? (afLoginLocked(p, slot)
       ? `<button type="button" class="mini" data-change-account="${esc(key)}">更换账号</button>`
-      : `<button type="button" class="mini" data-login-test="${esc(p)}"${slot ? ` data-slot="${esc(slot)}"` : ''}>测试登录</button>`)
+      : `<button type="button" class="mini" data-login-test="${esc(p)}"${slot ? ` data-slot="${esc(slot)}"` : ''}>${CUSTOMER_PANEL && p === '点众' && slot === 'A' ? '打开登录窗口' : '测试登录'}</button>`)
     : `<span class="hint">该平台沿用现有登录方式；账号密码仍须填写</span>`;
 }
-function afTestMsg(p, slot = ''){ return `<span class="hint" data-loginmsg="${esc(afLoginKey(p, slot))}">${p === '九州' ? '点「测试登录」打开有头窗口，手动完成登录' : '先填账号和密码，再点「测试登录」'}</span>`; }
+function afTestMsg(p, slot = ''){ return `<span class="hint" data-loginmsg="${esc(afLoginKey(p, slot))}">${CUSTOMER_PANEL && p === '点众' && slot === 'A' ? '先填中短账号和密码，再打开登录窗口手动登录' : p === '九州' ? '点「测试登录」打开有头窗口，手动完成登录' : '先填账号和密码，再点「测试登录」'}</span>`; }
 function afSlotCredRow(slot, label){ // 2026-11-16 点众双槽令：中短(槽A)/超短(槽B) 账密分开存+分开测（登录测试/掉登自愈按槽取；缺=回落旧单值→config）
   const n = (AF_DRAFT && AF_DRAFT.plats && AF_DRAFT.plats['点众'] && AF_DRAFT.plats['点众'].slots && AF_DRAFT.plats['点众'].slots[slot]) || {};
   const acc = n.account == null ? '' : String(n.account);
@@ -1265,6 +1265,8 @@ function afAccountFailureMessage(result, fallback = '未过', platform = ''){
     'jz-login-test-required': '请先在原九州有头窗口完成扫码并测试登录，再刷新候选',
     'login-auth-timeout': '等待平台认证超时，尚不能判断账号或密码错误；请检查平台登录状态',
     'cl-manual-login-timeout': '未能核验登录，请在创量窗口登录当前账户档填写的账号',
+    'dz-manual-login-timeout': '未能核验登录，请在打开的点众窗口完成中短账号登录',
+    'account-mismatch': '当前登录身份与本行填写的账号不一致，请核对后重新登录',
     'login-required': '平台会话已失效，请在当前投放账户重新登录后刷新',
     'session-port-down': '登录窗口已关闭，请重新登录后刷新',
     'miniapp-required': '请先选择小程序，再刷新回传和充值',
@@ -1319,7 +1321,7 @@ async function afLoginTest(btn){ // 独立 scratch 会话真登录测；2026-11-
     return;
   }
   if (!user || !pass) { const m0 = q(); if (m0) m0.textContent = ' ✗ 先填账号和密码（两值齐才能测）'; return; }
-  let m = q(); if (m) m.textContent = CUSTOMER_PANEL && p === '七猫' ? ' 正在测试七猫。若登录窗口弹出弱密码提示，请点「确定」或按平台要求完成验证（最多等待4分钟）。' : AF_HEADED_LOGIN.includes(p) ? ' 测中…请在有头窗口完成登录或验证，成功后停留5s加载缓存（最长3分钟）' : ' 测中…（无头自动登录验证，30~120s）';
+  let m = q(); if (m) m.textContent = CUSTOMER_PANEL && p === '点众' && slot === 'A' ? ' 请在打开的点众窗口输入本行中短账号和密码并登录，最多等待 4 分钟。' : CUSTOMER_PANEL && p === '七猫' ? ' 正在测试七猫。若登录窗口弹出弱密码提示，请点「确定」或按平台要求完成验证（最多等待4分钟）。' : AF_HEADED_LOGIN.includes(p) ? ' 测中…请在有头窗口完成登录或验证，成功后停留5s加载缓存（最长3分钟）' : ' 测中…（无头自动登录验证，30~120s）';
   btn.disabled = true;
   try {
     const r = await afFetch('/api/accsets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerDraft: AF_OWNER, bid: AF_DRAFT?.id, op: 'testlogin', plat: p, account: user, password: pass, ...(slot ? { slot } : {}) }) }).then(x => x.json());

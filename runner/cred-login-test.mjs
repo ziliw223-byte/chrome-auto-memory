@@ -47,9 +47,10 @@ const SYS = ['创量', '巨量']; // 2026-11-16 sysCred 分体令「分开来探
 const ALL = [...CUSTOM, ...Object.keys(HEAL), ...SYS];
 const HEADED_PLATFORMS = ['知乎', '番茄', '九州', '边锋', '凤凰网', '巨量'];
 const MANUAL_CL = PLAT === '创量' && MODE === 'form' && process.argv.includes('--manual-cl');
+const MANUAL_DZ = PLAT === '点众' && SLOT === 'A' && MODE === 'form' && process.argv.includes('--manual-dz');
 const AUTO_LOGIN = automaticSession(PLAT) && !MANUAL_CL;
 const QM_HEADED_TEST = PLAT === '七猫' && MODE === 'form' && process.env.LOGIN_TEST_QM_HEADED === '1';
-const START_HEADED = !AUTO_LOGIN || QM_HEADED_TEST;
+const START_HEADED = !AUTO_LOGIN || QM_HEADED_TEST || MANUAL_DZ;
 const CACHE_WARMUP_MS = 5000; // 五平台有头登录成功后停留5s加载缓存
 
 const t0 = Date.now();
@@ -304,15 +305,29 @@ async function testDianzhong(ctx) {
     const f = await ctx.ev(`(() => { const u = document.querySelector('input[name=username]'), p = document.querySelector('input[name=password]'); return { u: !!u, p: !!p }; })()`);
     return f && f.u && f.p ? { ok: true, detail: '登录表单已发现（username/password 框齐；--dry 不填不提交）' } : { ok: false, detail: '登录页没找到 username/password 框（页面形状变了？报我）' };
   }
-  const authenticated = await loginDzApi(ctx, {account:CREDS.user,password:CREDS.pass});
-  if (!authenticated?.ok) return {ok:false,error:authenticated?.error||'login-rejected',detail:'点众原生登录接口未通过'};
-  await nav(ctx, authenticated.url);
+  if (MANUAL_DZ) {
+    console.error('[test] 请在点众中短有头窗口手动完成登录');
+  } else {
+    const authenticated = await loginDzApi(ctx, {account:CREDS.user,password:CREDS.pass});
+    if (!authenticated?.ok) return {ok:false,error:authenticated?.error||'login-rejected',detail:'点众原生登录接口未通过'};
+    await nav(ctx, authenticated.url);
+  }
   await waitLoginRead(() => ctx.ev("({origin:location.origin,path:location.pathname,ready:document.readyState,password:!!document.querySelector('input[type=password]')})"), {
-    timeoutMs: LOGIN_WAIT.authMs, deadline: LOGIN_DEADLINE, code: 'login-auth-timeout',
+    timeoutMs: MANUAL_DZ ? LOGIN_WAIT.humanMs : LOGIN_WAIT.authMs, deadline: LOGIN_DEADLINE,
+    code: MANUAL_DZ ? 'dz-manual-login-timeout' : 'login-auth-timeout',
     accept: state => !!state && state.origin === 'https://admin.wqxsw.com' && !/login|signin/i.test(state.path) && state.ready === 'complete' && !state.password
   });
   const land = await href(ctx);   // Only the verified platform origin may advance to bindings.
   const bo = MODE !== 'dry' ? await dzBindOut(ctx) : {};
+  if (MANUAL_DZ) {
+    // The binding list can include other linked accounts. Verify the active header identity.
+    if (!bo.nick || bo.accts.filter(row => row.昵称 === bo.nick).length !== 1) {
+      return {ok:false,error:'account-mismatch',detail:'点众绑定列表无法唯一核对中短账号昵称'};
+    }
+    await waitLoginRead(() => ctx.ev(`Array.from(document.querySelectorAll('header a, #header a, .main-header a, .navbar a'))
+      .some(link => link.textContent.trim() === ${JSON.stringify(bo.nick)})`),
+      {timeoutMs:LOGIN_WAIT.formMs,deadline:LOGIN_DEADLINE,code:'account-mismatch'});
+  }
   const owner = await readDzOwner(ctx.ev);   // 2026-11-17 作者令①：登录成功 → 会话内直接带出小程序（昵称绑定）
   return { ok: true, detail: `登录成功（落点 ${land}）${bo.miniapp ? `·小程序 ${bo.miniapp}（昵称 ${bo.nick || '?'}）已带出` : (Array.isArray(bo.accts) && bo.accts.length ? '·绑定列表无该账号行（小程序未带出）' : '')}`, whoami: owner.adminId, ...bo };
 }
@@ -605,7 +620,7 @@ try {
     let headlessNote = '';
     if (r.ok && KEEP) {
       try {
-        const processScopedSession = SYS.includes(PLAT) || !AUTO_LOGIN || MANAGED_WORKER;
+        const processScopedSession = SYS.includes(PLAT) || !AUTO_LOGIN || MANAGED_WORKER || MANUAL_DZ;
         if (!processScopedSession) {
           const stopped = await chromeCtl.killPort(PORT);
           if (stopped.status === 'alive' || !(await waitDown(PORT))) throw new Error('测试登录会话未能关闭');
@@ -682,7 +697,8 @@ try {
   } catch (e) {
     try { ctx.ws.close(); } catch { /* 已断 */ }
     await cleanup(true);
-    dieOut(1, { ok: false, error: 'run-fail', detail: String((e && e.message) || e).slice(0, 300) });
+    const error = MANUAL_DZ && ['dz-manual-login-timeout','account-mismatch'].includes(e?.code) ? e.code : 'run-fail';
+    dieOut(1, { ok: false, error, detail: String((e && e.message) || e).slice(0, 300) });
   }
 } catch (e) {
   await cleanup(true);

@@ -643,7 +643,7 @@ const FIND_END = _fqDate(new Date());
 //   DOM 回查路（promotion/list 异常降级）拿不到该字段 → 本变量留空、契约不带此键 → panel 照旧补跑 qm-link（零回归）。
 let PROMOTE_URL = '';
 function matchesPromotionName(name, base) {
-  return name === base || (name.startsWith(base) && /^_[1-9]\d*$/.test(name.slice(base.length)));
+  return name === base || (name.startsWith(base) && /^(?:_[1-9]\d*)+$/.test(name.slice(base.length)));
 }
 async function apiFindLink(env, bookId, submittedName, before) {
   const previousIds = new Set(before.map(row => String(row.promotion_id)));
@@ -651,7 +651,9 @@ async function apiFindLink(env, bookId, submittedName, before) {
   do {
     const rows = await qmPromoMine(env, bookId);
     if (!submittedName) return rows.length ? promotionFields(rows[0]) : null;
-    const added = rows.filter(row => matchesPromotionName(String(row.promotion_name || ''), submittedName) &&
+    // 列表已按当前档的完整渠道名和书籍过滤，平台补号不参与新链匹配。
+    const newestTime = rows[0]?.create_time;
+    const added = rows.filter(row => newestTime && row.create_time === newestTime &&
       !previousIds.has(String(row.promotion_id)));
     if (added.length > 1) throw Error('七猫回查发现多个新增推广 ID，无法确定本次结果');
     if (added.length === 1) return promotionFields(added[0]);

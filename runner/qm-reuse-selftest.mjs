@@ -41,7 +41,7 @@ Object.assign(ctx, {
   },
 });
 vm.runInContext(block('async function apiCreate(bookId)', '// 2026-10-29'), ctx);
-const newLink = {...first, promotion_id:'102', promotion_name:name+'_2'};
+const newLink = {...first, promotion_id:'102', promotion_name:name+'_2_1',create_time:'2026-11-24 10:00:02'};
 const submittedName = await ctx.apiCreate(12);
 calls = 0;
 page = () => response(calls < 6 ? [first,numbered] : [first,numbered,newLink]);
@@ -60,7 +60,13 @@ calls = 0;
 assert.equal((await ctx.apiFindLink({},12,undefined,[first]))[0], numbered.promotion_id);
 assert.equal(calls, 1);
 
-page = () => response([first,newLink,{...newLink,promotion_id:'103',promotion_name:name}]);
+const nested = {...newLink,promotion_id:'103',promotion_name:name+'_1_1',create_time:'2026-11-24 10:00:01'};
+page = () => response([first,numbered,nested,newLink]);
+assert.equal((await ctx.apiFindLink({},12,name,[first,numbered]))[0], newLink.promotion_id);
+assert.equal((await ctx.apiFindLink({},12,name,[first,numbered]))[1], newLink.promotion_name);
+assert.equal(await ctx.apiFindLink({},12,name,[first,numbered,newLink]), null);
+
+page = () => response([first,newLink,{...newLink,promotion_id:'104',promotion_name:name}]);
 await assert.rejects(ctx.apiFindLink({},12,name,[first]), /多个新增推广 ID/);
 
 const flow=block("console.error('[stage] prep');\nconst before", 'if (!hit) { console.error(\'推广列表回查不到新链');

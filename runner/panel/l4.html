@@ -1343,42 +1343,55 @@ function initMatDlg(){   // ⚠ 弹层 HTML 在主脚本收尾标签之后 → �
       document.querySelectorAll(`.mat-gpick[data-gid="${gb.dataset.gid}"]`).forEach(x => { x.checked = false; });
     }
   });
-  $mat('matAddBtn').addEventListener('click', async () => {   // 双路②：手给精确名 → 存在性核验 → 入队
+  $mat('matAddBtn').addEventListener('click', async () => {
     const selection = MAT;
-    const name = String($mat('matManual').value || '').trim();
-    if (!name) { $mat('matMsg').textContent = '先填精确素材名或成片素材 ID'; return; }
-    $mat('matMsg').textContent = '核验中…';
+    const button = $mat('matAddBtn'), confirmButton = $mat('matOkBtn');
+    if (!selection || button.disabled || confirmButton.disabled) return;
+    const field = $mat('matManual'), status = $mat('matMsg'), kindField = $mat('matKind');
+    const names = [...new Set(field.value.split(/\r\n|\n|\r/).map(line => line.trim()).filter(Boolean))];
+    if (!names.length) { status.textContent = '请输入精确素材名或成片素材 ID，每行一条'; return; }
+    const rejected = {
+      'single-image': '单张图片素材不入提交队列',
+      'group-not-found': '图文组不存在或未建组成功，请从图文组候选中勾选',
+      'group-deleted': '该图文组已删除',
+    };
+    const failures = [];
+    let added = 0, alreadySelected = 0;
+    button.disabled = confirmButton.disabled = kindField.disabled = field.readOnly = true;
+    updateMatBookButton();
     try {
-      const lookup = selection.kind === 'ordinary' && /^[1-9]\d*$/.test(name) ? { material_id: name } : { name };
-      const j = await matApi('/api/l4/mat-check', { ...lookup, matKind: selection.kind }, selection.scope);
-      if (MAT !== selection) return;
-      if (!j.ok) { $mat('matMsg').textContent = '核验失败：' + (j.note || j.error || ''); return; }
-      if (j.found) {
-        const id = Number(j.entry.material_id);
-        if (!MAT.sel.has(id) && MAT.sel.size >= MAT_LIMIT) {
-          $mat('matMsg').textContent = `每行最多选 ${MAT_LIMIT} 个素材。`;
-          return;
+      for (const [index, name] of names.entries()) {
+        status.textContent = `正在核验 ${index + 1}/${names.length} 项…`;
+        try {
+          const lookup = selection.kind === 'ordinary' && /^[1-9]\d*$/.test(name) ? { material_id: name } : { name };
+          const result = await matApi('/api/l4/mat-check', { ...lookup, matKind: selection.kind }, selection.scope);
+          if (MAT !== selection) return;
+          if (!result.ok) throw Error(result.note || result.error || '核验失败');
+          if (!result.found) throw Error(rejected[result.rejected] || result.note || '素材库无精确命中');
+          const id = Number(result.entry.material_id);
+          if (selection.sel.has(id)) { alreadySelected++; continue; }
+          if (selection.sel.size >= MAT_LIMIT) throw Error(`每行最多选 ${MAT_LIMIT} 个素材`);
+          selection.sel.set(id, { name: result.entry.material_name, entry: result.entry });
+          added++;
+        } catch (error) {
+          if (MAT !== selection) return;
+          failures.push({ name, reason: error.message || String(error) });
         }
-        MAT.sel.set(id, { name: j.entry.material_name, entry: j.entry });
-        renderMatSel();
-        $mat('matMsg').textContent = `已入队：${j.entry.material_name}（id ${j.entry.material_id}）`;
-      } else if (j.rejected) {
-        // 2026-11-20 P2：rejected 枚举文案（single-image / group-not-found / group-deleted / not-found）
-        const REJ = {
-          'single-image': '单张图片素材不入提交队列',
-          'group-not-found': '图文组不存在或未建组成功——组图请走「图文组」勾选通道',
-          'group-deleted': '该图文组已删除，不入提交队列',
-          'not-found': `素材库无「${name}」精确命中标（近似候选见检索）——存在性核验不过禁入队`,
-        };
-        $mat('matMsg').textContent = REJ[j.rejected] || (j.note || '核验未通过，禁入队');
-      } else {
-        $mat('matMsg').textContent = `素材库无「${name}」精确命中标（近似候选见检索）——存在性核验不过禁入队`;
       }
-    } catch (e) { if (MAT === selection) $mat('matMsg').textContent = '核验异常：' + String(e); }
+      field.value = failures.map(item => item.name).join('\n');
+      renderMatSel();
+      status.textContent = [`新增 ${added} 项 · 已选 ${alreadySelected} 项 · 未加入 ${failures.length} 项`,
+        ...failures.map(item => `${item.name}：${item.reason}`)].join('\n');
+    } finally {
+      if (MAT === selection) {
+        button.disabled = confirmButton.disabled = kindField.disabled = field.readOnly = false;
+        updateMatBookButton();
+      }
+    }
   });
   const saveMaterials = async sameBook => {
     const current = MAT;
-    if (!current || queuedDispatchRows.has(current.row)) return;
+    if (!current || $mat('matOkBtn').disabled || queuedDispatchRows.has(current.row)) return;
     const { row, sel, gsel } = current;
     const cidPeers = (sel.size || gsel.size) ? cidBookRows(row).filter(target => target !== row && !queuedDispatchRows.has(target) && (!target._queueState || target._queueState === 'pending')) : [];
     const rows = [...new Set([...cidPeers, ...(sameBook ? matchingMaterialRows(row) : [])])];
@@ -1423,6 +1436,9 @@ function openMatDlg(i){
   $mat('matKind').value = row.matKind || 'ordinary';
   MAT = { row, kind: $mat('matKind').value, sel: new Map(), gsel: new Map(), groups: [], scope: materialScope(row) };
   $mat('matSearchBtn').disabled = false;
+  $mat('matAddBtn').disabled = false;
+  $mat('matKind').disabled = false;
+  $mat('matManual').readOnly = false;
   $mat('matOkBtn').disabled = false;
   $mat('matDiscardBook').hidden = true;
   $mat('matMsg').textContent = '';
@@ -2088,10 +2104,10 @@ setInterval(pollL4Progress, 2000);
   <label><input type="checkbox" id="matAll" disabled> 全选可见候选（按顺序取前 20 个）</label>
   <div id="matCands" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px"></div>
   <div style="display:flex;gap:8px;align-items:center;margin:12px 0 8px">
-    <input id="matManual" placeholder="输入精确素材名或成片素材 ID" style="flex:1">
+    <textarea id="matManual" rows="3" aria-label="精确素材名或成片素材 ID，每行一条" placeholder="每行输入一个精确素材名或成片素材 ID" style="flex:1;min-width:0"></textarea>
     <button type="button" class="mini" id="matAddBtn">核验入队</button>
   </div>
-  <div id="matMsg" class="dim" style="min-height:18px;margin-bottom:8px"></div>
+  <div id="matMsg" class="dim" role="status" style="min-height:18px;margin-bottom:8px;white-space:pre-line;overflow-wrap:anywhere"></div>
   <div style="margin-bottom:14px"><b>已选：</b> <span id="matSel"></span></div>
   <button type="button" class="mini" id="matOkBtn">确认入队</button>
   <button type="button" class="mini" id="matDiscardBook" hidden>删除该书全部 CID 任务</button>

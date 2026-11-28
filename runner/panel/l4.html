@@ -578,6 +578,7 @@ body.atelier{margin:0;padding:0;min-width:0;background:var(--bg);color:var(--tex
     <span class="hint" style="margin-left:auto">参数来自 L1 · 可按行查看</span>
     <span class="hint" id="batchMatStatus" role="status"></span>
     <button type="button" class="mini" id="batchMatSearch" disabled>一键检索素材</button>
+    <button type="button" class="mini" id="batchRevalidate" data-aweme-choice disabled>重新核验投放配置</button>
     <button class="mini" id="btnClearQueue" disabled>清空待发表格</button>
   </div>
   <div class="tbl-wrap">
@@ -693,6 +694,7 @@ function refreshState(){ $('#state').textContent = `L4 · ${$('#deliveryAccountS
 }
 
 let running = false;
+let revalidating = false;
 const dispatchQueue = [];
 const queuedDispatchRows = new Set();
 const dispatchWaiters = new Set();
@@ -725,7 +727,7 @@ function refresh(){
   syncCustomerAccountNames();
   const has = qrows.some(r => String(r.book || '').trim());
   $('#l4Pool').disabled = !poolReady || running || poolSaving;
-  $('#go').disabled = running || poolSaving || !has || !$('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除 → 恒须勾确认
+  $('#go').disabled = running || revalidating || poolSaving || !has || !$('#confirm').checked;   // 2026-11-16 作者令⑥：预演档删除 → 恒须勾确认
   $('#btnPause').hidden = !running;
   $('#btnPause').textContent = paused ? '继续' : '暂停';
   $('#btnStop').hidden = !running || !paused;
@@ -877,9 +879,50 @@ function canSearchRow(row) {
   return row.book?.trim() && !row.prog && !row._requestPending && !queuedDispatchRows.has(row) &&
     (!row._queueState || row._queueState === 'pending');
 }
+function canRevalidateRow(row) {
+  return row.accSetContext?.cid && !row._recovering && !row._requestPending && !queuedDispatchRows.has(row) &&
+    (row._queueState === 'pending' || (row._queueState === 'blocked' &&
+      row._receipt?.error === 'acc-set-context-changed' && row._receipt.saveState === 'not-sent'));
+}
+$('#batchRevalidate').addEventListener('click', async () => {
+  if (running || revalidating) return;
+  const rows = qrows.filter(canRevalidateRow);
+  if (!rows.length) return;
+  revalidating = true;
+  renderQueue(); refresh();
+  let verified = 0, failed = 0;
+  try {
+    for (let offset = 0; offset < rows.length; offset += 40) {
+      $('#msg').textContent = `正在核验投放配置 · ${offset}/${rows.length} 行`;
+      const batch = rows.slice(offset,offset+40);
+      const response = await fetch('/api/l4/revalidate',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({rows:batch.map(row=>({
+          book:row.book,nc:row.nc,page:row.page,params:row.params,promoteLink:row.promoteLink,platform:row.plat,chain:row.chain,slot:row.slot,
+          productId:row.productId,productName:row.productName,ingest:row.ingest,ingestEbpId:row.ingestEbpId,
+          acc:row.acc || acc(),accSet:row.accSet,accSetContext:row.accSetContext,clientRunId:row._clientRunId,
+        }))})}).then(reply=>reply.json());
+      if (!response.ok || response.results?.length !== batch.length) throw Error(response.note || '未收到完整核验结果');
+      for (const [index,row] of batch.entries()) {
+        const result = response.results[index];
+        if (result.ok && await L4Queue.revalidate(row,result.context)) {
+          Object.assign(row,{accSetContext:result.context,_queueState:'pending',_clientRunId:undefined,_receipt:undefined,_recovery:undefined,prog:undefined});
+          row._revalidationNote = '';
+          verified++;
+        } else {
+          row._revalidationNote = result.note || '本行状态已变化，请刷新核对';
+          failed++;
+        }
+      }
+    }
+    $('#msg').textContent = `投放配置核验完成 · ${verified} 行可待发 · ${failed} 行需核对`;
+  } catch (error) {
+    $('#msg').textContent = `已核验 ${verified} 行。其余核验未完成 · ${error.message}`;
+  } finally { revalidating = false; renderQueue(); refresh(); }
+});
 function renderQueue(){
   const tb = $('#qrows');
   $('#batchMatSearch').disabled = batchSearching || !qrows.some(canSearchRow);
+  $('#batchRevalidate').disabled = running || revalidating || !qrows.some(canRevalidateRow);
   if (!qrows.length){
     tb.innerHTML = `<tr><td colspan="5" class="q-empty">尚无待发书 · 到「一阶段参数出片」页在成功行点「送L4」（本页已删手工输入，2026-11-16 作者令③）</td></tr>`;
   } else {
@@ -914,6 +957,7 @@ function renderQueue(){
       <td><span class="tag">${esc(CHAIN_NAMES[r.chain || chain()] || r.chain)}</span></td>
       <td><div class="cellbox">${r.ingest ? `<span class="tag" title="C·NB 入库回执 · 鹏市新-王伟-超超小 3485980577367850 · 商品行 ${esc(String(r.ingest.productId || ''))}">入库${r.ingest.reused ? '·复用' : ''}</span>` : ''}
           ${recoveryControl(r, i)}
+          ${r._revalidationNote ? `<span class="tag bad">${esc(r._revalidationNote)}</span>` : ''}
           <button type="button" class="mini q-details-toggle" data-i="${i}" aria-expanded="${expanded}" aria-controls="q-details-${i}">${expanded ? '收起详情参数' : '查看详情参数'}</button>
           ${r.l8Follow ? `<span class="tag">L8 跟投${r.l8MaterialNote ? " · " + esc(r.l8MaterialNote) : ""}</span>` : ""}
           <button type="button" class="mini q-mat${matCount ? ' is-selected' : ''}" data-i="${i}" title="选素材（创意云按书名检索或输入素材名）"${queuedDispatchRows.has(r) || r._requestPending || (r._queueState && r._queueState !== 'pending') ? ' disabled' : ''}>${matCount ? `已选素材 ×${matCount}` : '选素材'}</button>
@@ -968,6 +1012,7 @@ $('#qrows').addEventListener('click', async e => {
   } catch (error) { $('#msg').textContent = '删除失败，原记录保留：' + String(error); }
 });
 async function recoverL4Row(row){
+  if (revalidating) return;
   if (!row || running || row._recovering) return;
   if (!$('#confirm').checked) { $('#msg').textContent = '恢复前请勾选「我确认执行」'; return; }
   let scheduledAt;
@@ -1774,6 +1819,7 @@ function orangeDispatchBook(job) {
 }
 
 async function dispatchRows(targets = qrows, {single=false} = {}) {
+  if (revalidating) return;
   if (running && (!single || stopFlag)) return;
   if (!$('#confirm').checked) { $('#msg').textContent = '请先勾选「我确认执行」'; return; }
   const rows = targets.filter(r => !queuedDispatchRows.has(r) &&

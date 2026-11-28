@@ -68,12 +68,33 @@
       result({ matIds, matNames, matKind, matGroupIds, matGroupNames });
     });
   }
+  async function revalidate(row, context) {
+    return transaction(['queue'], (tx, result) => {
+      const store = tx.objectStore('queue'), request = store.get(keyOf(row));
+      request.onsuccess = () => {
+        const current = request.result;
+        if (!current || current.recoveryRunId || current.runId !== row._clientRunId ||
+            current.row.accSetContext?.executionDigest !== row.accSetContext?.executionDigest ||
+            (current.state !== 'pending' && !(current.state === 'blocked' &&
+              current.receipt?.error === 'acc-set-context-changed' && current.receipt.saveState === 'not-sent'))) return result(false);
+        Object.assign(current.row, {accSetContext:context});
+        current.state = 'pending';
+        delete current.runId;
+        delete current.startedAt;
+        delete current.receipt;
+        delete current.recovery;
+        store.put(current);
+        result(true);
+      };
+    });
+  }
   async function claim(row) {
     return transaction(['queue'], (tx, result) => {
       const store = tx.objectStore('queue'), key = keyOf(row), request = store.get(key);
       request.onsuccess = () => {
         const current = request.result;
-        if (!current || current.state !== 'pending') return result(null);
+        if (!current || current.state !== 'pending' ||
+            current.row.accSetContext?.executionDigest !== row.accSetContext?.executionDigest) return result(null);
         current.state = 'running'; current.runId = runId(); current.startedAt = Date.now(); store.put(current); result(current.runId);
       };
     });
@@ -160,5 +181,5 @@
       };
     });
   }
-  scope.L4Queue = { keyOf, enqueue, updateMaterials, claim, complete, claimRecovery, completeRecovery, discard: row => discardMany([row]), discardMany, removeHistory, rows: () => read('queue'), history: () => read('history') };
+  scope.L4Queue = { keyOf, enqueue, updateMaterials, revalidate, claim, complete, claimRecovery, completeRecovery, discard: row => discardMany([row]), discardMany, removeHistory, rows: () => read('queue'), history: () => read('history') };
 })(globalThis);

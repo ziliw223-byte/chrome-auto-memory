@@ -14,6 +14,39 @@ const check=(ok,label)=>{assert(ok,label);checks++;};
 const clock=class extends Date { static now(){return now;} };
 const row=id=>({deliveryId:'fixture-'+id,acc:'A',book:id,plat:'yy',chain:'std',page:'pages/fixture',params:'fixture=1',nc:'fixture-'+id});
 function queue(db){const box=vm.createContext({indexedDB:db,structuredClone,Date:clock,crypto:{randomUUID:()=>'fixture-'+ ++sequence}});vm.runInContext(queueCode,box);return box.L4Queue;}
+{
+ const local=queue(new IDBFactory());
+ const original={...row('stale-config'),matIds:[11],accSetContext:{executionDigest:'old'}};
+ const context={executionDigest:'current'};
+ await local.enqueue([original]);
+ const id=await local.claim(original);
+ await local.complete(original,id,{status:'fail',saveState:'not-sent',error:'acc-set-context-changed'});
+ check(await local.revalidate({...original,_clientRunId:id},context),'a proven unsent configuration failure can return to pending');
+ const record=(await local.rows())[0];
+ check(record.state==='pending' && record.row.matIds[0]===11 && record.row.nc===original.nc && (await local.history()).length===1,
+   'verification keeps materials, L1 contract and original history');
+ check(!await local.claim(original) && !!await local.claim({...original,accSetContext:context,_queueKey:record.key}),'a stale tab cannot dispatch old context');
+ check(!await local.revalidate(original,context),'an active delivery cannot be reset by verification');
+}
+{
+ const panel=source('./panel/panel.mjs'), code=panel.slice(panel.indexOf('async function revalidateL4Rows('),panel.indexOf('async function l4Run(v, opt)'));
+ const current={id:'bid-1',acc:'A',chain:'std',platform:'宜阅',cid:'cid-2',instanceId:'instance',route:'wechat',miniapp:'app',
+   digest:'link',executionDigest:'current',libId:'new-lib',libIn:true};
+ const entry={templateBindings:{宜阅:{strategyId:'fixture',route:'zy',wholePromotionLink:true}}};
+ let lookups=0;
+ const verify=vm.runInNewContext(code+';revalidateL4Rows',{
+   l4Validate:row=>({v:{...row,platCN:'宜阅'}}), L4_ACC:()=>['A'], bSetOf:()=>entry,deliveryCidEntry:parent=>parent,
+   makeRunContext:()=>({public:current}), assertExecutionContext(){},systemLoginConfigured:()=>true,deliveryAwemeSelection(){},
+   L4_RECOVERY:{findClient:()=>({status:'settled',result:{error:'orange-page-pending',saveState:'not-sent'}})},
+   nbVerify:async({books})=>{lookups++;return {ok:true,results:books.map(({rowName})=>({rowName,productId:'123'}))};},
+ });
+ const old={...current,executionDigest:'old',libId:'old-lib'};
+ const candidate={...row('product'),accSet:'bid-1',promoteLink:'fixture-link',platform:'yy',productId:'123',ingestEbpId:'456',accSetContext:old};
+ const results=await verify([candidate,{...candidate,productId:'999'},{...candidate,clientRunId:'has-seed'},
+   {...candidate,accSetContext:{...old,digest:'obsolete-link'}}]);
+ check(results[0].ok && results[0].context===current && lookups===1,'changed product library is checked in one batch before context refresh');
+ check(!results[1].ok && !results[2].ok && !results[3].ok,'different product IDs, accepted seeds and changed L1 links stay blocked');
+}
 const db=new IDBFactory(),q=queue(db),other=queue(db),failed=row('before-save');
 await q.enqueue([failed]);const original=await q.claim(failed);
 await q.complete(failed,original,{status:'fail',saveState:'not-sent',recovery:{id:'server-proof',action:'create-retry'}});

@@ -2454,6 +2454,66 @@ function l4Validate(row) {
   };
 }
 
+async function revalidateL4Rows(rows) {
+  const productGroups = new Map();
+  const results = rows.map(row => {
+    try {
+      const checked = l4Validate(row);
+      if (checked.error) throw Error(checked.note || '行参数未通过校验');
+      const v = checked.v, context = row.accSetContext;
+      const meta = {id:row.accSet, acc:row.acc, chain:v.chain, platform:v.platCN};
+      if (!context?.cid || !L4_ACC().includes(meta.acc)) throw Error('缺少本机投放账户或 CID，请回 L1 核对');
+      if (row.clientRunId) {
+        const previous = L4_RECOVERY.findClient(row.clientRunId);
+        if (previous?.status !== 'settled' || previous.result?.error !== 'acc-set-context-changed' ||
+            previous.result.saveState !== 'not-sent' || previous.orangeTarget || previous.resource || previous.prepared ||
+            previous.input.row.nc !== v.nc || previous.input.opt.accSetContext?.executionDigest !== context.executionDigest)
+          throw Error('已有执行记录，请先核对原回执');
+      }
+      const parent = bSetOf(meta.id,meta.acc,meta.chain);
+      const entry = deliveryCidEntry(parent,context.cid);
+      if (!entry) throw Error('原 CID 不存在或关联登录已变更，请先核对投放账户');
+      const current = makeRunContext(entry,meta).public;
+      if (current.digest !== context.digest || current.instanceId !== context.instanceId ||
+          current.route !== context.route || current.miniapp !== context.miniapp ||
+          context.id !== meta.id || context.acc !== meta.acc || context.chain !== meta.chain || context.platform !== meta.platform ||
+          (current.route === 'wechat') !== Boolean(v.promoteLink))
+        throw Error('L1 出参或档位身份已变更，请回 L1 重新出参');
+      assertExecutionContext(entry,current,meta,{requireIngest:false});
+      const binding = entry.templateBindings?.[v.platCN];
+      if (!binding?.strategyId || binding.route !== 'zy' || (current.route === 'wechat' && binding.wholePromotionLink !== true))
+        throw Error('当前档模板未通过校验，请先核对投放设置');
+      if (!systemLoginConfigured(entry,'cl')) throw Error('请先核对创量登录');
+      deliveryAwemeSelection(entry);
+      const result = {ok:true,context:current};
+      if (current.libIn && (!/^\d+$/.test(v.productId) ||
+          (current.route === 'wechat' && !/^\d+$/.test(v.ingestEbpId)))) throw Error('缺少可核验的商品回执，请回 L1 核对商品');
+      if (current.libIn && (current.libId !== context.libId || context.libIn !== true)) {
+        const key = JSON.stringify([current.id,current.acc,current.chain,current.cid,current.platform,current.executionDigest,v.ingestEbpId]);
+        if (!productGroups.has(key)) productGroups.set(key,[]);
+        productGroups.get(key).push({v,result,context:current});
+      }
+      return result;
+    } catch (error) { return {ok:false,note:error.message}; }
+  });
+  for (const group of productGroups.values()) {
+    const {context,v} = group[0];
+    const checked = await nbVerify({acc:context.acc,chain:context.chain,accSet:context.id,accSetContext:context,
+      ebpid:v.ingestEbpId,books:group.map(({v})=>({book:v.book,rowName:v.productName || v.book,platform:v.platform}))})
+      .catch(()=>null);
+    const products = new Map((checked?.ok ? checked.results : []).map(row=>[row.rowName,row.productId]));
+    for (const {v,result} of group) {
+      if (products.get(v.productName || v.book) !== v.productId) {
+        result.ok = false;
+        result.note = checked?.ok ? '当前商品库未核验到原商品 ID，请回 L1 核对商品'
+          : '商品库核验未完成，请核对巨量登录或商品库后在 L4 再核验';
+        delete result.context;
+      }
+    }
+  }
+  return results;
+}
+
 async function l4Run(v, opt) {
   const confirmReal = opt.confirmReal === true; // 2026-11-16 作者令⑥：零写入预演（dry/CL_NO_SAVE/CL_DRY）UI+API 整体删除——只留真存单路
   const accRaw = String(opt.acc || '').toUpperCase();
@@ -2506,7 +2566,11 @@ async function l4Run(v, opt) {
   if (windowsCustomer && !(bsetStd || bsetNb)?.deliveryPreset) return { ok: false, error: 'delivery-preset-required', note: '请从已填写投手名称的账户生成书单并送 L4' };
   let l4Context;
   try { l4Context = assertExecutionContext(bsetStd || bsetNb, opt.accSetContext || null, { id: accSet, acc, chain: v.chain, platform: v.platCN }, { requireIngest: false }); }
-  catch (e) { return { ok: false, error: 'acc-set-context-changed', note: e.message }; }
+  catch (e) {
+    const note = windowsCustomer && e.message.startsWith('本行商品库/账户池/模板配置已变更')
+      ? '投放配置已变更，请在 L4 待发表格点「重新核验投放配置」' : e.message;
+    return { ok:false,error:'acc-set-context-changed',note };
+  }
   const selectedBinding = (bsetStd || bsetNb)?.builtin ? null : (bsetStd || bsetNb)?.templateBindings?.[v.platCN];
   if ((bsetStd || bsetNb) && !(bsetStd || bsetNb).builtin && (!selectedBinding || selectedBinding.route !== 'zy' || !selectedBinding.strategyId)) return { ok:false, error:'template-binding-required', note:'档模板缺已验证ID绑定，请重新保存账户档；未分配资源/启动跑手' };
   const selectedIngestSet = bsetStd || bsetNb;
@@ -6113,7 +6177,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/account-compat') {
     return send(res, 200, JSON.stringify(accountArchiveReport()), MIME['.json']);
   }
-  if ((req.method === 'POST' && ['/api/run', '/api/jz1', '/api/l1out', '/api/l4', '/api/l4/schedule', '/api/l4/recover', '/api/l4/reset-axis', '/api/l1params', '/api/accsets'].includes(url.pathname)) ||
+  if ((req.method === 'POST' && ['/api/run', '/api/jz1', '/api/l1out', '/api/l4', '/api/l4/schedule', '/api/l4/recover', '/api/l4/revalidate', '/api/l4/reset-axis', '/api/l1params', '/api/accsets'].includes(url.pathname)) ||
       (req.method === 'GET' && url.pathname === '/api/l1params')) {
     const { issues } = accountArchiveReport(false);
     if (issues.length) return send(res, 409, JSON.stringify({ ok: false, error: 'account-archives-not-ready', issues }), MIME['.json']);
@@ -7496,6 +7560,20 @@ const server = http.createServer((req, res) => {
         if (String(error.message).startsWith('port-busy')) return reply(fail('port-busy', '创量端口正在使用，请等当前操作完成'));
         return reply(fail('matsearch-crash', String(error.message || error)));
       }
+    });
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/api/l4/revalidate') {
+    if (!windowsCustomer) return send(res,404,JSON.stringify({ok:false}),MIME['.json']);
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; if (raw.length > 1e5) req.destroy(); });
+    req.on('end', () => {
+      let rows;
+      try { rows = JSON.parse(raw)?.rows; } catch {}
+      if (!Array.isArray(rows) || !rows.length || rows.length > 40)
+        return send(res,400,JSON.stringify({ok:false,note:'每批请核验 1–40 行'}),MIME['.json']);
+      revalidateL4Rows(rows).then(results=>send(res,200,JSON.stringify({ok:true,results}),MIME['.json']))
+        .catch(()=>send(res,500,JSON.stringify({ok:false,note:'投放配置核验未完成'}),MIME['.json']));
     });
     return;
   }

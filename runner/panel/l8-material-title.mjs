@@ -114,6 +114,7 @@ export function followResultCopy(target, book) {
   if (target.status === 'accepted') return '创量已受理';
   if (target.status === 'review') return '提交结果待确认';
   if (target.status === 'running' || target.status === 'queued') return followTargetStatus(target);
+  if (reason.includes('头条创意词包接口返回服务内部错误（50000）')) return '头条创意词包预览失败（50000）';
   if (/已有提交或待核对记录|已有提交.*拦截/u.test(reason)) return '已有提交或待确认记录，已跳过';
   if (/书籍身份待核对|返回的书名与 L8 选书不一致/u.test(reason)) return '书名不一致，需核对';
   if (/L1 跑手退出码|L1 未返回单条可投放参数/u.test(reason)) return '未能生成推广参数';

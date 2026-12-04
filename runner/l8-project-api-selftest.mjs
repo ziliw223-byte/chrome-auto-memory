@@ -87,13 +87,16 @@ test('bulk API append validates identity and forwards acceptance, rejection or l
 test('an older exact-name video reaches the project append even when a newer derivative is listed first',async()=>{
   const original={material_id:13677877620,material_name:'fixture original',create_time:'2026-06-26 11:08:14',
     material_type:'video',file_md5:'fixture-original-md5',file_uri:'fixture/original.mp4'};
+  const image={...original,material_id:77,material_type:'image'};
   const derivative={...original,material_id:15081932400,material_name:'fixture original-衍生',create_time:'2026-11-10 20:53:19'};
   const api=await openProjectApi(snapshot,'fixture',transport((route,body)=>{
     if (route==='/Material/Manage/lists') {
       assert.equal(body.search_keyword,original.material_name);
-      return {code:0,data:{list:[derivative,original],page_info:{total_count:2}}};
+      assert.equal(body.material_type,'video');
+      return {code:0,data:{list:[image,derivative,original],page_info:{total_count:3}}};
     }
     if (route==='/Material/Manage/detail') {
+      if (body.material_id===image.material_id) return {code:0,data:image};
       assert.equal(body.material_id,original.material_id);
       return {code:0,data:original};
     }
@@ -104,6 +107,10 @@ test('an older exact-name video reaches the project append even when a newer der
       [[String(original.material_id),original.material_name,original.file_md5]]);
     return {code:0,data:{task_id:'fixture-task'}};
   }));
+  const search=await api.material(original.material_name,'ordinary','search');
+  assert.equal(search.total,2);
+  assert.deepEqual(search.candidates.map(item=>item.material_id),[derivative.material_id,original.material_id]);
+  assert.equal((await api.material(image.material_name,'ordinary','entry',image.material_id)).found,false);
   const {found,entry}=await api.material(original.material_name,'ordinary');
   assert.equal(found,true);
   const projects=await findFollowProjects(api.query,selection);

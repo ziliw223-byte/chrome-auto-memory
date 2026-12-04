@@ -623,7 +623,13 @@ async function chainCore({ scheduledAt, port, bookName, namingCode, materials, m
     console.log('[api] POST preview …');
     const pvRaw = await inPagePost(ev, EP.preview, envelope(payload), { envelopeFamily: true });
     const pv = JSON.parse(pvRaw);
-    if (pv.__err || pv.code !== 0) throw fail('preview 失败：' + pvRaw.slice(0, 300), 5);
+    if (pv.__err || pv.code !== 0) {
+      const error = fail('preview 失败：' + String(pv.message || pvRaw).slice(0, 300), 5);
+      if (typeof pv.message === 'string' && pv.message.includes('获取创意词包头条接口异常') && pv.message.includes('(50000)')) {
+        error.code = 'preview-word-package-50000';
+      }
+      throw error;
+    }
     const preResp = pv.data || {};
     console.log(`[api] preview ok：${preResp.total_projects} 项目 / ${preResp.account_count} 账户`);
     // 2026-11-18 精度修复（task 3485333「商品不存在」实锤）：preResp 里的截断商品 id 回填真值——

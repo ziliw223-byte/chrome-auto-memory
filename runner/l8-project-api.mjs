@@ -2,7 +2,7 @@ import { openClHttp } from './cl-http.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildMaterialEntry } from './cl-submit-api.mjs';
 import { carouselLookup } from './cl-carousel.mjs';
-import { materialSearchBody } from './cl-material-query.mjs';
+import { materialSearchBody, isVideoMaterial, videoSearchPage } from './cl-material-query.mjs';
 
 export async function openProjectApi(snapshot,login,request=fetch) {
   const {post}=await openClHttp(snapshot,login,request);
@@ -19,17 +19,17 @@ export async function openProjectApi(snapshot,login,request=fetch) {
     if (mode!=='entry') {
       const data=await post('/Material/Manage/lists',materialSearchBody(name));
       if (!Array.isArray(data?.list)) throw Error('创意云未返回素材列表');
-      const total=data.page_info?.total_count;
-      if (mode==='search') return {ok:true,mode,kw:name,day:'7',total:total??data.list.length,candidates:data.list.map(pickLite)};
-      const hit=data.list.find(row=>row.material_name===name);
-      if (!hit) return {ok:true,mode,name,found:false,near:data.list.slice(0,5).map(pickLite),
-        exactLookupComplete:total==null?data.list.length<100:Number(total)<=data.list.length};
+      const {videos,total}=videoSearchPage(data);
+      if (mode==='search') return {ok:true,mode,kw:name,day:'7',total,candidates:videos.map(pickLite)};
+      const hit=videos.find(row=>row.material_name===name);
+      if (!hit) return {ok:true,mode,name,found:false,near:videos.slice(0,5).map(pickLite),
+        exactLookupComplete:data.page_info?.total_count==null?data.list.length<100:Number(data.page_info.total_count)<=data.list.length};
       selected=hit.material_id;
     }
     const detail=await post('/Material/Manage/detail',{material_id:selected});
     const row=detail?.material_id?detail:detail?.list?.[0];
     const identity=mode==='entry'?{material_id:Number.isSafeInteger(Number(id))?Number(id):id}:{name};
-    if (!row && mode==='entry') return {ok:true,mode,...identity,found:false};
+    if ((row && !isVideoMaterial(row)) || (!row && mode==='entry')) return {ok:true,mode,...identity,found:false};
     if (!row || String(row.material_id)!==String(selected) || (mode==='check' && row.material_name!==name)) throw Error('创意云素材详情不符');
     return {ok:true,mode,...identity,found:true,row:pickLite(row),entry:buildMaterialEntry(row)};
   }
